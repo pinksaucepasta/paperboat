@@ -1,4 +1,4 @@
-import { Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
 
 /** An account's or team's state, as "Banned" with the operator's reference while a ban runs. */
 export function BanState({ banned, state, reason }: { banned: boolean; state: string; reason?: string }) {

@@ -4,13 +4,15 @@ import { useMemo, useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { RowMenu, type RowAction } from "@/components/row-menu"
 import { DataTable } from "@/components/data-table"
-import { Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
 import { TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { operatorAction, useOperator, type Data } from "@/lib/api"
 import { useAllPages, useCursorList } from "@/lib/paging"
+import { useUrlParam } from "@/lib/url-state"
+import { InfoTip } from "@/components/info-tip"
+import { ListToolbar } from "@/components/list-toolbar"
 
 type Nodes = Data<"/v1/admin/nodes">
 type Node = Nodes["items"][number]
@@ -85,20 +87,25 @@ function MeshCell({ forward }: { forward: Node["forward"] }) {
 
 export function ManagedNodes() {
   const admin = useOperator()?.role === "admin"
-  const filters = useMemo(() => ({}), [])
+  const [region, setRegion] = useUrlParam("region")
+  const filters = useMemo(() => ({ region }), [region])
   const list = useCursorList<Nodes>("/v1/admin/nodes", filters)
   const regionList = useAllPages<Regions["items"][number]>("/v1/admin/regions", (page) => (page as unknown as Regions).items)
   // The display name users see for a region; the id when the list is not loaded.
   const regionName = new Map((regionList.data?.items ?? []).map((r) => [r.id, r.display_name]))
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">Paperboat’s nodes are pbh installations claimed for everyone: run <code>pbh install --region &lt;id&gt;</code> on the host and claim it under Self-hosting. Its region is created here on first use.</p>
+      <ListToolbar filters={[{ label: "Region", value: region, onChange: setRegion, options: (regionList.data?.items ?? []).map((r): [string, string] => [r.id, r.display_name]) }]}>
+        <InfoTip label="How to add a managed node">
+          Run <code className="font-mono">pbh install --region &lt;id&gt;</code> on the host, then claim it under Self-hosted. Its region is created on first use.
+        </InfoTip>
+      </ListToolbar>
       <DataTable
         what="nodes"
         list={list}
         rows={(d) => d.items}
         rowKey={(n) => n.id}
-        empty="No managed nodes yet."
+        empty={region ? "No nodes in this region." : "No managed nodes yet. Claim one under Self-hosted."}
         columns={[
           { header: "Node", cell: (n) => <span className="font-medium">{n.id}</span> },
           { header: "Region", cell: (n) => regionName.get(n.region_id) ?? n.region_id },

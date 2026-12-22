@@ -71,10 +71,10 @@ func actionPing(command *cobra.Command, args []string) error {
 	timeout, _ := command.Flags().GetDuration("timeout")
 	jsonOutput, _ := command.Flags().GetBool("json")
 	if count < 1 || count > 100 {
-		return invocationError(errors.New("--count must be between 1 and 100"))
+		return localArgumentError("--count must be between 1 and 100")
 	}
 	if timeout <= 0 || timeout > time.Minute {
-		return invocationError(errors.New("--timeout must be greater than zero and no more than 1m"))
+		return localArgumentError("--timeout must be greater than zero and no more than 1m")
 	}
 	ctx := actionContext(command, args)
 	prepared, err := preparePing(command.Context(), command.ErrOrStderr(), func(prepareCtx context.Context) (pingPrepared, error) {

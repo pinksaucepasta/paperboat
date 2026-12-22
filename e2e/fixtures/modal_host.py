@@ -124,7 +124,6 @@ def remove_alias(name):
 class Sandbox:
     """The claim of one sandbox: the interface of a pool claim (name, release, keep) so that devices.acquire holds it
     like any host."""
-    deferred = False
 
     def __init__(self, t, name, sandbox_id):
         self.t, self.name, self.id, self.done = t, name, sandbox_id, False

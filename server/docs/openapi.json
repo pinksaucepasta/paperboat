@@ -4150,7 +4150,8 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ]
           },
           "persistent": {
@@ -4240,6 +4241,13 @@
               "ended"
             ],
             "description": "The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty."
+          },
+          "attached_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none."
           },
           "effective_access": {
             "type": "string",
@@ -4548,7 +4556,8 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ]
           },
           "generation": {
@@ -4607,6 +4616,13 @@
           },
           "address_change": {
             "$ref": "#/components/schemas/AddressChange"
+          },
+          "attached_team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none."
           },
           "effective_access": {
             "type": "string",
@@ -15459,6 +15475,37 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/VaultRecordsPage"
+          }
+        }
+      },
+      "VaultWorkspaceRecords": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "records"
+        ],
+        "properties": {
+          "records": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/VaultRecordState"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "VaultWorkspaceRecordsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VaultWorkspaceRecords"
           }
         }
       },
@@ -56159,6 +56206,52 @@
           }
         },
         "description": "Human cookies, human bearer credentials and helper credentials cannot authorize this machine-control operation. Machine proof binds the exact machine installation, request body and operation ID."
+      }
+    },
+    "/v1/environment/records": {
+      "get": {
+        "operationId": "list_environment_workspace_records",
+        "summary": "Read the live encrypted ENV records this account may read in a workspace",
+        "description": "The team's records when this account may read them, its own for all its machines and its own for single machines, each naming its scope. Deleted records are left out. No other member's private records are ever included.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live encrypted records, a page at a time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VaultWorkspaceRecordsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member of this workspace."
+          }
+        }
       }
     },
     "/v1/environment/scopes/{owner_kind}/{owner_id}/records": {

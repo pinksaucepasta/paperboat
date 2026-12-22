@@ -1,17 +1,21 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
+import { DataTable } from "@/components/data-table"
+import { RowMenu, type DialogControl, type RowAction } from "@/components/row-menu"
+import { Time } from "@/components/time"
 import { ActionDialog } from "@/components/action-dialog"
 import { BannerPreview, NoticePreview } from "@/components/announcement-preview"
 import { SelectField, TextField } from "@/components/fields"
-import { SearchBox, StatusBadge } from "@/components/filters"
-import type { DialogControl } from "@/components/row-menu"
+import { Mono, StatusBadge } from "@/components/values"
+import { ListToolbar, SearchBox } from "@/components/list-toolbar"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { operatorAction, useApiQuery, type Data } from "@/lib/api"
-import { useAllPages } from "@/lib/paging"
+import { operatorAction, useApiQuery, useOperator, type Data } from "@/lib/api"
+import { useAllPages, useCursorList } from "@/lib/paging"
+import { useUrlParam } from "@/lib/url-state"
 import { useNow } from "@/lib/use-now"
 
 export type Announcement = Data<"/v1/admin/announcements">["announcements"][number]
@@ -161,3 +165,48 @@ export function RetractDialog({ item, control }: { item: Announcement; control: 
 
 export const audienceLabel = (a: Announcement) => (a.audience_kind === "all" ? "Everyone" : `${a.audience_kind === "plan" ? "Plan" : a.audience_kind === "team" ? "Team" : "User"} ${a.audience_value}`)
 export const AnnouncementState = ({ item }: { item: Announcement }) => <StatusBadge state={item.state} />
+
+const actionsOf = (item: Announcement): RowAction[] =>
+  item.state === "retracted"
+    ? []
+    : [
+        { key: "edit", label: "Edit", dialog: (control) => <AnnouncementDialog existing={item} control={control} /> },
+        { key: "retract", label: "Retract", destructive: true, dialog: (control) => <RetractDialog item={item} control={control} /> },
+      ]
+
+/** Notices and banners shown in the console. */
+export function AnnouncementList() {
+  const admin = useOperator()?.role === "admin"
+  const [state, setState] = useUrlParam("state")
+  const filters = useMemo(() => ({ state }), [state])
+  const list = useCursorList<Data<"/v1/admin/announcements">>("/v1/admin/announcements", filters)
+  return (
+    <div className="flex flex-col gap-3">
+      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["scheduled", "Scheduled"], ["live", "Live"], ["ended", "Ended"], ["retracted", "Retracted"]] }]}>
+        {admin && <AnnouncementDialog />}
+      </ListToolbar>
+      <DataTable
+        what="announcements"
+        list={list}
+        rows={(d) => d.announcements}
+        rowKey={(a) => a.id}
+        empty="No announcements."
+        columns={[
+          { header: "Title", cell: (a) => (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{a.title}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {a.kind === "banner" ? `Banner · ${a.severity}` : "Notice"} · <Time iso={a.starts_at} />
+                {a.ends_at ? <> to <Time iso={a.ends_at} /></> : " · no end"}
+              </span>
+            </span>
+          ) },
+          { header: "Audience", className: "hidden md:table-cell max-w-56", cell: (a) => <span className="block truncate"><Mono>{audienceLabel(a)}</Mono></span> },
+          { header: "Seen", className: "hidden md:table-cell", cell: (a) => <span className="tabular-nums">{a.kind === "banner" ? `${a.dismissals} dismissed` : `${a.reads} read`}</span> },
+          { header: "State", cell: (a) => <AnnouncementState item={a} /> },
+          { header: "", cell: (a) => (admin ? <RowMenu label={a.title} actions={actionsOf(a)} /> : null) },
+        ]}
+      />
+    </div>
+  )
+}

@@ -329,7 +329,7 @@ function AddMachine({
             <OptionalLabel htmlFor="machine-name">Name</OptionalLabel>
             <Input
               id="machine-name"
-              placeholder="Uses the computer's name"
+              placeholder="Uses the computer’s name"
               value={name}
               onChange={(event) => setName(normalizeName(event.target.value))}
               aria-invalid={Boolean(problem)}
@@ -353,11 +353,11 @@ function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React
   )
 }
 
-/** Pairing refused because the workspace reached its plan's machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
+/** Pairing refused because the workspace reached its plan’s machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
 const machineLimit = new ApiError(
   409,
   "machine_limit_reached",
-  "This workspace has reached its plan's machine limit. Remove machines you no longer use, or upgrade your plan.",
+  "This workspace has reached its plan’s machine limit. Remove machines you no longer use, or upgrade your plan.",
 )
 
 function EnrollmentStatus({
@@ -426,7 +426,13 @@ export function CommandBlock({
       >
         {command}
       </code>
-      <span className="pointer-events-none absolute inset-y-0 right-0 flex items-start rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent py-3 pr-3 pl-8 group-hover/copy:from-accent">
+      <span
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3",
+          // A line that scrolls sideways fades out under the button; wrapped text ends before it.
+          !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
+        )}
+      >
         <button
           type="button"
           aria-label={copied ? "Copied" : label}

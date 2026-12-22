@@ -246,7 +246,7 @@ try {
   const rowText = await text(row)
   check("row: under Edges (not Relays), version and status", (await relays.getByRole("row", { name: /edge-1/ }).count()) === 0 && /1\.4\.0/.test(rowText) && /Ready/.test(rowText), rowText)
   check("row: the region page says Ready", (await text(regionStatus)) === "Ready", await text(regionStatus))
-  await page.locator("header").getByRole("link", { name: "Network", exact: true }).filter({ visible: true }).click() // the breadcrumb
+  await page.locator("header").getByRole("link", { name: "Regions", exact: true }).filter({ visible: true }).click() // the breadcrumb
   await listRow.waitFor(slow)
   await listRow.getByText("Ready", { exact: true }).waitFor(slow)
   check("row: the region's row says Ready, 1 machine", /Ready/.test(await text(listRow)) && /1 machine\b/.test(await text(listRow)), await text(listRow))

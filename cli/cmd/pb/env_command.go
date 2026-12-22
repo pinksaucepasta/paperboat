@@ -21,8 +21,6 @@ import (
 	"golang.org/x/term"
 )
 
-const environmentVariableScopePersonal = "personal"
-
 func safeCommandFailureFor(message string, cause error) error {
 	if cause == nil {
 		return errors.New(message)
@@ -196,13 +194,21 @@ type environmentVariableTarget struct {
 	machineName string
 }
 
+// environmentPlacesGuide explains the whole model once, in the words the console uses.
+const environmentPlacesGuide = "A variable is set for one of these:\n" +
+	"  all your machines    pb env set <name>\n" +
+	"  one machine          pb env set <name> --machine <machine>\n" +
+	"  everyone in a team   pb env set <name> --team\n" +
+	environmentPrecedence + " pb env list --machine <machine> shows which one a machine uses.\n\n" +
+	"Values are encrypted on this computer; Paperboat can't read them. A vault (pb env vault) is a separate set of " +
+	"variables for machines made from a recipe."
+
 func environmentVariablesCobraCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "env",
-		Short: "Set encrypted environment variables for your machines",
-		Long: "Manage encrypted ENV values by personal, team or machine scope. Vault commands control key custody, while " +
-			"set and unset change exact values. Listing shows metadata without revealing a value.\n\n" + envNamesAgentGuide,
-		Args: commandArgs(cobra.NoArgs),
+		Short: "Set environment variables for your machines or your team",
+		Long:  environmentPlacesGuide + "\n\n" + envNamesAgentGuide,
+		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			if !environmentVariableTerminal(command) {
 				return command.Help()
@@ -213,39 +219,43 @@ func environmentVariablesCobraCommand() *cobra.Command {
 
 	list := &cobra.Command{
 		Use:   "list",
-		Short: "List configured environment-variable metadata",
-		Long: "List the names configured in one scope (yours, or --team, or --machine), for managing ENV from your own " +
-			"CLI; this reads your unlocked vault and never prints values. To see which names commands on this machine " +
-			"receive, merged across scopes and without a vault password, run `pb env names`.",
-		Args: commandArgs(cobra.NoArgs),
+		Short: "List variables and who each is set for",
+		Long: "List your variables and who each is set for; values are never printed. --machine shows what that machine gets " +
+			"and which value it uses when a name is set more than once.\n\nThis needs your variables unlocked (pb env unlock). " +
+			"pb env names lists what commands on this machine receive, without the password.",
+		Example: "  pb env list\n  pb env list --machine web-1\n  pb env list --team",
+		Args:    commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
-			team, _ := command.Flags().GetString("team")
-			machine, _ := command.Flags().GetString("machine")
+			team, machine, _, err := placeFlags(command)
+			if err != nil {
+				return err
+			}
 			jsonOutput, _ := command.Flags().GetBool("json")
-			return listEnvironmentVariablesForScope(command, team, machine, jsonOutput)
+			return listEnvironmentVariables(command, team, machine, jsonOutput)
 		},
 	}
-	list.Flags().String("team", "", "team scope; defaults to this account's personal scope")
-	list.Flags().String("machine", "", "Private device override in the active workspace; omitted uses your global values")
-	list.Flags().Bool("json", false, "print redacted JSON metadata")
+	addPlaceFlags(list, "")
+	list.Flags().Bool("json", false, "print names as JSON, never values")
 
 	set := &cobra.Command{
 		Use:   "set <name>",
-		Short: "Set one environment variable through a hidden prompt or bounded stdin",
-		Args:  commandArgs(cobra.ExactArgs(1)),
+		Short: "Set a variable; the value is typed hidden or read from stdin or a file",
+		Long: "Set a variable for all your machines, one machine (--machine) or your team (--team). Setting a name again " +
+			"replaces its value. New terminals and commands get the change.",
+		Example: "  pb env set API_KEY\n  pb env set API_KEY --machine web-1\n  printf %s \"$SECRET\" | pb env set API_KEY --value-stdin",
+		Args:    commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
-			team, _ := command.Flags().GetString("team")
-			machine, _ := command.Flags().GetString("machine")
+			team, machine, vault, err := placeFlags(command)
+			if err != nil {
+				return err
+			}
 			valueStdin, _ := command.Flags().GetBool("value-stdin")
 			valueFile, _ := command.Flags().GetString("value-file")
 			jsonOutput, _ := command.Flags().GetBool("json")
 			if jsonOutput && !valueStdin && strings.TrimSpace(valueFile) == "" {
 				return localArgumentError("env set with --json requires --value-stdin or --value-file")
 			}
-			if vault, _ := command.Flags().GetString("vault"); vault != "" {
-				if team != "" || machine != "" {
-					return localArgumentError("--vault cannot be combined with --team or --machine")
-				}
+			if vault != "" {
 				if err := environmentVariableNameError(args[0]); err != nil {
 					return err
 				}
@@ -254,58 +264,62 @@ func environmentVariablesCobraCommand() *cobra.Command {
 					return err
 				}
 				defer clear(value)
-				if value == nil {
-					value = []byte{}
+				if err := changeNamedVaultValues(command, vault, map[string][]byte{args[0]: value}, false); err != nil {
+					return err
 				}
-				if err := changeNamedVaultValue(command, vault, args[0], value); err != nil {
+				if !jsonOutput {
+					_, err = fmt.Fprintf(command.OutOrStdout(), "Set %s in vault %s.\n", args[0], vault)
 					return err
 				}
 			} else if err := setEnvironmentVariableForScope(command, team, machine, args[0], valueStdin, valueFile); err != nil {
 				return err
 			}
 			if jsonOutput {
-				return writeCLIJSON(command.OutOrStdout(), map[string]any{"name": args[0], "team": team, "machine": machine, "configured": true})
+				return writeCLIJSON(command.OutOrStdout(), map[string]any{"name": args[0], "team": team, "machine": machine, "vault": vault, "configured": true})
 			}
 			return nil
 		},
 	}
-	set.Flags().String("team", "", "team scope; cannot be combined with --machine")
-	set.Flags().String("machine", "", "Private device override in the active workspace; omitted uses your global values")
-	set.Flags().String("vault", "", "set the value in this named vault (pb env vault list) instead of your ENV")
-	set.Flags().Bool("value-stdin", false, "read the raw value from non-interactive stdin")
-	set.Flags().String("value-file", "", "read the raw value from an absolute file path")
-	set.Flags().Bool("json", false, "print redacted JSON metadata")
+	addPlaceFlags(set, "a vault that recipes read (pb env vault list)")
+	set.Flags().Bool("value-stdin", false, "read the value from stdin, exactly as sent")
+	set.Flags().String("value-file", "", "read the value from a file (absolute path), exactly as it is")
+	set.Flags().Bool("json", false, "print the result as JSON, never the value")
 
 	unset := &cobra.Command{
-		Use:   "unset <name>",
-		Short: "Remove one environment variable",
-		Args:  commandArgs(cobra.ExactArgs(1)),
+		Use:     "unset <name>",
+		Short:   "Remove a variable",
+		Long:    "Remove the value set for all your machines, or for one machine (--machine) or your team (--team). Only that value goes: one set for another place stays, and is then the one your machines use. Open terminals keep the old value.",
+		Example: "  pb env unset API_KEY\n  pb env unset API_KEY --machine web-1",
+		Args:    commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
-			team, _ := command.Flags().GetString("team")
-			machine, _ := command.Flags().GetString("machine")
-			if vault, _ := command.Flags().GetString("vault"); vault != "" {
-				if team != "" || machine != "" {
-					return localArgumentError("--vault cannot be combined with --team or --machine")
+			team, machine, vault, err := placeFlags(command)
+			if err != nil {
+				return err
+			}
+			jsonOutput, _ := command.Flags().GetBool("json")
+			if vault != "" {
+				if err := changeNamedVaultValues(command, vault, map[string][]byte{args[0]: nil}, true); err != nil {
+					return err
 				}
-				if err := changeNamedVaultValue(command, vault, args[0], nil); err != nil {
+				if !jsonOutput {
+					_, err = fmt.Fprintf(command.OutOrStdout(), "Unset %s in vault %s.\n", args[0], vault)
 					return err
 				}
 			} else if err := unsetEnvironmentVariableForScope(command, team, machine, args[0]); err != nil {
 				return err
 			}
-			if jsonOutput, _ := command.Flags().GetBool("json"); jsonOutput {
-				return writeCLIJSON(command.OutOrStdout(), map[string]any{"name": args[0], "team": team, "machine": machine, "configured": false})
+			if jsonOutput {
+				return writeCLIJSON(command.OutOrStdout(), map[string]any{"name": args[0], "team": team, "machine": machine, "vault": vault, "configured": false})
 			}
 			return nil
 		},
 	}
-	unset.Flags().String("team", "", "team scope; cannot be combined with --machine")
-	unset.Flags().String("machine", "", "Private device override in the active workspace; omitted uses your global values")
-	unset.Flags().String("vault", "", "remove the name from this named vault instead of your ENV")
+	addPlaceFlags(unset, "a vault that recipes read (pb env vault list)")
 	addYesFlag(unset)
-	unset.Flags().Bool("json", false, "print redacted JSON metadata")
+	unset.Flags().Bool("json", false, "print the result as JSON")
 
 	root.AddCommand(list, set, unset)
+	addEnvironmentImportCommand(root)
 	addEnvironmentNamesCommand(root)
 	addVaultScopeCommands(root)
 	addPasswordVaultCommands(root)
@@ -404,19 +418,24 @@ func readBoundedEnvironmentVariableStdin(input io.Reader) ([]byte, error) {
 		clear(value)
 		return nil, safeCommandFailureFor("could not read environment variable value", err)
 	}
-	if len(value) > api.MaximumEnvironmentVariableValueBytes {
+	if err := environmentVariableValueError(value); err != nil {
 		clear(value)
-		return nil, localArgumentError("environment variable value exceeds 32767 bytes")
-	}
-	if bytes.IndexByte(value, 0) >= 0 {
-		clear(value)
-		return nil, localArgumentError("environment variable value contains NUL")
-	}
-	if !utf8.Valid(value) {
-		clear(value)
-		return nil, localArgumentError("environment variable value must be valid UTF-8")
+		return nil, localArgumentError(err.Error())
 	}
 	return value, nil
+}
+
+// environmentVariableValueError says why value cannot be stored; the sentences hold no input.
+func environmentVariableValueError(value []byte) error {
+	switch {
+	case len(value) > api.MaximumEnvironmentVariableValueBytes:
+		return errors.New("environment variable value exceeds 32767 bytes")
+	case bytes.IndexByte(value, 0) >= 0:
+		return errors.New("environment variable value contains NUL")
+	case !utf8.Valid(value):
+		return errors.New("environment variable value must be valid UTF-8")
+	}
+	return nil
 }
 
 func writeEnvironmentRecoveryFile(path string, value []byte) (resultErr error) {
@@ -481,15 +500,15 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 	if onlyEnvironmentFailureUnderMarker(err, func(cause error) bool { _, ok := cause.(*environmentmanager.ScopeRefreshConflict); return ok }) {
 		var sourceConflict *environmentmanager.ScopeRefreshConflict
 		if errors.As(err, &sourceConflict) && sourceConflict.EpochChanged {
-			return envCommandError(err, "ENV source keys changed. Unlock current keys or synchronize Team grants, then submit the intended edit again; no automatic overwrite was applied.")
+			return envCommandError(err, "The key to these variables changed meanwhile; nothing was overwritten. Run `pb env unlock`, then make the change again.")
 		}
-		return envCommandError(err, "ENV source changed. Read the current source and submit the intended edit again; no automatic overwrite was applied.")
+		return envCommandError(err, "These variables changed meanwhile; nothing was overwritten. Check `pb env list`, then make the change again.")
 	}
 	if environmentFailureHasMarker(err, func(cause error) bool { _, ok := cause.(*environmentmanager.ScopePublicationPending); return ok }) {
 		if rejected, ok := environmentAPIErrorForRecovery(err); ok && rejected.Code == "team_entitlement_required" {
-			return envCommandError(err, "ENV source publication remains pending. Activate Team Billing, then run `pb env resume` to retry the exact staged operation.")
+			return envCommandError(err, "The change is not saved yet: team variables need an active Team plan. Activate Team Billing, then run `pb env resume`.")
 		}
-		return envCommandError(err, "ENV source publication remains unconfirmed. Run `pb env resume` to retry the exact staged operation before another edit.")
+		return envCommandError(err, "Paperboat did not confirm the change. Run `pb env resume` before changing anything else.")
 	}
 	if environmentFailureHasMarker(err, func(cause error) bool {
 		_, ok := cause.(*environmentmanager.LayerPublicationPending)
@@ -505,13 +524,13 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 	}
 	var nameConflict *environmentmanager.NameCaseConflict
 	if errors.As(err, &nameConflict) {
-		return envCommandError(err, fmt.Sprintf("Windows treats %s and %s as the same variable, so one scope delivered to a Windows machine cannot hold both. Nothing was changed; unset %s or choose another name.", nameConflict.Name, nameConflict.Existing, nameConflict.Existing))
+		return envCommandError(err, fmt.Sprintf("Windows treats %s and %s as the same variable, so both cannot be set for the same machines. Nothing was changed; unset %s or choose another name.", nameConflict.Name, nameConflict.Existing, nameConflict.Existing))
 	}
 	switch {
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultPending) }):
-		return envCommandError(err, "ENV vault publication is pending; run `pb env resume` before retrying")
+		return envCommandError(err, "An earlier change is unfinished; run `pb env resume`, then try again")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultTeamGrantRequired) }):
-		return envCommandError(err, "ENV team access needs a key grant; ask a surviving team member to regrant access, then run `pb env grants sync`")
+		return envCommandError(err, "You don't have this team's current key; ask an owner or admin for it, then run `pb env grants sync`")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return leaf == config.ErrSecretNotFound }):
 		// The account's vault record is absent here: ENV was never set up or unlocked on this computer. Offline that
 		// cannot be told from an account that uses ENV: unlocking needs Paperboat.
@@ -520,17 +539,17 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		}
 		return envCommandError(environmentmanager.ErrVaultNotSetUp, envNotSetUpMessage)
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrNoRotationInProgress) }):
-		return envCommandError(err, "No personal ENV key rotation is in progress; nothing was changed.")
+		return envCommandError(err, "No key replacement is in progress; nothing was changed.")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultLocked) }):
-		return envCommandError(err, "ENV vault is locked; run `pb env unlock` before changing variables")
+		return envCommandError(err, "Your variables are locked on this computer; run `pb env unlock` first")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultTeamTooLarge) }):
 		return envCommandError(err, environmentmanager.ErrVaultTeamTooLarge.Error())
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultChanged) }):
-		return envCommandError(err, "ENV vault changed; unlock the current vault and retry")
+		return envCommandError(err, "Your variables changed on another device; run `pb env unlock`, then try again")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVariableNotConfigured) }):
-		return envCommandError(err, "environment variable is not configured")
+		return envCommandError(err, "that variable is not set there; pb env list shows where each one is set")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrAuthorityFork) }):
-		return envCommandError(err, "encrypted ENV vault history conflicts with the server; unlock the current vault and retry")
+		return envCommandError(err, "Your variables here don't match the server's; run `pb env unlock`, then try again")
 	case onlyEnvironmentIntegrityFailure(err):
 		return envCommandError(err, "encrypted ENV vault verification failed")
 	}
@@ -540,23 +559,23 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		// the stable code so arbitrary server details can never be printed.
 		switch apiErr.Code {
 		case "version_conflict", "precondition_failed":
-			return envCommandError(err, "environment variable scope changed; fetch it and retry")
+			return envCommandError(err, "These variables changed meanwhile; nothing was changed. Run the command again.")
 		case "vault_conflict":
-			return envCommandError(err, "ENV vault changed on the server; unlock the current vault and retry")
+			return envCommandError(err, "Your variables changed on another device; run `pb env unlock`, then try again")
 		case "vault_team_too_large":
 			return envCommandError(err, environmentmanager.ErrVaultTeamTooLarge.Error())
 		case "rotation_required":
-			return envCommandError(err, "ENV key rotation is required; use `pb env rotate` for personal ENV or `pb env team rotate <team>` for team ENV before retrying")
+			return envCommandError(err, "The key has to be replaced first; run `pb env rotate` for your own variables or `pb env team rotate <team>` for a team's, then try again")
 		case "key_authorization_required":
-			return envCommandError(err, "ENV recipient authorization is unavailable; run `pb env grants sync` and retry")
+			return envCommandError(err, "You don't have the key to these variables; run `pb env grants sync`, then try again")
 		case "team_entitlement_required":
-			return envCommandError(err, "This ENV Team source requires an active Team subscription. Activate Team Billing, then retry the source operation or run `pb env resume` for a pending delivery.")
+			return envCommandError(err, "Team variables need an active Team plan. Activate Team Billing, then try again, or run `pb env resume` for a change that is unfinished.")
 		case "record_capacity_exceeded":
-			return envCommandError(err, "This ENV scope is full: it holds at most 128 variables and 256 KiB, or has used up its record identifiers. Nothing was changed; unset a variable or run `pb env rotate` to retire old identifiers, then submit the edit again.")
+			return envCommandError(err, "No room: at most 128 variables and 256 KiB can be set for one of all your machines, one machine or a team. Nothing was changed; unset a variable, or run `pb env rotate` if you removed many, then try again.")
 		case "forbidden":
-			return envCommandError(err, "You do not have write access to this ENV source; nothing was changed. Ask a Team admin for write access, then submit the edit again.")
+			return envCommandError(err, "You do not have write access to these variables; nothing was changed. Ask a team admin for it, then try again.")
 		case "operation_conflict":
-			return envCommandError(err, "the ENV operation conflicts with an existing operation; run `pb env resume` before retrying")
+			return envCommandError(err, "An earlier change is unfinished; run `pb env resume`, then try again")
 		}
 	}
 	// A submitted value must not be retained in arbitrary transport or server
@@ -564,7 +583,7 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 	return envCommandError(err, "environment variable update failed")
 }
 
-const envNeedsOnlineMessage = "ENV needs Paperboat online: this computer has no ENV vault yet and Paperboat is unreachable, so it cannot tell whether this account uses ENV. Nothing was changed; run it again once `pb status` shows Paperboat is reachable."
+const envNeedsOnlineMessage = "ENV needs Paperboat online: this computer has no variables yet and Paperboat is unreachable, so it cannot tell whether this account uses ENV. Nothing was changed; run it again once `pb status` shows Paperboat is reachable."
 
 // paperboatUnreachable asks the local daemon whether the control plane is unavailable.
 func paperboatUnreachable(ctx context.Context) bool {
@@ -583,16 +602,6 @@ func paperboatUnreachable(ctx context.Context) bool {
 }
 
 const envNotSetUpMessage = "ENV is not set up for this account on this computer; nothing was changed. Run `pb env unlock` if this account already uses ENV, or `pb env init` to set it up."
-
-func environmentVariableScopeLabel(target environmentVariableTarget) string {
-	if target.machineID == "" {
-		return environmentVariableScopePersonal
-	}
-	if target.machineName == "" {
-		return target.machineID
-	}
-	return target.machineName + " (" + target.machineID + ")"
-}
 
 // environmentVariableNameError is the one name rule (shared/envname) as a command argument error that tells the
 // person what is wrong; the sentences hold no input.

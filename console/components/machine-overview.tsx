@@ -158,10 +158,10 @@ type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: num
  */
 function Network() {
   const machine = useCurrentMachine()
-  const { data: edges, isPending, isError } = useApiQuery(edgesQuery)
+  const { data: edges, isError } = useApiQuery(edgesQuery)
   const loading = useMachineLoading()
   // The loading stand-in's id is not a machine: asking for its latency answers 404.
-  const { data: measured } = useApiQuery({ ...machineLatencyQuery(machine.id), enabled: !loading })
+  const { data: measured, isPending: measuring } = useApiQuery({ ...machineLatencyQuery(machine.id), enabled: !loading })
   const edgeLatency = new Map(
     (measured ?? []).filter((item) => item.role === "edge").map((item) => [item.region, item]),
   )
@@ -173,7 +173,8 @@ function Network() {
       .map((item) => ({ id: item.region, name: item.name, status: undefined })),
   ]
   // The regions this machine is connected to, fastest first. Until that is known (a machine that has not reported yet)
-  // every region is listed.
+  // every region is listed; while it is being asked, placeholders, so tiles do not appear and go.
+  const isPending = !isError && (!edges || measuring)
   const used = tiles.filter((tile) => edgeLatency.get(tile.id)?.placement)
   const rtt = (id: string) => edgeLatency.get(id)?.rtt_ms ?? Infinity
   const shown = (used.length ? used : tiles).toSorted((a, b) => rtt(a.id) - rtt(b.id))
@@ -194,8 +195,8 @@ function Network() {
           <div className="grid gap-3 sm:grid-cols-2">
             {isPending && Array.from({ length: 2 }, (_, index) => <EdgeTileSkeleton key={index} />)}
             {isError && <p className="text-sm text-muted-foreground">Couldn’t load regions</p>}
-            {edges && shown.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
-            {shown.map((tile) => (
+            {!isPending && edges && shown.length === 0 && <p className="text-sm text-muted-foreground">No regions available</p>}
+            {!isPending && shown.map((tile) => (
               <EdgeTile
                 key={`${edgeLatency.get(tile.id)?.self_hosted ? "own" : "managed"}:${tile.id}`}
                 name={tile.name}
@@ -213,8 +214,8 @@ function Network() {
           </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />
-          ) : loading ? (
-            <Skeleton className="my-0.5 h-4 w-[36rem] max-w-full" />
+          ) : measuring ? (
+            <RelayListSkeleton />
           ) : (
             <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
           )}
@@ -310,6 +311,21 @@ function RelayList({ relays }: { relays: Relay[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+/** One row of the relay list (same markup, so the same height). */
+function RelayListSkeleton() {
+  return (
+    <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="flex flex-col gap-2 py-3">
+        <div className="flex h-[1lh] items-center justify-between text-sm">
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-4 w-12" />
+        </div>
+        <div className="h-0.5 rounded-full bg-foreground/8" />
+      </div>
+    </div>
   )
 }
 
@@ -411,7 +427,7 @@ export function Detail({
         ) : control ? (
           value
         ) : (
-          <div className="truncate">{value}</div>
+          <div className="truncate max-sm:whitespace-normal">{value}</div>
         )}
       </dd>
     </div>

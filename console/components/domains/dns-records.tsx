@@ -72,7 +72,7 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
 
 /**
  * The DNS badge of a tunnel's or preview's own domain: its entry in the Domains list (the same name, or the entry it sits
- * under: the longest one), so the status is the list's. Without an entry it says to add the domain there.
+ * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
  */
 export function BindingDns({ hostname }: { hostname: string }) {
   const workspace = useWorkspace()
@@ -86,13 +86,13 @@ export function BindingDns({ hostname }: { hostname: string }) {
     <Link
       href="/network/domains#domains"
       aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
-      className="rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+      className="shrink-0 rounded-full text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     >
       {entry ? (
         <DnsHealth health={entry.dns_health} />
       ) : (
         <span data-dns-not-added className="text-muted-foreground underline-offset-2 hover:underline">
-          Not added — add it on the Network page
+          Add to domains
         </span>
       )}
     </Link>

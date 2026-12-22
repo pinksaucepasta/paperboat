@@ -34,7 +34,7 @@ export function lockVault() {
   if (idle) clearTimeout(idle)
   worker?.terminate()
   worker = undefined
-  waiting.forEach(({ reject }) => reject(new Error("The ENV vault was locked.")))
+  waiting.forEach(({ reject }) => reject(new Error("Your variables were locked.")))
   waiting.clear()
   if (unlocked) {
     unlocked = false
@@ -51,7 +51,7 @@ function start(): Worker {
     if (call) call.resolve(JSON.parse(data.reply) as Reply)
   }
   next.onerror = () => {
-    waiting.forEach(({ reject }) => reject(new Error("ENV cryptography could not load. Reload the page.")))
+    waiting.forEach(({ reject }) => reject(new Error("Encryption could not load. Reload the page.")))
     waiting.clear()
     worker = undefined
   }
@@ -68,7 +68,7 @@ export async function vaultCrypto<T>(request: { action: string } & Record<string
     waiting.set(id, { resolve, reject })
     target.postMessage({ id, request: JSON.stringify(request) })
   })
-  if (reply.error || reply.data === undefined) throw new Error(reply.error ?? "The ENV operation failed.")
+  if (reply.error || reply.data === undefined) throw new Error(reply.error ?? "That didn’t work. Try again.")
   // "commit" opens the vault after a setup, recovery or password change was published.
   if (request.action === "unlock" || request.action === "commit") {
     unlocked = true

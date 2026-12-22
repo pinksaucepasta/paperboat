@@ -495,7 +495,7 @@ POOL_SCRIPTS = {'linux': (f'{P.LINUX_POOL}.sh', r'^MAX=(\d+)'), 'macos': ('macpo
 # when a script cannot be read (macpool.sh and winpool.sh are not in this checkout): Linux and Windows as the scripts said
 # on 2026-12-03; macOS is what the two GitHub accounts run at once (5 macOS jobs each), not macpool.sh's 30 slots
 POOL_DEFAULT = {'linux': 60, 'macos': 10, 'windows': 30}
-# Blacksmith/pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
+# Pool hosts that serve browser runners at once (TIMINGS.md: the board showed about 24 in use)
 BROWSER_HOSTS = int(os.environ.get('E2E_BROWSER_HOSTS') or 24)
 
 

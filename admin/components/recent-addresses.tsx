@@ -1,7 +1,7 @@
 "use client"
 
 import { ActionDialog } from "@/components/action-dialog"
-import { Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
 import { Panel } from "@/components/page"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -32,7 +32,7 @@ export function RecentAddresses({ id }: { id: string }) {
               ) : (
                 <ActionDialog
                   title={`Block ${v.ip}`}
-                  description="Sign-up, sign-in and CLI login from this address are refused. Sessions that exist stay. Lift it under IP blocks."
+                  description="Sign-up, sign-in and CLI login from this address are refused. Sessions that exist stay. Lift it under Abuse, Blocked networks."
                   target="ip-blocks"
                   submitLabel="Block address"
                   trigger={(open) => (

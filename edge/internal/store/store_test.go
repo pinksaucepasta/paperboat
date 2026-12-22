@@ -14,7 +14,7 @@ import (
 )
 
 func testState() State {
-	return State{Version: CurrentVersion, CounterEpoch: "epoch_test_01", Counters: []usage.CounterRecord{{Key: usage.Key{Node: "n", Epoch: "e", Environment: "env", Route: "r", Direction: "egress"}, Bytes: 12}}, PendingUsage: usage.QueueState{Reports: []usage.Report{{OperationID: "usage_1", Payload: []byte("signed")}}}}
+	return State{Version: CurrentVersion, CounterEpoch: "epoch_test_01", PendingUsage: usage.QueueState{Reports: []usage.Report{{OperationID: "usage_1", Payload: []byte("signed")}}}}
 }
 
 func TestSaveLoadAndPermissions(t *testing.T) {
@@ -118,7 +118,7 @@ func TestLoadsStoreWrittenByPreviousRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err := Load(path)
-	if err != nil || state.CounterEpoch != "epoch_test_01" || len(state.Counters) != 1 || len(state.PendingUsage.Reports) != 1 {
+	if err != nil || state.CounterEpoch != "epoch_test_01" || len(state.PendingUsage.Reports) != 1 {
 		t.Fatalf("previous release's store = %+v, %v", state, err)
 	}
 }

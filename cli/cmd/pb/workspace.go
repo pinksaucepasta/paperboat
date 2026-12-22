@@ -269,7 +269,7 @@ func effectiveWorkspace(command *cobra.Command) (string, error) {
 func validateWorkspaceSelection(value, source string) (string, error) {
 	value = strings.TrimSpace(value)
 	if err := api.ValidateWorkspaceSelector(value); err != nil {
-		return "", invocationError(fmt.Errorf("invalid %s: %w", source, err))
+		return "", usageError{err: fmt.Errorf("invalid %s: %w", source, err), publicMessage: source + " is not a valid workspace name or ID."}
 	}
 	return value, nil
 }

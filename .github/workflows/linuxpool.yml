@@ -19,11 +19,6 @@ on:
         type: choice
         options: ["1", "2", "3", "4", "5"]
         default: "2"
-      runner:
-        description: The runner image; a blacksmith label is paid by the minute (linuxpool.sh keep sets it)
-        type: choice
-        options: ["ubuntu-latest", "blacksmith-4vcpu-ubuntu-2404"]
-        default: ubuntu-latest
 
 permissions: {} # the host job reads only .go-version and tools/go-ensure.sh (sparse checkout, no stored credentials)
 
@@ -31,7 +26,7 @@ jobs:
   host:
     permissions: {contents: read}
     name: linuxpool-${{ matrix.slot }}
-    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min, under GitHub's 6 h cap
     concurrency: linuxpool-${{ matrix.slot }} # one host per tunnel port
     strategy:
@@ -66,8 +61,6 @@ jobs:
         env:
           SLOT: ${{ matrix.slot }}
           HOURS: ${{ inputs.hours }}
-          # A Blacksmith host is paid by the minute: it ends once nothing has used its sshd for this long. 0: never.
-          IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}
           CONTROLLER_PUBKEY: ${{ vars.WINPOOL_CONTROLLER_PUBKEY }}
           TUNNEL_KEY: ${{ secrets.WINPOOL_TUNNEL_KEY }}
           TUNNEL_HOST: ${{ secrets.WINPOOL_TUNNEL_HOST }}
@@ -100,25 +93,14 @@ jobs:
           [ "$(grep -c '^listenaddress ' <<<"$effective")" = 1 ] && grep -qx 'listenaddress 127.0.0.1:2222' <<<"$effective" &&
             grep -qx 'passwordauthentication no' <<<"$effective" && grep -qx 'kbdinteractiveauthentication no' <<<"$effective" ||
             { echo "sshd would listen beyond loopback or accept passwords:"; grep -E '^(listenaddress|passwordauthentication|kbdinteractiveauthentication|port) ' <<<"$effective"; exit 1; }
-          # sshd's own log changes at every login and logout: its time is when a session last began or ended.
-          : > "$dir/sshd.log"
-          sudo /usr/sbin/sshd -f "$dir/sshd_config" -E "$dir/sshd.log" # forks into the background
+          sudo /usr/sbin/sshd -f "$dir/sshd_config" # forks into the background
 
           key=~/.ssh/linuxpool_tunnel; known=~/.ssh/linuxpool_known_hosts
           (umask 077; printf '%s\n' "$TUNNEL_KEY" | tr -d '\r' > "$key")
           printf '%s\n' "$TUNNEL_KNOWN_HOSTS" > "$known"
           stop=/tmp/linuxpool-stop # linuxpool.sh stop creates it
           deadline=$((SECONDS + HOURS * 3600))
-          idle_since=$(date +%s)
-          idle() { # no login for IDLE_MINUTES and no session open now
-            [ "$IDLE_MINUTES" -gt 0 ] || return 1
-            if [ -n "$(ss -Htn state established '( sport = :2222 )')" ]; then idle_since=$(date +%s); return 1; fi
-            local logged; logged=$(sudo stat -c %Y "$dir/sshd.log")
-            [ "$logged" -le "$idle_since" ] || idle_since=$logged
-            [ $(($(date +%s) - idle_since)) -ge $((IDLE_MINUTES * 60)) ] || return 1
-            echo "no SSH session for $IDLE_MINUTES minutes: ending"
-          }
-          running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ] && ! idle; }
+          running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ]; }
           trap 'rm -f "$key"; sudo kill "$(cat "$dir/sshd.pid")" 2>/dev/null || true' EXIT
           while running; do
             ssh -N -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \

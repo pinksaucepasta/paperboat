@@ -1,14 +1,14 @@
 ## pb env team reset
 
-Discard all values and replace an encrypted ENV team key
+Delete every team variable and start again with a new key
 
 ### Synopsis
 
-Discard all values and replace an encrypted ENV team key
+Delete every team variable and start again with a new key
 
-Discard every value in the selected team scope and replace its key. Use the exact confirmation only when value loss is intended.
+For when nobody has the key any more. Every variable set for the team is deleted for good; variables members set for themselves stay.
 
-Team ENV scopes have their own encrypted keys and explicit account grants. Rotation preserves values while replacing access keys; reset discards values. Review the confirmation and affected members before changing custody.
+A team's variables are encrypted with a key that only the members you give it to hold.
 
 JSON output is supported with --json.
 
@@ -35,5 +35,5 @@ pb env team reset <team> [flags]
 
 ### SEE ALSO
 
-* [pb env team](pb_env_team.md)	 - Manage encrypted ENV team scopes
+* [pb env team](pb_env_team.md)	 - Share a team's variables: give members the key, replace it, start over
 

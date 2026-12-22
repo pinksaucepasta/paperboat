@@ -35,7 +35,7 @@ export function InspectorPage({ id }: { id: string }) {
         ) : (
           <Skeleton className="my-0.5 h-4 w-24" />
         )}
-        <Crumb>Inspect</Crumb>
+        <Crumb>Requests</Crumb>
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
         {query.isError ? (
@@ -190,7 +190,16 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
         />
       ) : feed.records.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
-          No requests yet. Open {hostOf(preview.endpoint)} to see them here.
+          No requests yet. Open{" "}
+          <a
+            href={preview.endpoint}
+            target="_blank"
+            rel="noopener"
+            className="text-foreground underline underline-offset-4"
+          >
+            {hostOf(preview.endpoint)}
+          </a>{" "}
+          to see them here.
         </p>
       ) : (
         <Panes

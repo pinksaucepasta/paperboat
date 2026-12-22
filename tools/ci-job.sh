@@ -41,7 +41,7 @@ step() { printf '\n=== %s ===\n' "$*"; df -h / "$HOME" 2>/dev/null | awk 'NR>1 &
 check() { "$@" || failed=1; }
 in_dir() { (cd "$1" && shift && "$@") || failed=1; } # in_dir DIR cmd...: check, in another directory
 
-install_go() { # exactly .go-version's Go on every runner: CircleCI's image and Blacksmith's macOS images ship another one (tools/go-ensure.sh)
+install_go() { # exactly .go-version's Go on every runner: CircleCI's image ships another one (tools/go-ensure.sh)
   local gobin; gobin=$("$root/tools/go-ensure.sh") || exit 1
   export PATH=$gobin:$PATH GOTOOLCHAIN=local
   go version
@@ -283,6 +283,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_pr_checks.py
   check python3 -m unittest discover -s tools -p test_push.py
   check python3 -m unittest discover -s tools -p test_ci_gate.py
+  check python3 -m unittest discover -s tools -p test_ci_second_account.py
   check python3 -m unittest discover -s tools -p test_ci_changes.py
   check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix

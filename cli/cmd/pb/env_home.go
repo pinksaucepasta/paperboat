@@ -37,7 +37,7 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 	}
 	items := environmentVariableScopePickerItemsFor(machines, workspace)
 	for {
-		selection, selectErr := chooseIn(command, selector.Options{Title: "Environment variables", Subtitle: "Which machines get them?", Items: items})
+		selection, selectErr := chooseIn(command, selector.Options{Title: "Environment variables", Subtitle: "Who should get them? The closest value wins.", Items: items})
 		if selectErr != nil {
 			return selectErr
 		}
@@ -64,18 +64,16 @@ func runEnvironmentVariablesTUI(command *cobra.Command) error {
 }
 
 func environmentVariableScopePickerItemsFor(machines []api.UserMachine, workspace string) []selector.Item {
-	name, description, search := "All my machines", "Encrypted; automatic delivery to every machine you sign in on", "account personal global encrypted"
+	description, where := "Every machine you sign in on gets them", ""
 	if workspace != "personal" {
-		name, description, search = "My own, in team "+workspace, "Private to you; they win over the team's on your machines", workspace+" member private global encrypted"
+		description, where = "Only you; wins over the team's value", " in team "+workspace
 	}
-	items := []selector.Item{{ID: "workspace", Title: name, Description: description, Search: search}}
-	deviceDescription := "Only this machine"
+	items := []selector.Item{{ID: "workspace", Title: "All your machines", Description: description, Search: workspace + " all my personal global"}}
 	if workspace != "personal" {
-		items = append([]selector.Item{{ID: "team-global", Title: "Team " + workspace, Description: "Shared with the team's machines", Search: workspace + " shared team global encrypted"}}, items...)
-		deviceDescription = "Only this machine, private in Team " + workspace
+		items = append([]selector.Item{{ID: "team-global", Title: "Team " + workspace, Description: "Everyone in the team with access gets them", Search: workspace + " shared team"}}, items...)
 	}
 	for _, machine := range environmentVariableMachines(machines) {
-		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: machineAvailabilityLabel(machine) + " · " + strings.ToLower(deviceDescription[:1]) + deviceDescription[1:], Search: machine.ID + " " + machine.Alias + " personal override"})
+		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias + " only", Description: machineAvailabilityLabel(machine) + " · wins on this machine" + where, Search: machine.ID + " " + machine.Alias})
 	}
 	return items
 }
@@ -107,14 +105,14 @@ func environmentVariablePickerScope(workspace, account string, target environmen
 		if workspace == "personal" || target.teamID != workspace || target.machineID != "" {
 			return vaultScopeTarget{}, errors.New("these shared variables belong to another workspace; switch to it first")
 		}
-		return vaultScopeTarget{kind: "team", owner: workspace, label: "team " + workspace + " (shared)"}, nil
+		return vaultScopeTarget{kind: "team", owner: workspace, label: "team " + workspace}, nil
 	}
-	label := "all my machines"
-	if workspace != "personal" {
-		label = "my machines, private in team " + workspace
-	}
+	label := "all your machines"
 	if target.machineID != "" {
 		label = firstNonEmpty(target.machineName, target.machineID) + " only"
+	}
+	if workspace != "personal" {
+		label += ", in team " + workspace
 	}
 	return vaultScopeTarget{kind: "personal", owner: account, machine: target.machineID, label: label}, nil
 }

@@ -1,5 +1,6 @@
 "use client"
 
+import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useDeferredValue, useEffect, useState } from "react"
@@ -9,10 +10,12 @@ import { useLastCount } from "@/lib/last-count"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
+import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/machine-status"
 import { TableRowsSkeleton } from "@/components/skeletons"
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
 /**
  * For pages that show one machine at a time (Files): the workspace's machines to pick from,
@@ -47,6 +50,21 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
     const next = event.key === "ArrowDown" ? Math.min(at + 1, links.length - 1) : Math.max(at - 1, 0)
     links[at === -1 ? 0 : next].focus()
   }
+
+  if (machines.data?.length === 0)
+    return (
+      <Empty className="py-16">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <LaptopIcon />
+          </EmptyMedia>
+          <EmptyTitle>No machines yet</EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent>
+          <AddMachineDialog />
+        </EmptyContent>
+      </Empty>
+    )
 
   return (
     <section className="flex flex-col gap-3" onKeyDown={move}>
@@ -110,7 +128,7 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
       {machines.isError && <LoadError what="machines" error={machines.error} retry={() => machines.refetch()} />}
       {machines.isSuccess && shown.length === 0 && (
         <p className="py-12 text-center text-sm text-muted-foreground">
-          {q ? `No machines match “${search.trim()}”` : "No machines in this workspace yet"}
+          No machines match “{search.trim()}”
         </p>
       )}
     </section>

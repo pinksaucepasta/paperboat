@@ -4,18 +4,21 @@ import { api, ApiError, type Data, type Me, type Schemas } from "@/lib/api"
 import { lockVault, vaultCrypto } from "@/lib/envvault/crypto"
 
 /*
- * ENV in the browser, the same calls the CLI makes (`pb env set/list`) with the console's session:
- * the encrypted vault, one scope anchor, one record per variable, and a host layer for every
- * machine that has no key for the scope yet. Names are listed and values are written; no
- * function here can return a value.
+ * ENV in the browser, the same calls the CLI makes (`pb env set/list`) with the console's session: the encrypted
+ * vault, one scope per place, one record per variable, and a host layer for every machine that has no key for the
+ * scope yet. Names are listed, values are written and copied; no function here can return a value.
  */
 
 export type Vault = Schemas["EnvironmentPasswordVault"]
-/** Where variables live. `kind` "team" is the workspace's shared set; "personal" with a `machine` is a device override. */
+/**
+ * What a variable is set for: `kind` "team" is the workspace's shared set, "personal" is all the user's machines, or
+ * one of them with `machine`.
+ */
 export type EnvScope = { kind: "personal" | "team"; owner: string; machine: string; workspace: string }
 type Scope = Schemas["EnvironmentVaultScope"]
 export type EnvRecord = Schemas["VaultRecordState"]
 type RecordsPage = Data<"/v1/environment/scopes/{owner_kind}/{owner_id}/records">
+type WorkspaceRecords = Data<"/v1/environment/records">
 type Recipient = Schemas["EnvironmentVaultLayerRecipient"]
 type RecipientsPage = Data<"/v1/environment/layers">
 type Team = Data<"/v1/environment/teams/{team_id}">
@@ -61,7 +64,7 @@ export async function vaultIssuer(): Promise<string> {
     if (notFound(error) && typeof issuer === "string") return issuer
     throw error
   }
-  throw new Error("An ENV vault already exists for this account.")
+  throw new Error("Your variables are already set up.")
 }
 
 /**
@@ -71,10 +74,10 @@ export async function vaultIssuer(): Promise<string> {
  */
 export async function unlockVault(secret: string, kind: "password" | "recovery" = "password"): Promise<void> {
   const [vault, me] = await Promise.all([readVault(), api<Me>("me")])
-  if (!vault) throw new ApiError(404, "not_found", "No vault yet. Create one first.")
+  if (!vault) throw new ApiError(404, "not_found", "Your variables aren’t set up yet.")
   if (vault.account_id !== me.id) {
     lockVault()
-    throw new Error("The ENV vault does not belong to the signed-in account.")
+    throw new Error("These variables belong to another account. Sign in again.")
   }
   await vaultCrypto(
     kind === "recovery"
@@ -85,7 +88,7 @@ export async function unlockVault(secret: string, kind: "password" | "recovery" 
 
 export async function currentVault(signal?: AbortSignal): Promise<Vault> {
   const vault = await readVault(signal)
-  if (!vault) throw new Error("No ENV vault exists for this account.")
+  if (!vault) throw new Error("Your variables aren’t set up yet.")
   return vault
 }
 
@@ -146,17 +149,49 @@ export async function readRecords(
   throw new Error("Too many ENV records to list.")
 }
 
-/** Variable names in a scope, sorted. Needs the vault unlocked; values are never read out. */
-export async function listNames(scope: EnvScope, signal?: AbortSignal): Promise<string[]> {
-  const vault = await currentVault(signal)
-  if (!(await readScope(scope, signal))) return []
-  const names: string[] = []
-  for (const record of (await readRecords(scope, signal)).records) {
-    const read = await vaultCrypto<{ name: string; deleted: boolean }>({ action: "record-name", vault, record })
-    if (read.deleted !== record.deleted) throw new Error("An ENV record did not match its encrypted contents.")
-    if (!read.deleted) names.push(read.name)
+export type Variable = { name: string; scope: EnvScope; record: EnvRecord }
+
+/**
+ * Every variable the user can read in a workspace, wherever it is set: one read, opened in one worker call. Needs the
+ * vault unlocked; values are never read out. `teamKeyMissing`: the team has variables, and this vault lacks its key.
+ */
+export async function listVariables(
+  workspace: string,
+  signal?: AbortSignal,
+): Promise<{ variables: Variable[]; teamKeyMissing: boolean }> {
+  const [vault, records] = await Promise.all([currentVault(signal), workspaceRecords(workspace, signal)])
+  const { names } = await vaultCrypto<{ names: { name: string }[] }>({ action: "record-names", vault, records })
+  const variables = records.map((record, index) => ({
+    name: names[index].name,
+    record,
+    scope: {
+      kind: record.owner_kind as EnvScope["kind"],
+      owner: record.owner_id,
+      machine: record.machine_id,
+      workspace: record.workspace_id,
+    },
+  }))
+  return {
+    variables: variables.filter((variable) => variable.name),
+    teamKeyMissing: variables.some((variable) => !variable.name),
   }
-  return names.sort()
+}
+
+async function workspaceRecords(workspace: string, signal?: AbortSignal): Promise<EnvRecord[]> {
+  const records: EnvRecord[] = []
+  let cursor: string | undefined
+  for (let pages = 0; pages < 100; pages++) {
+    const params = new URLSearchParams({ workspace, ...(cursor && { cursor }) })
+    const page = await api<WorkspaceRecords>(`environment/records?${params}`, { signal })
+    if (page.records.some((record) => record.workspace_id !== workspace)) {
+      throw new Error("An encrypted variable did not match its workspace.")
+    }
+    records.push(...page.records)
+    if (!page.next_cursor) return records
+    if (page.next_cursor === cursor || page.records.length === 0) throw new Error("The variable list did not advance.")
+    cursor = page.next_cursor
+  }
+  throw new Error("Too many variables to list.")
 }
 
 const coordinates = (scope: EnvScope) => ({
@@ -182,17 +217,6 @@ async function ensureAnchor(scope: EnvScope, vault: Vault): Promise<Scope> {
     // A lost response may still have committed the anchor.
     const committed = await readScope(scope).catch(() => null)
     if (committed) return committed
-    throw error
-  }
-}
-
-async function readRecord(scope: EnvScope, id: string): Promise<EnvRecord | null> {
-  try {
-    const record = await api<EnvRecord>(`${scopePath(scope)}/records/${id}?${query(scope)}`)
-    if (!sameScope(scope, record) || record.record_id !== id) throw new Error("An ENV record did not match its scope.")
-    return record
-  } catch (error) {
-    if (notFound(error)) return null
     throw error
   }
 }
@@ -275,41 +299,84 @@ async function deliver(scope: EnvScope, vault: Vault, anchor: Scope): Promise<vo
   if (failed) throw new DeliveryPending(failed)
 }
 
-async function writeRecord(scope: EnvScope, name: string, value: string, deleted: boolean): Promise<void> {
-  const vault = await currentVault()
-  const { record_id: id } = await vaultCrypto<{ record_id: string }>({
-    action: "record-id",
-    vault,
-    ...coordinates(scope),
-    name,
+/** A named vault some variables are copied from, as the engine opens it (`vaultSource` in recipe-vaults). */
+export type VaultSource = { name: string; wraps: unknown; key_epoch: number; envelope?: string; names: string[] }
+
+/** What to set: typed values, the text of a .env file, or variables copied from another place (opened in the worker). */
+export type Source =
+  { values: { name: string; value: string }[] } | { text: string } | { copy: EnvRecord[] } | { copy_vault: VaultSource }
+
+/** The names a .env file's text would set, and the lines it skips. */
+export const readDotenv = (text: string) =>
+  vaultCrypto<{ names: string[]; skipped: { line: number; name?: string; reason: string }[] }>({
+    action: "dotenv",
+    text,
   })
-  const anchor = deleted ? await readScope(scope) : await ensureAnchor(scope, vault)
-  const current = anchor ? await readRecord(scope, id) : null
-  if (deleted && (!anchor || !current || current.deleted)) throw new Error(`${name} is not set.`)
-  const sealed = await vaultCrypto<{ expected_revision: number; envelope: string }>({
-    action: "record-write",
+
+async function writeRecords(scope: EnvScope, change: Source & { deleted?: boolean; windows_names?: boolean }) {
+  const [vault, existing, records] = await Promise.all([
+    currentVault(),
+    readScope(scope),
+    readRecords(scope)
+      .then((read) => read.records)
+      .catch((error: unknown) => {
+        if (notFound(error)) return [] // nothing was ever set here
+        throw error
+      }),
+  ])
+  const anchor = existing ?? (await ensureAnchor(scope, vault))
+  const sealed = await vaultCrypto<{ records: { expected_revision: number; envelope: string }[] }>({
+    action: "records-write",
     vault,
     scope: anchor,
-    ...(current ? { record: current } : {}),
+    records,
     ...coordinates(scope),
-    name,
-    value,
-    deleted,
+    ...change,
   })
   try {
     await api(`${scopePath(scope)}/records?${query(scope)}`, {
       method: "PUT",
       headers: json,
-      body: JSON.stringify({ operation_id: operationId(), records: [sealed] }),
+      body: JSON.stringify({ operation_id: operationId(), records: sealed.records }),
     })
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
-      throw new Error("This variable changed elsewhere. Reload and try again.")
+      throw new Error("This changed on another device. Reload and try again.")
     }
     throw error
   }
-  if (anchor) await deliver(scope, vault, anchor)
+  await deliver(scope, vault, anchor)
 }
 
-export const setValue = (scope: EnvScope, name: string, value: string) => writeRecord(scope, name, value, false)
-export const deleteValue = (scope: EnvScope, name: string) => writeRecord(scope, name, "", true)
+/** Sets every variable of `source`, or none. `windows`: they reach a Windows machine, where A and a are one name. */
+export const saveVariables = (scope: EnvScope, source: Source, windows = false) =>
+  writeRecords(scope, { ...source, windows_names: windows })
+
+export const removeVariables = (scope: EnvScope, names: string[]) =>
+  writeRecords(scope, { values: names.map((name) => ({ name, value: "" })), deleted: true })
+
+/** The places whose key one machine still lacks: it was added, or paired again, after they were last changed. */
+export async function placesMissingOn(machine: string, workspace: string, signal?: AbortSignal): Promise<EnvScope[]> {
+  const params = new URLSearchParams({ workspace })
+  const context = await api<Data<"/v1/environment/layers/{machine_id}">>(
+    `environment/layers/${encodeURIComponent(machine)}?${params}`,
+    { signal },
+  )
+  return context.layers
+    .filter((layer) => layer.state === "pending")
+    .map(({ source }) => ({
+      kind: source.owner_kind,
+      owner: source.owner_id,
+      machine: source.machine_id,
+      workspace: source.workspace_id,
+    }))
+}
+
+/** Gives every machine that still lacks a place's key that key. */
+export async function sendKeys(scopes: EnvScope[]): Promise<void> {
+  const vault = await currentVault()
+  for (const scope of scopes) {
+    const anchor = await readScope(scope)
+    if (anchor) await deliver(scope, vault, anchor)
+  }
+}

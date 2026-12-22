@@ -33,6 +33,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/diagnostics
 github.com/pinksaucepasta/paperboat/cli/internal/diskspace
 github.com/pinksaucepasta/paperboat/cli/internal/dnsfile
 github.com/pinksaucepasta/paperboat/cli/internal/doctor
+github.com/pinksaucepasta/paperboat/cli/internal/dotenv
 github.com/pinksaucepasta/paperboat/cli/internal/endpointbinary
 github.com/pinksaucepasta/paperboat/cli/internal/envhook
 github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee

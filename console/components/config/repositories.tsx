@@ -18,6 +18,7 @@ import {
   type ConfigRepository,
 } from "@/lib/config-sync"
 import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
+import { useLastCount } from "@/lib/last-count"
 import { usePageParam } from "@/lib/use-page-param"
 import { ListPager } from "@/components/list-pager"
 import { ChooseTeamDefault } from "@/components/team/team-config-default"
@@ -43,6 +44,7 @@ export function ConfigRepositories() {
   const [connecting, setConnecting] = useShellState("config/repositories.tsx:connecting", false)
   const [removing, setRemoving] = useState<ConfigRepository | null>(null)
   const items = query.data?.items ?? []
+  const lastRows = useLastCount("config-repositories", query.data?.items.length)
   return (
     <Section
       title="Repositories"
@@ -56,9 +58,11 @@ export function ConfigRepositories() {
       {query.isError ? (
         <LoadError what="repositories" error={query.error} retry={() => query.refetch()} />
       ) : !query.data ? (
-        <div className="flex min-h-12 items-center border-b border-divider">
-          <Skeleton className="h-4 w-48" />
-        </div>
+        Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
+          <div key={row} className="flex min-h-12 items-center border-b border-divider">
+            <Skeleton className="h-4 w-48" />
+          </div>
+        ))
       ) : items.length === 0 ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">No repositories connected.</p>
       ) : (
@@ -72,7 +76,9 @@ export function ConfigRepositories() {
               {repository.provider === "github" ? (
                 <span className="truncate text-xs text-muted-foreground">GitHub</span>
               ) : (
-                <span className="truncate font-mono text-xs text-muted-foreground">{repository.external_ref}</span>
+                <span className="truncate font-mono text-xs text-muted-foreground">
+                  {repository.display_name ? repository.external_ref : "Git"}
+                </span>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-4">
@@ -360,8 +366,8 @@ function TeamDefaultRow({
   const using = adoptedTeam === team.id
   const stale = using && adoptedVersion !== version
   return (
-    <div className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm">
-      <div className="flex min-w-0 flex-col">
+    <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-divider py-2 text-sm">
+      <div className="flex min-w-40 flex-1 flex-col">
         <span className="truncate font-medium">{query.data.display_name}</span>
         <span className="truncate text-muted-foreground">
           {using ? (stale ? "Newer default available" : "In use on your machines") : "Not in use on your machines"}
@@ -387,7 +393,7 @@ function TeamDefaultRow({
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setAsking(false)}
-          title={`Use ${team.name}'s config on all your machines?`}
+          title={`Use ${team.name}’s config on all your machines?`}
           description="Every machine of yours syncs from this repository, one way, replacing its current config setup."
           action="Use default"
           pending="Applying…"
@@ -398,7 +404,7 @@ function TeamDefaultRow({
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setClearing(false)}
-          title={`Remove ${team.name}'s default repository?`}
+          title={`Remove ${team.name}’s default repository?`}
           description="Machines already using it keep their current config setup."
           action="Remove default"
           pending="Removing…"

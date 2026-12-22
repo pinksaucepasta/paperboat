@@ -2,6 +2,7 @@
 
 import { DownloadSimpleIcon, FolderIcon, LinkIcon, PaperPlaneTiltIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
 import { ApiError, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
@@ -32,6 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
+import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -86,7 +88,8 @@ function ChooseMachine() {
 function MachineInbox({ machineId }: { machineId: string }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const { data: machine } = useMachine(machineId)
+  const target = useMachine(machineId)
+  const machine = target.data
   const inbox = useApiQuery({
     ...inboxQuery(machineId, workspace?.id ?? ""),
     enabled: Boolean(workspace && machine?.online),
@@ -124,6 +127,26 @@ function MachineInbox({ machineId }: { machineId: string }) {
     </>
   )
 
+  // A link to a machine that was removed or isn't shared with you: say so, instead of loading for good.
+  if (!machine && !target.isPending)
+    return target.isError && !(target.error instanceof ApiError && target.error.status === 404) ? (
+      <LoadError what="this machine" error={target.error} retry={() => target.refetch()} />
+    ) : (
+      <Empty className="py-16" data-inbox-gone>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <FolderIcon />
+          </EmptyMedia>
+          <EmptyTitle>This machine doesn’t exist or isn’t shared with you</EmptyTitle>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/files" />}>
+            All machines
+          </Button>
+        </EmptyContent>
+      </Empty>
+    )
+
   const empty = !loading && rows.length === 0 && !q && !inbox.isError
 
   if (offline) {
@@ -134,6 +157,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <FolderIcon />
           </EmptyMedia>
           <EmptyTitle>{machine?.alias ?? "This machine"} is offline</EmptyTitle>
+          <EmptyDescription>Its files are kept on the machine, so they show again when it’s back online.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
@@ -225,16 +249,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <p className="py-12 text-center text-sm text-muted-foreground">No files match “{search.trim()}”</p>
           )}
           {inbox.isError && !outdated && (
-            <p className="text-sm text-muted-foreground">
-              Couldn’t read {owner.alias}’s Inbox. <ErrorMessage error={inbox.error} />{" "}
-              <button
-                type="button"
-                className="underline-offset-4 hover:text-foreground hover:underline"
-                onClick={() => void inbox.refetch()}
-              >
-                Try again
-              </button>
-            </p>
+            <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
           {outdated && (
             <p className="text-sm text-muted-foreground">Update Paperboat on {owner.alias} to browse its Inbox here.</p>
@@ -298,7 +313,11 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
           >
             {file.name}
           </a>
-          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+          <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
+        </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 text-xs text-muted-foreground sm:hidden">
+          {formatBytes(file.size)} · <Time iso={file.received_at} relative />
         </div>
       </td>
       <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums sm:table-cell">

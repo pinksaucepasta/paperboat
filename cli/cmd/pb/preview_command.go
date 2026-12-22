@@ -95,8 +95,11 @@ func previewTargetArgs(command *cobra.Command, args []string) error {
 	if len(args) == 0 && !jsonOutput && previewDependenciesOf(command).isTerminal(command) {
 		return nil
 	}
+	if len(args) == 0 {
+		return localArgumentError("Name the port, address or folder to share. For example: `" + command.CommandPath() + " 3000`")
+	}
 	if len(args) != 1 {
-		return fmt.Errorf("accepts 1 arg(s), received %d; usage: pb preview <port|url|path>", len(args))
+		return localArgumentError("Share one port, address or folder at a time. For example: `" + command.CommandPath() + " 3000`")
 	}
 	_, err := parsePreviewTarget(args[0])
 	return err

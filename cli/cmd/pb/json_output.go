@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -561,7 +560,7 @@ func newCLIHelpCommand(root *cobra.Command) *cobra.Command {
 				return invocationError(err)
 			}
 			if len(remaining) != 0 {
-				return invocationError(fmt.Errorf("unknown help command %q", strings.Join(args, " ")))
+				return localArgumentError("There is no such command. `pb --help` lists them.")
 			}
 			if jsonOutputRequested(command) {
 				return writeCLIJSON(command.OutOrStdout(), cliCommandHelp(root, args))

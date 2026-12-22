@@ -10,7 +10,8 @@ import {
   tunnelKeys,
   hostOf,
   originLabel,
-  previewCountsQuery,
+  previewTotalQuery,
+  previewQuery,
   previewsPageQuery,
   stopPreview,
   type Preview,
@@ -34,6 +35,7 @@ import { useLastCount } from "@/lib/last-count"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { useViewTotals } from "@/lib/use-view-totals"
 
 type View = "live" | "ended"
 
@@ -116,12 +118,20 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   const q = useDeferredValue(search.trim())
   const ws = workspace?.id ?? ""
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
-  const counts = useApiQuery({ ...previewCountsQuery(ws, scope ?? undefined), enabled: Boolean(workspace) })
   const query = useApiQuery({
     ...previewsPageQuery({ workspace: ws, ended: view === "ended", q, page: pages.page, machine: scope ?? undefined }),
     enabled: Boolean(workspace),
   })
   const shown = query.data?.items ?? []
+  const [live, over] = useViewTotals(
+    [previewTotalQuery(ws, false, scope ?? undefined), previewTotalQuery(ws, true, scope ?? undefined)],
+    view === "live" ? 0 : 1,
+    query,
+    { searching: q !== "", enabled: Boolean(workspace) },
+  )
+  // A total that failed to load shows no number, rather than one that never arrives.
+  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
+  const total = live === undefined || over === undefined ? undefined : live + over
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(`previews:${workspaceId}:${scope ?? ""}:${view}`, query.data ? shown.length : undefined)
@@ -129,7 +139,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   // Whether there were no previews last time: then the page loads as its empty state, not as a table.
   const lastEmpty = useLastCount(
     `previews-empty:${workspaceId}:${scope ?? ""}`,
-    counts.data ? Number(counts.data.live + counts.data.ended === 0) : undefined,
+    total === undefined ? undefined : Number(total === 0),
   )
   const empty = (
     <Empty className="py-16">
@@ -147,8 +157,8 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
       </EmptyContent>
     </Empty>
   )
-  if ((counts.data ? counts.data.live + counts.data.ended === 0 : lastEmpty === 1) && !q) return empty
-  const remembered = lastEmpty === undefined && counts.isPending && !q
+  if ((total === undefined ? lastEmpty === 1 : total === 0) && !q) return empty
+  const remembered = lastEmpty === undefined && total === undefined && !q
 
   const list = (
     <section className="flex flex-col gap-6">
@@ -157,8 +167,8 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
         value={view}
         onChange={setView}
         tabs={[
-          { id: "live", title: "Live", count: counts.data?.live },
-          { id: "ended", title: "Ended", count: counts.data?.ended },
+          { id: "live", title: "Live", ...counted(live) },
+          { id: "ended", title: "Ended", ...counted(over) },
         ]}
       />
       <div {...tabPanelProps(view)} className="flex flex-col gap-3">
@@ -170,16 +180,16 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
             <colgroup>
               <col />
               {!scope && <col className="hidden w-[14%] md:table-column" />}
-              <col className="hidden w-[18%] lg:table-column" />
+              {view === "live" && <col className="hidden w-[18%] lg:table-column" />}
               <col className="hidden w-[14%] sm:table-column" />
               {view === "live" && <col className="hidden w-[18%] md:table-column" />}
               <col className="w-12" />
             </colgroup>
             <thead className="border-b border-divider text-left text-xs text-muted-foreground">
               <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Address</th>
+                <th>{view === "live" ? "Address" : "Preview"}</th>
                 {!scope && <th className="hidden md:table-cell">Machine</th>}
-                <th className="hidden lg:table-cell">Forwards to</th>
+                {view === "live" && <th className="hidden lg:table-cell">Forwards to</th>}
                 <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
                 {view === "live" && <th className="hidden md:table-cell">Status</th>}
                 <th className="w-12" aria-label="Actions" />
@@ -190,12 +200,12 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
                 <TableRowsSkeleton
                   rows={
                     lastRows ??
-                    Math.min((view === "live" ? counts.data?.live : counts.data?.ended) ?? 12, cursorPageSize)
+                    Math.min((view === "live" ? live : over) ?? 12, cursorPageSize)
                   }
                   columns={[
-                    { bar: "w-56" },
+                    { bar: "w-56", second: "w-48 sm:hidden" },
                     !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                    { className: "hidden lg:table-cell", bar: "w-32" },
+                    view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
                     { className: "hidden sm:table-cell", bar: "w-20" },
                     view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
                     { empty: true },
@@ -219,7 +229,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
           {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
           {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
             <p className="py-12 text-center text-sm text-muted-foreground">
-              {q ? `No previews match “${q}”` : view === "live" ? "Nothing is live." : "No ended previews"}
+              {q ? `No previews match “${q}”` : view === "live" ? "No live previews" : "No ended previews"}
             </p>
           )}
         </div>
@@ -235,9 +245,41 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   )
 }
 
-function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
+/** Confirms and stops a preview, from its row or its page. */
+export function StopPreview({
+  preview,
+  open,
+  onOpenChange,
+}: {
+  preview: Preview
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
+  return (
+    <ConfirmAction
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Stop this preview?"
+      description={`${hostOf(preview.endpoint)} stops working right away. The app on the machine keeps running.`}
+      action="Stop preview"
+      pending="Stopping…"
+      mutation={{
+        mutationFn: () => stopPreview(preview.id),
+        onSuccess: async () => {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") }),
+            queryClient.invalidateQueries({ queryKey: previewQuery(preview.id).queryKey }),
+          ])
+          toast.success("Preview stopped")
+        },
+      }}
+    />
+  )
+}
+
+function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
   const [stopping, setStopping] = useState(false)
   const live = !ended(preview, now)
   const host = hostOf(preview.endpoint)
@@ -259,7 +301,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
         },
         {
           kind: "item",
-          label: "Inspect",
+          label: "See requests",
           icon: MagnifyingGlassIcon,
           href: `/previews/${encodeURIComponent(preview.id)}/inspect`,
         },
@@ -284,8 +326,10 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
               {host}
             </a>
           ) : (
-            // An ended preview's address no longer answers; the server sends none for a lease that ended.
-            <span className="truncate-x font-mono text-code text-muted-foreground trim-cap">{host || "Ended"}</span>
+            // The server sends no address for a lease that ended: what it forwarded to names it.
+            <span className="truncate-x font-mono text-code text-muted-foreground trim-cap">
+              {host || originLabel(preview.target)}
+            </span>
           )}
           {preview.access_mode === "private" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
@@ -293,11 +337,18 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
             </Badge>
           )}
         </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 flex items-center gap-1.5 truncate text-xs text-muted-foreground sm:hidden">
+          {live ? <PreviewStatus preview={preview} /> : formatRelative(endedAt(preview), now)}
+          {live && <span>· {endsLabel(preview, now)}</span>}
+        </div>
       </td>
       {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}
-      <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
-        {originLabel(preview.target)}
-      </td>
+      {live && (
+        <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+          {originLabel(preview.target)}
+        </td>
+      )}
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {live ? endsLabel(preview, now) : formatRelative(endedAt(preview), now)}
       </td>
@@ -317,21 +368,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
       entries={entries}
       row={row}
       dialogs={
-        <ConfirmAction
-          open={stopping}
-          onOpenChange={setStopping}
-          title="Stop this preview?"
-          description={`${host} stops working right away. The app on the machine keeps running.`}
-          action="Stop preview"
-          pending="Stopping…"
-          mutation={{
-            mutationFn: () => stopPreview(preview.id),
-            onSuccess: async () => {
-              await queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") })
-              toast.success("Preview stopped")
-            },
-          }}
-        />
+        <StopPreview preview={preview} open={stopping} onOpenChange={setStopping} />
       }
     />
   )

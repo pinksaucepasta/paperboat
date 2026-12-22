@@ -7,7 +7,7 @@
   const get = async (path) => (await (await fetch(`/api/v1/${path}`)).json()).data
   const units = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }
   const parse = (text) => {
-    const m = text.match(/([\d.]+)\s*(B|KB|MB|GB|TB)\b/)
+    const m = text.match(/([\d.]+)\s*(B|KB|MB|GB|TB)(?![A-Za-z])/)
     return m ? Number(m[1]) * units[m[2]] : NaN
   }
   const totals = async (start) => {
@@ -25,7 +25,7 @@
   for (const mode of ["direct", "relay", "edge"]) {
     const label = mode[0].toUpperCase() + mode.slice(1)
     const card = cards.find((c) => c.innerText.startsWith(label))
-    const shown = card ? parse(card.innerText.split("\n")[1] ?? "") : NaN
+    const shown = card ? parse(card.innerText.split("\n").slice(1).join(" ")) : NaN
     // The page rounds to three digits and its window ends a little earlier than this read.
     const ok = Math.abs(shown - week[mode]) <= Math.max(0.05 * week[mode], 1e3)
     check(`${label} card matches the API`, ok, `page ${shown} bytes, API ${week[mode]} bytes`)

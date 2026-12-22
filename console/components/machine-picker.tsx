@@ -77,11 +77,15 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
       <CrumbPickerTrigger>
         {selected ? (
           <>
-            <span className="max-w-48 truncate-x text-foreground trim-cap">{selected.alias}</span>
+            <span className="max-w-48 min-w-0 truncate-x text-foreground trim-cap">{selected.alias}</span>
             <StatusDot online={selected.online} />
           </>
         ) : (
-          <span className="trim-cap">{allowAll ? "All machines" : "Choose machine"}</span>
+          // A phone's header has no room for the second word; the page's name beside it says the rest.
+          <span className="trim-cap">
+            {allowAll ? "All" : "Choose"}
+            <span className="max-sm:sr-only"> {allowAll ? "machines" : "machine"}</span>
+          </span>
         )}
       </CrumbPickerTrigger>
       <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">

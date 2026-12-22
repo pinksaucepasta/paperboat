@@ -20,13 +20,12 @@ CONTAINER_IMAGES = {
     ALPINE: 'alpine:3.23',
 }
 
-# The pool that serves Linux machines and container hosts: linuxpool (GitHub runners) or circlepool (CircleCI machines,
-# tools/device-smoke/circlepool.sh). One name, read here and nowhere else. A run starts runners in this pool only, never a
-# circlepool -> linuxpool top-up: linuxpool runs on the same two GitHub accounts as macpool and winpool (their runs share
+# The pool that serves Linux machines and container hosts: circlepool (CircleCI machines, 30 at once,
+# tools/device-smoke/circlepool.sh) or linuxpool (GitHub runners). One name, read here and nowhere else. A run starts
+# runners in this pool only, never a circlepool -> linuxpool top-up: linuxpool runs on the same two GitHub accounts as macpool and winpool (their runs share
 # one repository's job limit), and a golden run holds 10 Macs and up to 30 Windows hosts there, so Linux runners started
-# there take the slots the Mac and Windows cells wait for. Past circlepool's 30, a Linux claim gets a paid Blacksmith VM
-# (pool.claim_prepared `on_demand`, hostbudget), which starts in seconds and shares nothing with the other pools.
-LINUX_POOL = os.environ.get('E2E_LINUX_POOL') or 'linuxpool'
+# there take the slots the Mac and Windows cells wait for.
+LINUX_POOL = os.environ.get('E2E_LINUX_POOL') or 'circlepool'
 if LINUX_POOL not in ('linuxpool', 'circlepool'):
     raise SystemExit(f'E2E_LINUX_POOL must be linuxpool or circlepool, not {LINUX_POOL!r}')
 

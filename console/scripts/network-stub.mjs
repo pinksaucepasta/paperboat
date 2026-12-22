@@ -191,6 +191,7 @@ export async function startNetworkStub() {
       }),
     }
   }
+  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online }))
   const regions = () =>
     state.noRegions
       ? []
@@ -296,14 +297,24 @@ export async function startNetworkStub() {
       if (path === "machines/m1/discovered") return ok(response, discovery())
       if (/^workspaces\/[^/]+\/policy$/.test(path))
         return ok(response, { ...answerFor(path), policy: state.policy, version: 3, can_edit: "all", updated_at: iso(60_000) })
-      if (path === "machines")
-        return ok(response, { items: [machine()], pagination: page(1), total: 1, next_cursor: "" })
+      if (path === "machines") {
+        // No recipe machines, so that tab is not there.
+        const items = url.searchParams.get("source") === "recipe" ? [] : [machine(), ...others()]
+        return ok(response, { items, pagination: page(items.length), total: items.length, next_cursor: "" })
+      }
+      if (path === "machines/summary")
+        return ok(response, { total: 3, by_state: { online: 2, offline: 1, pending: 0 }, by_platform: { linux: 3, macos: 0, windows: 0 } })
+      if (path === "usage") {
+        const by_path = [{ mode: "relay", hosting: "managed", upload_bytes: 40e6, download_bytes: 60e6 }, { mode: "direct", hosting: "peer", upload_bytes: 5e6, download_bytes: 9e6 }]
+        return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
+      }
       if (path === "machines/m1") return ok(response, machine())
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
       if (path === "machines/m1/network-latency")
         return ok(response, {
           items: [
-            { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false },
+            { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false, placement: "primary" },
+            { region: "hel1", role: "edge", name: "Helsinki", rtt_ms: 34, self_hosted: false, placement: "backup" },
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })

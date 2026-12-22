@@ -58,6 +58,11 @@ async function open(viewport, phone = false) {
   return { context, page, requests }
 }
 const input = (page) => page.locator("[data-slot=command-input]")
+/** The box, ready to type in: the window takes a moment to put the cursor there. */
+const openSearch = async (page) => {
+  await page.keyboard.press("Control+k")
+  await input(page).and(page.locator(":focus")).waitFor()
+}
 const option = (page, name) => page.getByRole("option", { name })
 const group = (page, name) => page.locator("[cmdk-group-heading]", { hasText: new RegExp(`^${name}$`) })
 const settled = (page) => page.locator("[data-slot=command-list]:not([data-searching])").waitFor()
@@ -66,7 +71,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
 // ---- a computer, keyboard only -----------------------------------------------------------------
 {
   const { context, page, requests } = await open({ width: 1440, height: 900 })
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   pass("Ctrl+K opens search with the cursor in the box", await input(page).evaluate((el) => el === document.activeElement))
   pass("the empty box offers the actions", (await shows(option(page, /^New preview/))) && (await shows(option(page, /^Sign out/))))
   await page.waitForTimeout(500)
@@ -87,16 +92,16 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   await settled(page)
   await page.keyboard.press("Enter")
   pass("Enter opens the highlighted result", await page.waitForURL(`${origin}/recipes/flow-recipe`, { timeout: 8000 }).then(() => true, () => false), page.url())
-  await page.waitForLoadState("networkidle").catch(() => {})
+  await page.getByText("Revision", { exact: true }).filter({ visible: true }).first().waitFor()
 
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   pass("the recipe just opened leads the empty box", (await shows(group(page, "Recent"))) && /flow-recipe/.test(await page.getByRole("option").first().innerText()))
   await page.keyboard.type("hide my email")
   await shows(option(page, /^Privacy/))
   await page.keyboard.press("Enter")
   pass("a setting opens at its section", await page.waitForURL(`${origin}/account#privacy`, { timeout: 8000 }).then(() => true, () => false), page.url())
 
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   await page.keyboard.type("open a term")
   await page.keyboard.press("Enter")
   pass("Open a terminal asks for the machine", (await input(page).getAttribute("placeholder")) === "Open a terminal on…" && (await shows(option(page, /^flow-beta/))))
@@ -111,7 +116,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   pass("Copy an address copies it", (await page.evaluate(() => navigator.clipboard.readText())) === "https://flow.preview.example.test")
 
   for (const [text, title] of [["new preview", /preview/i], ["new tunnel", /tunnel/i], ["add machine", /Add a machine/], ["send files", /send/i]]) {
-    await page.keyboard.press("Control+k")
+    await openSearch(page)
     await page.keyboard.type(text)
     await page.keyboard.press("Enter")
     pass(`“${text}” opens its window here`, await shows(page.getByRole("dialog").filter({ hasText: title, hasNot: page.locator("[data-slot=command-input-wrapper]") })))
@@ -120,7 +125,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   }
 
   failing = ["preview"]
-  await page.keyboard.press("Control+k")
+  await openSearch(page)
   await page.keyboard.type("flow-t")
   pass("a type that could not be searched is said, the rest still show", (await shows(option(page, /^Couldn’t search previews/))) && (await shows(option(page, /^flow-token/))))
   failing = []

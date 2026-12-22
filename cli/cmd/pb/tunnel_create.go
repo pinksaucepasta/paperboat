@@ -93,7 +93,7 @@ func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
 	if len(args) <= 2 {
 		return nil
 	}
-	return invocationError(errors.New("tunnel create takes a name and what to share: `pb tunnel create web 3000`"))
+	return localArgumentError("tunnel create takes a name and what to share: `pb tunnel create web 3000`")
 }
 
 // tunnelCreateTarget takes what to share from the arguments (web 3000, or 3000 alone) into --from, and returns the name.
@@ -224,10 +224,10 @@ func tunnelCreateCommand() *cobra.Command {
 		for i, hostname := range domains {
 			hostname = strings.ToLower(strings.TrimSpace(hostname))
 			if !validTunnelCLIHostname(hostname) {
-				return invocationError(fmt.Errorf("custom domain %q is invalid", hostname))
+				return localArgumentError("--domain takes a full host name, such as app.example.com")
 			}
 			if _, exists := seenDomains[hostname]; exists {
-				return invocationError(fmt.Errorf("custom domain %q was repeated", hostname))
+				return localArgumentError("--domain names the same host twice")
 			}
 			seenDomains[hostname] = struct{}{}
 			domains[i] = hostname

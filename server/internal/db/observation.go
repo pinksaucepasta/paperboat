@@ -12,17 +12,21 @@ import (
 type QueryObserver func(context.Context) (context.Context, func(string))
 type queryObserver struct {
 	observer atomic.Pointer[QueryObserver]
-	// serverGone runs when a statement fails because its connection broke (DB.resetPools); set once in Open.
+	// serverGone runs when a statement breaks its connection (DB.resetPools); set once in Open.
 	serverGone func()
 }
 type queryObservationKey struct{}
+type closedBeforeKey struct{}
 
 func (d *DB) SetQueryObserver(observer QueryObserver) {
 	if d != nil && d.observer != nil {
 		d.observer.observer.Store(&observer)
 	}
 }
-func (o *queryObserver) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+func (o *queryObserver) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	if conn != nil && conn.IsClosed() {
+		ctx = context.WithValue(ctx, closedBeforeKey{}, true)
+	}
 	fn := o.observer.Load()
 	if fn == nil || *fn == nil {
 		return ctx
@@ -32,7 +36,10 @@ func (o *queryObserver) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.
 }
 func (o *queryObserver) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
 	// The connection broke after the statement was sent (a shutdown FATAL, a closed socket; a failover sends no FATAL).
-	if o.serverGone != nil && data.Err != nil && ctx.Err() == nil && lostConnection(data.Err, true) {
+	// One closed before the statement says nothing about the server: pgx closes a connection whose caller gave up, and the
+	// rollback that follows fails on it. Taking that for a lost server dropped all 26 pooled connections, with every
+	// prepared statement and cached plan, about once a minute on prod.
+	if o.serverGone != nil && data.Err != nil && ctx.Err() == nil && ctx.Value(closedBeforeKey{}) == nil && lostConnection(data.Err, true) {
 		o.serverGone()
 	}
 	finish, _ := ctx.Value(queryObservationKey{}).(func(string))

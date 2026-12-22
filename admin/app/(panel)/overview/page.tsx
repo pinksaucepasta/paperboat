@@ -2,8 +2,9 @@
 
 import Link from "next/link"
 import { Headline } from "@/components/analytics"
+import { Attention } from "@/components/attention"
 import { ErrorBlock } from "@/components/error-block"
-import { Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
 import { Page, Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -16,17 +17,22 @@ type Console = Data<"/v1/admin/analytics/console">
 type Status = Data<"/v1/admin/status">
 
 const sum = (rows: { count: number }[]) => rows.reduce((n, r) => n + r.count, 0)
-const states = (rows: { state: string; count: number }[]) => rows.map((r) => `${r.count} ${r.state.replaceAll("_", " ")}`).join(" · ") || "none"
+// The server calls a banned account suspended; the panel says banned everywhere.
+const stateName = (state: string) => (state === "suspended" ? "banned" : state.replaceAll("_", " "))
+const states = (rows: { state: string; count: number }[]) => rows.map((r) => `${r.count} ${stateName(r.state)}`).join(" · ") || "none"
 
 export default function OverviewPage() {
-  const overview = useApiQuery<Overview>(["overview"], "/v1/admin/overview", 30_000)
-  const status = useApiQuery<Status>(["status"], "/v1/admin/status", 30_000)
+  const overview = useApiQuery<Overview>(["overview"], "/v1/admin/overview", 60_000)
+  const status = useApiQuery<Status>(["status"], "/v1/admin/status", 60_000)
   return (
     <Page title="Overview">
       {overview.isError ? (
         <ErrorBlock what="the overview" error={overview.error} retry={() => overview.refetch()} />
       ) : (
-        <OverviewStats data={overview.data} />
+        <>
+          <Attention overview={overview.data} />
+          <OverviewStats data={overview.data} />
+        </>
       )}
       <Panel title="Control plane">
         {status.isError ? (
@@ -59,20 +65,20 @@ function OverviewStats({ data }: { data?: Overview }) {
   const n = (value: (d: Overview) => string) => (data ? value(data) : <Skeleton className="my-0.5 h-3 w-24" />)
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6" data-overview-ready={data ? "" : undefined}>
-      <Stat label="Accounts" value={v((d) => sum(d.accounts))} note={n((d) => states(d.accounts))} />
-      <Stat label="Machines" value={v((d) => d.hosts)} note={n((d) => `${d.hosts_ready} ready · ${d.hosts_stale} stale`)} />
-      <Stat label="Relays" value={v((d) => d.relays)} note={n((d) => `${d.relays_ready} ready · ${d.relays_stale} stale`)} />
-      <Stat label="Billing workspaces" value={v((d) => sum(d.billing_workspaces))} note={n((d) => states(d.billing_workspaces))} />
-      <Stat label="Control operations" value={v((d) => sum(d.control_operations))} note={n((d) => states(d.control_operations))} />
-      <Stat label="Failed mail" value={v((d) => sum(d.transactional_mail.filter((r) => r.state === "failed")))} note={n((d) => states(d.transactional_mail))} />
+      <Stat label="Accounts" href="/users" value={v((d) => sum(d.accounts))} note={n((d) => states(d.accounts))} />
+      <Stat label="Machines" href="/machines" value={v((d) => d.hosts)} note={n((d) => `${d.hosts_ready} ready · ${d.hosts_stale} stale`)} />
+      <Stat label="Relays" href="/infrastructure?tab=relays" value={v((d) => d.relays)} note={n((d) => `${d.relays_ready} ready · ${d.relays_stale} stale`)} />
+      <Stat label="Billing workspaces" href="/billing" value={v((d) => sum(d.billing_workspaces))} note={n((d) => states(d.billing_workspaces))} />
+      <Stat label="Control operations" href="/health?tab=queues" value={v((d) => sum(d.control_operations))} note={n((d) => states(d.control_operations))} />
+      <Stat label="Failed mail" href="/health?tab=queues" value={v((d) => sum(d.transactional_mail.filter((r) => r.state === "failed")))} note={n((d) => states(d.transactional_mail))} />
     </div>
   )
 }
 
 /** The last week in three numbers; the Analytics page has the rest. */
 function Insights() {
-  const site = useApiQuery<Site>(["analytics", "site", "7"], "/v1/admin/analytics/site?days=7", 30_000)
-  const product = useApiQuery<Console>(["analytics", "console", "7"], "/v1/admin/analytics/console?days=7", 30_000)
+  const site = useApiQuery<Site>(["analytics", "site", "7"], "/v1/admin/analytics/site?days=7")
+  const product = useApiQuery<Console>(["analytics", "console", "7"], "/v1/admin/analytics/console?days=7")
   const notConfigured = [site.error, product.error].some((e) => e instanceof ApiError && e.code === "analytics_not_configured")
   return (
     <Panel title="Last 7 days" action={<Link href="/analytics" className="text-sm text-muted-foreground underline-offset-4 hover:underline">Analytics</Link>}>

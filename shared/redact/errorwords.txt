@@ -1480,6 +1480,7 @@ coordinate
 coordinator
 copied
 copy
+copy_vault
 copying
 cor_server_lifecycle
 cor_unknown
@@ -1938,6 +1939,7 @@ domains_unavailable
 don't
 done
 dot
+dotenv
 dots
 down
 downgrade
@@ -6872,6 +6874,7 @@ sessions_snapshot
 set
 set-service
 set_fingerprint
+set_for
 set_id
 set_up
 setconsolectrlhandler
@@ -7773,6 +7776,7 @@ transport_unavailable
 traverse
 tray
 traybin
+treats
 tree
 triage
 trip
@@ -7867,6 +7871,7 @@ tunnels_account_id_name_team
 tunnels_stable_endpoint_key
 tunnelv1
 turn
+turned
 twice
 two
 tx
@@ -8070,6 +8075,7 @@ urls
 usable
 usage
 usage-key
+usage_accounting_authorities
 usage_binding
 usage_bytes
 usage_delivery
@@ -8317,6 +8323,7 @@ windows
 windows_build
 windows_capability
 windows_command
+windows_names
 windowsbuild
 windowsenvironment
 windowsfirewall

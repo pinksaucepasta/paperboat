@@ -7109,6 +7109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/environment/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live encrypted ENV records this account may read in a workspace
+         * @description The team's records when this account may read them, its own for all its machines and its own for single machines, each naming its scope. Deleted records are left out. No other member's private records are ever included.
+         */
+        get: operations["list_environment_workspace_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/environment/scopes/{owner_kind}/{owner_id}/records": {
         parameters: {
             query?: never;
@@ -11171,7 +11191,7 @@ export interface components {
             owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
             target: components["schemas"]["PreviewTunnelTarget"];
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** @constant */
             persistent: false;
             /** @description Projected public HTTPS URL. Empty only when endpoint_state is custom_domain_not_ready. */
@@ -11199,6 +11219,8 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -11263,7 +11285,7 @@ export interface components {
             /** @enum {string} */
             desired_state: "active" | "paused" | "deleted";
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** Format: int64 */
             generation: number;
             etag: string;
@@ -11280,6 +11302,8 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -14129,6 +14153,13 @@ export interface components {
         };
         VaultRecordsPageResponse: {
             data: components["schemas"]["VaultRecordsPage"];
+        };
+        VaultWorkspaceRecords: {
+            records: components["schemas"]["VaultRecordState"][];
+            next_cursor?: string;
+        };
+        VaultWorkspaceRecordsResponse: {
+            data: components["schemas"]["VaultWorkspaceRecords"];
         };
         EnvironmentVaultRecordReplacement: {
             expected_sequence: number;
@@ -33452,6 +33483,36 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
+        };
+    };
+    list_environment_workspace_records: {
+        parameters: {
+            query?: {
+                workspace?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live encrypted records, a page at a time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultWorkspaceRecordsResponse"];
+                };
+            };
+            /** @description Not a member of this workspace. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_environment_vault_records: {

@@ -14,18 +14,18 @@ print(P.LINUX_POOL, pool.POOLS[P.DEBIAN], pool.STATIC_PLATFORMS, hostbudget.LINU
 
 
 def run(pool_name):
-    env = dict(os.environ, **({'E2E_LINUX_POOL': pool_name} if pool_name else {}))
+    env = dict(os.environ, E2E_LINUX_POOL=pool_name)
     return subprocess.run([sys.executable, '-c', CODE], env=env, capture_output=True, text=True, check=False)
 
 
 class LinuxPool(unittest.TestCase):
-    def test_default_is_linuxpool_everywhere(self):
-        done = run('')
+    def test_linuxpool_when_asked_for_is_it_everywhere(self):
+        done = run('linuxpool')
         self.assertEqual(done.stdout.split()[:2], ['linuxpool', 'linuxpool'], done.stderr)
         self.assertEqual(done.stdout.split()[-2:], ['linuxpool', 'linuxpool'])
 
-    def test_circlepool_replaces_it_everywhere(self):
-        done = run('circlepool')
+    def test_default_is_circlepool_everywhere(self):
+        done = run('')
         self.assertEqual(done.stdout.split()[:2], ['circlepool', 'circlepool'], done.stderr)
         self.assertEqual(done.stdout.split()[-2:], ['circlepool', 'circlepool'])
         self.assertIn("'circlepool': 'linux'", done.stdout)

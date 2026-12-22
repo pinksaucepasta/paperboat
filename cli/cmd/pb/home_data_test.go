@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -140,7 +141,8 @@ func homeTestServer(t *testing.T) (*api.Client, func() []string) {
 		paths = append(paths, r.URL.Path)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		page := map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		page := map[string]any{"limit": limit, "offset": 0, "total": 0, "next_offset": nil}
 		var data any
 		switch r.URL.Path {
 		case "/v1/machines":

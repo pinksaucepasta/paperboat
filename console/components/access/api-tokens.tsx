@@ -44,7 +44,7 @@ export function ApiTokens() {
   const [revoking, setRevoking] = useState<APIToken | null>(null)
   const counts = active.data?.pages[0]
   const create = (
-    <Button size="lg" nativeButton={false} render={<Link href={`${sections.apiTokens.href}/new`} />}>
+    <Button size="lg" render={<Link href={`${sections.apiTokens.href}/new`} />}>
       <PlusIcon data-icon="inline-start" />
       Create token
     </Button>

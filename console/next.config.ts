@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
+  // Icon files without the three weights the console never draws.
+  turbopack: {
+    rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
+  },
   cacheComponents: true,
   partialPrefetching: true,
   allowedDevOrigins: publicHost ? [publicHost] : [],

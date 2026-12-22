@@ -32,7 +32,7 @@ is shown once, when the token is created.`, Args: commandArgs(cobra.NoArgs), Run
 func parseExpiryDays(value string) (int, error) {
 	days, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(value), "d"))
 	if err != nil || days < 1 {
-		return 0, invocationError(fmt.Errorf("--expires %q is not a number of days such as 90d", value))
+		return 0, localArgumentError("--expires takes a number of days, such as 90d")
 	}
 	return days, nil
 }
@@ -43,13 +43,13 @@ func readTokenScope(command *cobra.Command) (json.RawMessage, error) {
 	inline, _ := command.Flags().GetString("scope")
 	file, _ := command.Flags().GetString("scope-file")
 	if inline != "" && file != "" {
-		return nil, invocationError(errors.New("use either --scope or --scope-file, not both"))
+		return nil, localArgumentError("use either --scope or --scope-file, not both")
 	}
 	data := []byte(inline)
 	if file != "" {
 		var err error
 		if data, err = os.ReadFile(file); err != nil {
-			return nil, invocationError(fmt.Errorf("read the scope file: %w", err))
+			return nil, usageError{err: err, publicMessage: "The --scope-file could not be read. Check its path and permissions."}
 		}
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
@@ -59,7 +59,7 @@ func readTokenScope(command *cobra.Command) (json.RawMessage, error) {
 	decoder.DisallowUnknownFields()
 	var entries []api.APITokenScope
 	if err := decoder.Decode(&entries); err != nil || len(entries) == 0 {
-		return nil, invocationError(errors.New(`the scope must be a JSON list of {"dst": [...], "allow": [...], "ports"?: [...]} entries`))
+		return nil, localArgumentError(`the scope must be a JSON list of {"dst": [...], "allow": [...], "ports"?: [...]} entries`)
 	}
 	return json.RawMessage(data), nil
 }
@@ -215,7 +215,7 @@ A name shared by several members' tokens must be given as an id. Without
 		if yes, _ := command.Flags().GetBool("yes"); !yes {
 			confirmed, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Revoke API token " + token.Name + "?", Description: "Scripts and services that use this token stop working at once. This cannot be undone.", Stdin: os.Stdin, Output: command.ErrOrStderr()})
 			if err != nil {
-				return invocationError(fmt.Errorf("confirm the revoke: %w; run again with --yes", err))
+				return confirmationFailure(command, err)
 			}
 			if !confirmed {
 				return errors.New("not revoked")

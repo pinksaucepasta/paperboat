@@ -72,7 +72,7 @@
   if (isPersonal) {
     pass("GitHub block names the account, not a repository", !/config in /.test(pageText))
     pass("Repositories section has a Connect button", /Repositories/.test(pageText) && /Connect/.test(pageText))
-    pass("a Personal workspace shows no team default", !/Team default/.test(pageText))
+    pass("a Personal workspace shows no team default", ![...main().querySelectorAll("h2")].some((heading) => /Team default/.test(heading.textContent)))
   } else {
     pass("a team workspace shows its team default", /Team default/.test(pageText))
     pass("the GitHub account shows to a team's owners and admins only", /GitHub account/.test(pageText) === teamAdmin)

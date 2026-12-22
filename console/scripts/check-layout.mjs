@@ -1,9 +1,9 @@
 // Console layout (W-14): Domains is a section of Network (its Addresses tab) with each domain marked Private or Public, Recordings is a view of
-// Terminals, the Environment page always shows the Vault section with the recovery path, the sidebar has no Domains or
+// Terminals, Environment settings always show the password with the recovery path, the sidebar has no Domains or
 // Recordings entry, and the old /domains and /recordings URLs redirect.
 //   STATE=<playwright storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>]
 //   node check-layout.mjs
-// Read-only: nothing is created or changed. The vault stays locked, so the Vault section shows its closed state.
+// Read-only: nothing is created or changed. The variables stay locked, so the settings show their closed state.
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))
@@ -64,13 +64,13 @@ log(path() === "/terminals?view=recordings", "/recordings redirects to Terminals
 await page.waitForTimeout(1500)
 log((await pressed()) === "true", "the redirect opens the recordings view")
 
-await open("/environment")
-const vault = page.getByText("Vault", { exact: true }).first()
+await open("/environment/settings")
+const vault = page.getByText(/^(Your variables are encrypted|Unlock your variables|Choose an environment password)/).first()
 await vault.waitFor({ timeout: 30000 }).catch(() => {})
-log((await vault.count()) === 1, "Environment shows the Vault section")
+log((await vault.count()) === 1, "Environment settings show the password section")
 const env = await page.locator('[data-slot="sidebar-inset"]').innerText()
-log(/Not set up|Locked|Password/.test(env), "the Vault section says its state")
-log(/recovery code|Forgot password/i.test(env) || /Not set up/.test(env), "the recovery path is in sight (or the vault is not set up yet)")
+log(/Unlock|Choose an environment password/.test(env), "the password section says its state")
+log(/recovery code|Forgot password/i.test(env) || /Choose an environment password/.test(env), "the recovery path is in sight (or no password is set yet)")
 
 await browser.close()
 console.log(failed ? `${failed} failed` : "all passed")

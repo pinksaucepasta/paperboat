@@ -8,8 +8,8 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { GatedNote, publicLabel, useBrowserGated } from "@/components/tunnels/free-browser-gate"
+import { NewTerminalButton } from "@/components/terminal/new-terminal"
+import { AudienceChoice, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** A tunnel name is kept to lowercase letters, digits and dashes, so it reads well in its address. */
@@ -44,7 +44,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const gated = useBrowserGated()
   const [name, setName] = useShellState("tunnels/new-tunnel.tsx:name", "")
   const port = usePort()
-  const [access, setAccess] = useShellState<"public" | "private">("tunnels/new-tunnel.tsx:access", "public")
+  const [access, setAccess] = useShellState<Audience>("tunnels/new-tunnel.tsx:access", "public")
   const nameValue = name.replace(/-+$/, "") || "my-app"
   const command = [
     `pb tunnel create ${nameValue} --port ${port.value || "3000"}`,
@@ -62,9 +62,12 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         </DialogHeader>
         <div className="flex flex-col gap-2">
           <CommandBlock command={command} />
-          <p className="text-xs text-muted-foreground">
-            Run this on {machine ? machine.alias : "the machine"}. The tunnel appears here when it connects.
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              Run this on {machine ? machine.alias : "the machine"}. The tunnel appears here when it connects.
+            </p>
+            <NewTerminalButton machine={machine} variant="secondary" />
+          </div>
         </div>
         <div className="flex flex-col gap-4 border-t border-divider pt-4">
           <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
@@ -92,24 +95,9 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
               />
             </Field>
           </div>
-          <Field className="gap-1.5">
-            <FieldLabel>Who can open it</FieldLabel>
-            <ToggleGroup
-              value={[access]}
-              onValueChange={(value) => value[0] && setAccess(value[0] as typeof access)}
-              variant="outline"
-              spacing={0}
-              className="w-full"
-            >
-              <ToggleGroupItem value="public" className="h-8 flex-1 text-sm">
-                {publicLabel(gated)}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="private" className="h-8 flex-1 text-sm">
-                Only you
-              </ToggleGroupItem>
-            </ToggleGroup>
-            {gated && access === "public" && <GatedNote />}
-          </Field>
+          <div className="text-sm">
+            <AudienceChoice name="new-tunnel" value={access} gated={gated} onChange={setAccess} />
+          </div>
         </div>
       </DialogContent>
     </Dialog>

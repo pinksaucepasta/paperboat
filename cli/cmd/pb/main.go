@@ -1,5 +1,5 @@
 // Command pb is the invisible terminal wrapper for the
-// Paperboat platform. `pb <environment>` attaches an enrolled machine
+// Paperboat platform. `pb <machine>` attaches an enrolled machine
 // through Paperboat auth and bridges local file pastes into
 // remote TUIs. Cross-service calls run behind interfaces so protocol behavior
 // remains independently testable.
@@ -451,7 +451,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	}
 	addConnectFlags(root)
 
-	connect := &cobra.Command{Use: "connect <environment> [new]", Short: "Open a terminal on a machine", Args: commandArgs(func(command *cobra.Command, args []string) error {
+	connect := &cobra.Command{Use: "connect <machine> [new]", Short: "Open a terminal on a machine", Args: commandArgs(func(command *cobra.Command, args []string) error {
 		if len(args) == 0 && hostDependenciesOf(command.Context()).isTerminal() {
 			return nil
 		}
@@ -480,7 +480,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 				return err
 			}
 			if command.Flags().Changed("session") {
-				return invocationError(errors.New("pb new always creates a fresh session; use `pb session attach` to reconnect"))
+				return localArgumentError("pb new always creates a fresh session; use `pb session attach` to reconnect")
 			}
 			machineID, cwd, err := localTerminalTarget()
 			if err != nil {

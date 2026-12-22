@@ -30,7 +30,7 @@ const lifetimes = [
   { hours: 24, label: "24 hours" },
 ]
 const audiences = { public: "Anyone with the link", private: "Only you" } as const
-type Access = Preview["access_mode"]
+type Access = "public" | "private"
 
 /**
  * Where a new file is hosted. Machines today; "Team storage" will be one more kind in this list, with its own
