@@ -35,6 +35,10 @@ private const val MAX_COLS = 400
 private const val MIN_ROWS = 2
 private const val MAX_ROWS = 200
 
+// The space changes on every frame while the keyboard slides, the phone turns or fingers pinch. The machine gets the
+// size it ends with, once: each one makes the shell redraw its prompt. The console waits as long.
+private const val SIZE_SETTLED_MS = 120L
+
 internal class TerminalView(
   context: Context,
   private val model: TerminalModel,
@@ -84,6 +88,20 @@ internal class TerminalView(
     render()
   }
 
+  // The keyboard covers the lower part of this view, which keeps its size: resizing a platform view on every frame
+  // lags behind the keyboard, so the prompt hid under it and jumped at the end. While the keyboard moves, the canvas
+  // moves up by the rows that would be covered. The grid gives those rows up when the keyboard has stopped, and takes
+  // them back when it starts to leave, and neither changes the picture.
+  private var covered = 0
+  private var gridCovered = 0
+  private var frame: TerminalFrame? = null
+
+  private val settled = Runnable {
+    gridCovered = covered
+    fitGrid()
+    model.sendSize()
+  }
+
   init {
     // The canvas is what TalkBack reads (its screen text and new output); this container only holds it.
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -93,11 +111,11 @@ internal class TerminalView(
     canvas.onScrollRows = { delta ->
       model.scroll(delta)
     }
-    canvas.onCellMetricsChanged = { emitResize() }
+    canvas.onCellMetricsChanged = { viewChanged() }
     canvas.onFit = { model.fit() }
     canvas.onPinchFontSize = { size -> setFontSize(size); onFontSize(canvas.fontSizeSp) }
     canvas.selectionDelegate = SelectionDelegate()
-    canvas.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> emitResize() }
+    canvas.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> viewChanged() }
     configureInputView()
     addView(canvas, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     addView(inputView, LayoutParams(1, 1))
@@ -119,6 +137,7 @@ internal class TerminalView(
   override fun onDetachedFromWindow() {
     model.detach(this)
     removeCallbacks(renderRunnable)
+    removeCallbacks(settled)
     super.onDetachedFromWindow()
   }
 
@@ -126,7 +145,7 @@ internal class TerminalView(
     val clamped = fontRange.clamp(size)
     canvas.fontSizeSp = clamped
     inputView.textSize = max(clamped, 13f)
-    emitResize()
+    viewChanged()
   }
 
   fun setTheme(theme: TerminalTheme) {
@@ -190,14 +209,45 @@ internal class TerminalView(
     canvas.hosted = hosted
     hostedHint.visibility = if (hosted) View.VISIBLE else View.GONE
     canvas.setFrame(frame)
+    this.frame = frame
+    placeCanvas()
     // New output cleared the selection inside the model.
     if (canvas.hasActiveSelection() && !model.hasSelection()) canvas.resetSelectionState()
   }
 
-  private fun emitResize() {
+  /** [px] of the view's lower part are under the keyboard; called on every frame while it moves. */
+  fun setCovered(px: Int) {
+    if (px == covered) return
+    if (px < covered) gridCovered = 0
+    covered = px
+    canvas.coveredPx = px
+    viewChanged()
+    placeCanvas()
+  }
+
+  private fun visibleRows(coveredPx: Int): Int =
+    (canvas.usableHeight(coveredPx) / canvas.cellHeightPx).toInt().coerceIn(MIN_ROWS, MAX_ROWS)
+
+  private fun placeCanvas() {
+    val lift = if (canvas.hosted) 0 else frame?.rowsToLift(visibleRows(covered)) ?: 0
+    canvas.translationY = -lift * canvas.cellHeightPx
+  }
+
+  private fun viewChanged() {
+    if (canvas.width <= 0 || canvas.height <= 0) return
+    removeCallbacks(settled)
+    if (measuredCols == 0) {
+      settled.run()
+    } else {
+      fitGrid()
+      postDelayed(settled, SIZE_SETTLED_MS)
+    }
+  }
+
+  private fun fitGrid() {
     if (canvas.width <= 0 || canvas.height <= 0) return
     val cols = (canvas.usableWidth() / canvas.cellWidthPx).toInt().coerceIn(MIN_COLS, MAX_COLS)
-    val rows = (canvas.usableHeight() / canvas.cellHeightPx).toInt().coerceIn(MIN_ROWS, MAX_ROWS)
+    val rows = visibleRows(gridCovered)
     if (cols == measuredCols && rows == measuredRows) return
     measuredCols = cols
     measuredRows = rows

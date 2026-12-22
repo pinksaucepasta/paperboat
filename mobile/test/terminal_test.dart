@@ -35,6 +35,33 @@ void main() {
     expect(find.text('Connecting'), findsOneWidget);
   });
 
+  testWidgets('the keyboard moves the keys row, never the terminal\'s size', (
+    tester,
+  ) async {
+    await openTerminal(tester);
+    final view = terminalControllers['h1']!;
+    final surface = find.ancestor(
+      of: find.text('terminal h1'),
+      matching: find.byType(RepaintBoundary),
+    ).first;
+    final size = tester.getSize(surface);
+    final keys = tester.getBottomLeft(find.byType(ExtraKeys)).dy;
+    addTearDown(tester.view.resetViewInsets);
+    for (final keyboard in [40.0, 180.0, 300.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard * 3);
+      await tester.pump();
+      expect(tester.getSize(surface), size);
+      expect(tester.getBottomLeft(find.byType(ExtraKeys)).dy, keys - keyboard);
+      expect(view.request.covered, keyboard);
+    }
+    // The raised row still takes the taps.
+    expect(find.byType(ExtraKeys).hitTestable(), findsOneWidget);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    expect(tester.getBottomLeft(find.byType(ExtraKeys)).dy, keys);
+    expect(view.request.covered, 0);
+  });
+
   testWidgets('attached removes the overlay', (tester) async {
     final core = coreOf(await openTerminal(tester));
     core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
