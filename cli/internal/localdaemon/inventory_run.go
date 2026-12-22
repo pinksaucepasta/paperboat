@@ -88,6 +88,9 @@ func (i *Inventory) Run(ctx context.Context) error {
 		i.mu.Lock()
 		defer i.mu.Unlock()
 		takeWakes()
+		if pending != nil {
+			freshness = min(freshness, inventoryProjectionFreshness) // this pass answers a wake too
+		}
 		pending = nil
 		if onlyPending && i.askedPassAt.After(asked) {
 			forceReconcile, requested = false, false
