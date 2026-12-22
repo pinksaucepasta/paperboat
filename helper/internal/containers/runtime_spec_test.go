@@ -62,7 +62,7 @@ inspect) echo '{"owner":"%[2]s","running":true,"image_id":"%[1]s","spec":"'"$(ca
 run)
   printf x >> '%[3]s'
   : > '%[4]s'
-  for a in "$@"; do case "$a" in paperboat.pbh-spec=*) printf '%%s' "${a#paperboat.pbh-spec=}" > '%[4]s' ;; esac; done ;;
+  for a in "$@"; do case "$a" in io.paperboat.pbh-spec=*) printf '%%s' "${a#io.paperboat.pbh-spec=}" > '%[4]s' ;; esac; done ;;
 esac
 `, image, installationOwner(dir), runs, label)
 			if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0755); err != nil {

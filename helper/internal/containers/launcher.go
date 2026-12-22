@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const ownerLabel = "paperboat.pbh-owner"
+const ownerLabel = "io.paperboat.pbh-owner"
 
 // StartupTimeout bounds a runtime container from start to ready: certificates, registration and
 // its first control pulls.
