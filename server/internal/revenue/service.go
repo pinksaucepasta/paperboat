@@ -100,6 +100,12 @@ type balance struct {
 	err      string
 }
 
+// refreshContext lets a read of Stripe finish and fill the cache after the caller stopped waiting: the panel gives up after 10 seconds, and
+// a read that ended with the request would start over on every retry.
+func refreshContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), refreshBudget)
+}
+
 func (s *Service) fresh(at time.Time) bool { return s.now().Sub(at) < cacheTTL }
 
 // load returns the subscription state, reading Stripe when the cached one is old.
@@ -251,7 +257,7 @@ func (s *Service) List(ctx context.Context, kind, after string, limit int) (RowP
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, refreshBudget)
+	ctx, cancel := refreshContext(ctx)
 	defer cancel()
 	st, err := s.load(ctx)
 	if err != nil {
@@ -371,7 +377,7 @@ func (s *Service) Report(ctx context.Context, days int) (Report, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, refreshBudget)
+	ctx, cancel := refreshContext(ctx)
 	defer cancel()
 	st, err := s.load(ctx)
 	if err != nil {
