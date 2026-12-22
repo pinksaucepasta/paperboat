@@ -81,6 +81,7 @@ export const POLLS = [
   poll("previews/:id", 10, "components/tunnels/preview-page.tsx", ["/previews/[id]"]),
   poll("previews/:id", 10, "components/tunnels/inspector-page.tsx", ["/previews/[id]/inspect"]),
   poll("previews/:id", 1, "components/tunnels/new-preview.tsx", []), // the create dialog, until routing
+  poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the same for a tunnel
   poll("selfhost/installations", 10, "lib/network.ts", ["/network/regions"]), // pool servers, once there is a region
   poll("selfhost/installations", 5, "components/network/region-page.tsx", ["/network/regions/[region]"]),
   poll("selfhost/installations", 3, "components/network/add-machine-to-region-dialog.tsx", []),
