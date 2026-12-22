@@ -475,7 +475,29 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	}
 }
 
-// Discovery runs on demand for managers of an online machine, at most every 30 s; the machine fetches the request,
+// Within 30 s a scan does not answer a request for more than it did, nor one after it failed: those are refused.
+func TestDiscoveryAgainTooSoonIsRefusedOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); e != nil {
+		t.Fatal(e)
+	}
+	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, true); !errors.Is(e, machineservices.ErrDiscoveryBusy) {
+		t.Fatalf("a warm scan after one without: %v", e)
+	}
+	requests, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || requests.Discovery == nil {
+		t.Fatalf("requests %+v %v", requests, e)
+	}
+	if e = f.s.RecordDiscovery(f.ctx, f.machine, wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Error: "no network interface"}); e != nil {
+		t.Fatal(e)
+	}
+	if e = f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrDiscoveryBusy) {
+		t.Fatalf("a scan after a failed one: %v", e)
+	}
+}
+
+// Discovery runs on demand for managers of an online machine, at most every 30 s (a scan that recent answers a request for
+// no more than it did, such as pb discover right after publishing a subnet); the machine fetches the request,
 // reports neighbours for exactly that request, and a host published at a discovered address gets its MAC (wake) and
 // mDNS ports. Wake requests are handed over once.
 func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
@@ -496,11 +518,18 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, true); e != nil {
 		t.Fatal(e)
 	}
-	if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, false); !errors.Is(e, machineservices.ErrDiscoveryBusy) {
-		t.Fatalf("second discovery within 30 s: %v", e)
+	first, e := f.s.LANRequests(f.ctx, f.machine)
+	if e != nil || first.Discovery == nil {
+		t.Fatalf("requests %+v %v", first, e)
+	}
+	// Within 30 s the running scan answers whoever asks for no more than it does, and starts no second one.
+	for _, warm := range []bool{false, true} {
+		if e := f.s.RequestDiscovery(f.ctx, f.owner, f.machine, warm); e != nil {
+			t.Fatalf("second discovery within 30 s, warm %v: %v", warm, e)
+		}
 	}
 	requests, e := f.s.LANRequests(f.ctx, f.machine)
-	if e != nil || requests.Discovery == nil || !requests.Discovery.Warm {
+	if e != nil || requests.Discovery == nil || !requests.Discovery.Warm || !requests.Discovery.RequestedAt.Equal(first.Discovery.RequestedAt) {
 		t.Fatalf("requests %+v %v", requests, e)
 	}
 	now := time.Now().UTC()

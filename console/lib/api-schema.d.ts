@@ -40873,7 +40873,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description rate_limited: at most one scan per machine every 30 seconds (Retry-After). */
+            /** @description rate_limited: at most one scan per machine every 30 seconds (Retry-After). A scan that recent answers a request for no more than it did. */
             429: {
                 headers: {
                     [name: string]: unknown;

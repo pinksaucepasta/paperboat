@@ -50,7 +50,8 @@ func seconds(d time.Duration) int { return int(d / time.Second) }
 const discoveryTimeoutError = "The machine did not answer within 2 minutes. Check that it is online and runs a current pb, then scan again."
 
 // RequestDiscovery asks an online machine to list its LAN neighbours (ARP/neighbour table and mDNS answers; warm
-// also pings its /24 first). Machine managers only, at most once per DiscoveryInterval; a new request replaces the
+// also pings its /24 first). Machine managers only, at most once per DiscoveryInterval: a scan that recent answers the
+// request when it did as much (publishing a subnet starts a warm one), else it is refused. A new request replaces the
 // pending one.
 func (s *Service) RequestDiscovery(ctx context.Context, actor, machine string, warm bool) error {
 	return db.RetrySerializable(ctx, func() (resultErr error) {
@@ -59,10 +60,11 @@ func (s *Service) RequestDiscovery(ctx context.Context, actor, machine string, w
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		var online, recent bool
-		e = tx.QueryRowContext(ctx, `SELECT m.online AND m.state='online',coalesce(d.requested_at>now()-$3::integer*interval '1 second',false) FROM paperboat.user_machines m
+		var online, recent, answers bool
+		e = tx.QueryRowContext(ctx, `SELECT m.online AND m.state='online',coalesce(d.requested_at>now()-$3::integer*interval '1 second',false),
+ coalesce(d.state<>'failed' AND (d.warm OR NOT $4),false) FROM paperboat.user_machines m
  LEFT JOIN paperboat.machine_lan_discoveries d ON d.machine_id=m.id
- WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.machine_management_allowed($2,m.id)`, machine, actor, seconds(DiscoveryInterval)).Scan(&online, &recent)
+ WHERE m.id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.machine_management_allowed($2,m.id)`, machine, actor, seconds(DiscoveryInterval), warm).Scan(&online, &recent, &answers)
 		switch {
 		case machineServiceRowMissing(e):
 			return ErrDenied
@@ -70,6 +72,8 @@ func (s *Service) RequestDiscovery(ctx context.Context, actor, machine string, w
 			return e
 		case !online:
 			return ErrMachineOffline
+		case recent && answers:
+			return nil
 		case recent:
 			return ErrDiscoveryBusy
 		}
