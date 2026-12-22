@@ -17,8 +17,10 @@ flood other people: pb asks once before it shares one, and --yes answers it.
 A tunnel is public unless your workspace's policy sets another default (default_access). On the
 Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
 webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --domain adds a custom hostname after creation. By default the tunnel never expires; --duration sets a
-lifetime, and pb tunnel extend moves it later.
+tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
+link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+--domain serves it at a verified custom domain too. --host-header sends a different Host to the app, for
+servers that allow-list one (a bare name without a port).
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
@@ -36,34 +38,34 @@ pb tunnel create [name] [port|url] [flags]
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
   pb tunnel create docs 3000 --domain docs.example.com --wait
-  pb tunnel create temp 8080 --duration 24h
+  pb tunnel create temp 8080 --ttl 24h
   pb tunnel create minecraft --udp 19132
 ```
 
 ### Options
 
 ```
-      --allow strings       let these people open the private HTTP tunnel too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
-      --domain strings      custom domain to add after creation (repeatable)
-      --duration duration   tunnel lifetime (default: the tunnel does not expire)
-      --from string         origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
-  -h, --help                help for create
-      --json                print canonical JSON
-      --port int            local TCP port to serve (or use --from)
-      --private             only you can open it
-      --public              let anyone with the link open it (on Free, browser visitors sign in)
-      --team                teammates you grant access can open it
-      --timeout duration    maximum time to wait for operation completion (default 2m0s)
-      --udp int             local UDP port to serve, such as a game server's
-      --wait                wait for the operation to reach a terminal state
-      --yes                 do not ask for confirmation
+      --public               let anyone with the link open it (on Free, browser visitors sign in)
+      --private              only you can open it
+      --team                 teammates you grant access can open it
+      --allow strings        let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
+      --ttl duration         how long the link stays up, such as 30m or 24h; without it, until you stop or delete it
+      --domain strings       serve it at this verified custom domain too (repeatable)
+      --host-header string   send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
+      --port int             local TCP port to serve (or use --from)
+      --udp int              local UDP port to serve, such as a game server's
+      --from string          origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
+      --yes                  do not ask for confirmation
+      --wait                 wait for the operation to reach a terminal state
+      --timeout duration     maximum time to wait for operation completion (default 2m0s)
+      --json                 print canonical JSON
+  -h, --help                 help for create
 ```
 
 ### Options inherited from parent commands
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug
