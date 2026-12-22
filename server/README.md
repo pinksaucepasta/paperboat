@@ -324,8 +324,9 @@ Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/se
 
 Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
 is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
-the tools of `pb mcp` (shared/mcpcatalog) that this server can answer alone: reads, and the writes below. Running
-commands, terminals, file transfers, ENV and tunnel creation stay in `pb mcp` on the user's machine. In the WorkOS
+the shared catalog (`shared/mcpcatalog`), the same names and inputs `pb mcp` serves. Commands, terminals, files, local
+apps and ENV stay in `pb mcp` on the person's computer. The address takes options: `?readonly=1`, `toolsets=a,b`,
+`tools=a,b`, and `tool_search=1` (three tools that find and run the others, for a small context). In the WorkOS
 dashboard (production environment):
 
 1. Domains: note the AuthKit domain (`<phrase>.authkit.app`, or the verified custom AuthKit domain).
@@ -343,17 +344,16 @@ Then set `PAPERBOAT_MCP_AUTHORIZATION_SERVER=https://<authkit domain>` (the Work
 set) and restart. Check: `GET <PAPERBOAT_PUBLIC_BASE_URL>/.well-known/oauth-protected-resource/v1/mcp` names the AuthKit
 domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate: Bearer resource_metadata=…` header.
 
-### What an agent may change
+### What an agent may do
 
-- **Reads** need no grant. **Writes are off when an agent connects.** The person turns on a toolset (machines, tunnels,
-  previews, sessions, teams, domains: the catalog's `toolset` of the hosted write tools) for ONE authorization in the
-  console (`PATCH /v1/mcp-clients/{id}`). That route, `GET`/approve/deny of an approval, take the person's browser session
-  with CSRF only: an MCP token, CLI login or API token is refused, so an agent can never grant itself writes or approve
-  its own call. The grant is read on every call, so turning it off applies to the next call; the refusal names the missing
-  toolset and `<console>/settings/agents`. Only the toolset's own scope is added to the replayed request
-  (`mcpToolsetScopes`), for that call.
-- **Risky tools** (catalog `Destructive` or `OpenWorld`, `mcpcatalog.TierRisky`) also need the person's approval of the
-  exact call: the first call creates a pending `mcp_approvals` row and returns a tool error with
+- **Machines, previews, tunnels, services, teams and policies** can be read once connected, exactly as far as the person
+  sees them. Everything else, including reading activity and recipes, is **off when an agent connects**: a tool that names
+  a scope needs its toolset (`hostedToolsets`) turned on by the person for that ONE authorization in the console
+  (`PATCH /v1/mcp-clients/{id}`). That route and `GET`/approve/deny of an approval take the person's browser session with
+  CSRF only: an MCP token, CLI login or API token is refused, so an agent can never grant itself anything or approve its
+  own call. The grant is read on every call. Only the tool's own scope is added to the replayed requests, for that call.
+- **Calls that let more people in or lose something for good** (the tool's `Ask` in the catalog) also need the person's
+  approval of the exact call: the first call creates a pending `mcp_approvals` row and returns
   `<console>/settings/agents/approvals/<id>`; once approved there, the same tool with the same arguments (canonical JSON
   hash) runs once. Approvals are bound to the authorization, expire after `mcp.approval_ttl` (10 minutes: long enough to
   notice the agent's request, too short to leave a standing permission), a denial refuses the call until it expires, and
@@ -364,6 +364,3 @@ domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate:
 - **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `mcp.tool.called` in
   the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
   output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).
-- **Progress**: none. The endpoint is stateless with JSON responses; the SDK delivers a notification only on a stream
-  that transport does not have, and a hosted call is one or a few API round trips. Tools with `wait` refuse `wait=true`
-  and return the operation as `pb` does without `--wait`.

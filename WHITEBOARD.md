@@ -151,7 +151,7 @@ Compared with Tailscale, NetBird and Pangolin. Tailscale and the NetBird client 
 ### Features
 - Device posture checks (OS version, disk encryption, EDR).
 - Mobile apps (iOS, Android; needs the OS VPN API).
-- MCP server for agents.
+- MCP server for agents: built (PLAN SDK section, phase 0; CHECKLIST F30).
 - Time-bound / on-demand access.
 - Gates on public tunnels: PIN, email code, geo, WAF rules (Pangolin).
 - Network flow logs.

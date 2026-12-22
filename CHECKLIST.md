@@ -1189,6 +1189,17 @@ and the open review lows; Windows-only and macOS-only findings have `n/a` on the
 | F29-09 | Console: the Services tab on Machines, a machine's Services tab, publish, discover, wake and exit node; `pb` with no command has the same screens. | [~] | — | — | check-services, check-edge-switch, check-layout, check-network-latency, check-skeletons, check-regions, check-phone-edges and check-shell-state pass at b32362598f (stub control plane); check-access-policy (personal and team) and check-allow-others pass there on a real server. pb screens: TestTUIScreensGolden. |
 | F29-10 | Phone to phone: a signed-in phone sends files to the other phones of the same account, open or closed, over one of the account's own online machines; another account, a teammate, a signed-out phone and the phone itself are refused. | — | — | — | `TestAppSendsToAnotherAppOfTheSameAccountPostgres` (server/internal/usermachines), `TestSendToAPhone*` (cli/mobile), "send to another phone" (mobile/test/files_test.dart). Not run on two phones yet. |
 
+## F30. AI agents (MCP)
+
+| ID | Scenario | L | M | W | Evidence |
+|---|---|---|---|---|---|
+| F30-01 | `pb mcp` serves the shared tools (overview, machines, sessions, tunnels, previews, access, services, team, policy, activity, recipes) and the local ones (exec, files, preview, exit node, diagnose, ENV names) over stdio with the signed-in pb; list filters take several values. | [ ] | [ ] | [ ] | |
+| F30-02 | A call that lets more people in or loses something for good asks the person in the agent first, for that exact call and once; an agent that cannot ask is refused. | [ ] | [ ] | [ ] | |
+| F30-03 | `pb mcp install` and `uninstall` for each agent change only Paperboat's entry, keep comments and strict JSON, show the entry, and refuse a file they cannot read or another server of the same name. | [ ] | [ ] | [ ] | |
+| F30-04 | `pb mcp --http` listens on loopback only and refuses a request without the token, with another Host or from a web page. | [ ] | [ ] | [ ] | |
+| F30-05 | Hosted `/v1/mcp`: sign-in through WorkOS AuthKit from a real agent, reads, a tool the person allowed, an approval, and Disconnect in the console refusing the next call. Needs the WorkOS dashboard settings (server/README.md, Hosted MCP). | [ ] | — | — | |
+| F30-06 | Console: connect steps, what each agent may do, the approval page, and every call in Activity with the person and the agent. | [ ] | — | — | |
+
 ## P. Performance (PLAN 3b)
 
 | ID | Scenario | L | M | W | Evidence |
