@@ -2,6 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { api, idempotencyKey, type Data } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 import type { components } from "@/lib/api-schema"
 
 type Schemas = components["schemas"]
@@ -92,7 +93,7 @@ async function teamRows<T>(team: string, list: string, signal: AbortSignal): Pro
 
 export const teamQuery = (team: string) =>
   queryOptions({
-    queryKey: ["team", team],
+    queryKey: queryKeys.team(team),
     queryFn: async ({ signal }): Promise<Team> => {
       const [summary, members, grants, machines] = await Promise.all([
         api<TeamSummary>(teamPath(team), { signal }),
@@ -108,7 +109,7 @@ export const teamQuery = (team: string) =>
 /** Invitations a team has sent; the page shows the pending ones. */
 export const teamInvitationsQuery = (team: string) =>
   queryOptions({
-    queryKey: ["team-invitations", team],
+    queryKey: queryKeys.teamInvitations(team),
     queryFn: async ({ signal }) =>
       (await api<Data<"/v1/teams/{team_id}/invitations">>(`${teamPath(team)}/invitations`, { signal })).items,
     staleTime: minute,
@@ -116,7 +117,7 @@ export const teamInvitationsQuery = (team: string) =>
 
 /** Invitations sent to the signed-in user, from any team. */
 export const myInvitationsQuery = queryOptions({
-  queryKey: ["my-invitations"],
+  queryKey: queryKeys.myInvitations,
   // `direction=received` is the server default once the mail producer ships; until then the page
   // also filters out invitations the user sent.
   queryFn: async ({ signal }) => (await api<Data<"/v1/team-invitations">>("team-invitations", { signal })).items,

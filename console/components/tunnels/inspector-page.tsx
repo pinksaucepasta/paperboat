@@ -2,7 +2,7 @@
 
 import { PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useDeferredValue, useEffect, useState } from "react"
+import { useDeferredValue, useState } from "react"
 import { useApiQuery, useMachine } from "@/lib/api"
 import { useInspectorChannel, type ChannelPhase } from "@/lib/inspector/channel"
 import { useCaptureFeed, type Capture } from "@/lib/inspector/feed"
@@ -46,7 +46,7 @@ export function InspectorPage({ id }: { id: string }) {
         ) : ended(preview, now) ? (
           <State title="Preview stopped" detail="This preview has stopped. Start a new preview to inspect requests." />
         ) : (
-          <Inspector preview={preview} onDenied={query.refetch} />
+          <Inspector preview={preview} reread={query.refetch} />
         )}
       </main>
     </>
@@ -77,18 +77,18 @@ const phaseText = (machine: string): Record<Exclude<ChannelPhase, "ready">, [str
   gone: ["Preview not found", "This preview no longer exists."],
 })
 
-function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => unknown }) {
+function Inspector({ preview, reread }: { preview: Preview; reread: () => Promise<{ data?: Preview }> }) {
   // The server grants inspection only while the preview routes. While it starts or its machine
   // reconnects, a refusal means 'wait', not 'not allowed'; the list collected so far stays.
   const routing = isRouting(preview)
   const machine = useMachine(preview.owner_machine_id).data?.alias || "the machine"
   const phases = phaseText(machine)
   const waiting = `Reconnecting to ${machine}… Requests appear again when it’s back.`
-  const channel = useInspectorChannel(preview.id, preview.owner_machine_id, true, routing)
-  // A refusal right after the owner stops the preview is the stop, not a lost right: re-read the preview now.
-  useEffect(() => {
-    if (channel.phase === "denied") void onDenied()
-  }, [channel.phase, onDenied])
+  // A refusal right after a machine restarts or the owner stops the preview is that, not a lost right.
+  const channel = useInspectorChannel(preview.id, preview.owner_machine_id, true, async () => {
+    const { data } = await reread()
+    return Boolean(data && isRouting(data))
+  })
   const [paused, setPaused] = useState(false)
   const feed = useCaptureFeed(channel, preview.id, paused)
   const [selected, setSelected] = useState("")

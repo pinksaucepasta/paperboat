@@ -336,7 +336,12 @@ function TeamDefaultRow({
   const [choosing, setChoosing] = useState(false)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   const manage = team.role === "owner" || team.role === "admin"
-  if (query.isPending) return <Skeleton className="my-3 h-4 w-48" />
+  if (query.isPending)
+    return (
+      <div className="flex min-h-12 items-center border-b border-divider">
+        <Skeleton className="h-4 w-48" />
+      </div>
+    )
   const choose = choosing && (
     <ChooseTeamDefault
       team={team.id}

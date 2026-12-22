@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { useShellState } from "@/lib/use-shell-state"
 
 /** "tag:prod" → "prod": the prefix belongs to the policy file, not to what people read. */
 export const tagLabel = (tag: string) => tag.replace(/^tag:/, "")
@@ -42,7 +43,7 @@ function useCanEdit(machine: Machine) {
 
 /** The machine page's tags line, the only place the page shows them: the chips and a small pencil, or "Add tags" when there are none (nothing at all for someone who cannot edit). */
 export function MachineTags({ machine }: { machine: Machine }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useShellState(`machine-tags.tsx:editing:${machine.id}`, false)
   const canEdit = useCanEdit(machine)
   const has = Boolean(machine.tags?.length)
   if (!tagsLive || (!has && !canEdit)) return null
@@ -68,8 +69,8 @@ function EditTags({ machine, onClose }: { machine: Machine; onClose: () => void 
   const queryClient = useQueryClient()
   const workspace = useWorkspace()!
   const all = useApiQuery(tagsQuery(workspace.id))
-  const [chosen, setChosen] = useState<string[]>(machine.tags ?? [])
-  const [typed, setTyped] = useState("")
+  const [chosen, setChosen] = useShellState<string[]>(`machine-tags.tsx:chosen:${machine.id}`, machine.tags ?? [])
+  const [typed, setTyped] = useShellState(`machine-tags.tsx:typed:${machine.id}`, "")
   const [review, setReview] = useState<{ changes: AccessChange[]; confirm: string } | null>(null)
   const names = [...new Set([...(all.data?.tags.map((tag) => tag.name) ?? []), ...chosen])].sort()
   const candidate = `tag:${typed.trim().toLowerCase().replace(/^tag:/, "")}`

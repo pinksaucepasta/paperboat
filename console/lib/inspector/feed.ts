@@ -59,9 +59,9 @@ export function useCaptureFeed(channel: Channel, previewId: string, paused: bool
   }, [paused])
   const { request, phase } = channel
 
-  const merge = useCallback((page: Capture[], reset: boolean) => {
+  const merge = useCallback((page: Capture[]) => {
     setRecords((current) => {
-      const next = new Map(reset ? [] : current)
+      const next = new Map(current)
       for (const record of page) next.set(record.id, record)
       // Bounded: the daemon keeps 200 per preview; drop the oldest beyond that here too.
       while (next.size > MAX_KEPT) next.delete(next.keys().next().value!)
@@ -76,7 +76,6 @@ export function useCaptureFeed(channel: Channel, previewId: string, paused: bool
     busy.current = true
     try {
       for (let pages = 0; pages < 10; pages++) {
-        const reset = cursor.current === ""
         const page = (await request("inspect", "GET", "/v1/inspector/records", {
           ...scopeOf(previewId),
           cursor: cursor.current,
@@ -84,15 +83,17 @@ export function useCaptureFeed(channel: Channel, previewId: string, paused: bool
         })) as Page
         setCapture("on")
         if (held.current) break
-        if (page.records.length) cursor.current = page.records[page.records.length - 1].id
-        if (reset || page.records.length) merge(page.records, reset)
+        if (page.records.length) {
+          cursor.current = page.records[page.records.length - 1].id
+          merge(page.records)
+        }
         if (!page.next_cursor) break
       }
     } catch (error) {
       // Channel failures show as the channel's phase; the next tick retries.
       if (!(error instanceof InspectorError)) return
       if (error.code === "inspector_not_enabled") setCapture("off")
-      // The cursor record expired (15 min retention): start over; ids keep rows unique.
+      // The cursor record is gone (15 min retention, or the machine restarted): start over. The rows stay; ids keep them unique.
       if (error.code === "invalid_inspector_request") cursor.current = ""
     } finally {
       busy.current = false

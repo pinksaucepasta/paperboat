@@ -13,6 +13,8 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, useSta
 /** Keys the user changed in this shell; null outside one. */
 const InShell = createContext<Set<string> | null>(null)
 const held = new Map<string, unknown>()
+/** What a shell held, during the commit that replaces it: the page may have rendered before the last change. */
+const leaving = new Map<string, unknown>()
 
 type Caret = { selector: string; start: number | null; end: number | null; el: HTMLElement }
 /** The text field the user last focused in a shell, with its caret: the swap removes that element and focus with it. */
@@ -63,17 +65,21 @@ function restoreCaret() {
   requestAnimationFrame(look)
 }
 
-/** Wraps the static shell: when the server page replaces it, what it held is dropped (the page has read it by then). */
+/** Wraps the static shell: once the server page has replaced it, what it held is dropped. */
 export function ShellScope({ children }: { children: React.ReactNode }) {
   const [keys] = useState(() => new Set<string>())
-  // Layout-effect cleanup runs in the commit that swaps the shell for the page, after the page's first render.
+  // Layout-effect cleanup runs in the commit that swaps the shell for the page, before the page's own layout effects.
   useLayoutEffect(() => {
     const events = ["focusin", "input", "keyup", "pointerup"] as const
     events.forEach((name) => document.addEventListener(name, noteCaret))
     return () => {
       events.forEach((name) => document.removeEventListener(name, noteCaret))
-      for (const key of keys) held.delete(key)
+      for (const key of keys) {
+        leaving.set(key, held.get(key))
+        held.delete(key)
+      }
       keys.clear()
+      queueMicrotask(() => leaving.clear())
       restoreCaret()
     }
   }, [keys])
@@ -94,6 +100,13 @@ export function useShellState<T>(key: string, initial?: T | (() => T)): [T, (nex
     adopt ? (held.get(key) as T) : typeof initial === "function" ? (initial as () => T)() : (initial as T),
   )
   const touched = useRef(adopt)
+  // React can render the page a moment before it swaps the shell out; what was entered in between is taken here.
+  useLayoutEffect(() => {
+    if (!leaving.has(key)) return
+    touched.current = true
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, in the commit of the swap
+    setValue(leaving.get(key) as T)
+  }, [key])
   useLayoutEffect(() => {
     if (shell && touched.current) {
       held.set(key, value)

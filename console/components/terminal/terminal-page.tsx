@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import {
   recordingMessage,
   recordingNeedsEnv,
+  recordingNeedsViewer,
   recordingSentences,
   recordingWorkspaceFor,
   startRecording,
@@ -243,11 +244,16 @@ export function TerminalRoom({
                     })
                     .catch((error: unknown) => {
                       // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.
-                      const noEnv = error instanceof Error && error.message === recordingNeedsEnv
-                      toast.error(
-                        recordingMessage(error),
-                        noEnv ? { action: { label: "Set up ENV", onClick: () => router.push("/environment") } } : undefined,
-                      )
+                      // Nobody may replay: it links to the team's recording rules.
+                      const why = error instanceof Error ? error.message : ""
+                      const rules = `/team?team=${encodeURIComponent(recordingWorkspace ?? "")}&tab=recordings`
+                      const fix =
+                        why === recordingNeedsEnv
+                          ? { label: "Set up ENV", onClick: () => router.push("/environment") }
+                          : why === recordingNeedsViewer
+                            ? { label: "Allow replay", onClick: () => router.push(rules) }
+                            : undefined
+                      toast.error(recordingMessage(error), fix && { action: fix })
                     })
                 }}
               >

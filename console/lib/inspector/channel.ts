@@ -111,7 +111,13 @@ function finalPhase(error: unknown): ChannelPhase | undefined {
   return undefined
 }
 
-export function useInspectorChannel(previewId: string, machineId: string, enabled: boolean, routing: boolean) {
+/** `stillRouting` re-reads the preview: the server refuses inspection while a preview does not route, and that is no lost right. */
+export function useInspectorChannel(
+  previewId: string,
+  machineId: string,
+  enabled: boolean,
+  stillRouting: () => Promise<boolean>,
+) {
   const [phase, setPhase] = useState<ChannelPhase>("connecting")
   const [message, setMessage] = useState("")
   const [canReplay, setCanReplay] = useState(false)
@@ -122,10 +128,10 @@ export function useInspectorChannel(previewId: string, machineId: string, enable
   const timer = useRef<number | undefined>(undefined)
   const disposed = useRef(false)
   const startRef = useRef<() => void>(() => undefined)
-  const routingRef = useRef(routing)
+  const stillRoutingRef = useRef(stillRouting)
   useEffect(() => {
-    routingRef.current = routing
-  }, [routing])
+    stillRoutingRef.current = stillRouting
+  }, [stillRouting])
 
   const retry = useCallback((reason: string, next: ChannelPhase = "reconnecting") => {
     if (disposed.current) return
@@ -151,8 +157,17 @@ export function useInspectorChannel(previewId: string, machineId: string, enable
         // The edge ends a channel with "revoked" when a grant it admitted is replaced, and this page swaps its
         // grants while open. That is not a lost right: reconnect, and the fresh ticket decides.
         if (event.code === "revoked") return retry("Reconnecting with refreshed access…")
-        setPhase(event.code === "capability_required" ? "update" : "denied")
-        setMessage(event.message ?? "")
+        if (event.code === "capability_required") {
+          setPhase("update")
+          setMessage(event.message ?? "")
+          return
+        }
+        void stillRoutingRef.current().then((routing) => {
+          if (disposed.current) return
+          if (!routing) return retry("Waiting for the preview to route…")
+          setPhase("denied")
+          setMessage(event.message ?? "")
+        })
         return
       }
       if (["reconnecting", "closed", "transport-error"].includes(event.state ?? "")) {
@@ -221,8 +236,10 @@ export function useInspectorChannel(previewId: string, machineId: string, enable
       if (disposed.current) return
       const final = finalPhase(error)
       const text = error instanceof Error ? error.message : "The inspector could not connect."
-      if (final === "denied" && !routingRef.current) {
-        // The server grants inspection only while the preview routes; wait for it.
+      const routing = final !== "denied" || (await stillRoutingRef.current())
+      if (disposed.current) return
+      if (!routing) {
+        // The machine is restarting or the preview starts: wait for it.
         retry("Waiting for the preview to route…")
       } else if (final === "denied" && !fresh && grants.current) {
         revoke(grants.current.inspect)
@@ -288,8 +305,9 @@ export function useInspectorChannel(previewId: string, machineId: string, enable
       } catch (error) {
         const final = finalPhase(error)
         // A preview that is not routing refuses grants for now; the next start retries.
-        if (final === "denied" && routingRef.current) refreshAccess()
-        else if (final && final !== "offline" && final !== "denied") {
+        if (final === "denied") {
+          if (await stillRoutingRef.current()) refreshAccess()
+        } else if (final && final !== "offline") {
           setPhase(final)
           setMessage(error instanceof Error ? error.message : "")
         }
