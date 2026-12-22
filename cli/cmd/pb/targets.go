@@ -114,7 +114,7 @@ func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace 
 	for _, machine := range machines {
 		choices = append(choices, fmt.Sprintf("%s (%s)", machine.Alias, machine.ID))
 	}
-	return "", fmt.Errorf("multiple environments are available: %s; choose one with `pb <environment>`", strings.Join(choices, ", "))
+	return "", fmt.Errorf("multiple environments are available: %s; choose one with `pb <machine>`", strings.Join(choices, ", "))
 }
 
 func defaultWorkspaceEnvironment(ctx context.Context, commandContext *command.Context, client *api.Client, cfg *config.Config) (string, error) {
@@ -477,7 +477,7 @@ func resolveTerminalSession(ctx context.Context, client *api.Client, target envi
 	if len(suggestions) > 0 {
 		message += "; did you mean " + strings.Join(suggestions, ", ") + "?"
 	}
-	message += "; list them with `pb session list`, or create one with `pb <environment> new`"
+	message += "; list them with `pb session list`, or create one with `pb <machine> new`"
 	return api.TerminalSession{}, localArgumentError(message)
 }
 

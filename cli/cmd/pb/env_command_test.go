@@ -71,7 +71,7 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 
 func TestVaultScopeTargetRejectsMixedTeamMachineSelection(t *testing.T) {
 	target, err := vaultScopeTargetForCommand(newEnvironmentTestCommand(strings.NewReader(""), io.Discard), nil, "account_1", "team_1", "machine_1")
-	if err == nil || target.owner != "" || !errors.Is(err, errUsage) || err.Error() != "The command arguments are invalid. Run `pb COMMAND --help` and retry." || strings.Contains(err.Error(), "team_1") || strings.Contains(err.Error(), "machine_1") {
+	if err == nil || target.owner != "" || !errors.Is(err, errUsage) || err.Error() != "--team cannot be combined with --machine" || strings.Contains(err.Error(), "team_1") || strings.Contains(err.Error(), "machine_1") {
 		t.Fatalf("target=%+v err=%v", target, err)
 	}
 }

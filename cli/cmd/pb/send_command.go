@@ -35,7 +35,10 @@ func sendCommand() *cobra.Command {
 			if len(args) == 0 && !jsonOutputRequested(command) && hostDependenciesOf(command.Context()).isTerminal() {
 				return nil
 			}
-			return cobra.MinimumNArgs(1)(command, args)
+			if len(args) == 0 {
+				return localArgumentError("pb send needs a file or folder. For example: `pb send report.pdf --to db`")
+			}
+			return nil
 		}),
 		RunE: runSendCommand,
 	}

@@ -27,7 +27,7 @@ install bundled manuals automatically. For source installs, use
 
 ```sh
 pb new                       # fresh terminal on this device in the current directory
-pb <environment>             # fresh terminal on an enrolled machine
+pb <machine>             # fresh terminal on an enrolled machine
 pb ls                        # list your machines
 pb login                     # sign in / add this computer through browser approval
 pb machine add               # print Linux/macOS and Windows install commands
@@ -515,7 +515,7 @@ the runtime receives revocation or their credential expires. Revocation refresh 
 a 15-second interval and a 10-second request timeout; shared credentials last
 at most five minutes, bounding access if the control plane cannot be reached.
 
-Configuration conflicts are listed by `pb config conflict list` and `pb config status`, and `pb config conflict show <environment> <path>` names one. Edit the file on the machine if needed, then keep one version with `pb config conflict resolve <environment> <path> --keep machine` or `--keep repository`. File contents never go to the server.
+Configuration conflicts are listed by `pb config conflict list` and `pb config status`, and `pb config conflict show <machine> <path>` names one. Edit the file on the machine if needed, then keep one version with `pb config conflict resolve <machine> <path> --keep machine` or `--keep repository`. File contents never go to the server.
 
 Already registered owner hosts receive an initial empty encrypted delivery after vault initialization; this grants no base names. Their existing ENV selections refresh automatically after native scope edits, key rotation, vault unlock, grant synchronization, or publication resume. Deleting a selected name removes its value from the next encrypted delivery while retaining the selection slot; adding a name never grants it to new recipients. `pb env host provision` remains available to change an explicit selection. Locked keys and interrupted deliveries leave an actionable pending result; `pb env resume` retries a staged operation with its original ciphertext before refreshing recipients. Published delivery readiness does not claim that a disconnected host has applied it, and running processes retain their existing environment.
 

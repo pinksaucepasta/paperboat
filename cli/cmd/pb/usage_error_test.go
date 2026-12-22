@@ -3,25 +3,30 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestUsageErrorShowsTheFailingCommandNotTheRootHelp(t *testing.T) {
 	for _, tc := range []struct {
-		args []string
-		want string
+		args    []string
+		message string
+		want    string
 	}{
-		{[]string{"access", "machine"}, "pb access machine <machine> [flags]"},
-		{[]string{"access", "machine", "laptop"}, "--port int"},
-		{[]string{"ping", "a", "b"}, "pb ping <machine> [flags]"},
-		{[]string{"resolve"}, "pb resolve <query> [flags]"},
-		{[]string{"approve"}, "pb approve <machine-id> [flags]"},
+		{[]string{"access", "machine"}, "pb access machine needs <machine>. For example: `pb access machine db --port 5432`", "pb access machine <machine> [flags]"},
+		{[]string{"access", "machine", "laptop"}, "The command arguments are invalid.", "--port int"},
+		{[]string{"ping", "a", "b"}, "The command arguments are invalid.", "pb ping <machine> [flags]"},
+		{[]string{"resolve"}, "pb resolve needs <query>. For example: `pb resolve studio`", "pb resolve <query> [flags]"},
+		{[]string{"approve"}, "pb approve needs <machine-id>. For example: `pb approve 01JABCDEF`", "pb approve <machine-id> [flags]"},
 	} {
 		var output bytes.Buffer
 		code := run(context.Background(), append([]string{"--config", t.TempDir() + "/config.json"}, tc.args...), &output, &output)
 		text := output.String()
-		if code != 2 || !strings.Contains(text, "The command arguments are invalid.") || !strings.Contains(text, tc.want) || strings.Contains(text, "Use your machines:") {
+		if code != 2 || !strings.Contains(text, tc.message) || !strings.Contains(text, tc.want) || strings.Contains(text, "Use your machines:") {
 			t.Fatalf("%v: code=%d output=%q", tc.args, code, text)
 		}
 	}
@@ -57,5 +62,47 @@ func TestUsageErrorNamesTheUnknownFlagOrCommand(t *testing.T) {
 		if code != 2 || !strings.Contains(text, tc.want) || tc.forbidden != "" && strings.Contains(text, tc.forbidden) {
 			t.Fatalf("%v: code=%d output=%q", tc.args, code, text)
 		}
+	}
+}
+
+// Without a terminal, a command that is missing something names it and shows an example that is accepted; it never
+// answers only "The command arguments are invalid".
+func TestMissingArgumentIsNamedWithAnExample(t *testing.T) {
+	example := regexp.MustCompile("For example: `(pb [^`]+)`")
+	for _, name := range []string{"send", "ssh", "connect", "preview", "exec", "tunnel create", "scp", "sftp", "rsync"} {
+		var output bytes.Buffer
+		code := run(t.Context(), append([]string{"--config", t.TempDir() + "/config.json"}, strings.Fields(name)...), &output, &output)
+		if code != 2 || strings.Contains(output.String(), "arguments are invalid") || !strings.Contains(output.String(), "`pb "+name+" ") {
+			t.Errorf("pb %s: code=%d output=%q", name, code, output.String())
+		}
+	}
+	checked := 0
+	var visit func(*cobra.Command)
+	visit = func(command *cobra.Command) {
+		if command.Hidden {
+			return
+		}
+		for _, child := range command.Commands() {
+			visit(child)
+		}
+		if command.Args == nil || missingOperand(command, nil) == nil {
+			return
+		}
+		err := missingOperand(command, nil)
+		if match := example.FindStringSubmatch(err.Error()); match == nil {
+			t.Errorf("%s has no example: %v", command.CommandPath(), err)
+		}
+		if command.DisableFlagParsing || command.Name() == "ssh" || command.Name() == "exec" {
+			return // these check their arguments when they run; the cases above cover them
+		}
+		command.SetContext(t.Context())
+		if got := command.Args(command, nil); got == nil || !errors.Is(got, errUsage) || !example.MatchString(got.Error()) {
+			t.Errorf("%s without arguments: %v", command.CommandPath(), got)
+		}
+		checked++
+	}
+	visit(newRootCommand())
+	if checked < 80 {
+		t.Fatalf("checked only %d commands", checked)
 	}
 }

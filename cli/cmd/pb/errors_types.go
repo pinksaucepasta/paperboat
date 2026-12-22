@@ -239,8 +239,45 @@ func localArgumentError(message string) error {
 
 func commandArgs(args cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(command *cobra.Command, values []string) error {
-		return commandInvocationError(command, args(command, values))
+		err := args(command, values)
+		if err != nil && !errors.As(err, new(usageError)) {
+			if missing := missingOperand(command, values); missing != nil {
+				return missing
+			}
+		}
+		return commandInvocationError(command, err)
 	}
+}
+
+var (
+	optionalOperand = regexp.MustCompile(`\[[^\[\]]*\]`)
+	requiredOperand = regexp.MustCompile(`(-\S+ )?(<[^>]+>)`)
+)
+
+// missingOperand names the first argument the command's usage line requires and values leaves out, with an example
+// from its help; nil when none is missing. It never echoes what was typed.
+func missingOperand(command *cobra.Command, values []string) error {
+	use := command.Use
+	for optionalOperand.MatchString(use) {
+		use = optionalOperand.ReplaceAllString(use, "")
+	}
+	var operands []string
+	for _, match := range requiredOperand.FindAllStringSubmatch(use, -1) {
+		if match[1] == "" || match[1] == "-- " { // not the value of a flag
+			operands = append(operands, match[2])
+		}
+	}
+	if len(values) >= len(operands) {
+		return nil
+	}
+	path := command.CommandPath()
+	message := fmt.Sprintf("%s needs %s.", path, operands[len(values)])
+	for _, line := range strings.Split(command.Example, "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, path+" ") {
+			return localArgumentError(message + " For example: `" + line + "`")
+		}
+	}
+	return localArgumentError(message + fmt.Sprintf(" Run `%s --help` for its form.", path))
 }
 
 var (

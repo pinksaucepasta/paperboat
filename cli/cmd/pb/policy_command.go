@@ -245,7 +245,7 @@ func confirmAccessChanges(command *cobra.Command) error {
 	}
 	confirmed, err := prompt.Confirm(prompt.ConfirmOptions{Context: command.Context(), Title: "Save these access changes?", Description: "The printed changes take effect for everyone in the workspace as soon as the policy is saved.", Stdin: os.Stdin, Output: command.ErrOrStderr()})
 	if err != nil {
-		return invocationError(fmt.Errorf("confirm the access changes: %w; review them and run again with --yes", err))
+		return confirmationFailure(command, err)
 	}
 	if !confirmed {
 		return errors.New("not saved: the access changes were not confirmed")
@@ -291,7 +291,7 @@ anyone's access, the changes are printed and must be confirmed; --yes confirms
 them without asking. pb policy versions lists the versions.`, Example: "  pb policy restore 3\n  pb policy restore 3 --yes --message \"undo\"", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		version, err := strconv.ParseInt(args[0], 10, 64)
 		if err != nil || version < 1 {
-			return invocationError(fmt.Errorf("version %q is not a positive number; pb policy versions lists them", args[0]))
+			return localArgumentError("The version is a positive number. `pb policy versions` lists them.")
 		}
 		client, workspace, err := policyClient(command, args)
 		if err != nil {

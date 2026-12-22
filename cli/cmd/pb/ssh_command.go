@@ -46,8 +46,11 @@ func actionSSH(command *cobra.Command, args []string) error {
 		}
 		return actionSSH(command, []string{name})
 	}
-	if len(args) == 0 || dash > 1 || dash < 0 && len(args) != 1 {
-		return invocationError(errors.New("name the machine: pb ssh [user@]<machine> [-- <OpenSSH arguments...>] (`pb ls` lists them)"))
+	if len(args) == 0 || dash == 0 {
+		return missingOperand(command, nil)
+	}
+	if dash > 1 || dash < 0 && len(args) != 1 {
+		return localArgumentError("pb ssh takes one machine, and OpenSSH arguments after --. For example: `pb ssh homelab -- -L 8080:127.0.0.1:80`")
 	}
 	ctx := actionContext(command, args)
 	// Every stage up to the opened stream shares one deadline, the proxy OpenSSH starts included (sshConnectBudget).
@@ -684,7 +687,7 @@ func trustSSHHost(command *cobra.Command, client *api.Client, machine api.UserMa
 	}
 	if fingerprint == "" {
 		if jsonOutput {
-			return invocationError(errors.New("ssh trust-host with --json requires the exact --fingerprint"))
+			return localArgumentError("ssh trust-host with --json requires the exact --fingerprint")
 		}
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return errors.New("interactive confirmation is required; pass the exact --fingerprint")

@@ -18,7 +18,7 @@ func tunnelCobraCommandV1() *cobra.Command {
 		ephemeral, _ := command.Flags().GetBool("ephemeral")
 		if !ephemeral {
 			if jsonOutputRequested(command) {
-				return invocationError(errors.New("tunnel --json requires a subcommand or --ephemeral target"))
+				return localArgumentError("tunnel --json requires a subcommand or --ephemeral target")
 			}
 			if previewDependenciesOf(command).isTerminal(command) {
 				return runShareScreen(command)

@@ -31,7 +31,7 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		return errors.New("remote execution requires an explicit input reader")
 	}
 	if len(request.Argv) == 0 || request.Timeout < 0 || request.Timeout > 24*time.Hour {
-		return invocationError(errors.New("exec timeout must be between zero and 24h and argv must not be empty"))
+		return localArgumentError("exec timeout must be between zero and 24h and argv must not be empty")
 	}
 	request.OperationID = newExecOperationID()
 	fail := func(code int, errorCode string, changed, uncertain bool, err error) error {

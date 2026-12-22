@@ -527,7 +527,7 @@ func TestPersonalRotationCancelRequiresAccountBoundConfirmation(t *testing.T) {
 		}
 	})
 	_, _, err := executePasswordVaultCommand(t, ctx, "rotate", "cancel", "--confirm", "CANCEL ENV ROTATE other-account")
-	if err == nil || !errors.Is(err, errUsage) || err.Error() != "The command arguments are invalid. Run `pb COMMAND --help` and retry." || strings.Contains(err.Error(), "other-account") {
+	if err == nil || !errors.Is(err, errUsage) || err.Error() != "rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`" || strings.Contains(err.Error(), "other-account") {
 		t.Fatalf("rotation cancel confirmation error=%v", err)
 	}
 	if _, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount); !errors.Is(err, config.ErrSecretNotFound) {
