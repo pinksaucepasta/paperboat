@@ -5,7 +5,6 @@ package managedssh
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
@@ -20,16 +19,10 @@ func CleanupUnusedLocks(ctx context.Context, home string, ownerUID uint32) (resu
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := validateOwnedDirectory(home, ownerUID, false); err != nil {
-		return err
-	}
-	directory := filepath.Join(home, ".ssh")
-	if err := validateOwnedDirectory(directory, ownerUID, true); errors.Is(err, os.ErrNotExist) {
+	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
+	if errors.Is(err, unix.ENOENT) {
 		return nil
-	} else if err != nil {
-		return err
 	}
-	directoryFD, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return err
 	}

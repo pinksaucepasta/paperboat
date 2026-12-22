@@ -222,11 +222,14 @@ func InstallOpenSSHConfig(config OpenSSHConfig) (result OpenSSHConfigResult, res
 
 func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigResult, resultErr error) {
 	defer func() { resultErr = managedSSHBoundary("command", resultErr) }()
-	directoryFD, closeDirectory, err := openSSHConfigDirectory(home, ownerUID)
+	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
+	if errors.Is(err, unix.ENOENT) {
+		return OpenSSHConfigResult{}, nil
+	}
 	if err != nil {
 		return OpenSSHConfigResult{}, err
 	}
-	defer closeDirectory()
+	defer unix.Close(directoryFD)
 	unlock, err := lockOpenSSHConfig(directoryFD, ownerUID)
 	if err != nil {
 		return OpenSSHConfigResult{}, err
@@ -240,10 +243,11 @@ func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigR
 		return OpenSSHConfigResult{}, err
 	}
 	if !recordSet {
-		main, _, mainErr := readOpenSSHFileAt(directoryFD, "config", ownerUID)
+		// A config this refuses (0644, a link into dotfiles) is one install refuses too: nothing of Paperboat is in it.
+		main, _, _ := readOpenSSHFileAt(directoryFD, "config", ownerUID)
 		_, ownedSet, ownedErr := readOpenSSHFileAt(directoryFD, "paperboat_config", ownerUID)
-		if mainErr != nil || ownedErr != nil {
-			return OpenSSHConfigResult{}, errors.Join(mainErr, ownedErr)
+		if ownedErr != nil {
+			return OpenSSHConfigResult{}, ownedErr
 		}
 		if ownedSet || bytes.Contains(main, []byte(openSSHIncludeMarker)) || bytes.Contains(main, []byte(openSSHBeginMarker)) {
 			return OpenSSHConfigResult{}, ErrOpenSSHConfigConflict
