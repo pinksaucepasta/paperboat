@@ -113,6 +113,8 @@ go run ./cmd/paperboat-server serve -config config/local.example.json
 Configuration can come from defaults, a JSON file, environment variables, and secret-file
 environment variables. Secret-file variables use the same name with `_FILE`, for example
 `PAPERBOAT_ENCRYPTION_KEY_FILE`.
+That key also encrypts what people may type secrets into: recipe files and tunnel header, path and redirect rules.
+`paperboat-server migrate` needs it, because it encrypts rows written before that.
 
 Tuning values (limits, lifetimes, timeouts, retries, provider endpoints) live in `Default()`
 in `internal/config/config.go`, the one place they change; the environment carries only the

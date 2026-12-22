@@ -27,6 +27,8 @@ var sealedTargets = []struct{ table, column string }{
 	{"team_receipt_smtp", "password_ciphertext"},
 	{"operator_totp", "secret_cipher"},
 	{"audit_stream_destinations", "secrets"},
+	{"recipes", "sealed"},
+	{"tunnel_routes", "sealed_rules"},
 }
 
 // revocations end every credential an account holds (the statements of operatoractions revokeUserAuthority, over

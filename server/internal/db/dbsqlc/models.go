@@ -2564,6 +2564,8 @@ type Recipe struct {
 	RevokedAt          sql.NullTime
 	RevokedBy          sql.NullString
 	PublicKey          []byte
+	Sealed             []byte
+	ConfigRepository   string
 }
 
 type RecipeMachine struct {
@@ -3542,6 +3544,7 @@ type TunnelRoute struct {
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
 	RewriteRules            []byte
+	SealedRules             []byte
 }
 
 type TunnelRouteOriginHealth struct {

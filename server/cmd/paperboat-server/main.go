@@ -173,7 +173,12 @@ func runAdminProvisionUsageKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runMigrate(args []string, stdout, stderr io.Writer) error {
-	run := db.Migrate
+	run := func(ctx context.Context, store *db.DB) error {
+		if err := db.Migrate(ctx, store); err != nil {
+			return err
+		}
+		return db.SealPlainRows(ctx, store)
+	}
 	if len(args) > 0 && args[0] == "--pre-deploy" { // the canary and rollout phase: post-deployment migrations wait for the promote
 		run, args = db.MigratePreDeploy, args[1:]
 	}
@@ -186,6 +191,7 @@ func runMigrate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
+	store.SetEncryptionKey(cfg.Secrets.EncryptionKey)
 	if err := run(context.Background(), store); err != nil {
 		return err
 	}

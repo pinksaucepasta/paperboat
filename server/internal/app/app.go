@@ -127,6 +127,7 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	store.SetEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	if certificateRuntime == nil && opts.Config.Certificates.Enabled {
 		certificateRuntime, err = newCertificateRuntime(context.Background(), store, opts.Config)
 		if err != nil {

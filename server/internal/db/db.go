@@ -29,6 +29,7 @@ import (
 )
 
 type DB struct {
+	sealer
 	observer *queryObserver
 	pool     *Pool
 	// direct carries session state (see Direct); it is never used for ordinary queries.
@@ -64,6 +65,7 @@ type TransactionSnapshot struct {
 }
 
 type Tx struct {
+	sealer
 	tx pgx.Tx
 	q  *dbsqlc.Queries
 }
@@ -668,7 +670,7 @@ func rollbackFailedTx(tx pgx.Tx) error {
 }
 
 func (d *DB) runInTx(ctx context.Context, options pgx.TxOptions, fn func(context.Context, *Tx) error) error {
-	return runInTxOn(ctx, d.pool, options, fn)
+	return runInTxOn(ctx, d.sealer, d.pool, options, fn)
 }
 
 // txBeginner is a pool or one held connection.
@@ -676,7 +678,7 @@ type txBeginner interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
 
-func runInTxOn(ctx context.Context, conn txBeginner, options pgx.TxOptions, fn func(context.Context, *Tx) error) error {
+func runInTxOn(ctx context.Context, sealer sealer, conn txBeginner, options pgx.TxOptions, fn func(context.Context, *Tx) error) error {
 	if options.IsoLevel == pgx.Serializable {
 		if err := injectedSerializationFailure(); err != nil {
 			return err
@@ -686,7 +688,7 @@ func runInTxOn(ctx context.Context, conn txBeginner, options pgx.TxOptions, fn f
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
-	wrapped := &Tx{tx: tx, q: dbsqlc.New(tx)}
+	wrapped := &Tx{sealer: sealer, tx: tx, q: dbsqlc.New(tx)}
 	owner := transactionOwner(reflect.ValueOf(fn).Pointer())
 	setup := `SET LOCAL search_path TO paperboat; ` + transactionApplicationName(owner)
 	if options.IsoLevel == pgx.Serializable {
