@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,11 +21,15 @@ func TestTerminalJoinCodeNormalizationAndResourceBinding(t *testing.T) {
 	if !valid || len(normalized) != 12 {
 		t.Fatal("generated code could not be normalized")
 	}
-	if terminalJoinCodeHash("one", code) != terminalJoinCodeHash("one", normalized) {
+	hash := terminalJoinCodeHash("key-a", "one", code)
+	if !bytes.Equal(hash, terminalJoinCodeHash("key-a", "one", normalized)) {
 		t.Fatal("formatted code hashes differ")
 	}
-	if terminalJoinCodeHash("one", code) == terminalJoinCodeHash("two", code) {
+	if bytes.Equal(hash, terminalJoinCodeHash("key-a", "two", code)) {
 		t.Fatal("code hash not terminal bound")
+	}
+	if bytes.Equal(hash, terminalJoinCodeHash("key-b", "one", code)) {
+		t.Fatal("a code's stored hash can be computed without the server's key")
 	}
 	for _, bad := range []string{"", "123456", "AAAA-AAAA-AAA!", "OOOO-OOOO-OOOO", code + "X"} {
 		if _, ok := normalizeTerminalJoinCode(bad); ok {
@@ -56,6 +61,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	insert(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'code-host','linux','amd64','/workspace','online','occupied')`, machine, owner, "env_code_"+suffix)
 	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account,desired_state,runtime_state) VALUES($1,$2,'test','/workspace',$3,'open','running'),($4,$2,'other','/workspace',$3,'open','running')`, session, machine, owner, other)
 	service := New(store, nil, Policy{}, nil)
+	service.ConfigureInstallationEncryption("test-encryption-key")
 	state, err := service.TerminalCodeAccess(ctx, owner, session)
 	if err != nil || state.Enabled || state.Generation != 0 || state.Role != TerminalBrowserRoleViewer {
 		t.Fatalf("default state %+v: %v", state, err)
@@ -85,6 +91,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	if _, err = service.JoinTerminalWithCode(ctx, session, originalCode, "\x1b[31m"); !errors.Is(err, ErrTerminalCodeInvalid) {
 		t.Fatalf("control name %v", err)
 	}
+	service.ConfigureInstallationEncryption("newer-key,test-encryption-key") // a code outlives the next key of the ring
 	guest, err := service.JoinTerminalWithCode(ctx, session, strings.ToLower(originalCode), "Guest")
 	if err != nil {
 		t.Fatal(err)

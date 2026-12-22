@@ -2,11 +2,12 @@ package usermachines
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
@@ -104,6 +106,9 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 	if in.Enabled && in.ExpiresInSeconds != 3600 && in.ExpiresInSeconds != 28800 && in.ExpiresInSeconds != 86400 {
 		return TerminalCodeAccess{}, ErrTerminalBrowserPolicyInvalid
 	}
+	if in.Enabled && strings.TrimSpace(s.encryptionKey) == "" {
+		return TerminalCodeAccess{}, errors.New("terminal join codes need the server's encryption key")
+	}
 	var out TerminalCodeAccess
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var owner, state, runtime string
@@ -143,8 +148,7 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 				return err
 			}
 			out.Code = code
-			sum := terminalJoinCodeHash(sessionID, code)
-			hash = sum[:]
+			hash = terminalJoinCodeHash(secrets.Split(s.encryptionKey)[0], sessionID, code)
 			expiry := s.now().UTC().Add(time.Duration(in.ExpiresInSeconds) * time.Second)
 			out.ExpiresAt = &expiry
 		}
@@ -210,8 +214,9 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
 			return err
 		}
 		normalized, valid := normalizeTerminalJoinCode(code)
-		sum := terminalJoinCodeHash(sessionID, normalized)
-		if !valid || subtle.ConstantTimeCompare(hash, sum[:]) != 1 {
+		if !valid || !slices.ContainsFunc(secrets.Split(s.encryptionKey), func(key string) bool {
+			return hmac.Equal(hash, terminalJoinCodeHash(key, sessionID, normalized))
+		}) {
 			return ErrTerminalCodeInvalid
 		}
 		var count int
@@ -346,9 +351,14 @@ func normalizeTerminalJoinCode(value string) (string, bool) {
 	}
 	return value, true
 }
-func terminalJoinCodeHash(sessionID, code string) [32]byte {
+
+// terminalJoinCodeHash is what the database keeps of a join code. It is keyed with the server's key: the code is short
+// enough to be found from a plain hash in a leaked database while it still works. New codes use the ring's newest key.
+func terminalJoinCodeHash(key, sessionID, code string) []byte {
 	normalized, _ := normalizeTerminalJoinCode(code)
-	return sha256.Sum256([]byte("paperboat.terminal-code.v1\x00" + sessionID + "\x00" + normalized))
+	mac := hmac.New(sha256.New, []byte(key))
+	_, _ = mac.Write([]byte("paperboat.terminal-code.v1\x00" + sessionID + "\x00" + normalized))
+	return mac.Sum(nil)
 }
 
 // terminalViewerCap is the viewer cap of the shared terminal: the configured one, or the override of the workspace the

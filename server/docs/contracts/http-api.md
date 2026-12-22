@@ -623,7 +623,7 @@ Code access is independent: owner-only `GET/PUT /v1/terminal-sessions/{session_i
 The default state is disabled, viewer, generation 0. PUT carries `expected_generation`,
 `enabled`, `role`, `expires_in_seconds` (3600, 28800, or 86400 when enabled), `reset`,
 and `confirm_interactive_access`. Activation/reset returns a random 12-character
-code once; GET never returns it. Only a terminal-bound hash is stored. Control requires
+code once; GET never returns it. Only a terminal-bound hash, keyed with the server's key, is stored. Control requires
 explicit confirmation; code guests never receive owner authority. Reset, stop, or
 expiry invalidates old guest sessions and tickets without changing account policy.
 Owner GET also lists the admitted guest sessions (display name and expiry, at most the

@@ -74,6 +74,8 @@ func TestWorkspaceTerminalDescriptorDoesNotBorrowPersonalCapabilities(t *testing
 
 func newWorkspaceDescriptorFixture(t *testing.T) (workspaceMachineFixture, string, *mint.Provider) {
 	t.Helper()
+	service := New(store, audit.NewWriter(store), Policy{}, nil)
+	service.ConfigureInstallationEncryption("test-encryption-key")
 	f := newWorkspaceMachineFixture(t)
 	source, env, edge := "ws_source_"+f.suffix, "env_"+f.suffix, "ws_edge_"+f.suffix
 	publicKey := newIntegrationPublicIdentityKey(t)
@@ -179,7 +181,7 @@ VALUES($1,$2,'active','team-pro',2,$3,$4)`, "bw_"+team, team, time.Now().Add(-ti
 		}
 	})
 	return workspaceMachineFixture{
-		ctx: ctx, store: store, service: New(store, audit.NewWriter(store), Policy{}, nil),
+		ctx: ctx, store: store, service: service,
 		account: account, machine: machine, teamOne: teamOne, teamTwo: teamTwo, suffix: suffix,
 	}
 }
