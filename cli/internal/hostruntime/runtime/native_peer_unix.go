@@ -353,6 +353,8 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		request, cancel := context.WithTimeout(refreshCtx, 15*time.Second)
 		defer cancel()
 		return authority.RefreshForAdmission(request, control)
+	}, CatchUp: func(ctx context.Context) {
+		authority.CatchUp(ctx, control, s.config.networkEvents == nil || s.config.networkEvents.Healthy())
 	}, RequestRefresh: authority.RequestUrgentRefresh}))
 	if err != nil {
 		_ = authority.Close()
@@ -565,6 +567,9 @@ func (s *productionNativePeerService) supervise(ctx context.Context, generation 
 			s.lastErr = errors.Join(s.lastErr, stopErr)
 			s.mu.Unlock()
 		case <-s.config.networkEvents.Changed():
+			if generation.authority != nil {
+				generation.authority.ChangeAnnounced()
+			}
 			if generation.requestRefresh != nil {
 				generation.requestRefresh()
 			}

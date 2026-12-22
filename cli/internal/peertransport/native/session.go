@@ -130,6 +130,9 @@ func (s *Session) AuthorizeHTTP3(ctx context.Context, header streamauth.Header, 
 	if !s.IsPrivateHTTP3() || authorize == nil {
 		return ErrInvalid
 	}
+	if s.owner.catchUp != nil {
+		s.owner.catchUp(ctx)
+	}
 	var resource string
 	_, reason, err := s.authorizeIncoming(ctx, header, "private_access", func(ctx context.Context, h streamauth.Header) (string, error) {
 		var err error
@@ -323,6 +326,9 @@ func (s *Session) Admit(ctx context.Context, connection net.Conn, authorize func
 	capability := peerconsumer.NetworkCapability(header.Consumer)
 	if capability == "" {
 		return s.rejectAuthorizedStream(connection, header, DenyHeaderInvalid, tailnet.ErrAdmission)
+	}
+	if s.owner.catchUp != nil {
+		s.owner.catchUp(ctx)
 	}
 	if header.Offline {
 		admitted, reason, err := s.acceptOffline(ctx, connection, header, capability)
