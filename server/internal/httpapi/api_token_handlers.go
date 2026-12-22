@@ -265,7 +265,8 @@ func scopedTokenRoute(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
-	if p == "/v1/native-private-access/grants" || p == "/v1/sends/prepare" || p == fileTransferReleasePath || p == operationAccessReleasePath {
+	if p == "/v1/native-private-access/grants" || p == "/v1/sends/prepare" || p == fileTransferReleasePath || p == operationAccessReleasePath ||
+		p == "/v1/mcp-tool-calls" { // pb mcp adds its calls to the person's activity
 		return true
 	}
 	parts := strings.Split(strings.TrimPrefix(p, "/v1/"), "/")

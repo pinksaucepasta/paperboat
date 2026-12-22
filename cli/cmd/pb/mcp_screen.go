@@ -160,6 +160,26 @@ func mcpRawRows(buffer *xterm.Buffer, from, to int) []string {
 	return rows
 }
 
+// mcpVisible is a row as the person sees it: cells a program marked invisible (SGR 8) are blank.
+func mcpVisible(line *xterm.BufferLine, trimRight bool) string {
+	end := line.Len
+	if trimRight {
+		end = line.GetTrimmedLength()
+	}
+	var text strings.Builder
+	var cell xterm.CellData
+	for x := 0; x < end; {
+		width := max(1, line.LoadCell(x, &cell).GetWidth())
+		if cell.IsInvisible() != 0 {
+			text.WriteString(strings.Repeat(" ", width))
+		} else {
+			text.WriteString(line.TranslateToString(false, x, x+1))
+		}
+		x += width
+	}
+	return text.String()
+}
+
 // mcpLines is rows [from, to) as an agent may read them: lines the terminal wrapped are whole again, blank lines at the
 // end are gone, and secrets are hidden. A full-screen program breaks long lines itself; where rows filled to the edge
 // hold a secret together that neither shows alone, they are answered as one line without it.
@@ -179,7 +199,7 @@ func mcpLines(buffer *xterm.Buffer, from, to int) []string {
 				}
 			}
 			runsOn := y+1 < to && buffer.Lines.Get(y+1) != nil && buffer.Lines.Get(y+1).IsWrapped
-			text := line.TranslateToString(!runsOn, 0, -1)
+			text := mcpVisible(line, !runsOn)
 			if !first && line.IsWrapped {
 				pieces[len(pieces)-1] += text
 			} else {

@@ -238,6 +238,8 @@ type ToolCall struct {
 	Outcome    string
 	Reason     string
 	DurationMS int64
+	// MachineID and TerminalSessionID name the terminal a local call read or typed into, as the caller reported them.
+	MachineID, TerminalSessionID string
 }
 
 // RecordToolCall audits one tool call under the person's own activity (area "agents").
@@ -248,6 +250,9 @@ func (a *Authorizer) RecordToolCall(ctx context.Context, userID string, c ToolCa
 	}
 	if c.TokenName != "" {
 		details["api_token"] = c.TokenName
+	}
+	if c.TerminalSessionID != "" {
+		details["machine_id"], details["terminal_session_id"] = c.MachineID, c.TerminalSessionID
 	}
 	if c.ConsentID != "" {
 		details["authorization_id"] = c.ConsentID

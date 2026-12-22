@@ -16779,6 +16779,10 @@ export interface operations {
                     /** @enum {string} */
                     outcome: "ok" | "error" | "denied" | "timeout";
                     duration_ms: number;
+                    /** @description The machine of the terminal the call read or typed into. */
+                    machine_id?: string;
+                    /** @description The terminal the call read or typed into. */
+                    terminal_session_id?: string;
                 };
             };
         };
