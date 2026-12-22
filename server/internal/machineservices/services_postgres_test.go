@@ -549,7 +549,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	now := time.Now().UTC()
 	report := wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
 		{IP: "192.168.1.10", MAC: "aa:bb:cc:dd:ee:01", Names: []string{"nas"}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now},
-		{IP: "192.168.1.20", MAC: "aa:bb:cc:dd:ee:02", Names: []string{"Camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
+		{IP: "192.168.1.20", MAC: "aa:bb:cc:dd:ee:02", Names: []string{"Camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}, {Type: "_sip._udp", Port: 5060}}, LastSeen: now},
 	}}
 	stale := report
 	stale.RequestedAt = stale.RequestedAt.Add(-time.Minute)
@@ -567,7 +567,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 		t.Fatalf("discovered %+v %v", d, e)
 	}
 	cam := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "camera", Target: "192.168.1.20", MachineID: f.machine})
-	if cam.MAC != "aa:bb:cc:dd:ee:02" || cam.Ports != "8081" {
+	if cam.MAC != "aa:bb:cc:dd:ee:02" || cam.Ports != "8081,5060/udp" {
 		t.Fatalf("camera %+v", cam)
 	}
 	if e = f.s.WakeService(f.ctx, f.member, f.personal, cam.ID); !errors.Is(e, machineservices.ErrServiceNotFound) {
@@ -647,7 +647,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if e != nil || len(requests.Probes) != 2 || requests.Probes[0].Target != "10.0.0.5" || requests.Probes[1].Target != "10.0.0.20" || requests.Probes[1].ServiceID != lab.ID {
 		t.Fatalf("probes %+v %v", requests, e)
 	}
-	probe := wire.ProbeReport{ServiceID: lab.ID, Target: "10.0.0.21", RequestedAt: requests.Probes[1].RequestedAt, OpenPorts: []int{22}}
+	probe := wire.ProbeReport{ServiceID: lab.ID, Target: "10.0.0.21", RequestedAt: requests.Probes[1].RequestedAt, OpenPorts: []int{22}, OpenUDPPorts: []int{53}}
 	if e = f.s.RecordProbe(f.ctx, f.machine, probe); !errors.Is(e, machineservices.ErrNotRequested) {
 		t.Fatalf("probe of a host nobody asked about: %v", e)
 	}
@@ -655,7 +655,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if e = f.s.RecordProbe(f.ctx, f.machine, probe); e != nil {
 		t.Fatal(e)
 	}
-	if h := hosts()["10.0.0.20"]; h.Ports != "22,8081" || h.PortsChecking {
+	if h := hosts()["10.0.0.20"]; h.Ports != "22,8081,53/udp" || h.PortsChecking {
 		t.Fatalf("after the check %+v", h)
 	}
 	added, e := f.s.AddSubnetHost(f.ctx, f.owner, f.personal, lab.ID, "10.0.0.30")
@@ -682,7 +682,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	}
 	defer tx.Rollback()
 	for range 2 { // the second use of a host changes nothing
-		if e = machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), 2222); e != nil {
+		if e = machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), wire.TCP, 2222); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -719,6 +719,12 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 		t.Fatalf("after the move %d addresses, %d distinct: %v", moved, distinct, e)
 	}
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+	if tx, e = f.store.SQL().BeginTx(f.ctx, nil); e == nil {
+		e = errors.Join(machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.41"), wire.UDP, 27015), tx.Commit())
+	}
+	if h := hosts()["10.0.0.41"]; e != nil || h.Ports != "27015/udp" {
+		t.Fatalf("first use over udp %+v %v", h, e)
+	}
 	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, lab.ID); e != nil {
 		t.Fatal(e)
 	}
@@ -749,7 +755,7 @@ func TestConcurrentPublishesTakeDifferentAddressesOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer first.Rollback()
-	if e = machineservices.UseSubnetHostTx(f.ctx, first, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), 22); e != nil {
+	if e = machineservices.UseSubnetHostTx(f.ctx, first, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), wire.TCP, 22); e != nil {
 		t.Fatal(e)
 	}
 	published := make(chan wire.Service, 1)

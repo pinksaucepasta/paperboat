@@ -431,7 +431,7 @@ unpublishes and `POST /v1/services/{service_id}/wake` sends Wake-on-LAN from the
 (409 `no_mac` without a MAC from discovery). `GET /v1/services/{service_id}/hosts` pages a subnet's hosts
 that have an address (`q`, `limit`, `offset`: `{ip, address, ports, name?, ports_checking}`; `host_count` on
 the service counts them); a host gets one when a scan finds it or someone first uses it, and `POST` with
-`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100`); there is
+`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100,53/udp`); there is
 no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN neighbours (ARP and mDNS;
 managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
 `GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The
