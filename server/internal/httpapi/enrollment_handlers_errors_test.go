@@ -64,26 +64,6 @@ func TestEnrollmentHandlersPreserveOperationalDatabaseFailures(t *testing.T) {
 		setup   func(*http.Request)
 	}{
 		{
-			name:    "issue helper enrollment",
-			path:    "/v1/environments/environment_fault_01/helpers/enrollments",
-			handler: func() http.Handler { return helperEnrollmentIssue(service) },
-			setup: func(request *http.Request) {
-				request.SetPathValue("environment_id", "environment_fault_01")
-				request.Header.Set("Idempotency-Key", "enrollment-operation-fault-01")
-			},
-		},
-		{
-			name:    "replace helper",
-			path:    "/v1/environments/environment_fault_01/helpers/helper_fault_01/replacement",
-			body:    `{"edge_pool":"default"}`,
-			handler: func() http.Handler { return helperReplacement(service) },
-			setup: func(request *http.Request) {
-				request.SetPathValue("environment_id", "environment_fault_01")
-				request.SetPathValue("helper_id", "helper_fault_01")
-				request.Header.Set("Idempotency-Key", "replacement-operation-fault-01")
-			},
-		},
-		{
 			name:    "exchange helper enrollment",
 			path:    "/v1/helper-enrollments",
 			body:    string(exchangeBody),

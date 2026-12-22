@@ -222,10 +222,12 @@ func TestSharedFileIsNotOfferedToBePermanent(t *testing.T) {
 	}
 }
 
-// watchingCarrier reports the preview ready, then ends as `end` says once it has been made permanent elsewhere.
+// watchingCarrier reports the preview ready, then ends as `end` says once it has been made permanent elsewhere: after pb
+// printed its link, since a preview that ends before that was never started.
 type watchingCarrier struct {
-	reader preview.LeaseReader
-	end    func(context.Context, preview.LeaseReader, string) error
+	reader  preview.LeaseReader
+	printed chan struct{}
+	end     func(context.Context, preview.LeaseReader, string) error
 }
 
 func (c *watchingCarrier) SetLeaseReader(reader preview.LeaseReader) error {
@@ -240,6 +242,11 @@ func (c *watchingCarrier) Run(ctx context.Context, lease preview.Lease, ready fu
 	lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
 	if err := ready(lease); err != nil {
 		return err
+	}
+	select {
+	case <-c.printed:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 	return c.end(ctx, c.reader, lease.ID)
 }
@@ -299,11 +306,13 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			}))
 			defer created.Close()
 			client := api.New(created.URL, config.Credential{AccessToken: "token"}, created.Client())
+			printed := make(chan struct{})
+			firstPrint := sync.OnceFunc(func() { close(printed) })
 			deps := defaultPreviewDependencies()
 			deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 			deps.machineID = func() (string, error) { return "machine_cli", nil }
 			deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
-				return ownedCarrier{&watchingCarrier{end: test.end}}, nil
+				return ownedCarrier{&watchingCarrier{end: test.end, printed: printed}}, nil
 			}
 			owners := &recordingOwnerLeaseHandler{next: newOwnerLeases(t)}
 			ownerServer := httptest.NewServer(owners)
@@ -315,7 +324,10 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
 			command := previewCobraCommandV1()
 			var output, errors bytes.Buffer
-			command.SetOut(&output)
+			command.SetOut(io.MultiWriter(&output, writerFunc(func(p []byte) (int, error) {
+				firstPrint()
+				return len(p), nil
+			})))
 			command.SetErr(&errors)
 			args := []string{"3000"}
 			if test.json {
@@ -422,3 +434,7 @@ func TestTunnelCreateSendsTheHostHeader(t *testing.T) {
 		t.Fatal("a create with another Host resumes the first one")
 	}
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

@@ -151,7 +151,6 @@ type Options struct {
 	ConfigRepositoryAccess   *controlplane.ConfigRepositoryAccessService
 	ConfigRuntime            *controlplane.ConfigRuntimeService
 	ConfigConflicts          *controlplane.ConfigConflictService
-	Routes                   *controlplane.RouteService
 	Favorites                *favorites.Service
 	APITokens                *apitokens.Service
 	Recipes                  *recipes.Service
@@ -495,10 +494,6 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machine-installation-failures", helperInstallationFailure(opts.Enrollment, opts.Machines))
 				mux.Handle("POST /v1/helper-runtime-policies/resolve", helperRuntimePolicyResolve(opts.Enrollment, opts.Machines))
 			}
-			if opts.Auth != nil {
-				mux.Handle("POST /v1/environments/{environment_id}/helper-enrollments", requireAuth(opts.Auth, requireCSRF(opts.Auth, helperEnrollmentIssue(opts.Enrollment))))
-				mux.Handle("POST /v1/environments/{environment_id}/helpers/{helper_id}/replace", requireAuth(opts.Auth, requireCSRF(opts.Auth, helperReplacement(opts.Enrollment))))
-			}
 		}
 		if opts.ReleaseAuthority != nil {
 			mux.Handle("GET /v1/admin/release-authority/bundles", operatorRoute(opts, releaseAuthorityBundles(opts.ReleaseAuthority)))
@@ -584,10 +579,6 @@ func NewRouter(opts Options) http.Handler {
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.DiagnosticUploadMachinePerHour, opts.Config.RateLimits.MaxClients),
 					ratelimit.NewPerHour(opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.DiagnosticUploadAccountPerHour, opts.Config.RateLimits.MaxClients))))
 				mux.Handle("POST /v1/diagnostic-upload-intents/{intent_id}/complete", diagnosticAuth(diagnosticUploadIntentComplete(opts.DiagnosticUploads)))
-			}
-			if opts.Routes != nil {
-				mux.Handle("POST /v1/environments/{environment_id}/routes", requireAuth(opts.Auth, requireCSRF(opts.Auth, routeIntentCreate(opts.Routes))))
-				mux.Handle("PATCH /v1/routes/{route_id}", requireAuth(opts.Auth, requireCSRF(opts.Auth, routeIntentTransition(opts.Routes))))
 			}
 			if opts.ConfigAssignments != nil {
 				configAuth := func(scope string, next http.Handler) http.Handler {

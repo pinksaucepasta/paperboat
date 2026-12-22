@@ -1135,40 +1135,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/environments/{environment_id}/helper-enrollments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Issue one-time helper enrollment */
-        post: operations["post_v1_environments_environment_id_helper_enrollments"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/environments/{environment_id}/helpers/{helper_id}/replace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Replace environment helper */
-        post: operations["post_v1_environments_environment_id_helpers_helper_id_replace"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/machines/{machine_id}/config-assignment": {
         parameters: {
             query?: never;
@@ -1941,40 +1907,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/v1/environments/{environment_id}/routes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create revisioned route intent */
-        post: operations["post_v1_environments_environment_id_routes"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/routes/{route_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Transition route intent */
-        patch: operations["patch_v1_routes_route_id"];
         trace?: never;
     };
     "/v1/admin/mint/signing-keys": {
@@ -8874,7 +8806,7 @@ export interface paths {
         put?: never;
         /**
          * Create a recipe
-         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only.
+         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403).
          */
         post: operations["post_v1_workspace_recipes"];
         delete?: never;
@@ -8892,7 +8824,10 @@ export interface paths {
         };
         /** Show a recipe with its machines */
         get: operations["get_v1_workspace_recipe"];
-        /** Update a recipe (new revision, same token) */
+        /**
+         * Update a recipe (new revision, same token)
+         * @description API tokens and sessions made from them are refused (403).
+         */
         put: operations["put_v1_workspace_recipe"];
         post?: never;
         delete?: never;
@@ -8912,7 +8847,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate a recipe's token
-         * @description Without the right confirm: 409 confirmation_required with {confirm, impact}.
+         * @description Without the right confirm: 409 confirmation_required with {confirm, impact}. API tokens and sessions made from them are refused (403).
          */
         post: operations["post_v1_workspace_recipe_rotate"];
         delete?: never;
@@ -18793,48 +18728,6 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
-    post_v1_environments_environment_id_helper_enrollments: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Enrollment grant. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    post_v1_environments_environment_id_helpers_helper_id_replace: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Replacement generation. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            409: components["responses"]["Error"];
-        };
-    };
     get_v1_machines_machine_id_config_assignment: {
         parameters: {
             query?: {
@@ -21113,44 +21006,6 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    post_v1_environments_environment_id_routes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Route intent created. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    patch_v1_routes_route_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Route intent transitioned. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
             409: components["responses"]["Error"];
         };
     };
