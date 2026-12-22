@@ -47,7 +47,7 @@ export function searchHref(type: SearchType, item: Pick<SearchItem, "id" | "name
       return "/network/domains#domains"
     // The server's name for a service. The list is narrowed to it, so its panel opens wherever it is paged.
     case "port_name":
-      return `/network?q=${id(item.name)}&service=${id(item.id)}`
+      return `/?tab=services&q=${id(item.name)}&service=${id(item.id)}`
     case "recording":
       return `/recordings/${id(item.id)}`
     case "recipe":

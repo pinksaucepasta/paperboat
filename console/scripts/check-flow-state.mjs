@@ -322,16 +322,12 @@ for (const way of ["back", "forward"]) {
   }
 }
 
-// 10) Add domain dialog on /network/domains (Network's Domains tab; the sidebar lands on Services, so the way home picks the tab).
+// 10) Add domain dialog on /network/domains (Network's Domains tab, where the sidebar's Network lands too).
 for (const way of ["back", "forward", "esc", "close"])
   await dialogRound("add-domain", "/network/domains", "Network", way, "Add domain", "Add a domain", async () => {
     const box = dlg("Add a domain").locator("input").filter({ visible: true })
     if ((await box.count()) > 0) await box.first().fill("flow.example.test")
     await sleep(500)
-  }, null, null, async () => {
-    await side("Network")
-    await page.getByRole("link", { name: "Domains", exact: true }).filter({ visible: true }).first().click({ timeout: 12000 })
-    await sleep(1500)
   })
 
 // 11) Cheap extras: recipe rotate, tags edit, access ChangesDialog.

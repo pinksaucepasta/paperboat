@@ -197,7 +197,7 @@ export function CommandPalette() {
             close()
             const href = searchHref("port_name", service)
             router.push(href)
-            if (window.location.pathname === "/network") openedUrl(href)
+            if (window.location.pathname === "/") openedUrl(href)
           }}
         />
       )}
@@ -278,8 +278,8 @@ function Palette({
     { id: "tunnel", title: "New tunnel", words: "create public url", icon: PlugsIcon, run: () => start("tunnel") },
     {
       id: "publish",
-      title: "Publish a service",
-      words: "port name host subnet lan network nas expose",
+      title: "New service",
+      words: "publish port name host subnet lan network nas expose",
       icon: ShareNetworkIcon,
       run: () => start("publish"),
     },

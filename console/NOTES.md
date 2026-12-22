@@ -445,8 +445,8 @@ delivers domains to machines (see "Machine domains").
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Services at `/network`, Domains at `/network/domains` (`default-domains` and
-the domain list) and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
+`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
+the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
 replaces the old flat server table: the
 regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
 and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
@@ -478,7 +478,7 @@ panel lists nodes. Gaps:
 
 ## Services
 
-`components/services/` (`services-view.tsx` is the list on Network and on a machine's Services tab; `service-panel.tsx` what a row
+`components/services/` (`services-view.tsx` is the list on the Machines page's Services tab, `/?tab=services`, and on a machine's Services tab; `service-panel.tsx` what a row
 opens; `discovery.tsx` the scan; `publish-dialog.tsx`), `lib/services.ts` on `/v1/services`. The model every text teaches: a published
 host has a 127.100.128.x address that works in every app, shown first; `https://<name>.<machine>.<domain>` is the same in the browser;
 the LAN address is information and is never offered to copy. The ready commands (`lib/service-commands.ts`) are the CLI's
