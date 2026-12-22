@@ -925,6 +925,7 @@ func New(opts Options) (*App, error) {
 		MachineEvents:            machineEventsHandler,
 		MachineEventWaiter:       machineEventHub,
 		AccountEventWaiter:       machineEventHub,
+		InventoryEventWaiter:     machineEventHub,
 		MachineEventSigning:      machineEventSigning,
 		TelemetryHTTP:            telemetryHTTP,
 		TelemetryMetrics:         telemetryMetrics,

@@ -257,6 +257,62 @@ func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
 	}
 }
 
+// MachineListEventsPath is the console's wait for a change to the signed-in person's machine list, in any workspace.
+const MachineListEventsPath = "/v1/machines/events"
+
+const maxInventoryGeneration = 64
+
+type inventoryEventWaiter interface {
+	WaitInventory(ctx context.Context, account, session, known string, maxWait time.Duration) (string, error)
+}
+
+type browserSessionChecker interface {
+	SessionActive(ctx context.Context, userID, sessionID string) (bool, error)
+}
+
+// machineListEvents answers with the generation of the caller's machine list only, never machines: at once when it is not
+// the one sent, else when it changes or after machineevents.MaxInventoryWait. The account is the session's own, so what
+// it hears is what GET /v1/machines may show it. The session is checked again before the answer: it may have ended since.
+func machineListEvents(waiter inventoryEventWaiter, sessions browserSessionChecker) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		principal, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		known := r.URL.Query()["generation"]
+		if len(known) > 1 || len(known) == 1 && len(known[0]) > maxInventoryGeneration {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send at most one generation, as the last answer gave it.")
+			return
+		}
+		generation, err := waiter.WaitInventory(r.Context(), principal.User.ID, principal.Session.ID, strings.Join(known, ""), machineevents.MaxInventoryWait)
+		if errors.Is(err, machineevents.ErrTooManyWaits) {
+			w.Header().Set("Retry-After", "5")
+			writeError(w, r, http.StatusTooManyRequests, "account_events_limit", "This account already holds the most event waits it may. Close another tab or wait a few seconds.")
+			return
+		}
+		active := false
+		if err == nil {
+			active, err = sessions.SessionActive(r.Context(), principal.User.ID, principal.Session.ID)
+		}
+		if err != nil {
+			if r.Context().Err() != nil {
+				w.WriteHeader(statusClientClosedRequest)
+				return
+			}
+			w.Header().Set("Retry-After", "5")
+			writeError(w, r, http.StatusServiceUnavailable, "events_unavailable", "Machine events are temporarily unavailable.", err)
+			return
+		}
+		if !active {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]string{"generation": generation}})
+	}
+}
+
 // isMachineEventsWait reports whether path is one of the long-held event waits.
 func isMachineEventsWait(path string) bool {
 	if path == MachineEventsPath || path == AccountEventsPath {
