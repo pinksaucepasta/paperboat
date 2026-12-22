@@ -1,0 +1,37 @@
+package hostruntimecmd
+
+import (
+	"context"
+	"errors"
+	"runtime"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
+)
+
+// lanScan is lanscan.Scan (a test seam).
+var lanScan = lanscan.Scan
+
+// LANScan is OpLANScan, on a Mac only: macOS 27 gives a program below ours an empty neighbour table without an error,
+// and keeps the local network from it until the person allows it. A root launchd daemon is exempt from both (Apple
+// TN3179); tailscaled and ZeroTier run as one too. Everywhere else the worker scans by itself.
+func (d *paperboatd) LANScan(ctx context.Context, args adminapi.LANScanArgs) (adminapi.LANScan, error) {
+	if runtime.GOOS != "darwin" || !d.platform.Root() {
+		return adminapi.LANScan{}, adminapi.ErrNotRoot
+	}
+	if !d.scanning.TryLock() {
+		return adminapi.LANScan{}, errors.New("a scan of this network is already running")
+	}
+	defer d.scanning.Unlock()
+	items, err := lanScan(ctx, args.Warm)
+	return adminapi.LANScan{Items: items}, err
+}
+
+// HostWorker: the host child leads its own process group and its worker stays in it; a command or shell it starts for
+// a person gets a group of its own (execprocess).
+func (d *paperboatd) HostWorker(pid int) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	host, ok := d.host.(interface{ Leads(pid int) bool })
+	return ok && pid > 0 && host.Leads(pid)
+}

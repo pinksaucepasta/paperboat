@@ -18,6 +18,7 @@ import (
 	"errors"
 	"time"
 
+	services "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
@@ -41,6 +42,9 @@ const (
 	OpSetRoute          Op = "set-route"           // the rollout route paperboatd's own requests carry (root/route; pb config set route)
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
+	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
+	// network from, a program that does not run as root.
+	OpLANScan Op = "lan-scan" // look for hosts on this Mac's networks (takes only warm; macOS only)
 	// Administrator (root; SYSTEM or an elevated Administrators member on Windows) only.
 	OpUninstall  Op = "uninstall"   // stop both children and the machine guard, then answer; the root CLI then purges the guard and runs hostinstall.Uninstall
 	OpSetUser    Op = "set-user"    // change the login user: stop children, chown user/, record, start
@@ -63,7 +67,7 @@ var Required = map[Op]Role{
 	OpOnline: RoleUser, OpOffline: RoleUser, OpRestartHost: RoleUser, OpReset: RoleUser, OpRepair: RoleUser, OpUpdateNow: RoleUser,
 	OpKeepAwake: RoleUser, OpSSHAuthorizedKeys: RoleUser, OpUpdateSettings: RoleUser, OpSetRoute: RoleUser, OpUpdateFrom: RoleAdmin, OpTrust: RoleAdmin,
 	OpUninstall: RoleAdmin, OpSetUser: RoleAdmin, OpRecipeBind: RoleAdmin,
-	OpBindOwner: RoleUser,
+	OpBindOwner: RoleUser, OpLANScan: RoleUser,
 }
 
 // Allowed reports whether role may run op.
@@ -164,6 +168,16 @@ type RecipeBound struct {
 	OwnerAccountID string `json:"owner_account_id,omitempty"`
 }
 
+// LANScanArgs is all a caller chooses about a scan: never an address, an interface or a command.
+type LANScanArgs struct {
+	Warm bool `json:"warm"`
+}
+
+// LANScan is OpLANScan's result, bounded by lanscan.MaxItems and lanscan.MaxReport.
+type LANScan struct {
+	Items []services.Neighbor `json:"items"`
+}
+
 // Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.
 type Response struct {
 	OK           bool            `json:"ok"`
@@ -211,7 +225,10 @@ type Supervisor interface {
 	SetRoute(ctx context.Context, args SetRouteArgs) error
 	UpdateFrom(ctx context.Context, args UpdateFromArgs) (json.RawMessage, error)
 	Trust(ctx context.Context) error
+	LANScan(ctx context.Context, args LANScanArgs) (LANScan, error)
 	LoginUser() string
+	// HostWorker reports whether pid is a process of the running host child itself (not a command it started for a user).
+	HostWorker(pid int) bool
 }
 
 var (

@@ -110,10 +110,10 @@ func platformConnPeer(conn net.Conn) (peer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() (Role, bool) {
+	return func() caller {
 		recorded, err := installUID()
 		loginUser := err == nil && recorded >= 0 && identity.UID == recorded || usermode.Enabled() && identity.UID == os.Geteuid()
-		return roleForUID(identity.UID), loginUser
+		return caller{role: roleForUID(identity.UID), loginUser: loginUser, pid: identity.PID}
 	}, nil
 }
 

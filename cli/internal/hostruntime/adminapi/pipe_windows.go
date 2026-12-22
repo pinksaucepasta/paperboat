@@ -92,9 +92,9 @@ func platformConnPeer(conn net.Conn) (peer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() (Role, bool) {
+	return func() caller {
 		recorded, err := installSID()
-		return roleForClient(identity), err == nil && recorded != "" && identity.SID == recorded
+		return caller{role: roleForClient(identity), loginUser: err == nil && recorded != "" && identity.SID == recorded}
 	}, nil
 }
 

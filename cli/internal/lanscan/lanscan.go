@@ -34,8 +34,21 @@ type neighbor struct {
 	mac net.HardwareAddr
 }
 
-// Scan reads the neighbour table and mDNS answers (after an ARP warm when warm is set), bounded by MaxDuration and
-// MaxItems. It fails only when neither source answered.
+// ErrLocalNetworkBlocked is macOS refusing this program its own network (Local Network privacy). A root launchd daemon is
+// exempt; a program a person starts is not. Its text tells them what to do.
+var ErrLocalNetworkBlocked = errors.New("macOS does not let Paperboat reach the devices on this Mac's network. On that Mac, open " +
+	"System Settings > Privacy & Security > Local Network and turn on pb, or the app pb was started from. If it is already on, turn it off and on again")
+
+// sources is where a scan reads from.
+type sources struct {
+	greet func(context.Context) error
+	mdns  func(context.Context) (map[netip.Addr]*mdnsHint, error)
+	table func() ([]neighbor, error)
+}
+
+// Scan reads the neighbour table and mDNS answers, bounded by MaxDuration and MaxItems. It greets every address nearby
+// first (an ARP warm) when warm is set, and by itself when the table held no one but, at most, the router. It fails
+// when neither source answered or macOS blocks the local network.
 func Scan(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	ctx, cancel := context.WithTimeout(ctx, MaxDuration)
 	defer cancel()
@@ -43,25 +56,52 @@ func Scan(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	if err != nil {
 		return nil, err
 	}
+	return scan(ctx, warm, own, sources{
+		greet: func(ctx context.Context) error { return greet(ctx, own) },
+		mdns:  func(ctx context.Context) (map[netip.Addr]*mdnsHint, error) { return queryMDNS(ctx, own, mdnsWait) },
+		table: readNeighbors,
+	})
+}
+
+func scan(ctx context.Context, warm bool, own []netip.Prefix, from sources) ([]wire.Neighbor, error) {
 	if warm {
-		warmCtx, stop := context.WithTimeout(ctx, warmBudget)
-		err := warmARP(warmCtx, warmTargets(own))
-		stop()
-		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		if err := from.greet(ctx); err != nil {
 			return nil, err
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(warmSettle):
+	}
+	hints, mdnsErr := from.mdns(ctx)
+	if errors.Is(mdnsErr, ErrLocalNetworkBlocked) {
+		return nil, mdnsErr // what the table still holds could not be reached either
+	}
+	for {
+		table, tableErr := from.table()
+		if mdnsErr != nil && tableErr != nil {
+			return nil, fmt.Errorf("read the neighbour table: %w; query mDNS: %w", tableErr, mdnsErr)
+		}
+		found := merge(table, hints, own, time.Now().UTC())
+		if warm || len(found) > 1 {
+			return found, nil
+		}
+		warm = true
+		if err := from.greet(ctx); err != nil {
+			return nil, err
 		}
 	}
-	hints, mdnsErr := queryMDNS(ctx, mdnsWait)
-	table, tableErr := readNeighbors()
-	if mdnsErr != nil && tableErr != nil {
-		return nil, fmt.Errorf("read the neighbour table: %w; query mDNS: %w", tableErr, mdnsErr)
+}
+
+// greet warms the neighbour table and waits for the answers to land in it.
+func greet(ctx context.Context, own []netip.Prefix) error {
+	warmCtx, stop := context.WithTimeout(ctx, warmBudget)
+	defer stop()
+	if err := warmARP(warmCtx, warmTargets(own)); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
 	}
-	return merge(table, hints, own, time.Now().UTC()), nil
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(warmSettle):
+		return nil
+	}
 }
 
 // merge joins table rows and mDNS hints by IP, drops what Services can never publish (this machine, loopback,
