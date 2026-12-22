@@ -2,6 +2,7 @@ package teaminbox
 
 import (
 	"bytes"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -192,5 +194,49 @@ func TestPostgresStoredSendModeMatchesCreate(t *testing.T) {
 	f.b.enabled = false
 	if stored, err := f.s.SendMode(f.ctx, f.sender, f.source, f.destination); err != nil || stored {
 		t.Fatalf("bucket files off: stored=%v %v, want live", stored, err)
+	}
+}
+
+// A scoped API token sends from the machine its session signed in on, to its creator's own machines with files in the
+// scope: no other source, no machine or action outside, and nothing into a teammate's inbox.
+func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
+	f := newStoredFixture(t)
+	inside, outside := f.source+"_in", f.source+"_out"
+	for _, id := range []string{inside, outside} {
+		f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities)
+ VALUES($1,$2,'env_'||$1,'linux','amd64','/workspace','online','occupied',true,ARRAY['file_receive'],ARRAY['file_receive'])`, id, f.sender)
+	}
+	token := func(name, team, machine, action string) context.Context {
+		id := name + "_" + f.sender
+		f.exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES($1,$2,nullif($3,''),$4,sha256(convert_to($1::text,'UTF8')),'[{"dst":["machine:*"],"allow":["exec"]}]',now()+interval '1 day')`, id, f.sender, team, name)
+		f.exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,0,'machine',$2,$3,'[1,65535]')`, id, machine, action)
+		f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id,api_token_id)
+ VALUES($1,$2,'paperboat','ci','server','linux','{machines:connect}','active',now(),now(),$3,$4)`, "cs_"+id, f.sender, f.source, id)
+		return auth.WithScopedToken(auth.WithAPIToken(f.ctx, id), id)
+	}
+	files := token("files", "", inside, "files")
+	exec := token("exec", "", inside, "exec")
+	team := token("team", f.team, f.destination, "files")
+	if stored, err := f.s.SendMode(files, f.sender, f.source, inside); err != nil || stored {
+		t.Fatalf("inside the scope: stored=%v %v", stored, err)
+	}
+	for _, refused := range []struct {
+		what                string
+		ctx                 context.Context
+		source, destination string
+	}{
+		{"a machine outside", files, f.source, outside},
+		{"a machine that does not exist", files, f.source, "machine_none"},
+		{"from a machine it did not sign in on", files, outside, inside},
+		{"without files", exec, f.source, inside},
+		{"a teammate's machine", team, f.source, f.destination},
+	} {
+		if _, err := f.s.SendMode(refused.ctx, f.sender, refused.source, refused.destination); !errors.Is(err, auth.ErrOutsideTokenScope) {
+			t.Errorf("%s: %v, want ErrOutsideTokenScope", refused.what, err)
+		}
+	}
+	in := f.input()
+	if _, err := f.s.Create(team, in); !errors.Is(err, auth.ErrOutsideTokenScope) {
+		t.Errorf("a request to a teammate: %v", err)
 	}
 }

@@ -54,6 +54,9 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"GET", "/v1/lazy-policies", false},
 		{"GET", "/v1/app-deliveries", false},
 		{"GET", "/v1/team-inbox/requests", false},
+		{"POST", "/v1/team-inbox/requests", false},
+		{"GET", "/v1/team-inbox/send-mode", true}, // pb send; teaminbox checks the machines
+		{"POST", "/v1/sends/prepare", true},
 		{"GET", "/v1/auth/cli-client-sessions", false},
 		{"GET", "/v1/machines", true},
 		{"GET", "/v1/search", false},

@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	serverconfig "github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
@@ -370,6 +371,19 @@ type route struct {
 // Exact machine capability is checked under the same team lock used by Task 39.
 func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destination string) (route, error) {
 	var out route
+	// A scoped API token sends from the machine its session signed in on, to its creator's own machines its scope gives
+	// files on. Not to a teammate: that waits in their Team Inbox, which no scope covers.
+	token := auth.ScopedToken(ctx)
+	if token.Valid {
+		var allowed bool
+		if err := tx.QueryRow(ctx, `SELECT api_token_scope_allows($1,$2,'files',NULL)
+ AND EXISTS(SELECT 1 FROM cli_client_sessions WHERE api_token_id=$1 AND user_machine_id=$3 AND state='active' AND revoked_at IS NULL)`, token, destination, source).Scan(&allowed); err != nil {
+			return route{}, err
+		}
+		if !allowed {
+			return route{}, auth.ErrOutsideTokenScope
+		}
+	}
 	err := tx.QueryRow(ctx, `SELECT destination.state,destination.online,
  destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive']
  FROM user_machines destination
@@ -384,6 +398,9 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	}
 	if !noRows(err) {
 		return route{}, err
+	}
+	if token.Valid {
+		return route{}, auth.ErrOutsideTokenScope
 	}
 	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') ORDER BY b.team_id LIMIT 1`, source, destination, sender).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
 	if noRows(err) {
