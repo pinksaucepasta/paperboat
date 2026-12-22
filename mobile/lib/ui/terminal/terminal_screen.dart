@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/core.dart';
@@ -275,6 +277,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           // A phone on its side has little height: the terminal gets all of it that the bars can spare.
           final low = MediaQuery.sizeOf(context).height < 480;
           return Scaffold(
+            // The body keeps its size and moves its own parts above the keyboard: see [_body].
+            resizeToAvoidBottomInset: false,
             appBar: AppBar(
               toolbarHeight: low ? 48 : null,
               titleSpacing: 0,
@@ -388,6 +392,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _ctrl = _alt = _ctrlLock = _altLock = false;
     }
     final tabs = models.terminals.tabsFor(widget.machineId);
+    // The native terminal keeps its size and is told what the keyboard covers; the keys row slides up over it.
+    final covered = math.max(
+      0.0,
+      MediaQuery.viewInsetsOf(context).bottom -
+          MediaQuery.viewPaddingOf(context).bottom,
+    );
     return Column(
       children: [
         if (!low || tabs.length > 1)
@@ -417,6 +427,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                               '',
                           bell: models.terminalPrefs.bell,
                           volumeKeys: models.terminalPrefs.volumeKeys,
+                          covered: covered,
                           onCreated: _created,
                           onFontSize: models.settings.setFontSize,
                           onModifiers: (ctrl, alt) {
@@ -428,6 +439,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   ),
                 ),
                 Positioned.fill(
+                  bottom: covered,
                   child: TerminalOverlay(
                     phase: tab.phase,
                     message: tab.message,
@@ -442,28 +454,33 @@ class _TerminalScreenState extends State<TerminalScreen> {
             ),
           ),
         ),
-        SafeArea(
-          top: false,
-          child: ExtraKeys(
-            keys: models.terminalPrefs.extraKeys,
-            scale: models.terminalPrefs.keyScale,
-            ctrl: _ctrl,
-            alt: _alt,
-            ctrlLocked: _ctrlLock,
-            altLocked: _altLock,
-            onKey: (key) => _viewCall(() => _controller?.sendKey(key)),
-            onText: (text) => _viewCall(() => _controller?.sendText(text)),
-            onModifiers: (ctrl, alt, ctrlLock, altLock) {
-              _showLatch(ctrl, alt, ctrlLock: ctrlLock, altLock: altLock);
-              _viewCall(
-                () => _controller?.setModifiers(
-                  ctrl: ctrl,
-                  alt: alt,
-                  ctrlLock: ctrlLock,
-                  altLock: altLock,
-                ),
-              );
-            },
+        Transform.translate(
+          offset: Offset(0, -covered),
+          child: SafeArea(
+            top: false,
+            // Or the row would shrink, and the terminal grow, as the keyboard hides the system's bar.
+            maintainBottomViewPadding: true,
+            child: ExtraKeys(
+              keys: models.terminalPrefs.extraKeys,
+              scale: models.terminalPrefs.keyScale,
+              ctrl: _ctrl,
+              alt: _alt,
+              ctrlLocked: _ctrlLock,
+              altLocked: _altLock,
+              onKey: (key) => _viewCall(() => _controller?.sendKey(key)),
+              onText: (text) => _viewCall(() => _controller?.sendText(text)),
+              onModifiers: (ctrl, alt, ctrlLock, altLock) {
+                _showLatch(ctrl, alt, ctrlLock: ctrlLock, altLock: altLock);
+                _viewCall(
+                  () => _controller?.setModifiers(
+                    ctrl: ctrl,
+                    alt: alt,
+                    ctrlLock: ctrlLock,
+                    altLock: altLock,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ],
