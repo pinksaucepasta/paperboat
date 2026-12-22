@@ -4105,13 +4105,13 @@ SELECT o.id,o.user_machine_id,o.terminal_session_id,o.operation,o.attempts,
 FROM user_machine_terminal_session_operations o
 JOIN user_machines m ON m.id=o.user_machine_id
 JOIN user_machine_terminal_sessions s ON s.id=o.terminal_session_id
-WHERE o.user_machine_id=$1 AND o.state='pending'
-ORDER BY o.created_at LIMIT $2
+WHERE o.user_machine_id=$1 AND o.terminal_session_id=$2 AND o.state='pending'
+ORDER BY o.created_at
 `
 
 type ListPendingUserMachineTerminalSessionOperationsParams struct {
-	UserMachineID string
-	BatchSize     int32
+	UserMachineID     string
+	TerminalSessionID string
 }
 
 type ListPendingUserMachineTerminalSessionOperationsRow struct {
@@ -4126,7 +4126,7 @@ type ListPendingUserMachineTerminalSessionOperationsRow struct {
 }
 
 func (q *Queries) ListPendingUserMachineTerminalSessionOperations(ctx context.Context, arg ListPendingUserMachineTerminalSessionOperationsParams) ([]ListPendingUserMachineTerminalSessionOperationsRow, error) {
-	rows, err := q.db.Query(ctx, listPendingUserMachineTerminalSessionOperations, arg.UserMachineID, arg.BatchSize)
+	rows, err := q.db.Query(ctx, listPendingUserMachineTerminalSessionOperations, arg.UserMachineID, arg.TerminalSessionID)
 	if err != nil {
 		return nil, err
 	}

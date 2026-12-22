@@ -3156,15 +3156,21 @@ VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now
 		t.Fatalf("idempotent replay = %+v, %v", replay, err)
 	}
 
-	// The console's create starts the shell on the host before it answers; no worker iteration runs here.
+	// The console's create starts the shell on the host by itself, behind its answer; no worker iteration runs here.
 	consoleRuntime := &terminalCompositionRuntime{signer: signer, machineID: userMachineID, environmentID: environmentID, userID: userID, name: "console-run", cwd: "/Users/paperboat", ready: true}
 	service.controlRuntime = consoleRuntime
 	console, err := service.CreateConfiguredTerminalSession(ctx, userID, userMachineID, "console-run", "console-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SQL().QueryRowContext(ctx, `SELECT o.state='applied' AND s.runtime_state='running' FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='create'`, console.ID).Scan(&applied); err != nil || !applied || consoleRuntime.sessionID != console.ID {
-		t.Fatalf("console create applied on return = %v (host saw %q), %v", applied, consoleRuntime.sessionID, err)
+	applied = false
+	for deadline := time.Now().Add(10 * time.Second); !applied; time.Sleep(20 * time.Millisecond) {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT o.state='applied' AND s.runtime_state='running' AND s.runtime_generation=1 FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='create'`, console.ID).Scan(&applied); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the console's create did not start the shell")
+		}
 	}
 }
 

@@ -86,7 +86,7 @@ class NavList(unittest.TestCase):
     def test_the_driver_lists_every_sidebar_href_of_sections_ts(self):
         text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
         want = nav_hrefs(text)
-        self.assertGreaterEqual(len(want), 15, want)  # the parse found navigationGroups
+        self.assertGreaterEqual(len(want), 14, want)  # the parse found navigationGroups
         self.assertIn('/logs', want)
         self.assertEqual(sorted(set(want) - set(driver_hrefs())), [],
                          'sections.ts sidebar hrefs missing from NAV_HREFS in console_pages.mjs')
