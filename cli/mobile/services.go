@@ -93,6 +93,12 @@ func (i *inventory) lanNamed(name string) (netip.Addr, bool) {
 	return addr, ok
 }
 
+func (i *inventory) snapshot() ([]api.UserMachine, []api.MachineServicesMachine, string) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.machines, i.services, i.domain
+}
+
 func (i *inventory) lanServices() []lanroute.Service {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
@@ -154,4 +160,22 @@ func (c *Core) useSubnetHost(ctx context.Context, ip netip.Addr, alias string) (
 		return netip.Addr{}, false
 	}
 	return c.inventory.lanNamed(name)
+}
+
+// wakeService asks the publishing machine to wake a published host. The server decides who may, and says so when it
+// has no hardware address to wake.
+func (c *Core) wakeService(a arguments) (any, error) {
+	id := a.str("serviceId")
+	if id == "" {
+		return nil, failure("invalid_request", "This service cannot be woken. Update the app.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if err := client.WakeService(ctx, id); err != nil {
+		return nil, apiFailure("Paperboat could not wake it", err)
+	}
+	return nil, nil
 }

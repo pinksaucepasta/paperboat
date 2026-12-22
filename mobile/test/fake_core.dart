@@ -293,6 +293,27 @@ class FakeCore implements Core {
   Object? deviceTypeError;
 
   @override
+  Future<void> wakeService(String serviceId) async =>
+      calls.add('service.wake $serviceId');
+
+  ExitNodes exits = const ExitNodes([]);
+
+  @override
+  Future<ExitNodes> exitNodes() async => exits;
+
+  @override
+  Future<VpnState> setExitNode(String machineId) async {
+    calls.add('exit.set $machineId');
+    final chosen = exits.machines.where((m) => m.id == machineId).firstOrNull;
+    return VpnState(
+      VpnPhase.on,
+      exit: chosen == null
+          ? null
+          : ExitNode(id: chosen.id, alias: chosen.alias, state: 'active'),
+    );
+  }
+
+  @override
   Future<void> setDeviceType(String machineId, String deviceType) async {
     calls.add('machine.setDeviceType $machineId $deviceType');
     final error = deviceTypeError;

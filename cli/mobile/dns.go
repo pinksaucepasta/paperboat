@@ -22,7 +22,9 @@ import (
 // other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
 // resolver (~/ref/tailscale-android/libtailscale/net.go:265-305).
 type resolverDNS struct {
-	core *Core
+	core      *Core
+	exitTakes func(name string) bool // the exit node resolves this name (exit.go)
+	exitNames *exitNames
 
 	refreshMu   sync.Mutex
 	lastRefresh time.Time
@@ -109,7 +111,14 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	name := strings.ToLower(strings.TrimSuffix(question.Name.String(), "."))
 	domain := d.core.inventory.localDomain()
 	if domain == "" || (name != domain && !strings.HasSuffix(name, "."+domain)) {
-		return d.forward(ctx, query, header, question, network)
+		if d.exitTakes == nil || !d.exitTakes(name) {
+			return d.forward(ctx, query, header, question, network)
+		}
+		if question.Type != dnsmessage.TypeA && question.Type != dnsmessage.TypeALL {
+			return reply(header, &question, dnsmessage.RCodeSuccess, "", nil) // reached over IPv4, by name
+		}
+		addr := d.exitNames.address(name)
+		return reply(header, &question, dnsmessage.RCodeSuccess, "", &addr)
 	}
 	addr, found := d.lookup(ctx, strings.TrimSuffix(strings.TrimSuffix(name, domain), "."))
 	if !found {

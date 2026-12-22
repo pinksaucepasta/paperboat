@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
@@ -36,6 +37,8 @@ type gateway struct {
 	guard       *flowGuard
 	dialMachine func(ctx context.Context, machineID string, port int) (net.Conn, error)
 	dialService func(ctx context.Context, serviceID string, port int) (net.Conn, error) // a published LAN host (services.go)
+	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)   // a public host, through the exit node (exit.go)
+	routes      func() *lanroute.Router                                                 // the laptop's route table, on the latest listing
 	server      *http.Server
 	conns       chan net.Conn
 	closed      chan struct{}
@@ -63,9 +66,22 @@ func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, conns: make(chan net.Conn),
 		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
 	lan := lanroute.NewRouter(s.private.DialLAN)
-	g.dialService = func(ctx context.Context, id string, port int) (net.Conn, error) {
+	// The device's own network is outside the TUN's routes (directRanges), so the rule has no networks to leave out.
+	exit := exitnode.NewRule(c.exitPath(), func() ([]netip.Prefix, bool) { return nil, true }, nil)
+	lan.SetExit(exit)
+	g.routes = func() *lanroute.Router {
+		machines, services, domain := c.inventory.snapshot()
+		exit.Observe(machines, services, domain)
 		lan.SetServices(c.inventory.lanServices())
-		return lan.OpenService(ctx, id, uint16(port))
+		return lan
+	}
+	g.dialService = func(ctx context.Context, id string, port int) (net.Conn, error) {
+		return g.routes().OpenService(ctx, id, uint16(port))
+	}
+	g.dialExit = func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, flowDialTimeout)
+		defer cancel()
+		return g.routes().OpenLAN(ctx, host, port)
 	}
 	g.server = &http.Server{
 		Handler:           http.HandlerFunc(g.serveHTTP),

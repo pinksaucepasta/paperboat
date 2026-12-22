@@ -81,6 +81,54 @@ class MachineService {
   final List<String> names;
 }
 
+/// A host or subnet on a machine's network, published through it (`Machine.lanServices`), or one host of a subnet.
+@immutable
+class LanService {
+  const LanService({
+    this.id = '',
+    required this.name,
+    required this.target,
+    this.subnet = false,
+    this.address,
+    this.host,
+    this.ports = '',
+    this.hosts = const [],
+  });
+
+  factory LanService.fromJson(Json j) => LanService(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    target: asText(j['target']) ?? '',
+    subnet: j['kind'] == 'subnet',
+    address: asText(j['address']),
+    host: asText(j['host']),
+    ports: asText(j['ports']) ?? '',
+    hosts: [for (final h in asJsonList(j['hosts'])) LanService.fromJson(h)],
+  );
+
+  final String id;
+  final String name;
+
+  /// Its own address on the machine's network, a DNS name or a range: information only.
+  final String target;
+  final bool subnet;
+
+  /// 100.127.128.x: works in every app while the VPN is on.
+  final String? address;
+
+  /// Its name, `<service>.<machine>.<domain>`.
+  final String? host;
+
+  /// "22,80,8000-8100", '' until known.
+  final String ports;
+  final List<LanService> hosts;
+
+  String get label => name.isEmpty ? target : name;
+
+  /// Its name opens in a browser: a published host, not one of a subnet's (their names are for ssh).
+  bool get opensInBrowser => id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
+}
+
 @immutable
 class Machine {
   const Machine({
@@ -103,6 +151,7 @@ class Machine {
     this.filesBlocked = Blocked.none,
     this.shared = false,
     this.services = const [],
+    this.lanServices = const [],
     this.architecture,
     this.version,
     this.workspaceRoot,
@@ -132,6 +181,9 @@ class Machine {
     shared: j['shared'] == true,
     services: [
       for (final s in asJsonList(j['services'])) MachineService.fromJson(s),
+    ],
+    lanServices: [
+      for (final s in asJsonList(j['lanServices'])) LanService.fromJson(s),
     ],
     architecture: asText(j['architecture']),
     version: asText(j['version']),
@@ -180,6 +232,9 @@ class Machine {
 
   /// Published ports, by port.
   final List<MachineService> services;
+
+  /// What it publishes from its network.
+  final List<LanService> lanServices;
 
   // What the console's machine page also shows; null until the core sends it.
   final String? architecture;
@@ -468,13 +523,20 @@ enum VpnPhase { off, starting, on, stopping, error }
 
 @immutable
 class VpnState {
-  const VpnState(this.phase, {this.message, this.address, this.privateDns});
+  const VpnState(
+    this.phase, {
+    this.message,
+    this.address,
+    this.privateDns,
+    this.exit,
+  });
 
   factory VpnState.fromJson(Json j) => VpnState(
     _named(VpnPhase.values, j['state'], VpnPhase.off),
     message: asText(j['message']),
     address: asText(j['address']),
     privateDns: asText(j['privateDns']),
+    exit: j['exit'] is Map ? ExitNode.fromJson(asJson(j['exit'])) : null,
   );
 
   static const off = VpnState(VpnPhase.off);
@@ -487,6 +549,53 @@ class VpnState {
 
   /// Android's Private DNS hostname while it is set to one: machine names cannot resolve then.
   final String? privateDns;
+
+  /// The machine every app's internet traffic leaves through while the VPN is on; null for none.
+  final ExitNode? exit;
+}
+
+@immutable
+class ExitNode {
+  const ExitNode({
+    required this.id,
+    required this.alias,
+    this.state = '',
+    this.online = false,
+  });
+
+  factory ExitNode.fromJson(Json j) => ExitNode(
+    id: asText(j['id']) ?? '',
+    alias: asText(j['alias']) ?? '',
+    state: asText(j['state']) ?? '',
+    online: j['online'] == true,
+  );
+
+  final String id;
+  final String alias;
+
+  /// The chosen one's: "active", "offline" or "not_allowed"; the last two block internet traffic.
+  final String state;
+
+  /// An offered one's.
+  final bool online;
+
+  bool get active => state == 'active';
+}
+
+/// The machines offered to the person as exit nodes, and the chosen one.
+@immutable
+class ExitNodes {
+  const ExitNodes(this.machines, {this.selected});
+
+  factory ExitNodes.fromJson(Json j) => ExitNodes(
+    [for (final m in asJsonList(j['machines'])) ExitNode.fromJson(m)],
+    selected: j['selected'] is Map
+        ? ExitNode.fromJson(asJson(j['selected']))
+        : null,
+  );
+
+  final List<ExitNode> machines;
+  final ExitNode? selected;
 }
 
 @immutable

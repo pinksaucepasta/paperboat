@@ -61,6 +61,8 @@ type vpnStack struct {
 	stack        *stack.Stack
 	flows        chan struct{} // bounds concurrent flows to machines
 	gatewayFlows chan struct{} // bounds concurrent TCP flows to 100.127.0.1
+	exitFlows    chan struct{} // bounds concurrent flows through the exit node (exit.go)
+	exitNames    *exitNames
 	dnsSlots     chan struct{}
 	guard        *flowGuard
 	listing      *portListing
@@ -75,8 +77,11 @@ func (c *Core) vpnState() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	state := map[string]any{"state": "off"}
+	if exit := c.exitSelected(); exit != nil {
+		state["exit"] = exit
+	}
 	if c.vpn != nil {
-		state = map[string]any{"state": "on", "address": vpnGateway.String()}
+		state["state"], state["address"] = "on", vpnGateway.String()
 	}
 	// Named with the VPN off too: Android sends the app's own lookups to a Private DNS host as well, so the app is
 	// slow or fails there, and the person is told wherever they are.
@@ -288,13 +293,13 @@ func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, err
 	st.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: vpnNIC}, {Destination: header.IPv6EmptySubnet, NIC: vpnNIC}})
 
 	ctx, cancel := context.WithCancel(c.lifetime)
-	v := &vpnStack{fd: -1, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
-	v.dns = &resolverDNS{core: c}
+	v := &vpnStack{fd: -1, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), exitFlows: make(chan struct{}, maxExitFlows), exitNames: &exitNames{}, guard: newFlowGuard(), ctx: ctx, cancel: cancel}
 	v.listing = &portListing{core: c, refresh: func(ctx context.Context) error {
 		_, _, servicesErr, err := c.loadInventory(ctx)
 		return errors.Join(err, servicesErr)
 	}}
 	v.gateway = newGateway(c, s, v.guard)
+	v.dns = &resolverDNS{core: c, exitTakes: v.gateway.exitTakes, exitNames: v.exitNames}
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(r) })
@@ -322,11 +327,11 @@ func acquire(pool chan struct{}) bool {
 
 func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	id := r.ID()
-	if id.LocalAddress.Len() != 4 {
-		r.Complete(true)
+	dst, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice())
+	if !vpnPrefix.Contains(dst) {
+		v.acceptExit(r, dst, id.LocalPort)
 		return
 	}
-	dst := netip.AddrFrom4(id.LocalAddress.As4())
 	pool := v.pool(dst)
 	if !acquire(pool) {
 		r.Complete(true)
@@ -622,8 +627,8 @@ func (a activityReader) Read(p []byte) (int, error) {
 
 func (v *vpnStack) acceptUDP(r *udp.ForwarderRequest) bool {
 	id := r.ID()
-	if id.LocalAddress.Len() != 4 || netip.AddrFrom4(id.LocalAddress.As4()) != vpnGateway || id.LocalPort != 53 {
-		return false // only DNS is answered over UDP
+	if dst, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice()); id.LocalPort != 53 || vpnPrefix.Contains(dst) && dst != vpnGateway {
+		return false // only DNS is answered over UDP; with an exit node, also what an app asks a public server
 	}
 	select {
 	case v.dnsSlots <- struct{}{}:

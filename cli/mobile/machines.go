@@ -50,6 +50,7 @@ type inventory struct {
 	mu        sync.RWMutex
 	byAddress map[netip.Addr]api.UserMachine
 	byAlias   map[string]api.UserMachine
+	machines  []api.UserMachine
 	services  []api.MachineServicesMachine     // the last listing, kept when a later one fails
 	routes    map[string]splitdns.BrowserRoute // the gateway's published services, as the laptop's
 	lan       []lanroute.Service               // published LAN hosts and subnets, as the laptop's route table
@@ -97,7 +98,7 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 		return
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
-	i.lan, i.lanHosts, i.lanNames = lan, lanHosts, lanNames
+	i.machines, i.lan, i.lanHosts, i.lanNames = machines, lan, lanHosts, lanNames
 }
 
 // clear empties the machines, names and routes for a new generation (scope): until its listing arrives nothing
@@ -111,7 +112,7 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 		return
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
-	i.lan, i.lanHosts, i.lanNames = nil, nil, nil
+	i.machines, i.lan, i.lanHosts, i.lanNames = nil, nil, nil, nil
 	if !keepDomain {
 		i.domain = ""
 	}
@@ -402,6 +403,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 		}
 	}
 	c.inventory.set(scope, machines, services, domain)
+	c.exitChanged()
 	return machines, domain, servicesErr, nil
 }
 
