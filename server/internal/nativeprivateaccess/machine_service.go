@@ -148,7 +148,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 }
 
 // announceSession tells the machine about a new session after its commit, not by a trigger inside the transaction: every
-// session of one machine bumps the same topic row (see usermachines.publishAccessSession). A machine always knows its own
+// session of one machine bumps the same topic row (see usermachines.renewPeerNetwork). A machine always knows its own
 // account's computers, but a team member with no standing right on it only while a session of theirs lasts: without the
 // peer_network topic, the one its signed network renews on, it kept closing their connections once the first had expired.
 func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID string) error {

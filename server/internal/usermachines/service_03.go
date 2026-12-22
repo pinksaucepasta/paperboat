@@ -332,7 +332,7 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 	}
 	// Neither endpoint has the other in its signed peer network yet: wake both refreshes now instead of leaving the
 	// join to wait for the next periodic refresh.
-	return s.publishAccessSession(ctx, []string{in.UserMachineID, sourceMachineID}, true)
+	return s.renewPeerNetwork(ctx, in.UserMachineID, sourceMachineID)
 }
 
 func (s *Service) Connect(ctx context.Context, userID, sourceMachineID, userMachineID, cliClientSessionID string) (ConnectionDescriptor, error) {
