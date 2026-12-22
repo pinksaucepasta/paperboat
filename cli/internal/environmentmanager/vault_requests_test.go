@@ -283,3 +283,14 @@ func TestResumeAfterACrashUploadsEverySavedLayer(t *testing.T) {
 		t.Fatalf("resume made %d requests in a row: %q", inRow, names)
 	}
 }
+
+// pb env init, once its vault was published, read the team grants, the personal scopes and the grants again, in a row.
+func TestReconcilingReadsTheGrantsOnce(t *testing.T) {
+	v, c := newCountedVault(t, 0)
+	if delivered, err := v.ReconcileLayers(t.Context()); err != nil || delivered != 0 {
+		t.Fatalf("delivered=%d err=%v", delivered, err)
+	}
+	if names, inRow := c.taken(); inRow != 1 || countOf(names, "grants") != 1 || countOf(names, "scopes") != 1 || len(names) != 2 {
+		t.Fatalf("%d requests in a row, want the grants and the scopes together: %q", inRow, names)
+	}
+}

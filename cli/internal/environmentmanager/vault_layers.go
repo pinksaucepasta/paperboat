@@ -273,7 +273,8 @@ func (e *LayerPublicationPending) Unwrap() error { return e.Cause }
 // across all workspaces, then current Team globals. Server discovery restricts
 // read-only members to their own devices.
 func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
-	if err := v.SyncTeamGrants(ctx); err != nil {
+	data, err := v.dataClient()
+	if err != nil {
 		return 0, err
 	}
 	inventory, ok := v.Client.(interface {
@@ -282,9 +283,21 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 	if !ok {
 		return 0, env.ErrInvalid
 	}
-	heads, err := inventory.GetVaultPersonalScopes(ctx)
-	if err != nil {
+	var grants []api.VaultGrantState
+	var heads api.VaultPersonalScopes
+	var grantsErr, headsErr error
+	together([]func(){
+		func() { grants, grantsErr = data.GetVaultGrants(ctx) },
+		func() { heads, headsErr = inventory.GetVaultPersonalScopes(ctx) },
+	})
+	if grantsErr != nil {
+		return 0, grantsErr
+	}
+	if err := v.syncTeamGrants(ctx, grants); err != nil {
 		return 0, err
+	}
+	if headsErr != nil {
+		return 0, headsErr
 	}
 	count := 0
 	seen := map[string]bool{}
@@ -301,14 +314,6 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 		if err != nil {
 			return count, err
 		}
-	}
-	data, err := v.dataClient()
-	if err != nil {
-		return count, err
-	}
-	grants, err := data.GetVaultGrants(ctx)
-	if err != nil {
-		return count, err
 	}
 	teams := map[string]bool{}
 	for _, grant := range grants {

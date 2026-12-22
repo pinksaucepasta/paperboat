@@ -438,11 +438,15 @@ func (v PasswordVault) SyncTeamGrants(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return v.syncTeamGrants(ctx, grants)
+}
+
+func (v PasswordVault) syncTeamGrants(ctx context.Context, grants []api.VaultGrantState) error {
 	if len(grants) > environmente2ee.MaximumVaultTeams {
 		return ErrIntegrity
 	}
 	for _, item := range grants {
-		err = v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *environmente2ee.VaultKeys, c VaultDataClient) error {
+		err := v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *environmente2ee.VaultKeys, c VaultDataClient) error {
 			if len(item.Envelope) > base64.RawURLEncoding.EncodedLen(4096) {
 				return ErrIntegrity
 			}
