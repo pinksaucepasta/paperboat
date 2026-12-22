@@ -39,6 +39,7 @@ const approvalRetention = 24 * time.Hour
 // Approval is one risky call waiting for, or carrying, the person's decision.
 type Approval struct {
 	ID, ConsentID, ClientID, Tool string
+	Question                      string // what the person is asked, with the names as they were when the agent called
 	Arguments                     json.RawMessage
 	State                         string
 	CreatedAt, ExpiresAt          time.Time
@@ -59,7 +60,7 @@ const (
 
 // Gate decides one risky call of the authorization g. The arguments are in the canonical form mcpcatalog.Tool.Arguments
 // gives, so equal arguments have equal bytes.
-func (a *Authorizer) Gate(ctx context.Context, g Grant, tool string, arguments json.RawMessage) (GateStatus, string, error) {
+func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, arguments json.RawMessage) (GateStatus, string, error) {
 	sum := sha256.Sum256(arguments)
 	hash := hex.EncodeToString(sum[:])
 	if len(arguments) > maxApprovalArguments {
@@ -110,8 +111,8 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool string, arguments j
 			return ErrTooManyApprovals
 		}
 		id = "mcpappr_" + uuid.NewString()
-		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_approvals (id, consent_id, user_id, tool, arguments, arguments_hash, created_at, expires_at)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, g.ConsentID, g.User.ID, tool, []byte(arguments), hash, now, now.Add(a.ApprovalTTL)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO paperboat.mcp_approvals (id, consent_id, user_id, tool, question, arguments, arguments_hash, created_at, expires_at)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, g.ConsentID, g.User.ID, tool, question, []byte(arguments), hash, now, now.Add(a.ApprovalTTL)); err != nil {
 			return fmt.Errorf("create the MCP approval: %w", err)
 		}
 		status = GatePending
@@ -154,11 +155,11 @@ func (a *Authorizer) approvalEvent(ctx context.Context, tx *db.Tx, userID, event
 		IdempotencyKey: eventType + ":" + id, Metadata: map[string]any{"approval_id": id, "tool": tool, "authorization_id": consentID}})
 }
 
-const approvalColumns = `a.id, a.consent_id, c.client_id, a.tool, a.arguments, a.state, a.created_at, a.expires_at, a.decided_at`
+const approvalColumns = `a.id, a.consent_id, c.client_id, a.tool, a.question, a.arguments, a.state, a.created_at, a.expires_at, a.decided_at`
 
 func scanApproval(row pgx.Row) (Approval, error) {
 	var ap Approval
-	err := row.Scan(&ap.ID, &ap.ConsentID, &ap.ClientID, &ap.Tool, &ap.Arguments, &ap.State, &ap.CreatedAt, &ap.ExpiresAt, &ap.DecidedAt)
+	err := row.Scan(&ap.ID, &ap.ConsentID, &ap.ClientID, &ap.Tool, &ap.Question, &ap.Arguments, &ap.State, &ap.CreatedAt, &ap.ExpiresAt, &ap.DecidedAt)
 	return ap, err
 }
 

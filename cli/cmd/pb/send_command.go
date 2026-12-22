@@ -105,7 +105,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			return friendlyCommandError(defaultErr)
 		}
 		if configured.Configured && configured.Machine != nil {
-			destination = *configured.Machine
+			if destination, err = inItsWorkspace(ctx.Context, client, signedInAccount(cobraCommand).ID, *configured.Machine); err != nil {
+				return friendlyCommandError(err)
+			}
 		} else if sessionID != "" {
 			eligible, eligibleErr := sessionWriterMachines(ctx.Context, client, sessionID)
 			if eligibleErr != nil {
@@ -202,7 +204,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// One round trip replaces creating the inbox request, reading the transfer-mode preference and issuing the
 		// descriptor: each was a full trip to a control plane that can be 150 ms away.
 		var response api.SendPrepareResponse
-		response, list, err = prepareSend(ctx.Context, client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
+		response, list, err = prepareSend(sureOffline(ctx.Context, destination), client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
 		defer clear(list.key)
 		acceptance, prepared_ = response.Request, &response
 		if acceptance.Status == "consumed" {
@@ -359,7 +361,6 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			var progress *transferProgress
 			if acceptance.Status == "approved" && acceptance.RequestID != "" {
 				progress = newTransferProgress(client, acceptance.RequestID, declared.Mode)
-				progress.set("sending", "")
 			}
 			output := newSendTransferOutput(cobraCommand.ErrOrStderr(), jsonOutput, declared.Bytes)
 			nativeClient.Committed = func(id string, offset int64) {
@@ -370,7 +371,14 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			}
 			var lookup func(context.Context)
 			if declared.Mode == "automatic" {
-				lookup = func(ctx context.Context) { output.reportBandwidth(ctx, client, destination.OwnerTeamID) }
+				lookup = func(ctx context.Context) {
+					// A send that is over before anyone could wonder why it is slow does not ask.
+					select {
+					case <-ctx.Done():
+					case <-time.After(slowSendNotice):
+						output.reportBandwidth(ctx, client, destination.OwnerTeamID)
+					}
+				}
 			}
 			stopOutput := output.start(ctx.Context, lookup)
 			nativeClient.DestinationName = destination.Alias
@@ -387,11 +395,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			})
 			stopOutput(err == nil)
 			if progress != nil {
-				if err != nil {
-					progress.finish("failed", 0)
-				} else {
-					progress.finish("done", declared.Bytes)
-				}
+				progress.end(err)
 			}
 			err = folderChanged(destinationBusy(destination.Alias, destinationFileTooLarge(destination.Alias, destinationStorageFull(destination.Alias, destinationGone(destination.Alias, err)))))
 			if closeErr := nativeClient.Close(); closeErr != nil {
@@ -556,6 +560,21 @@ func destinationRefusal(destination api.UserMachine, sessionID string) error {
 	}
 	return nil
 }
+
+// inItsWorkspace binds client to the workspace of a saved destination, which belongs to the account and not to the
+// selected workspace: its team's, or personal. A teammate's own machine does not say which team shares it, so it is looked up.
+func inItsWorkspace(ctx context.Context, client *api.Client, account string, machine api.UserMachine) (api.UserMachine, error) {
+	switch {
+	case machine.OwnerTeamID != "":
+		return machine, client.SetWorkspace(machine.OwnerTeamID)
+	case account == "" || machine.OwnerAccount == "" || machine.OwnerAccount == account:
+		return machine, client.SetWorkspace("personal")
+	}
+	return resolveMachineOrPhone(ctx, client, machine.ID)
+}
+
+// slowSendNotice is how long a send runs before the plan's reduced speed is looked up.
+const slowSendNotice = 3 * time.Second
 
 // The transfer's result is independent of releasing its short-lived credentials.
 func releaseTransferAccess(ctx context.Context, client *api.Client, ids []string) {

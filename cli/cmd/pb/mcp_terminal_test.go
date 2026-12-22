@@ -133,9 +133,9 @@ func TestMCPReadsAFailedBuild(t *testing.T) {
 	if got = mcpTestAnswer(t, client, "session_read", map[string]any{"new": true}); got["new_output"] != "" {
 		t.Fatalf("nothing is new: %v", got)
 	}
-	terminal.say("make again\r\nok\r\n$ ")
-	got = mcpTestAnswer(t, client, "session_read", map[string]any{"new": true, "wait_for": "ok"})
-	if got["found"] != true || got["new_output"] != "$ make again\nok\n$ " {
+	terminal.say("make again\r\nbuilt\r\n$ ") // a word the old screen does not have ("token" holds "ok")
+	got = mcpTestAnswer(t, client, "session_read", map[string]any{"new": true, "wait_for": "built"})
+	if got["found"] != true || got["new_output"] != "$ make again\nbuilt\n$ " {
 		t.Fatalf("new output: %v", got)
 	}
 	if len(*dialed) != 1 || terminal.resized != 0 || len(terminal.typed()) != 0 {

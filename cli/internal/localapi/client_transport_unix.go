@@ -53,6 +53,19 @@ func CheckListener(connection net.Conn) error {
 	return nil
 }
 
+// dialTrusted is dialLocal to a listener CheckListener accepts.
+func dialTrusted(ctx context.Context, socketPath string, timeout time.Duration) (net.Conn, error) {
+	connection, err := dialLocal(ctx, socketPath, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckListener(connection); err != nil {
+		_ = connection.Close()
+		return nil, err
+	}
+	return connection, nil
+}
+
 // expectedListenerUID is the work socket's rightful listener; a variable for tests.
 var expectedListenerUID = func() int {
 	if os.Geteuid() != 0 || usermode.Enabled() {

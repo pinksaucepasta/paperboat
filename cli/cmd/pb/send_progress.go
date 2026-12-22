@@ -10,7 +10,7 @@ import (
 )
 
 // transferProgressInterval is the most often a sending transfer reports committed bytes; state changes
-// (paused, sending again, done, failed) are reported at once.
+// (paused, sending again, failed) are reported at once.
 const transferProgressInterval = 5 * time.Second
 
 // transferProgress reports a send's progress on its approved team-inbox request, so the console shows it
@@ -26,11 +26,11 @@ type transferProgress struct {
 	sentAt    time.Time
 	pending   *api.TransferProgress
 	sending   bool
-	done      chan struct{}
 }
 
 func newTransferProgress(client *api.Client, requestID, mode string) *transferProgress {
-	return &transferProgress{mode: mode, committed: map[string]int64{}, done: make(chan struct{}), report: func(ctx context.Context, progress api.TransferProgress) error {
+	// The first report comes an interval into the send: a shorter one is over before anyone looks.
+	return &transferProgress{mode: mode, committed: map[string]int64{}, state: "sending", sentAt: time.Now(), report: func(ctx context.Context, progress api.TransferProgress) error {
 		return client.ReportTransferProgress(ctx, requestID, progress)
 	}}
 }
@@ -76,7 +76,7 @@ func (p *transferProgress) drain() {
 		}
 		p.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if next.TransferState == "done" || next.TransferState == "failed" {
+		if next.TransferState == "failed" {
 			ctx = localapi.AfterCommand(ctx)
 		}
 		_ = p.report(ctx, *next)
@@ -84,12 +84,13 @@ func (p *transferProgress) drain() {
 	}
 }
 
-// finish reports the final state with every byte committed and waits briefly for the report to go out.
-func (p *transferProgress) finish(state string, total int64) {
-	p.mu.Lock()
-	p.committed = map[string]int64{"all": total}
-	p.mu.Unlock()
-	p.set(state, "")
+// end reports a send that failed and waits briefly for the report to go out. One that succeeded reports nothing: the
+// receipt (CompleteTeamInboxRequest) says the same.
+func (p *transferProgress) end(err error) {
+	if err == nil {
+		return
+	}
+	p.set("failed", "")
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		p.mu.Lock()

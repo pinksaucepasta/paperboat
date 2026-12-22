@@ -294,6 +294,10 @@ func TestMCPApproval(t *testing.T) {
 			if c.answer != "" && !strings.Contains(question, "anyone with the link") {
 				t.Errorf("the person was asked %q", question)
 			}
+			// An ID is shown with the name of what it is.
+			if _, _ = mcpTestCall(t, session, "exit_node_use", map[string]any{"machine": "m-two"}); c.answer != "" && !strings.Contains(question, `the machine "two" (m-two)`) {
+				t.Errorf("the person was asked %q", question)
+			}
 			// Without widening access nobody is asked.
 			question = ""
 			if text, failed := mcpTestCall(t, session, "preview_create", map[string]any{"target": "3000"}); failed || !strings.Contains(text, "--private") || question != "" {

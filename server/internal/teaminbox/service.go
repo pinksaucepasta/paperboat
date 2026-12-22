@@ -752,7 +752,7 @@ func (s *Service) Complete(ctx context.Context, recipient, requestID, digest str
 			return ErrConflict
 		}
 		if out.Status == "consumed" {
-			if _, err = tx.Exec(ctx, `UPDATE team_inbox_requests SET status='completed',decision_generation=decision_generation+1,completed_at=$2,updated_at=$2 WHERE request_id=$1 AND status='consumed'`, requestID, s.now().UTC()); err != nil {
+			if _, err = tx.Exec(ctx, `UPDATE team_inbox_requests SET status='completed',decision_generation=decision_generation+1,completed_at=$2,updated_at=$2,transfer_state='done',pause_reason=NULL,committed_bytes=coalesce(total_bytes,0),progress_at=$2 WHERE request_id=$1 AND status='consumed'`, requestID, s.now().UTC()); err != nil {
 				return err
 			}
 			out, err = readTx(ctx, tx, requestID, recipient)

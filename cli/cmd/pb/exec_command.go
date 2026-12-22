@@ -113,7 +113,7 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 	if !machine.Online {
 		// A host that just restarted its runtime (pb update) is reported offline for a moment: wait like send and ssh
 		// do, bounded by the machine-blip grace, before saying so.
-		machine, err = waitForMachineOnline(c.Context, func() (api.UserMachine, error) { return resolveUserMachine(c.Context, client, requested) })
+		machine, err = waitForMachineOnline(sureOffline(c.Context, machine), func() (api.UserMachine, error) { return resolveUserMachine(c.Context, client, requested) })
 		if err != nil {
 			if machineOfflineError(err) {
 				return fail(255, "machine_offline", false, false, err)

@@ -157,9 +157,10 @@ func relayOrigin(u *url.URL) string { return strings.ToLower(u.Scheme + "://" + 
 
 // ServerRelayTransport sends a command's server requests through the daemon at socketPath, and through direct whenever
 // the daemon is not there, serves another server or could not send it. A request the server may have received is
-// repeated only when it changes nothing (GET, HEAD), so no request is ever made twice.
+// repeated only when it changes nothing (GET, HEAD), so no request is ever made twice. The sign-in it carries goes to no
+// listener of another account.
 func ServerRelayTransport(socketPath string, direct http.RoundTripper) http.RoundTripper {
-	return newServerRelay(direct, func(ctx context.Context) (net.Conn, error) { return dialLocal(ctx, socketPath, relayDialTimeout) })
+	return newServerRelay(direct, func(ctx context.Context) (net.Conn, error) { return dialTrusted(ctx, socketPath, relayDialTimeout) })
 }
 
 func newServerRelay(direct http.RoundTripper, dial func(context.Context) (net.Conn, error)) *serverRelay {

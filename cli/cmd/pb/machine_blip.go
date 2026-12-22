@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 func machineOfflineError(err error) bool {
@@ -46,6 +47,23 @@ func forTransferMachine(ctx context.Context, client *api.Client, sessionID, dest
 // retryWhileMachineOffline runs call again while it answers machine_offline, for at most the context's machine-blip grace.
 func retryWhileMachineOffline[T any](ctx context.Context, call func() (T, error)) (T, error) {
 	return retryWhile(ctx, timingsOf(ctx).machineBlipGrace, machineOfflineError, call)
+}
+
+// longOffline is how long a machine is silent before it is offline and not only changing over (a restart, an update):
+// well past the server's own wait for a missed report.
+const longOffline = 2 * time.Minute
+
+func offlineForLong(machine api.UserMachine) bool {
+	return !machine.Online && machine.LastSeenAt != nil && serverclock.Now().Sub(*machine.LastSeenAt) >= longOffline
+}
+
+// sureOffline is ctx without the wait for a machine to come back, when machine has been offline for long: the answer
+// is then given at once instead of asking about it for 15 s.
+func sureOffline(ctx context.Context, machine api.UserMachine) context.Context {
+	if !offlineForLong(machine) {
+		return ctx
+	}
+	return withTimings(ctx, func(timings *commandTimings) { timings.machineBlipGrace = 0 })
 }
 
 // retryWhile runs call again while retryable says its error is a handover blip, until grace ends or ctx is done; the

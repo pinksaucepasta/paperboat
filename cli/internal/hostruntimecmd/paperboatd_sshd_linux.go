@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"os/user"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -248,13 +249,34 @@ func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
 		if !plainConfigWord.MatchString(self) || !plainConfigWord.MatchString(account.Username) {
 			return "", fmt.Errorf("sshd cannot be told to run %q as %q: use a path and a user name of plain letters", self, account.Username)
 		}
-		config = strings.Replace(config, "AuthorizedKeysFile .ssh/authorized_keys", "AuthorizedKeysFile none\nAuthorizedKeysCommand "+self+" daemon __userdir authorized-keys\nAuthorizedKeysCommandUser "+account.Username, 1)
+		if err := onlyOwnExecutable(self); err != nil {
+			return "", err
+		}
+		// Through env: sshd runs only a program root owns (safe_path in OpenSSH's misc.c subprocess), and pb may be the
+		// user's own, in ~/.local/bin. onlyOwnExecutable is that check for the user this sshd runs as.
+		config = strings.Replace(config, "AuthorizedKeysFile .ssh/authorized_keys", "AuthorizedKeysFile none\nAuthorizedKeysCommand /usr/bin/env "+self+" daemon __userdir authorized-keys\nAuthorizedKeysCommandUser "+account.Username, 1)
 	}
 	path := filepath.Join(target.keyDir, "sshd_config")
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		return "", err
 	}
 	return path, os.Chmod(path, 0o600)
+}
+
+// onlyOwnExecutable reports an error unless path is a program that only this user or root can replace.
+func onlyOwnExecutable(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || stat.Uid != 0 && stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("another account can change %s (owner %d, mode %s): make it this user's or root's, and writable by nobody else", path, stat.Uid, info.Mode())
+	}
+	if err := ownerpath.CheckAncestors(path, os.Geteuid()); err != nil {
+		return fmt.Errorf("sshd cannot ask pb for the keys: %w", err)
+	}
+	return nil
 }
 
 // superviseForegroundSSHD runs sshd in the foreground of this supervisor (-D) and starts it again if it exits, until

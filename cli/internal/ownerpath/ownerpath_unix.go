@@ -70,9 +70,9 @@ var userMode = usermode.Enabled
 
 // ContainerVolume reports a volume the container runtime mounted for a container without root: a mount point root owns.
 // Kubernetes makes them so for a runAsNonRoot pod (emptyDir and fsGroup: root, group or world writable, not sticky),
-// and no process in the pod can change that. Whoever can write it can rename Paperboat's directory in it away or put
-// an old one back, but not read or replace what is inside: that must be its user's and closed to others
-// (statedir.Ensure).
+// and no process in the pod can change that. This is a decision to trust whoever can write the volume, not a
+// protection from them: they can swap a whole directory in it, also right after a check. What stays closed to them is
+// what is inside Paperboat's own directories (its user's, mode 0700: statedir.Ensure).
 func ContainerVolume(path string) bool {
 	if !userMode() {
 		return false
