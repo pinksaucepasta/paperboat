@@ -102,8 +102,8 @@ func (d *connectedMachineAccess) control(r *http.Request, identity clientauthori
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			return nil, err
 		}
-		if r.Header.Get("X-Paperboat-Fresh-Enrollment") != "1" || input.RootPublicKey != base64.RawURLEncoding.EncodeToString(identity.RootPublic) || input.Certificate.Certificate != base64.RawURLEncoding.EncodeToString(identity.LocalCertificateRaw) {
-			return nil, fmt.Errorf("invalid connected machine enrollment request: fresh=%t root=%t certificate=%t", r.Header.Get("X-Paperboat-Fresh-Enrollment") == "1", input.RootPublicKey == base64.RawURLEncoding.EncodeToString(identity.RootPublic), input.Certificate.Certificate == base64.RawURLEncoding.EncodeToString(identity.LocalCertificateRaw))
+		if input.RootPublicKey != base64.RawURLEncoding.EncodeToString(identity.RootPublic) || input.Certificate.Certificate != base64.RawURLEncoding.EncodeToString(identity.LocalCertificateRaw) {
+			return nil, fmt.Errorf("invalid connected machine enrollment request: root=%t certificate=%t", input.RootPublicKey == base64.RawURLEncoding.EncodeToString(identity.RootPublic), input.Certificate.Certificate == base64.RawURLEncoding.EncodeToString(identity.LocalCertificateRaw))
 		}
 		k := identity.TrustedKeys[0]
 		data = api.E2EEBootstrapResult{KeyID: k.KeyID, TrustedKeys: []api.E2EEKey{{KeyID: k.KeyID, PublicKey: base64.RawURLEncoding.EncodeToString(k.PublicKey), Fingerprint: hex.EncodeToString(k.Fingerprint[:]), Generation: 1}}, Certificate: input.Certificate}

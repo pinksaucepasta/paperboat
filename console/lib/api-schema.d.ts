@@ -3397,57 +3397,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/e2ee/root": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Retrieve the immutable public account E2EE root */
-        get: operations["get_v1_e2ee_root"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/e2ee/pending-endpoints": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List machine endpoint public keys awaiting a paired CLI signature */
-        get: operations["get_v1_e2ee_pending_endpoints"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/e2ee/endpoint-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Request a CLI endpoint certificate for paired-machine approval */
-        post: operations["post_v1_e2ee_endpoint_requests"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/e2ee/bootstrap": {
         parameters: {
             query?: never;
@@ -3598,11 +3547,9 @@ export interface paths {
         };
         /** Retrieve an active endpoint certificate */
         get: operations["get_v1_endpoint_certificate"];
-        /** Register an account-root-signed endpoint certificate */
-        put: operations["put_v1_endpoint_certificate"];
+        put?: never;
         post?: never;
-        /** Revoke an endpoint certificate */
-        delete: operations["delete_v1_endpoint_certificate"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -23829,90 +23776,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_e2ee_root: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Active public account root. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    get_v1_e2ee_pending_endpoints: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Pending endpoint signing requests. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_e2ee_endpoint_requests: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    operation_id: string;
-                    endpoint_id: string;
-                    /** @constant */
-                    generation: 1;
-                    quic_public_key: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Pending CLI endpoint request. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_e2ee_bootstrap: {
         parameters: {
             query?: never;
@@ -24319,87 +24182,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-        };
-    };
-    put_v1_endpoint_certificate: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                endpoint_id: string;
-                generation: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @constant */
-                    version: 1;
-                    account_id: string;
-                    root_fingerprint: string;
-                    endpoint_id: string;
-                    /** @enum {string} */
-                    role: "cli" | "machine";
-                    generation: number;
-                    serial: number;
-                    /** Format: date-time */
-                    issued_at: string;
-                    /** Format: date-time */
-                    expires_at: string;
-                    certificate: string;
-                    certificate_fingerprint: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Certificate registered. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    delete_v1_endpoint_certificate: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "If-Match": string;
-            };
-            path: {
-                endpoint_id: string;
-                generation: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Certificate revoked. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
         };
     };
     get_v1_previews_preview_id_domains: {

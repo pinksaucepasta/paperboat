@@ -193,7 +193,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `operation` | Preview and tunnel operations completed or cancelled. |
 | `operator` | Paperboat operations: staff actions on an account. |
 | `operator_reporting` | Paperboat operations: staff reports read. |
-| `peer_endpoint` | Peer certificates and enrollments of machines and the CLI. |
+| `peer_endpoint` | Peer certificates of machines and the CLI. |
 | `peer_network` | Peer network keys and certificates. |
 | `personal` | The personal workspace policy (`personal.policy.updated`, …). |
 | `preview` | Previews created, ready, renewed, stopped. |

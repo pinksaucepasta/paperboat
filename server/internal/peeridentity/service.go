@@ -3,17 +3,13 @@ package peeridentity
 import (
 	"context"
 	"crypto/ed25519"
-	"github.com/google/uuid"
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"reflect"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/blake2s"
 )
 
 // AuthorityError is a refusal from the endpoint certificate authority, named so a support report shows its source.
@@ -41,9 +37,8 @@ type RegisterRequest struct {
 
 type BootstrapRequest struct {
 	RegisterRequest
-	CLIClientSessionID   string
-	RootPublicKey        ed25519.PublicKey
-	AllowRootReplacement bool
+	CLIClientSessionID string
+	RootPublicKey      ed25519.PublicKey
 }
 
 type AccountRoot struct {
@@ -55,55 +50,6 @@ type AccountKey struct {
 	PublicKey   ed25519.PublicKey
 	Fingerprint [sha256.Size]byte
 	Generation  uint64
-}
-
-type EndpointEnrollmentRequest struct {
-	ID            string
-	UserID        string
-	EndpointID    string
-	Generation    uint64
-	Role          wire.Role
-	State         string
-	QUICPublicKey [32]byte
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
-}
-
-func (r EndpointEnrollmentRequest) SafetyCode() string {
-	buffer := make([]byte, 0, 64+len(r.EndpointID))
-	domain := "paperboat-machine-endpoint-v1"
-	if r.Role == wire.RoleCLI {
-		domain = "paperboat-cli-endpoint-v1"
-	}
-	buffer = append(buffer, domain...)
-	buffer = append(buffer, 0)
-	buffer = append(buffer, r.EndpointID...)
-	buffer = append(buffer, 0)
-	var generation [8]byte
-	binary.BigEndian.PutUint64(generation[:], r.Generation)
-	buffer = append(buffer, generation[:]...)
-	buffer = append(buffer, r.QUICPublicKey[:]...)
-	digest := blake2s.Sum256(buffer)
-	encoded := hex.EncodeToString(digest[:5])
-	return encoded[:5] + "-" + encoded[5:]
-}
-
-type MachineEndpointRequest struct {
-	OperationID   string
-	UserID        string
-	EndpointID    string
-	Generation    uint64
-	QUICPublicKey [32]byte
-	Now           time.Time
-}
-
-type CLIEndpointRequest struct {
-	OperationID   string
-	UserID        string
-	EndpointID    string
-	Generation    uint64
-	QUICPublicKey [32]byte
-	Now           time.Time
 }
 
 // MachineRegistrationRequest binds an endpoint certificate to the machine
@@ -153,13 +99,6 @@ func (s *Service) RegisterMachine(ctx context.Context, request MachineRegistrati
 	return repository.RegisterMachine(ctx, request, certificate)
 }
 
-func (s *Service) Root(ctx context.Context, userID string) (AccountRoot, error) {
-	if s == nil || ctx == nil || !wire.ValidIdentifier(userID) {
-		return AccountRoot{}, wire.ErrInvalid
-	}
-	return s.repository.ResolveAccountRoot(ctx, userID)
-}
-
 func (s *Service) TransportKeys(ctx context.Context, userID string, now time.Time) (AccountRoot, error) {
 	if s == nil || ctx == nil || !wire.ValidIdentifier(userID) || now.IsZero() {
 		return AccountRoot{}, wire.ErrInvalid
@@ -187,66 +126,8 @@ func (s *Service) MachineTransportSigner(ctx context.Context, userID, machineID 
 }
 
 type Repository interface {
-	Bootstrap(context.Context, string, string, ed25519.PublicKey, wire.Certificate, time.Time) (wire.Certificate, error)
-	ResolveAccountRoot(context.Context, string) (AccountRoot, error)
-	Register(context.Context, string, string, wire.Certificate, time.Time) (wire.Certificate, error)
+	Bootstrap(context.Context, string, string, string, ed25519.PublicKey, wire.Certificate, time.Time) (wire.Certificate, error)
 	Get(context.Context, string, string, uint64, time.Time) (wire.Certificate, error)
-	Revoke(context.Context, string, string, string, uint64, uint64, string, time.Time) (wire.Certificate, error)
-	RequestMachineEndpoint(context.Context, MachineEndpointRequest, string, [sha256.Size]byte, time.Time) (EndpointEnrollmentRequest, error)
-	ListPendingEndpoints(context.Context, string, time.Time, int32) ([]EndpointEnrollmentRequest, error)
-}
-
-func (s *Service) RequestMachineEndpoint(ctx context.Context, request MachineEndpointRequest) (EndpointEnrollmentRequest, error) {
-	if s == nil || ctx == nil || len(request.OperationID) < 8 || len(request.OperationID) > 128 || !wire.ValidIdentifier(request.UserID) || !wire.ValidIdentifier(request.EndpointID) || request.Generation == 0 || request.Generation > wire.MaximumInteger || request.Now.IsZero() || zeroKey(request.QUICPublicKey) {
-		return EndpointEnrollmentRequest{}, wire.ErrInvalid
-	}
-	id, err := randomEndpointRequestID()
-	if err != nil {
-		return EndpointEnrollmentRequest{}, err
-	}
-	hash := sha256.Sum256(append(append([]byte(request.UserID+"\x00"+request.EndpointID+"\x00"+request.OperationID+"\x00"), request.QUICPublicKey[:]...), byte(request.Generation>>56), byte(request.Generation>>48), byte(request.Generation>>40), byte(request.Generation>>32), byte(request.Generation>>24), byte(request.Generation>>16), byte(request.Generation>>8), byte(request.Generation)))
-	return s.repository.RequestMachineEndpoint(ctx, request, id, hash, request.Now.UTC().Add(5*time.Minute))
-}
-
-func (s *Service) RequestCLIEndpoint(ctx context.Context, request CLIEndpointRequest) (EndpointEnrollmentRequest, error) {
-	if s == nil || ctx == nil || len(request.OperationID) < 8 || len(request.OperationID) > 128 || !wire.ValidIdentifier(request.UserID) || !wire.ValidIdentifier(request.EndpointID) || request.Generation != 1 || request.Now.IsZero() || zeroKey(request.QUICPublicKey) {
-		return EndpointEnrollmentRequest{}, wire.ErrInvalid
-	}
-	id, err := randomEndpointRequestID()
-	if err != nil {
-		return EndpointEnrollmentRequest{}, err
-	}
-	hash := sha256.Sum256(append(append([]byte(request.UserID+"\x00"+request.EndpointID+"\x00"+request.OperationID+"\x00cli\x00"), request.QUICPublicKey[:]...), 0, 0, 0, 0, 0, 0, 0, 1))
-	repository, ok := s.repository.(interface {
-		RequestCLIEndpoint(context.Context, CLIEndpointRequest, string, [sha256.Size]byte, time.Time) (EndpointEnrollmentRequest, error)
-	})
-	if !ok {
-		return EndpointEnrollmentRequest{}, ErrUnavailable
-	}
-	return repository.RequestCLIEndpoint(ctx, request, id, hash, request.Now.UTC().Add(5*time.Minute))
-}
-
-func (s *Service) PendingEndpoints(ctx context.Context, userID string, now time.Time) ([]EndpointEnrollmentRequest, error) {
-	if s == nil || ctx == nil || !wire.ValidIdentifier(userID) || now.IsZero() {
-		return nil, wire.ErrInvalid
-	}
-	return s.repository.ListPendingEndpoints(ctx, userID, now.UTC(), 100)
-}
-
-func randomEndpointRequestID() (string, error) {
-	value, err := uuid.NewRandom()
-	if err != nil {
-		return "", err
-	}
-	return "enrollment_" + value.String(), nil
-}
-
-func zeroKey(value [32]byte) bool {
-	var combined byte
-	for _, item := range value {
-		combined |= item
-	}
-	return combined == 0
 }
 
 func (s *Service) Bootstrap(ctx context.Context, request BootstrapRequest) (wire.Certificate, error) {
@@ -263,16 +144,7 @@ func (s *Service) Bootstrap(ctx context.Context, request BootstrapRequest) (wire
 	}
 	certificate.KeyID = keyIDForFingerprint(rootFingerprint)
 	certificate.RootFingerprint = rootFingerprint
-	if request.AllowRootReplacement {
-		fresh, ok := s.repository.(interface {
-			BootstrapFresh(context.Context, string, string, string, ed25519.PublicKey, wire.Certificate, time.Time) (wire.Certificate, error)
-		})
-		if !ok {
-			return wire.Certificate{}, ErrUnavailable
-		}
-		return fresh.BootstrapFresh(ctx, request.OperationID, request.UserID, request.CLIClientSessionID, append(ed25519.PublicKey(nil), request.RootPublicKey...), certificate, request.Now)
-	}
-	return s.repository.Bootstrap(ctx, request.OperationID, request.UserID, append(ed25519.PublicKey(nil), request.RootPublicKey...), certificate, request.Now)
+	return s.repository.Bootstrap(ctx, request.OperationID, request.UserID, request.CLIClientSessionID, append(ed25519.PublicKey(nil), request.RootPublicKey...), certificate, request.Now)
 }
 
 func (s *Service) Get(ctx context.Context, userID, endpointID string, generation uint64, now time.Time) (wire.Certificate, error) {
@@ -282,15 +154,6 @@ func (s *Service) Get(ctx context.Context, userID, endpointID string, generation
 	return s.repository.Get(ctx, userID, endpointID, generation, now.UTC())
 }
 
-func (s *Service) Revoke(ctx context.Context, operationID, userID, endpointID string, generation, serial uint64, reason string, now time.Time) (wire.Certificate, error) {
-	if s == nil || ctx == nil || len(operationID) < 16 || len(operationID) > 256 || !wire.ValidIdentifier(userID) ||
-		!wire.ValidIdentifier(endpointID) || generation == 0 || generation > wire.MaximumInteger || serial == 0 || serial > wire.MaximumInteger ||
-		(reason != "endpoint_removed" && reason != "key_compromise") || now.IsZero() {
-		return wire.Certificate{}, wire.ErrInvalid
-	}
-	return s.repository.Revoke(ctx, operationID, userID, endpointID, generation, serial, reason, now.UTC())
-}
-
 type Service struct{ repository Repository }
 
 func NewService(repository Repository) (*Service, error) {
@@ -298,33 +161,6 @@ func NewService(repository Repository) (*Service, error) {
 		return nil, wire.ErrInvalid
 	}
 	return &Service{repository: repository}, nil
-}
-
-func (s *Service) Register(ctx context.Context, request RegisterRequest) (wire.Certificate, error) {
-	if s == nil || ctx == nil || len(request.OperationID) < 16 || len(request.OperationID) > 256 ||
-		!wire.ValidIdentifier(request.UserID) || request.Expected.AccountID != request.UserID ||
-		request.Expected.EndpointID == "" || request.Expected.Role != wire.RoleMachine ||
-		request.Expected.Generation == 0 || request.Now.IsZero() {
-		return wire.Certificate{}, wire.ErrInvalid
-	}
-	root, err := s.repository.ResolveAccountRoot(ctx, request.UserID)
-	if err != nil {
-		return wire.Certificate{}, err
-	}
-	key, ok := root.key(request.ExpectedRootFingerprint)
-	if !ok || len(key.PublicKey) != ed25519.PublicKeySize || key.Generation == 0 || key.Fingerprint != sha256.Sum256(key.PublicKey) || key.KeyID != request.KeyID {
-		return wire.Certificate{}, ErrUnavailable
-	}
-	certificate, err := validateRegistration(request, key.PublicKey)
-	if err != nil {
-		return wire.Certificate{}, err
-	}
-	if request.ExpectedRootFingerprint != key.Fingerprint {
-		return wire.Certificate{}, wire.ErrIdentity
-	}
-	certificate.KeyID = key.KeyID
-	certificate.RootFingerprint = key.Fingerprint
-	return s.repository.Register(ctx, request.OperationID, request.UserID, certificate, request.Now)
 }
 
 func validateRegistration(request RegisterRequest, rootPublic ed25519.PublicKey) (wire.Certificate, error) {
@@ -352,15 +188,6 @@ func nilRepository(repository Repository) bool {
 	default:
 		return false
 	}
-}
-
-func (root AccountRoot) key(fingerprint [sha256.Size]byte) (AccountKey, bool) {
-	for _, key := range root.Keys {
-		if key.Fingerprint == fingerprint {
-			return key, true
-		}
-	}
-	return AccountKey{}, false
 }
 
 func keyIDForFingerprint(fingerprint [sha256.Size]byte) string {

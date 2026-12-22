@@ -36,22 +36,3 @@ type TrustedKeyDocument struct {
 	Fingerprint string `json:"fingerprint"`
 	Generation  uint64 `json:"generation"`
 }
-
-type EnrollmentDocument struct {
-	RequestID     string `json:"request_id"`
-	EndpointID    string `json:"endpoint_id"`
-	Role          string `json:"role"`
-	State         string `json:"state"`
-	Generation    uint64 `json:"generation"`
-	QUICPublicKey string `json:"quic_public_key"`
-	CreatedAt     string `json:"created_at"`
-	ExpiresAt     string `json:"expires_at"`
-	SafetyCode    string `json:"safety_code"`
-}
-
-type CLIEndpointRequestDocument struct {
-	OperationID   string `json:"operation_id"`
-	EndpointID    string `json:"endpoint_id"`
-	Generation    uint64 `json:"generation"`
-	QUICPublicKey string `json:"quic_public_key"`
-}

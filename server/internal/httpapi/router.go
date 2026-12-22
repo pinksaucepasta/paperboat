@@ -537,14 +537,9 @@ func NewRouter(opts Options) http.Handler {
 				peerWrite := func(next http.Handler) http.Handler {
 					return requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", next))
 				}
-				mux.Handle("GET /v1/e2ee/root", peerRead(e2eeRootGet(opts.PeerIdentity)))
 				mux.Handle("GET /v1/peer-keys", peerRead(transportKeysGet(opts.PeerIdentity)))
-				mux.Handle("GET /v1/e2ee/pending-endpoints", peerRead(pendingEndpoints(opts.PeerIdentity)))
-				mux.Handle("POST /v1/e2ee/endpoint-requests", peerWrite(cliEndpointRequest(opts.PeerIdentity)))
 				mux.Handle("POST /v1/e2ee/bootstrap", peerWrite(e2eeBootstrap(opts.PeerIdentity)))
 				mux.Handle("GET /v1/endpoints/{endpoint_id}/certificates/{generation}", peerRead(endpointCertificateGet(opts.PeerIdentity)))
-				mux.Handle("PUT /v1/endpoints/{endpoint_id}/certificates/{generation}", peerWrite(endpointCertificateRegister(opts.PeerIdentity)))
-				mux.Handle("DELETE /v1/endpoints/{endpoint_id}/certificates/{generation}", peerWrite(endpointCertificateRevoke(opts.PeerIdentity)))
 			}
 			if opts.PeerNetwork != nil && opts.DeviceAuth != nil {
 				peerNetworkAuth := func(next http.Handler) http.Handler {

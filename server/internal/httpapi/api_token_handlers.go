@@ -277,7 +277,7 @@ func scopedTokenRoute(r *http.Request) bool {
 func scopedTokenRead(path string) bool {
 	switch path {
 	case "/v1/me", "/v1/me/preferences", "/v1/workspaces", "/v1/client-configuration", "/v1/client/update-policy", "/v1/client-caps", "/v1/server-version",
-		"/v1/edges", "/v1/edges/pair", "/v1/relays", "/v1/e2ee/root", "/v1/e2ee/pending-endpoints", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
+		"/v1/edges", "/v1/edges/pair", "/v1/relays", "/v1/peer-keys", "/v1/environment-vault", "/v1/transfer-destination-default",
 		"/v1/team-inbox/send-mode": // it checks the machines in its query (teaminbox.routeTx), as POST /v1/sends/prepare does those in its body
 		return true
 	case "/v1/machines/overview", "/v1/machines/running-counts", "/v1/machines/update-summary":

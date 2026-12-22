@@ -1,13 +1,9 @@
 package httpapi
 
 import (
-	"context"
 	"net/http/httptest"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 )
 
@@ -27,8 +23,6 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"GET", "/v1/machines/m1/private-access-policy", false},
 		{"GET", "/v1/machines/m1/discovered", false},
 		{"GET", "/v1/machines/m1/update-status", true},
-		{"GET", "/v1/e2ee/pending-endpoints", true}, // pb asks with every refresh; the answer is empty
-		{"POST", "/v1/e2ee/endpoint-requests", false},
 		{"GET", "/v1/machines/running-counts", false},
 		{"GET", "/v1/machines/overview", false},
 		{"GET", "/v1/machines/update-summary", false},
@@ -89,11 +83,10 @@ func TestScopedTokenRoute(t *testing.T) {
 			t.Errorf("%s %s: %v, want %v", c.method, c.path, got, c.want)
 		}
 	}
-	// pb login registers the session's own endpoint certificate, always as a fresh enrollment
-	// (identitybootstrap.EnrollCLI); the server binds it to this session (peeridentity
-	// BootstrapFresh: EndpointID is the session), so it reaches nothing beyond the session.
+	// pb login registers the session's own endpoint certificate
+	// (identitybootstrap.EnrollCLI); the server binds it to this session (peeridentity.Bootstrap: EndpointID
+	// is the session), so it reaches nothing beyond the session.
 	r := httptest.NewRequest("POST", "/v1/e2ee/bootstrap", nil)
-	r.Header.Set("X-Paperboat-Fresh-Enrollment", "1")
 	if !scopedTokenRoute(r) {
 		t.Error("a scoped session cannot register its own E2EE certificate, so pb login --api-token fails")
 	}
@@ -102,19 +95,5 @@ func TestScopedTokenRoute(t *testing.T) {
 	}
 	if !scopedTokenRoute(httptest.NewRequest("DELETE", "/v1/workspaces/acme/api-tokens/apitok_1", nil)) {
 		t.Error("a scoped token cannot revoke API tokens")
-	}
-}
-
-// The endpoints waiting for approval are other machines and sign-ins of the creator: a scoped token's session is told of none.
-func TestScopedTokenHasNoPendingEndpoints(t *testing.T) {
-	reader := pendingEndpointReaderFunc(func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
-		t.Error("the waiting endpoints were read")
-		return nil, nil
-	})
-	ctx := context.WithValue(auth.WithScopedToken(t.Context(), "apitok_1"), authContextKey{}, principal{Client: &auth.ClientPrincipal{}})
-	w := httptest.NewRecorder()
-	pendingEndpoints(reader)(w, httptest.NewRequestWithContext(ctx, "GET", "/v1/e2ee/pending-endpoints", nil))
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"data":[]}` {
-		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
