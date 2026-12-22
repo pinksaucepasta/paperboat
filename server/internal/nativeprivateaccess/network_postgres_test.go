@@ -145,6 +145,29 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The machine's signed network renews on peer_network: a member it only knows by a session is new to it with each one.
+	told := func(what string, want int64, open func()) {
+		t.Helper()
+		count := func() (n int64) {
+			if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='peer_network'`, machine).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		before := count()
+		open()
+		if got := count() - before; got != want {
+			t.Errorf("%s: the machine's network was announced %d times, want %d", what, got, want)
+		}
+	}
+	regrant := func() {
+		if target, err = grant(member, "machine_lan_service", host, "192.168.1.10:22"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	told("a session in use", 0, regrant)
+	exec(`UPDATE paperboat.user_machine_access_sessions SET expires_at=now()-interval '1 second' WHERE id=$1`, target.AccessSessionID)
+	told("a new session once the last expired", 1, regrant)
 	current := func(target Target) error {
 		answer, err := resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
 		if raw, _ := json.Marshal(answer); err == nil && strings.Contains(string(raw), `"service":{"kind":"host","target":"192.168.1.10"}`) != (target.ResourceKind == "machine_lan_service") {

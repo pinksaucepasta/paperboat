@@ -348,7 +348,7 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
 	f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lab", Target: "10.0.0.0/24", Ports: "443", MachineID: f.machine})
 	got, ok := f.item(f.owner)
-	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1"}) || got.ExitNode {
+	if !ok || len(got.LANServices) != 2 || got.LANServices[0].Name != "lab" || !reflect.DeepEqual(got.LANServices[1], wire.LANService{ID: nas.ID, Name: "nas", Kind: wire.KindHost, Target: "192.168.1.10", Ports: "22", Address: "127.100.128.1", Workspaces: []string{"personal", f.team}}) || got.ExitNode {
 		t.Fatalf("owner item %+v", got)
 	}
 	if got, ok := f.item(f.member); ok && len(got.LANServices) != 0 {

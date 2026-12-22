@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 )
 
 // TestE2ETeamServices gives a team member one service of the team's machine with an access rule, as "Allow others" does,
@@ -126,6 +128,15 @@ func TestE2ETeamServices(t *testing.T) {
 	e.step("the rule Allow others writes, for one member", policy(`, {"src": ["user:e2e2@example.test"], "dst": ["service:`+publisher+`/nas"], "allow": ["private_access"]}`))
 	for what, command := range open {
 		works(member, what, "web on e2e-nas", command)
+	}
+
+	// The machine knows this member only by a session of two minutes: idle past it, the next connection is a new one to it.
+	time.Sleep(admission.DefaultLifetime + 10*time.Second)
+	started := time.Now()
+	if out, err := e.shell(member, open[nasWeb]); err != nil || !strings.Contains(out, "web on e2e-nas") {
+		t.Errorf("%s: the first connection after %s idle: %q %v", member, admission.DefaultLifetime+10*time.Second, out, err)
+	} else {
+		t.Logf("%s: the first connection after the session expired took %s", member, time.Since(started).Round(time.Millisecond))
 	}
 
 	terminal := `(sleep 8; printf 'echo term-$((6*7))\n'; sleep 3; printf 'exit\n'; sleep 2) | timeout 30 script -qec '` + team + `connect %s' /dev/null 2>&1`

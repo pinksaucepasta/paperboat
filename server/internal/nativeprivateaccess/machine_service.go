@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 )
 
@@ -141,13 +142,24 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		return Target{}, e
 	}
 	if inserted {
-		// Published after the commit, not by a trigger inside the transaction: every session of one
-		// machine bumps the same topic row (see usermachines.publishAccessSession).
-		if _, e = r.database.ExecContext(ctx, `SELECT paperboat.publish_access_session_topic($1::text[])`, "{"+out.MachineID+"}"); e != nil {
+		if e = r.announceSession(ctx, out.MachineID, authority.TeamID); e != nil {
 			return Target{}, e
 		}
 	}
 	return out, nil
+}
+
+// announceSession tells the machine about a new session after its commit, not by a trigger inside the transaction: every
+// session of one machine bumps the same topic row (see usermachines.publishAccessSession). A machine always knows its own
+// account's computers, but a team member with no standing right on it only while a session of theirs lasts: without the
+// peer_network topic, the one its signed network renews on, it kept closing their connections once the first had expired.
+func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID string) error {
+	machines := "{" + machineID + "}"
+	if _, err := r.database.ExecContext(ctx, `SELECT paperboat.publish_access_session_topic($1::text[])`, machines); err != nil || teamID == "" {
+		return err
+	}
+	_, err := r.database.ExecContext(ctx, `SELECT paperboat.publish_machine_topic($1::text[],$2)`, machines, machineevents.TopicPeerNetwork)
+	return err
 }
 
 type nativeSQLTransactionCleanupFailure struct {

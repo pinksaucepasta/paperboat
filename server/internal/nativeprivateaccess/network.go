@@ -213,7 +213,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 		return Target{}, e
 	}
 	if inserted {
-		if _, e = r.database.ExecContext(ctx, `SELECT paperboat.publish_access_session_topic($1::text[])`, "{"+out.MachineID+"}"); e != nil {
+		if e = r.announceSession(ctx, out.MachineID, authority.TeamID); e != nil {
 			return Target{}, e
 		}
 	}
