@@ -1,0 +1,234 @@
+//go:build darwin || linux
+
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+)
+
+// layerControlPlane is a control plane holding one Personal variable, VALUE, for a machine it has given the key.
+type layerControlPlane struct {
+	service *layerEnvironmentService
+	launch  context.Context
+
+	mu        sync.Mutex
+	delivery  api.VaultLayerDelivery
+	record    api.VaultRecordState
+	withdrawn bool
+	requests  []string
+	report    func() int // answers an observation report with a status; nil accepts it
+	set       func(value string)
+}
+
+func newLayerControlPlane(t *testing.T) *layerControlPlane {
+	t.Helper()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	registration := layerRegistration(t)
+	registration.AccountID = "account_1"
+	root := filepath.Join(t.TempDir(), "runtime")
+	source, err := productionEnvironmentKeySourceForState(root, registration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	material, err := source.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(material.Destroy)
+	public, err := material.Public()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The report has its own identity, as in production: it is signed while the next launch signs its lookup.
+	credentials := &layerTestCredentials{token: "helper-token", proof: []byte("helper-proof")}
+	observations := &layerTestCredentials{token: "machine-control-token", proof: []byte("machine-control-proof")}
+	plane := &layerControlPlane{launch: envinject.WithLaunchContext(t.Context(), "personal", "account_1")}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := filepath.Base(r.URL.Path)
+		if name == "key" {
+			writeLayerRecipientRegistrationResponse(t, w, r, credentials, registration, material.Generation, public[:])
+			return
+		}
+		plane.mu.Lock()
+		plane.requests = append(plane.requests, name)
+		delivery, record, withdrawn, report := plane.delivery, plane.record, plane.withdrawn, plane.report
+		plane.mu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		switch name {
+		case "layers":
+			if withdrawn {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"code":"forbidden"}}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.VaultLayerContext{WorkspaceID: "personal", ActorAccountID: "account_1", MachineID: "machine_1", Recipient: delivery.Recipient, Layers: []api.VaultLayerDelivery{delivery}}})
+		case "records":
+			after, _ := strconv.ParseUint(r.URL.Query().Get("after_sequence"), 10, 64)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.VaultRecordsPage{Records: []api.VaultRecordState{record}, Sequence: record.Sequence, AfterSequence: after}})
+		case "layer-observations":
+			if report != nil {
+				if status := report(); status != http.StatusOK {
+					w.WriteHeader(status)
+					return
+				}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"operation_id": r.Header.Get("Idempotency-Key"), "accepted": true}})
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+	writer, key := bytes.Repeat([]byte{0x49}, 32), bytes.Repeat([]byte{7}, 32)
+	sourceID := env.DocumentID([32]byte{1})
+	layer, err := env.SealVaultScopeKey(t.Context(), env.VaultLayerClaims{Issuer: server.URL, RecipientAccount: "account_1", MachineID: "machine_1", InstallationGeneration: uint64(registration.InstallationGeneration), HostKeyGeneration: material.Generation, HostPublic: public[:], DeliveryGeneration: 1, Previous: make([]byte, 32), FenceGeneration: 1, Source: env.VaultLayerSource{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", KeyEpoch: 1, Revision: 1, Digest: sourceID[:]}, WriterAccount: "account_1", WriterVaultGeneration: 1}, writer, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writerPublic := base64.RawURLEncoding.EncodeToString(layer.Claims.WriterPublic)
+	plane.delivery = api.VaultLayerDelivery{Recipient: api.VaultLayerRecipient{RecipientAccount: "account_1", MachineID: "machine_1", InstallationGeneration: uint64(registration.InstallationGeneration), HostKeyGeneration: material.Generation, HostPublic: base64.RawURLEncoding.EncodeToString(public[:]), DeliveryGeneration: 1, DocumentID: layer.ID.String(), FenceGeneration: 1}, Source: api.VaultLayerSource{VaultLayerCoordinate: api.VaultLayerCoordinate{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1"}, KeyEpoch: 1, Revision: 1, DocumentID: sourceID.String()}, WriterAccount: "account_1", WriterPublic: writerPublic, Envelope: base64.RawURLEncoding.EncodeToString(layer.Raw), State: "ready"}
+	plane.set = func(value string) {
+		t.Helper()
+		plane.mu.Lock()
+		defer plane.mu.Unlock()
+		revision := plane.record.Revision + 1
+		record, err := env.SealVaultRecord(context.Background(), env.VaultRecordClaims{Issuer: server.URL, WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", KeyEpoch: 1, Revision: revision, WriterAccount: "account_1", WriterVaultGeneration: 1}, key, writer, "VALUE", []byte(value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plane.record = api.VaultRecordState{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: "account_1", KeyEpoch: 1, RecordID: record.Claims.RecordID, Revision: revision, Sequence: revision, DocumentID: record.ID.String(), WriterPublic: writerPublic, Envelope: base64.RawURLEncoding.EncodeToString(record.Raw)}
+		plane.delivery.RecordSequence = revision
+	}
+	plane.set("one")
+	plane.service = newLayerEnvironmentService(root, layerServiceURL(t, server.URL), server.Client().Transport, registration, credentials, observations)
+	if err := plane.service.registerLayerRecipient(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return plane
+}
+
+func (p *layerControlPlane) start(t *testing.T) {
+	t.Helper()
+	if err := p.service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := p.service.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func (p *layerControlPlane) saved(t *testing.T) int {
+	t.Helper()
+	pending, err := p.service.layers.PendingObservations(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(pending)
+}
+
+func (p *layerControlPlane) asked() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.requests)
+}
+
+// The first `pb env run`, exec or terminal after a delivery made three requests in a row. The third only tells
+// Paperboat that the layer was applied, and nobody starting a command waits for that.
+func TestLaunchDoesNotWaitForItsLayerReport(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	reached, answer := make(chan struct{}, 8), make(chan int)
+	plane.report = func() int { reached <- struct{}{}; return <-answer }
+	plane.start(t)
+	launched := make(chan error, 1)
+	go func() {
+		values, err := plane.service.EnvironmentForLaunch(plane.launch)
+		if err == nil && !slices.Equal(values, []string{"VALUE=one"}) {
+			t.Errorf("launch got %d values, want the one set", len(values))
+		}
+		launched <- err
+	}()
+	select {
+	case err := <-launched:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(4 * time.Second): // the report itself gives up after 5 s
+		t.Fatal("the launch waited for its report to be answered")
+	}
+	<-reached
+	if plane.saved(t) != 1 {
+		t.Fatal("a report on its way is no longer saved")
+	}
+	// Nor does the next launch wait for a report still on its way.
+	next, cancel := context.WithTimeout(plane.launch, 4*time.Second)
+	defer cancel()
+	if _, err := plane.service.EnvironmentForLaunch(next); err != nil {
+		t.Fatal(err)
+	}
+	answer <- http.StatusServiceUnavailable
+	<-reached // the second launch's own attempt repeats the refused report
+	if plane.saved(t) != 1 {
+		t.Fatal("a refused report was dropped")
+	}
+	answer <- http.StatusOK
+	for deadline := time.Now().Add(5 * time.Second); plane.saved(t) != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an accepted report stayed saved")
+		}
+	}
+	if asked := plane.asked(); !slices.Equal(asked, []string{"layers", "records", "layer-observations", "layers", "layer-observations"}) {
+		t.Fatalf("requests=%q", asked)
+	}
+}
+
+// Stopping the service neither hangs on a report nor loses it.
+func TestShutdownKeepsAReportThatWasNotAnswered(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	reached, answer := make(chan struct{}, 1), make(chan int)
+	defer close(answer)
+	plane.report = func() int { reached <- struct{}{}; return <-answer }
+	if err := plane.service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plane.service.EnvironmentForLaunch(plane.launch); err != nil {
+		t.Fatal(err)
+	}
+	<-reached
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	if err := plane.service.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if plane.saved(t) != 1 {
+		t.Fatal("an unanswered report was dropped at shutdown")
+	}
+}
+
+// Pairing asks once and its process then ends, so its report is sent before it returns.
+func TestAServiceThatWasNotStartedReportsBeforeItReturns(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	if _, err := plane.service.EnvironmentForLaunch(plane.launch); err != nil {
+		t.Fatal(err)
+	}
+	if plane.saved(t) != 0 || !slices.Equal(plane.asked(), []string{"layers", "records", "layer-observations"}) {
+		t.Fatalf("saved=%d requests=%q", plane.saved(t), plane.asked())
+	}
+}

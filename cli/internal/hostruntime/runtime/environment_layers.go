@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // layerControlAnswer reads a control-plane answer: the body of a 200 (or why it could not be read), or the
@@ -155,13 +156,33 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 	if names != nil {
 		names.Scopes = scopes
 	}
-	if !fresh { // Paperboat did not answer this lookup: observations stay durable for the next one that it does
-		return values, err
-	}
-	if flushErr := s.flushLayerObservationsLocked(ctx); flushErr != nil && !errorreport.HTTPAttemptObserved(flushErr) {
-		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "environment_observation", "control_request", "control_request_failed", flushErr)
+	if fresh { // otherwise Paperboat did not answer this lookup: observations stay durable for the next one that it does
+		s.reportLayers(ctx, s.layers)
 	}
 	return values, err
+}
+
+// reportLayers tells Paperboat which layers this machine applied. The report is already saved with the layers, so no
+// launch waits for it: a running service sends it after the launch, one report at a time, and what is not acknowledged
+// goes with the next runtime observation. A service that was never started (pairing) sends it before it returns, since
+// nothing of it runs afterwards.
+func (s *layerEnvironmentService) reportLayers(ctx context.Context, store *envinject.LayerStore) {
+	send := func(ctx context.Context) {
+		if err := s.flushLayerObservations(ctx, store); err != nil && ctx.Err() == nil && !errorreport.HTTPAttemptObserved(err) {
+			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "environment_observation", "control_request", "control_request_failed", err)
+		}
+	}
+	s.mu.RLock()
+	started := s.run != nil
+	// One that has not begun yet reads this launch's report too. Shutdown sets closed under this lock, so it waits for
+	// every report begun here.
+	if started && !s.closed && s.reportQueued.CompareAndSwap(false, true) {
+		s.reports.Go(func() { defer safego.Report(); send(s.run) })
+	}
+	s.mu.RUnlock()
+	if !started {
+		send(ctx)
+	}
 }
 
 // cachedLookupBudget is how long a launch waits for a fresh layer context when the host already holds the last one
@@ -325,16 +346,22 @@ func (s *layerEnvironmentService) FlushLayerObservations(ctx context.Context) er
 		return envinject.ErrNotReady
 	}
 	s.layerMu.Lock()
-	defer s.layerMu.Unlock()
-	return s.flushLayerObservationsLocked(ctx)
-}
-func (s *layerEnvironmentService) flushLayerObservationsLocked(ctx context.Context) error {
-	if s.layers == nil {
+	store := s.layers
+	s.layerMu.Unlock()
+	if store == nil {
 		return nil
 	}
+	return s.flushLayerObservations(ctx, store)
+}
+
+// flushLayerObservations sends the saved reports, one flush at a time. It must not hold layerMu: launches take it.
+func (s *layerEnvironmentService) flushLayerObservations(ctx context.Context, store *envinject.LayerStore) error {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+	s.reportQueued.Store(false)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	reports, err := s.layers.PendingObservations(ctx)
+	reports, err := store.PendingObservations(ctx)
 	if err != nil {
 		return err
 	}
@@ -358,7 +385,7 @@ func (s *layerEnvironmentService) flushLayerObservationsLocked(ctx context.Conte
 				return errors.Join(append(failures, err)...)
 			}
 			n := min(len(pending), 128)
-			if err := s.sendLayerObservationBatch(ctx, pending[:n]); err != nil {
+			if err := s.sendLayerObservationBatch(ctx, store, pending[:n]); err != nil {
 				failures = append(failures, err)
 			}
 			pending = pending[n:]
@@ -367,7 +394,7 @@ func (s *layerEnvironmentService) flushLayerObservationsLocked(ctx context.Conte
 	return errors.Join(failures...)
 }
 
-func (s *layerEnvironmentService) sendLayerObservationBatch(ctx context.Context, reports []api.VaultLayerObservation) error {
+func (s *layerEnvironmentService) sendLayerObservationBatch(ctx context.Context, store *envinject.LayerStore, reports []api.VaultLayerObservation) error {
 	if s.observationCredentials == nil {
 		return ErrProductionInvalid
 	}
@@ -437,7 +464,7 @@ func (s *layerEnvironmentService) sendLayerObservationBatch(ctx context.Context,
 	if ack.Data.OperationID != operationID || !ack.Data.Accepted {
 		return envinject.ErrInvalidSnapshot
 	}
-	return s.layers.AcknowledgeObservations(ctx, reports)
+	return store.AcknowledgeObservations(ctx, reports)
 }
 
 // registerLayerRecipient enrolls only the installation recipient key. It neither
