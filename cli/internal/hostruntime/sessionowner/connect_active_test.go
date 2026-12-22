@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
 
-// A session owner that starts after hostd (boot, pb service start) must not fail hostd's first start.
+// A session owner that starts after hostd (boot, pb daemon start) must not fail hostd's first start.
 func TestActiveOwnerThatStartsLateIsWaitedForThenStarted(t *testing.T) {
 	oldWait, oldGrace := waitOwner, activeOwnerGrace
 	t.Cleanup(func() { waitOwner, activeOwnerGrace = oldWait, oldGrace })
@@ -67,7 +67,7 @@ func TestActiveOwnerThatCannotStartSaysWhatToDo(t *testing.T) {
 	if attempts != 1 || !errors.Is(err, ErrSessionsNotStarted) || !errors.Is(err, cause) || !errors.Is(err, session.ErrOwnerUnavailable) {
 		t.Fatalf("attempts=%d err=%v", attempts, err)
 	}
-	if message := err.Error(); !strings.Contains(message, "pb service restart") || strings.Contains(message, "updater") {
+	if message := err.Error(); !strings.Contains(message, "pb daemon restart") || strings.Contains(message, "updater") {
 		t.Fatalf("message %q", message)
 	}
 }

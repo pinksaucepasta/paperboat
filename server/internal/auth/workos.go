@@ -200,8 +200,73 @@ func (v HTTPWorkOSVerifier) authenticate(ctx context.Context, payload map[string
 // DeleteWorkOSUser removes the WorkOS user of a deleted account. A subject WorkOS no longer knows is
 // already deleted. Errors carry the HTTP status only, never the provider's response.
 func (v HTTPWorkOSVerifier) DeleteWorkOSUser(ctx context.Context, subject string) error {
+	return v.workOSDelete(ctx, "user delete", "/user_management/users/"+url.PathEscape(subject), true)
+}
+
+// RevokeWorkOSAuthorizedApplication ends every Connect authorization (and its refresh tokens) the user gave the client, so
+// the client must sign in again. WorkOS deletes by the authorized application's own ID, so the user's list is read first;
+// a client that is not on it has nothing left to revoke.
+func (v HTTPWorkOSVerifier) RevokeWorkOSAuthorizedApplication(ctx context.Context, subject, clientID string) error {
+	base := "/user_management/users/" + url.PathEscape(subject) + "/authorized_applications"
+	var ids []string
+	after := ""
+	for pages := 0; ; pages++ {
+		if pages == 10 {
+			return errors.New("WorkOS lists too many authorizations for the user to search")
+		}
+		query := "?limit=100"
+		if after != "" {
+			query += "&after=" + url.QueryEscape(after)
+		}
+		var page struct {
+			Data []struct {
+				ID          string `json:"id"`
+				Application struct {
+					ID       string `json:"id"`
+					ClientID string `json:"client_id"`
+				} `json:"application"`
+			} `json:"data"`
+			ListMetadata struct {
+				After string `json:"after"`
+			} `json:"list_metadata"`
+		}
+		raw, err := v.workOSRequest(ctx, http.MethodGet, "authorization list", base+query, false)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return fmt.Errorf("WorkOS authorization list could not be read: %w", err)
+		}
+		for _, item := range page.Data {
+			if item.Application.ClientID != clientID {
+				continue
+			}
+			id := item.Application.ID
+			if id == "" {
+				id = item.ID
+			}
+			ids = append(ids, id)
+		}
+		if after = page.ListMetadata.After; after == "" {
+			break
+		}
+	}
+	for _, id := range ids {
+		if err := v.workOSDelete(ctx, "authorization revoke", base+"/"+url.PathEscape(id), true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (v HTTPWorkOSVerifier) workOSDelete(ctx context.Context, step, path string, missingIsDone bool) error {
+	_, err := v.workOSRequest(ctx, http.MethodDelete, step, path, missingIsDone)
+	return err
+}
+
+func (v HTTPWorkOSVerifier) workOSRequest(ctx context.Context, method, step, path string, missingIsDone bool) ([]byte, error) {
 	if strings.TrimSpace(v.BaseURL) == "" || strings.TrimSpace(v.APIKey) == "" {
-		return errors.New("WorkOS is not configured")
+		return nil, errors.New("WorkOS is not configured")
 	}
 	client := v.HTTPClient
 	if client == nil {
@@ -210,19 +275,22 @@ func (v HTTPWorkOSVerifier) DeleteWorkOSUser(ctx context.Context, subject string
 	// The API key must not follow a redirect to another host.
 	boundedClient := *client
 	boundedClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, strings.TrimRight(v.BaseURL, "/")+"/user_management/users/"+url.PathEscape(subject), nil)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(v.BaseURL, "/")+path, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+v.APIKey)
 	res, err := boundedClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("WorkOS user delete failed: %w", err)
+		return nil, fmt.Errorf("WorkOS %s failed: %w", step, err)
 	}
 	defer res.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-	if res.StatusCode == http.StatusNotFound || (res.StatusCode >= 200 && res.StatusCode < 300) {
-		return nil
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode == http.StatusNotFound && missingIsDone {
+		return nil, nil
 	}
-	return fmt.Errorf("WorkOS user delete returned HTTP %d", res.StatusCode)
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, fmt.Errorf("WorkOS %s returned HTTP %d", step, res.StatusCode)
+	}
+	return body, err
 }

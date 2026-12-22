@@ -12,12 +12,10 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmentmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -320,15 +318,6 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 					result.StateChanged, result.OutcomeUncertain = "unknown", true
 				}
 			}
-			var approvalRefusal *daemoncmd.ApprovalRefusal
-			if typed.reason == commandRejectApproval && errors.As(typed.cause, &approvalRefusal) {
-				// The daemon checks ownership and the pending request before it signs anything.
-				result.Code, result.StateChanged, result.Target = approvalRefusal.Code, false, approvalRefusal.Machine
-				if approvalRefusal.Code == localdaemon.RefusalSignerUnavailable {
-					result.Category = "authorization_or_entitlement"
-				}
-				result.Retryable = approvalRefusal.Code == localdaemon.RefusalApprovalAmbiguous
-			}
 			if typed.reason == commandRejectInboxDeclined {
 				// The request was created and declined; file delivery never began.
 				result.StateChanged = true
@@ -471,7 +460,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached":
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
 	default:
 		return nil
 	}

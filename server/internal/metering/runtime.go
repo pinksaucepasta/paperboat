@@ -115,7 +115,7 @@ type RuntimeObservation struct {
 	Capabilities          []string
 }
 
-// MarkRuntimeOffline records a machine's signed goodbye (`pb service stop`): offline now, its config topic moved like
+// MarkRuntimeOffline records a machine's signed goodbye (`pb daemon stop`): offline now, its config topic moved like
 // the stale sweep's, so anything holding its wait sees the change at once. Already offline is not an error.
 func (r *RuntimeRepository) MarkRuntimeOffline(ctx context.Context, environmentID, machineID string) error {
 	return r.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {

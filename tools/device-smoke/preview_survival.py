@@ -2,7 +2,7 @@
 """F7-04: a background preview survives a daemon and a host-service restart and reports a stopped app, then recovers.
 
   1. background preview serves the marker
-  2. `pb service restart` (the user daemon): the same URL serves again and the lease stays ready
+  2. `pb daemon restart` (the user daemon): the same URL serves again and the lease stays ready
   3. the local app stops: the lease becomes origin_unavailable and the URL stops serving it
   4. the app returns on the same port: the lease is ready again and the URL serves the marker
   5. `preview stop` ends it: state stopped and the URL no longer serves
@@ -67,7 +67,7 @@ def main():
             identifier = lease['id']
             wait_for(lambda: marker in body(endpoint), 'the preview to serve its marker')
 
-            invoke(PB, 'service', 'restart', '--json', timeout=180)
+            invoke(PB, 'daemon', 'restart', '--json', timeout=180)
             time.sleep(3)
             wait_for(lambda: marker in body(endpoint) and state(identifier) == 'ready', 'the same URL after a daemon restart')
             result['daemon_restart'] = True

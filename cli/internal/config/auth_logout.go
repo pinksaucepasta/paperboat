@@ -76,7 +76,6 @@ func (s ProfileStore) TakeLogoutCredentials(issuer string) (credentials []Creden
 			s.Secrets.Delete(active.AccessSecretRef),
 			s.Secrets.Delete(active.RefreshSecretRef),
 			s.DeletePeerEndpointIdentity(active.Issuer, active.CLIClientSessionID),
-			s.DeletePeerAccountRoot(active.Issuer, active.Account.ID),
 		)
 		for _, ref := range active.ObsoleteSecretRefs {
 			cleanupErrs = append(cleanupErrs, s.Secrets.Delete(ref))

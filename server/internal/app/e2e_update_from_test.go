@@ -25,7 +25,7 @@ func (e *e2eCore) updateFromRollback() {
 		e.step("update --from: "+fault+" candidate rolls back", func() error { return e.updateFromBroken(machine, peer, fault) })
 	}
 	e.step("update --from: healthy candidate commits", func() error { return e.updateFromHealthy(machine, peer) })
-	// Update matrix 12-05 S2/S5: a machine taken offline with pb service stop (S2), also revoked (S5), updated and left offline.
+	// Update matrix 12-05 S2/S5: a machine taken offline with pb daemon stop (S2), also revoked (S5), updated and left offline.
 	e.step("update --from: stopped machine updates and stays stopped", func() error { return e.updateFromStopped(machine, peer) })
 	e.step("update --from: stopped and revoked machine updates", func() error { return e.updateFromRevoked(machine) })
 	e.step("remove the revoked machine", func() error {
@@ -175,7 +175,7 @@ func (e *e2eCore) lastUpdate(machine, result, want string) error {
 	return nil
 }
 
-// serviceState is `pb service status --json`: paperboatd's own answer.
+// serviceState is `pb daemon status --json`: paperboatd's own answer.
 type serviceState struct {
 	Version     string `json:"version"`
 	HostRunning bool   `json:"host_running"`
@@ -184,7 +184,7 @@ type serviceState struct {
 }
 
 func (e *e2eCore) serviceStatus(machine string) (serviceState, error) {
-	out, err := e.pb(machine, "service", "status", "--json")
+	out, err := e.pb(machine, "daemon", "status", "--json")
 	if err != nil {
 		return serviceState{}, err
 	}
@@ -192,12 +192,12 @@ func (e *e2eCore) serviceStatus(machine string) (serviceState, error) {
 		Data *serviceState `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &v); err != nil || v.Data == nil {
-		return serviceState{}, fmt.Errorf("pb service status --json: %v: %q", err, lastBytes(out, 300))
+		return serviceState{}, fmt.Errorf("pb daemon status --json: %v: %q", err, lastBytes(out, 300))
 	}
 	return *v.Data, nil
 }
 
-// stoppedByOwner reports pb service status's stopped_by_owner: the machine was taken offline with pb service stop.
+// stoppedByOwner reports pb daemon status's stopped_by_owner: the machine was taken offline with pb daemon stop.
 func (e *e2eCore) stoppedByOwner(machine string) (bool, error) {
 	st, err := e.serviceStatus(machine)
 	return st.Stopped, err
@@ -270,20 +270,20 @@ func (e *e2eCore) updateFromHealthy(machine, peer string) error {
 }
 
 // updateFromStopped (S2): a machine taken offline updates and stays offline, the same build again changes nothing,
-// and pb service start brings the new version back online.
+// and pb daemon start brings the new version back online.
 func (e *e2eCore) updateFromStopped(machine, peer string) error {
-	if _, err := e.pbBound(2*time.Minute, machine, "service", "stop", "--json"); err != nil {
+	if _, err := e.pbBound(2*time.Minute, machine, "daemon", "stop", "--json"); err != nil {
 		return err
 	}
 	if err := e.updateStopped(machine); err != nil {
 		return err
 	}
-	if _, err := e.pbBound(2*time.Minute, machine, "service", "start", "--json"); err != nil {
+	if _, err := e.pbBound(2*time.Minute, machine, "daemon", "start", "--json"); err != nil {
 		return err
 	}
 	return waitFor(60*time.Second, func() error {
 		if stopped, err := e.stoppedByOwner(machine); err != nil || stopped {
-			return fmt.Errorf("still stopped after pb service start (%v)", err)
+			return fmt.Errorf("still stopped after pb daemon start (%v)", err)
 		}
 		if v, err := e.pbVersion(machine); err != nil || v != candidateVersion("ok2") {
 			return fmt.Errorf("version %q (%v), want %q", v, err, candidateVersion("ok2"))
@@ -312,7 +312,7 @@ func (e *e2eCore) updateFromRevoked(owner string) error {
 	if err := e.putBuild(name, "pb-cand-ok2"); err != nil {
 		return err
 	}
-	if _, err := e.pbBound(2*time.Minute, name, "service", "stop", "--json"); err != nil {
+	if _, err := e.pbBound(2*time.Minute, name, "daemon", "stop", "--json"); err != nil {
 		return err
 	}
 	if _, err := e.pb(owner, "machine", "revoke", name, "--yes"); err != nil {

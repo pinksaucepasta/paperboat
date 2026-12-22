@@ -50,6 +50,18 @@ func (l *hostdListeners) dialHandover(ctx context.Context, token []byte) (*hostd
 	return handover, nil
 }
 
+// announceInherited has the host keep the address of the listener a running generation handed over.
+func (l *hostdListeners) announceInherited() error {
+	if l.runtime == nil {
+		return nil
+	}
+	listener, err := net.FileListener(l.runtime)
+	if err != nil {
+		return runtimeFailure("the inherited runtime listener is not a listening socket", err)
+	}
+	return errors.Join(os.Setenv(hostruntime.ListenAddressEnv, listener.Addr().String()), listener.Close())
+}
+
 // bindRuntime binds the loopback listener the worker inherits, or checks the inherited one is bound to the runtime
 // address.
 func (l *hostdListeners) bindRuntime(host hostdHost) error {

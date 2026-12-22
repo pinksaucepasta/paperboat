@@ -29,6 +29,20 @@ void main() {
     },
   );
 
+  testWidgets('the code stays on one line on a small phone with large text', (
+    tester,
+  ) async {
+    final core = signedOut()..onSignInWait = () => Completer<Account>().future;
+    await pumpApp(tester, core, size: const Size(320, 568), textScale: 2);
+    await reach(tester, find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    // One line of it is 104 high at this text size, before it is scaled to the card.
+    final code = find.widgetWithText(SelectableText, 'ABCD-EFGH');
+    expect(tester.getSize(code).height, lessThan(150));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows the code, opens the page, and signs in when approved', (
     tester,
   ) async {
@@ -219,11 +233,11 @@ void main() {
     await pumpApp(tester, core);
     expect(find.text('nas'), findsOneWidget);
 
-    core.emit(const SessionEvent('This device was signed out. Sign in again.'));
+    core.emit(const SessionEvent('This phone was signed out. Sign in again.'));
     await settle(tester);
     expect(find.text('Sign in to Paperboat'), findsOneWidget);
     expect(
-      find.text('This device was signed out. Sign in again.'),
+      find.text('This phone was signed out. Sign in again.'),
       findsOneWidget,
     );
   });
@@ -237,7 +251,7 @@ void main() {
     tester,
   ) async {
     const message =
-        'Paperboat could not start its network on this device. Restart the app.';
+        'Paperboat could not start its network on this phone. Restart the app.';
     final core = FakeCore()..initError = failure('internal', message);
     await pumpApp(tester, core);
     expect(find.text('Paperboat could not start'), findsOneWidget);

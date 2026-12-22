@@ -78,7 +78,8 @@ func (e *LimitError) Noun() string {
 // CheckResourceCapTx refuses binding one more entry of kind when the team already holds its plan's team ceiling
 // for that group (config.PlanLimits, the one place limits live): machines count against Machines, previews,
 // tunnels and lazy policies against Publications, shared terminal sessions against BrowserTerminals. Ended
-// terminal sessions are inactive; an ended preview or deleted tunnel keeps an active binding, so neither counts.
+// terminal sessions are inactive; an ended preview, one made permanent (its tunnel counts) or a deleted tunnel
+// keeps an active binding, so none of them counts.
 func CheckResourceCapTx(ctx context.Context, tx *db.Tx, team, kind string) error {
 	planKind, kinds := planlimits.Publications, []string{"preview", "tunnel", "lazy_policy"}
 	switch kind {
@@ -89,7 +90,8 @@ func CheckResourceCapTx(ctx context.Context, tx *db.Tx, team, kind string) error
 	}
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_bindings b WHERE b.team_id=$1 AND b.active AND b.resource_kind=ANY($2)
-		AND NOT (b.resource_kind='preview' AND NOT EXISTS(SELECT 1 FROM preview_leases p WHERE p.id=b.resource_id AND p.terminal_state='active'))
+		AND NOT (b.resource_kind='preview' AND NOT EXISTS(SELECT 1 FROM preview_leases p WHERE p.id=b.resource_id AND p.terminal_state='active'
+			AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id)))
 		AND NOT (b.resource_kind='tunnel' AND NOT EXISTS(SELECT 1 FROM tunnels t WHERE t.id=b.resource_id AND t.deleted_at IS NULL))`, team, kinds).Scan(&count); err != nil {
 		return err
 	}
@@ -150,6 +152,8 @@ type Team struct {
 	MemberCount  int              `json:"member_count"`
 	GrantCount   int              `json:"grant_count"`
 	MachineCount int              `json:"machine_count"`
+	policy       teamPolicy       // for ViewFor
+	storedGrants map[string]int   // stored grants per account, for ViewFor
 	// MyRole is the viewer's role in the team ("" when not a current member).
 	MyRole string `json:"my_role,omitempty"`
 	// ApproveNewMachines: machines that members add wait for an owner or admin.

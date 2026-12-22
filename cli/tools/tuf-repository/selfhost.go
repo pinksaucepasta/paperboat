@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
@@ -19,7 +19,7 @@ import (
 // carry no pb release policy.
 const selfhostTargetPrefix = "selfhost/"
 
-var selfhostTargetPattern = regexp.MustCompile(`^(?:next/)?selfhost/(20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(?:0|[1-9][0-9]*))/(paperboat-selfhost-linux-(?:amd64|arm64)\.tar\.gz)$`)
+var selfhostTargetPattern = lazyre.New(`^(?:next/)?selfhost/(20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(?:0|[1-9][0-9]*))/(paperboat-selfhost-linux-(?:amd64|arm64)\.tar\.gz)$`)
 
 // isSelfhostTarget reports a self-host bundle target of either channel.
 func isSelfhostTarget(name string) bool {

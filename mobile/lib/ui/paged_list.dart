@@ -500,6 +500,7 @@ class _Row extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final enabled = item.onTap != null;
+    final opens = item.url.startsWith('https://');
     return TapRow(
       onTap: item.onTap,
       minHeight: 64,
@@ -510,19 +511,24 @@ class _Row extends StatelessWidget {
               icon: const Icon(Icons.more_vert),
               onSelected: (a) => switch (a) {
                 _LinkAction.open => item.onTap?.call(),
-                _LinkAction.copy => copyText(context, item.url, 'link'),
+                _LinkAction.copy => copyText(
+                  context,
+                  item.url,
+                  opens ? 'link' : 'address',
+                ),
                 _LinkAction.share => _share(context),
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: _LinkAction.open,
-                  child: Text('Open in browser'),
-                ),
+              itemBuilder: (_) => [
+                if (opens)
+                  const PopupMenuItem(
+                    value: _LinkAction.open,
+                    child: Text('Open in browser'),
+                  ),
                 PopupMenuItem(
                   value: _LinkAction.copy,
-                  child: Text('Copy link'),
+                  child: Text(opens ? 'Copy link' : 'Copy address'),
                 ),
-                PopupMenuItem(value: _LinkAction.share, child: Text('Share')),
+                const PopupMenuItem(value: _LinkAction.share, child: Text('Share')),
               ],
             ),
       child: Row(

@@ -91,7 +91,7 @@ func configSetSSHTargetPort(c *command.Context, port uint16) error {
 	case probeErr != nil:
 		fmt.Fprintf(c.Writer, "Not in use yet: no SSH server answers on port %d of this machine. Start it there; Paperboat then switches by itself.\n", port)
 	case runtime.GOOS == "windows":
-		fmt.Fprintln(c.Writer, "Run `pb service restart` to use it.")
+		fmt.Fprintln(c.Writer, "Run `pb daemon restart` to use it.")
 	default:
 		fmt.Fprintln(c.Writer, "The Paperboat service switches to it within a few seconds.")
 	}

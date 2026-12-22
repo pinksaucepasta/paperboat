@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
-// pb service stop/start/restart and pb uninstall, from a terminal that is not elevated, say that the step
+// pb daemon stop/start/restart and pb uninstall, from a terminal that is not elevated, say that the step
 // needs administrator rights and how to get them, never the generic operation_failed text.
 func TestAdministratorRequiredIsNamedByServiceCommandsAndUninstall(t *testing.T) {
 	needed := &localdaemon.AdministratorRequiredError{Cause: errors.New("Windows administrator approval was denied")}

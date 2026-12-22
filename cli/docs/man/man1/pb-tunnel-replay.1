@@ -2,7 +2,7 @@
 .TH "PB-TUNNEL-REPLAY" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-tunnel-replay - Deliberately replay one retained HTTP request to the same origin
+pb-tunnel-replay - Send one captured HTTP request again, as it was or edited
 
 
 .SH SYNOPSIS
@@ -16,10 +16,22 @@ request did, including side effects such as payments or writes. Name the capture
 key is generated unless you pass --idempotency-key; reuse one key to retry safely.
 
 .PP
+--request, --path, --header and --data change the request first; the rest is sent as captured.
+It always goes to the same service.
+
+.PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
+\fB-d\fP, \fB--data\fP=""
+	send another body, or the content of a file with @file
+
+.PP
+\fB-H\fP, \fB--header\fP=[]
+	set a header as "Name: value", or remove it with "Name:" (repeatable)
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for replay
 
@@ -32,6 +44,14 @@ JSON output is supported with --json.
 	print canonical JSON
 
 .PP
+\fB--path\fP=""
+	send it to another path of the same service, with its query
+
+.PP
+\fB-X\fP, \fB--request\fP=""
+	send it with another method
+
+.PP
 \fB--route\fP=""
 	replay a capture from one route ID (required when the tunnel has several routes)
 
@@ -39,10 +59,6 @@ JSON output is supported with --json.
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
-
-.PP
-\fB--ephemeral\fP[=false]
-	use the temporary preview lifecycle
 
 .PP
 \fB--no-customization\fP[=false]
@@ -60,6 +76,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb tunnel replay web cap_123
+  pb tunnel replay web cap_123 --header "X-Debug: 1" --data @body.json
   pb tunnel replay web cap_123 --route route_xyz --idempotency-key order-42
 .EE
 

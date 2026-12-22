@@ -3736,7 +3736,8 @@ const getVisibleUserMachine = `-- name: GetVisibleUserMachine :one
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.exit_node_offered FROM user_machines m WHERE m.id=$1 AND m.deleted_at IS NULL
 AND (machine_management_allowed($2,m.id) OR EXISTS(
  SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
- WHERE machine_capability_allowed($2,m.id,capability)))
+ WHERE machine_capability_allowed($2,m.id,capability))
+ OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($2,b.team_id,m.id)))
 `
 
 type GetVisibleUserMachineParams struct {
@@ -3815,7 +3816,8 @@ const getVisibleUserMachineInWorkspace = `-- name: GetVisibleUserMachineInWorksp
 SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspace_root, m.state, m.seat_state, m.online, m.provider_route_route_id, m.provider_route_client_id, m.provider_route_http_base_url, m.provider_route_websocket_base_url, m.runtime_versions, m.enrolled_at, m.last_seen_at, m.revoked_at, m.disconnected_at, m.deleted_at, m.version, m.created_at, m.updated_at, m.availability_mode, m.availability_desired_version, m.availability_observed_mode, m.availability_observed_version, m.availability_observed_at, m.availability_status, m.availability_error_code, m.host_service_version, m.host_service_scope, m.worker_generation, m.os_boot_id, m.worker_service_scope, m.connector_state, m.connector_generation, m.host_update_rollbacks, m.runtime_diagnostics_observed_at, m.public_identity_key, m.installation_generation, m.configured_capabilities, m.observed_capabilities, m.alias, m.update_health, m.capabilities_desired_version, m.capabilities_observed_version, m.capabilities_status, m.capabilities_error_code, m.owner_team_id, m.personal_auto_enabled, m.machine_service_policy_generation, m.capabilities_applied, m.reporter_version, m.reporter_sha256, m.reporter_protocol_version, m.reporter_capability_version, m.device_type_detected, m.device_type_override, m.exit_node_offered FROM user_machines m WHERE m.id=$1 AND m.deleted_at IS NULL AND (
   (NOT $2::boolean AND (machine_management_allowed($3,m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
-    WHERE machine_capability_allowed($3,m.id,capability))))
+    WHERE machine_capability_allowed($3,m.id,capability))
+    OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($3,b.team_id,m.id))))
   OR ($2::boolean AND $4::text IS NULL
     AND m.user_id=$3 AND m.owner_team_id IS NULL)
   OR ($2::boolean AND $4::text IS NOT NULL
@@ -3824,7 +3826,8 @@ SELECT m.id, m.user_id, m.environment_id, m.platform, m.architecture, m.workspac
         AND member.account_id=$3 AND member.active)
     AND ((m.owner_team_id=$4::text AND machine_management_allowed($3,m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
-        WHERE team_machine_capability_allowed($3,$4::text,m.id,capability)))))
+        WHERE team_machine_capability_allowed($3,$4::text,m.id,capability))
+      OR team_machine_reached($3,$4::text,m.id))))
 `
 
 type GetVisibleUserMachineInWorkspaceParams struct {
@@ -4102,13 +4105,13 @@ SELECT o.id,o.user_machine_id,o.terminal_session_id,o.operation,o.attempts,
 FROM user_machine_terminal_session_operations o
 JOIN user_machines m ON m.id=o.user_machine_id
 JOIN user_machine_terminal_sessions s ON s.id=o.terminal_session_id
-WHERE o.user_machine_id=$1 AND o.state='pending'
-ORDER BY o.created_at LIMIT $2
+WHERE o.user_machine_id=$1 AND o.terminal_session_id=$2 AND o.state='pending'
+ORDER BY o.created_at
 `
 
 type ListPendingUserMachineTerminalSessionOperationsParams struct {
-	UserMachineID string
-	BatchSize     int32
+	UserMachineID     string
+	TerminalSessionID string
 }
 
 type ListPendingUserMachineTerminalSessionOperationsRow struct {
@@ -4123,7 +4126,7 @@ type ListPendingUserMachineTerminalSessionOperationsRow struct {
 }
 
 func (q *Queries) ListPendingUserMachineTerminalSessionOperations(ctx context.Context, arg ListPendingUserMachineTerminalSessionOperationsParams) ([]ListPendingUserMachineTerminalSessionOperationsRow, error) {
-	rows, err := q.db.Query(ctx, listPendingUserMachineTerminalSessionOperations, arg.UserMachineID, arg.BatchSize)
+	rows, err := q.db.Query(ctx, listPendingUserMachineTerminalSessionOperations, arg.UserMachineID, arg.TerminalSessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -4942,7 +4945,7 @@ type MarkUserMachineOfflineByOwnerParams struct {
 	EnvironmentID string
 }
 
-// `pb service stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
+// `pb daemon stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
 // same write as the stale sweep, instead of waiting for OfflineAfter.
 func (q *Queries) MarkUserMachineOfflineByOwner(ctx context.Context, arg MarkUserMachineOfflineByOwnerParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, markUserMachineOfflineByOwner, arg.ID, arg.EnvironmentID)

@@ -68,12 +68,11 @@ func Secret(options SecretOptions) ([]byte, error) {
 	input.SetValue(options.Initial)
 	input.Focus()
 	model := secretModel{options: options, input: input, width: 80}
-	programOptions := selector.ProgramOptions(options.Stdin, options.Output)
+	var programOptions []tea.ProgramOption
 	if options.Context != nil {
 		programOptions = append(programOptions, tea.WithContext(options.Context))
 	}
-	program := tea.NewProgram(model, programOptions...)
-	final, err := program.Run()
+	final, err := selector.RunScreen(options.Stdin, options.Output, model, programOptions...)
 	if err != nil {
 		return nil, runFailure(options.Context, err, "run hidden input failed")
 	}

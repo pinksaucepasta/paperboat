@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 )
 
 // A request made with a scoped API token is held to the scope at the one machine authorization
@@ -52,7 +53,7 @@ func TestMachineAuthorizationHoldsAPITokensToTheirScope(t *testing.T) {
 		if tok != "" {
 			c = auth.WithAPIToken(ctx, tok)
 		}
-		_, err := getMachineForCapability(c, store.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: machine, UserID: user, Capability: capability})
+		_, err := machineaccess.ForCapability(c, store.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: machine, UserID: user, Capability: capability})
 		if !errors.Is(err, want) && !(want == nil && err == nil) {
 			t.Errorf("token=%q %s %s: %v, want %v", tok, machine, capability, err, want)
 		}

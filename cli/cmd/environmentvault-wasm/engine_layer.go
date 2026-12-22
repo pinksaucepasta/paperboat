@@ -100,11 +100,11 @@ func authorizeLayerRecipient(account string, c env.VaultScopeClaims, team *teamS
 		return env.ErrInvalid
 	}
 	if c.MachineID != "" && c.MachineID != recipient.MachineID {
-		return errors.New("The device override belongs to a different machine than this recipient.")
+		return errors.New("The machine override belongs to a different machine than this recipient.")
 	}
 	if c.OwnerKind == "personal" {
 		if recipient.RecipientAccount != account || c.OwnerID != account {
-			return errors.New("Private ENV values can only be sent to your own devices.")
+			return errors.New("Private ENV values can only be sent to your own machines.")
 		}
 		return nil
 	}

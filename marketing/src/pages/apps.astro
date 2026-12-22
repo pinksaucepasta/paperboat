@@ -1,0 +1,288 @@
+---
+/**
+ * Apps: what runs today (pb with its menu bar app, the web console, the early Android app), then what is coming.
+ * Every picture is the real app: the menu on a macOS runner (tray.yml), the phone screens as mobile.yml renders them,
+ * and the console, all with sample data.
+ */
+import { Image } from "astro:assets"
+import Page from "../layouts/Page.astro"
+import Icon from "../components/Icon.astro"
+import Install from "../components/Install.astro"
+import NightEnd from "../components/NightEnd.astro"
+import Row from "../components/Row.astro"
+import menuBar from "../assets/apps/menu-bar.png"
+import androidHome from "../assets/apps/android-home.png"
+import androidFiles from "../assets/apps/android-files.png"
+import machines from "../assets/console/machines.png"
+import { breadcrumbSchema } from "../schema"
+import { androidUrl, consoleUrl, linkTarget } from "../site"
+
+const soon = [
+  { icon: "device-mobile", name: "iPhone and iPad", text: "Until the app is here, open the web console in your browser." },
+  { icon: "desktop", name: "Desktop app", text: "Until then, use pb, the menu bar app and the web console." },
+]
+---
+
+<Page
+  title="Apps for every machine | Paperboat"
+  description="Install Paperboat on macOS, Linux and Windows, open the web console in any browser, or try the early Android app."
+  schema={[breadcrumbSchema(Astro.site, [["Apps", "/apps/"]])]}
+>
+  <div class="d-page">
+    <section class="hero">
+      <div class="wrap hero-text">
+        <h1>Get Paperboat</h1>
+        <p class="lede">One command installs <code>pb</code> and its menu bar app on macOS, Linux and Windows.</p>
+        <div class="hero-install"><Install /></div>
+        <p class="needs">Macs with Apple silicon. Linux on x86-64 and ARM. Windows 11, or Windows Server 2022 and newer.</p>
+      </div>
+    </section>
+
+    <section class="wrap rows" aria-labelledby="today-title">
+      <h2 class="d-title" id="today-title">What runs today</h2>
+
+      <Row id="menu-title" title="Menu bar app" points={["Open a terminal on any machine", "Switch workspaces, or disconnect", "See files waiting in your Inbox"]}>
+        <p>Comes with <code>pb</code>. It sits in the menu bar on a Mac and in the system tray on Windows and Linux.</p>
+        <Fragment slot="stage">
+          <div class="solo menu">
+            <Image src={menuBar} alt="The Paperboat menu on a Mac: connected, with the account, the workspace, three machines online, settings and the console." width={634} format="png" />
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="console-title" title="Web console" flip points={["Terminals, files, previews and tunnels", "Your team, access rules and billing", "Works on iPhone and iPad"]}>
+        <p>All your machines in a browser tab, with nothing to install.</p>
+        <p class="action"><a class="button button-quiet" href={consoleUrl}>Open the console</a></p>
+        <Fragment slot="stage">
+          <div class="solo shot">
+            <Image src={machines} alt="The web console's Machines page: seven machines with their addresses, what runs on each and its version." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="webp" />
+          </div>
+        </Fragment>
+      </Row>
+
+      <Row id="android-title" title="Android, early" points={["Terminals on your machines", "Send files, and receive them on the phone", "Open private addresses in any app with the VPN on"]}>
+        <p>For phones with Android 8 or newer. It isn't tuned yet for large screens, foldables and TV.</p>
+        {
+          androidUrl ? (
+            <>
+              <p class="action">
+                <a class="button button-primary" href={androidUrl} {...linkTarget(androidUrl)}>
+                  <Icon name="download-simple" size={16} /> Download APK
+                </a>
+              </p>
+              <p class="note">Android asks you to allow installs from your browser first.</p>
+            </>
+          ) : (
+            <p class="note">The download will be here with the next release.</p>
+          )
+        }
+        <Fragment slot="stage">
+          <div class="solo phones">
+            <Image src={androidHome} alt="The Android app's home screen: the VPN switch, an exit node, open terminals and the list of machines." widths={[260, 520, 720]} sizes="230px" format="webp" />
+            <Image src={androidFiles} alt="The Android app's Files screen: two files received from the machine nas, and a Send files button." widths={[260, 520, 720]} sizes="230px" format="webp" />
+          </div>
+        </Fragment>
+      </Row>
+    </section>
+
+    <section class="wrap soon" aria-labelledby="soon-title">
+      <h2 class="d-title" id="soon-title">Coming soon</h2>
+      <ul>
+        {
+          soon.map((item) => (
+            <li>
+              <Icon name={item.icon} size={20} />
+              <b>{item.name}</b>
+              <p>{item.text}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <NightEnd />
+  </div>
+</Page>
+
+<style>
+  .hero {
+    padding-block: clamp(56px, 7vw, 96px) clamp(40px, 5vw, 64px);
+    background:
+      radial-gradient(70% 70% at 50% 0%, #e3e9fb, transparent 70%),
+      var(--ground);
+  }
+
+  .hero-text {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  h1 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-size: var(--text-h1);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+
+  .lede {
+    max-width: 34em;
+    margin-top: 22px;
+    font-size: var(--text-lede);
+    line-height: 1.55;
+    color: #3d4047;
+    text-wrap: balance;
+  }
+
+  .hero-install {
+    display: grid;
+    justify-items: center;
+    width: 100%;
+    margin-top: var(--s6);
+    text-align: left;
+  }
+
+  .needs {
+    margin-top: var(--s5);
+    font-size: var(--text-small);
+    line-height: 1.55;
+    color: var(--fog);
+    text-wrap: balance;
+  }
+
+  .rows {
+    display: grid;
+    gap: clamp(56px, 7vw, 96px);
+    padding-top: clamp(40px, 5vw, 64px);
+  }
+
+  .rows > h2 {
+    margin-bottom: calc(clamp(56px, 7vw, 96px) * -1 + var(--s7));
+  }
+
+  .action {
+    margin-top: var(--s5);
+  }
+
+  .action .button {
+    gap: var(--s2);
+  }
+
+  .note {
+    margin-top: var(--s3);
+    font-size: var(--text-small);
+  }
+
+  /* The menu's own desktop is black, so its stage is too. */
+  .menu {
+    display: block;
+    inset: 0;
+    background: #000;
+  }
+
+  .menu :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: right top;
+  }
+
+  .shot {
+    display: block;
+    inset: 24px;
+    border-radius: 9px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 0.5px rgb(20 20 20 / 0.08),
+      0 24px 48px -32px rgb(20 20 20 / 0.18);
+  }
+
+  .shot :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: left top;
+  }
+
+  /* Two phones side by side, running out of the bottom of the stage. */
+  .phones {
+    inset: 32px 32px 0;
+    grid-template-columns: repeat(2, minmax(0, 230px));
+    justify-content: center;
+    align-content: start;
+    gap: var(--s5);
+  }
+
+  .phones :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 5px solid #1b1c1f;
+    border-radius: 26px;
+  }
+
+  .soon {
+    padding-block: clamp(72px, 9vw, 120px);
+  }
+
+  .soon ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5px;
+    margin-top: var(--s7);
+    background: var(--rule);
+    border: 0.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+
+  .soon li {
+    padding: var(--s5);
+    background: var(--paper);
+    color: var(--fog);
+  }
+
+  .soon b {
+    display: block;
+    margin-top: var(--s4);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .soon p {
+    margin-top: var(--s1);
+    font-size: var(--text-ui);
+    line-height: 1.55;
+  }
+
+  @media (max-width: 620px) {
+    .soon ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shot {
+      height: 260px;
+    }
+
+    .menu {
+      height: 300px;
+      margin: calc(var(--s4) * -1);
+    }
+
+    .phones {
+      height: 320px;
+      margin-bottom: calc(var(--s4) * -1);
+      gap: var(--s3);
+      overflow: hidden;
+    }
+
+    .phones :global(img) {
+      border-width: 4px;
+      border-radius: 20px;
+    }
+  }
+</style>

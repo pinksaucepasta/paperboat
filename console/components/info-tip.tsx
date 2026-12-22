@@ -19,7 +19,7 @@ export function InfoTip({ label, children }: { label: string; children: React.Re
       >
         <InfoIcon className="size-3.5" />
       </PopoverTrigger>
-      <PopoverContent side="top" className="w-max max-w-72 gap-1 px-3 py-2 font-normal">
+      <PopoverContent aria-label={label} side="top" className="w-max max-w-72 gap-1 px-3 py-2 font-normal">
         {children}
       </PopoverContent>
     </Popover>

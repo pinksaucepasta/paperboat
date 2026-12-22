@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
@@ -46,6 +47,7 @@ type trayFeedDeps struct {
 	guard     func(context.Context) (trustPending bool, err error)
 	workspace func() (string, error) // the active workspace (pb switch), from this account's own settings
 	snapshots func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error)
+	exitNode  func(context.Context) tray.Exit // this account's exit node choice (pb exit use) and system proxy setting
 	prefPath  func() (string, error)
 	now       func() time.Time
 	command   func(ctx context.Context, args ...string) (*exec.Cmd, error) // a child of this pb binary (sign-in streams its output)
@@ -69,7 +71,8 @@ type trayFeed struct {
 	// refused is set once paperboatd refused this account an operation (adminapi.RoleError): the controls stay off
 	// even when install.json names no login user to compare with.
 	refused   bool
-	inboxSeen int // -1 until the first read
+	inboxSeen int    // -1 until the first read
+	exitUsed  string // the exit node seen carrying this computer's web browsing; "" once its loss was told
 	refresh   chan struct{}
 	sendMu    sync.Mutex // serialises update()
 	// updated: the app started this feed right after an update (pb-tray -updated): say so once it is confirmed.
@@ -151,7 +154,11 @@ func (f *trayFeed) update(change func(*tray.State)) {
 	change(&f.state)
 	state := f.state
 	state.Now = f.deps.now().Truncate(time.Minute)
+	exitLost := f.exitLost(state)
 	f.mu.Unlock()
+	if exitLost != "" {
+		defer f.notify("Exit node unavailable", exitLost, "")
+	}
 	menu := tray.Build(state)
 	text := menu.Text()
 	f.mu.Lock()
@@ -162,6 +169,25 @@ func (f *trayFeed) update(change func(*tray.State)) {
 	f.sentMenu = text
 	f.mu.Unlock()
 	_ = f.send(tray.Message{Menu: &menu})
+}
+
+// exitLost is the notice that the exit node this computer's web browsing went through carries nothing any more: once per
+// loss, and never for one found that way when the app starts or the user chooses it. f.mu is held.
+func (f *trayFeed) exitLost(state tray.State) string {
+	machine, lost := tray.ExitUse(state)
+	switch {
+	case machine == "": // none, or the daemon has not read the account: what was seen before still counts
+		return ""
+	case lost == "":
+		f.exitUsed = machine
+		return ""
+	}
+	news := f.exitUsed == machine
+	f.exitUsed = ""
+	if !news {
+		return ""
+	}
+	return lost
 }
 
 func (f *trayFeed) askRefresh() {
@@ -296,6 +322,7 @@ func (f *trayFeed) readLocal(ctx context.Context) {
 		}
 	}
 	trustPending, _ := f.deps.guard(ctx)
+	exit := f.deps.exitNode(ctx)
 	f.mu.Lock()
 	controls := !f.refused && sameLoginUser(status.LoginUser)
 	f.mu.Unlock()
@@ -311,7 +338,7 @@ func (f *trayFeed) readLocal(ctx context.Context) {
 			// Ready once the snapshot stream answers; until then the runtime is still coming up.
 			s.Service = tray.ServiceStarting
 		}
-		s.Controls, s.Owner, s.Update, s.TrustPending = controls, status.LoginUser, update, trustPending
+		s.Controls, s.Owner, s.Update, s.TrustPending, s.Exit = controls, status.LoginUser, update, trustPending, exit
 	})
 	f.noticeUpdate(update)
 	// The active workspace is this account's own setting (pb switch), read here with the rest of the local state.
@@ -406,6 +433,7 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 			}
 			return client.Watch(ctx, 0)
 		},
+		exitNode: trayExitNode,
 		prefPath: trayPrefPath,
 		now:      time.Now,
 		command: func(ctx context.Context, args ...string) (*exec.Cmd, error) {
@@ -423,6 +451,24 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 			return trayElevated(ctx, executable, args...)
 		},
 	}
+}
+
+// trayExitNode reads the exit node choice pb exit use saved and, with one chosen, whether this computer's browsers use
+// Paperboat's proxy. A choice that cannot be read is one nobody can use: the daemon refuses its traffic too.
+func trayExitNode(ctx context.Context) tray.Exit {
+	path, err := exitSelectionPath(ctx)
+	if err != nil {
+		return tray.Exit{}
+	}
+	selection, selected, err := exitnode.Load(path)
+	if err != nil {
+		return tray.Exit{Selected: true}
+	}
+	exit := tray.Exit{Selection: selection, Selected: selected}
+	if selected {
+		exit.Browser = onThisComputer(ctx, exitnode.Evaluate(selection, true, true, true)).Browser
+	}
+	return exit
 }
 
 // runTrayPB runs this pb binary with args and no input, for the commands the menu shares with the CLI.

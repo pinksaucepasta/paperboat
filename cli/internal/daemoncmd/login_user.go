@@ -24,5 +24,5 @@ func requireLoginUser(name string) error {
 	if record, err := installRecord(); err == nil && record.UID == 0 {
 		return nil
 	}
-	return fmt.Errorf("pb daemon %s runs as this computer's login user, not root; Paperboat starts it itself (pb service start)", name)
+	return fmt.Errorf("pb daemon %s runs as this computer's login user, not root; Paperboat starts it itself (pb daemon start)", name)
 }

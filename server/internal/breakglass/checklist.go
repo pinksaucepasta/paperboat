@@ -1,7 +1,7 @@
 package breakglass
 
 // Provider is a third-party credential the server holds. Paperboat cannot rotate these: the operator does, at the
-// provider, then deploys the new value. The list is the runbook's third-party section (~/paperboat-private).
+// provider, then deploys the new value. The list is the runbook's third-party section (kept in the operators' notes).
 type Provider struct {
 	Name  string `json:"name"`
 	What  string `json:"what"`

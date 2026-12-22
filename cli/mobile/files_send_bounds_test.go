@@ -20,7 +20,7 @@ import (
 
 const (
 	boundMachine    = `{"id":"mch_1","environment_id":"env_1","alias":"nas","platform":"linux","installation_generation":1,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
-	boundDescriptor = `{"endpoint":"https://mch_1/v1/file-transfers","source_machine_id":"cli_1","destination_machine_id":"mch_1","initiating_user_id":"acct_me","auth":{"method":"bearer","token":"t","expires_at":"2099-01-01T00:00:00Z","access_session_id":"sess_1"},"policy":{"revision":"r1","max_batch_files":10,"automatic_max_batch_bytes":1000000,"max_concurrent_transfers":1,"retention_seconds":3600,"delivery_timeout_seconds":60,"max_pending_spool_bytes":1000000}}`
+	boundDescriptor = `{"endpoint":"https://mch_1/v1/file-transfers","source_machine_id":"machine_1","destination_machine_id":"mch_1","initiating_user_id":"acct_me","auth":{"method":"bearer","token":"t","expires_at":"2099-01-01T00:00:00Z","access_session_id":"sess_1"},"policy":{"revision":"r1","max_batch_files":10,"automatic_max_batch_bytes":1000000,"max_concurrent_transfers":1,"retention_seconds":3600,"delivery_timeout_seconds":60,"max_pending_spool_bytes":1000000}}`
 	boundPrepared   = `{"request":{"request_id":"req_1","status":"not_required"},"file_transfer_mode":"automatic","descriptor":` + boundDescriptor + `}`
 )
 
@@ -106,7 +106,7 @@ func TestSendWithNoBytesEndsAtItsBound(t *testing.T) {
 func TestSendThatCommittedBytesIsNotCutAtTheNoDataBound(t *testing.T) {
 	var cut atomic.Bool
 	override(t, &sendStart, 300*time.Millisecond)
-	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _ string, _ []filetransfer.Source) error {
+	override(t, &sendBatch, func(ctx context.Context, native *filetransfer.NativeClient, _, _ string, _ []filetransfer.Source) error {
 		native.Committed("ft_1", 1<<20)
 		select {
 		case <-ctx.Done():

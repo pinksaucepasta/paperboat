@@ -1,4 +1,4 @@
-// Package edgeports owns the TCP port ranges of an edge host: the range public TCP tunnels are
+// Package edgeports owns the port ranges of an edge host: the range public TCP and UDP tunnels are
 // allocated from (server) and may listen on (edge), and the range the host keeps for its own
 // outgoing connections (pbh moves it above the public range). One value, so the allocator, the
 // listener, the host firewall rule and the doctor check cannot drift apart.
@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// PublicTCPMin and PublicTCPMax bound the ports a public TCP tunnel gets, on every edge.
+	// PublicTCPMin and PublicTCPMax bound the ports a public TCP or UDP tunnel gets, on every edge.
 	PublicTCPMin = 10000
 	PublicTCPMax = 59999
 	// OutgoingMin and OutgoingMax are the host's ephemeral (net.ipv4.ip_local_port_range) ports,
@@ -93,7 +93,7 @@ type Rule struct {
 
 // InboundRules is what a node's firewall must let in: the claim port; a relay's WSS (TCP), STUN (UDP,
 // same port) and QUIC; an edge's 443 (TCP, and UDP for HTTP/3), carrier TCP and QUIC, and the public
-// tunnel range.
+// tunnel range (TCP and UDP).
 func InboundRules(role string, claim int) []Rule {
 	var rules []Rule
 	add := func(proto string, ports string) {
@@ -109,6 +109,7 @@ func InboundRules(role string, claim int) []Rule {
 			add("tcp", strconv.Itoa(v.TCP))
 			add("udp", strconv.Itoa(v.QUIC))
 			add("tcp", fmt.Sprintf("%d-%d", PublicTCPMin, PublicTCPMax))
+			add("udp", fmt.Sprintf("%d-%d", PublicTCPMin, PublicTCPMax))
 			continue
 		}
 		add("tcp", strconv.Itoa(v.TCP))

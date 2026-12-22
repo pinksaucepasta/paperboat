@@ -127,7 +127,7 @@ def stop_pair_daemon():
     A stopped or unregistered service is a no-op; the next run's `pb pair` installs and starts the daemon again."""
     problems = []
     try:
-        rc, out = pb("service", "stop", "--json", timeout=90)
+        rc, out = pb("daemon", "stop", "--json", timeout=90)
         if rc:
             problems.append(f"the pair host's daemon did not stop (exit {rc}): {json.dumps(out)[:200]}")
     except (OSError, subprocess.SubprocessError) as error:

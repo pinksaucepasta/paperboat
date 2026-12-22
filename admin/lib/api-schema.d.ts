@@ -4,6 +4,130 @@
  */
 
 export interface paths {
+    "/v1/mcp-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your connected AI agents (hosted MCP)
+         * @description Active authorizations of the signed-in person, newest first.
+         */
+        get: operations["get_v1_mcp_clients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an AI agent
+         * @description Ends the authorization at once (next MCP call is refused) and revokes it at WorkOS.
+         */
+        delete: operations["delete_v1_mcp_client"];
+        options?: never;
+        head?: never;
+        /**
+         * Choose which toolsets a connected AI agent may change
+         * @description Browser session only (never a CLI or API token, so an agent cannot grant itself writes).
+         */
+        patch: operations["patch_v1_mcp_client"];
+        trace?: never;
+    };
+    "/v1/mcp-approvals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an AI agent's call waiting for approval
+         * @description Browser session only.
+         */
+        get: operations["get_v1_mcp_approval"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-approvals/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an AI agent's call
+         * @description Browser session only; a pending, unexpired approval of the signed-in person.
+         */
+        post: operations["post_v1_mcp_approval_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-approvals/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deny an AI agent's call
+         * @description Browser session only; a pending, unexpired approval of the signed-in person.
+         */
+        post: operations["post_v1_mcp_approval_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mcp-tool-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record one local MCP tool call (pb mcp) in the activity log
+         * @description pb mcp reports each tool call it ran on the person's machine, so local and hosted calls share one audit trail. Never carries arguments or output.
+         */
+        post: operations["post_v1_mcp_tool_call"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/recordings": {
         parameters: {
             query?: never;
@@ -308,7 +432,7 @@ export interface paths {
         put?: never;
         /**
          * Issue an exact native machine-service credential
-         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.
+         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.
          */
         post: operations["post_v1_native_private_access_grants"];
         delete?: never;
@@ -1201,6 +1325,32 @@ export interface paths {
         delete: operations["delete_v1_previews_preview_id"];
         options?: never;
         head?: never;
+        /**
+         * Change who can open a running preview
+         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
+         */
+        patch: operations["patch_v1_previews_preview_id"];
+        trace?: never;
+    };
+    "/v1/previews/{preview_id}/make-permanent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: components["parameters"]["PreviewID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a preview permanent
+         * @description Turns the preview into a tunnel on the same machine that keeps its address, access mode, allowed people, IP rules, custom domains and team shares; only the time limit goes. People using the link are not interrupted. Checked like creating a tunnel (plan limit, permissions); a refusal changes nothing. Only the person who shared the preview can do it. The preview is then in no list, and a read of it names its tunnel_id.
+         */
+        post: operations["post_v1_previews_preview_id_make_permanent"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -1356,6 +1506,26 @@ export interface paths {
          * @description Creates durable desired state only from a verified host-scoped machine identity. The signed machine proof is bound to the exact body and Idempotency-Key; connector credentials are never returned.
          */
         post: operations["post_v1_tunnels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a tunnel through one of your online machines
+         * @description For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.
+         */
+        post: operations["post_v1_machines_machine_id_tunnels"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2415,11 +2585,14 @@ export interface paths {
         };
         /**
          * Complete GitHub OAuth from browser redirect
-         * @description Browser OAuth uses its existing authenticated session and state cookie. Native-prefixed state instead requires the matching one-use native operation and browser binding; completion revalidates its account and active CLI client.
+         * @description Where GitHub returns the browser. It changes nothing: the connection is finished by POST /v1/github/oauth/callback, with the console session and state cookie of the browser that started or approved it.
          */
         get: operations["get_v1_github_oauth_callback"];
         put?: never;
-        /** Complete GitHub OAuth */
+        /**
+         * Complete GitHub OAuth
+         * @description Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub.
+         */
         post: operations["post_v1_github_oauth_callback"];
         delete?: never;
         options?: never;
@@ -2541,7 +2714,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List machines */
+        /**
+         * List machines
+         * @description Computers and phones in one list: online machines first, then offline ones, by name in each. A phone (a signed-in Paperboat app) carries phone, belongs to its account and is listed in that account's personal workspace only.
+         */
         get: operations["get_v1_user_machines"];
         put?: never;
         post?: never;
@@ -2748,15 +2924,24 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read machine */
+        /**
+         * Read machine
+         * @description A computer, or a phone of the account.
+         */
         get: operations["get_v1_user_machines_machine_id"];
         put?: never;
         post?: never;
-        /** Delete machine */
+        /**
+         * Delete machine
+         * @description Removing a phone signs it out at once and forgets the files waiting for it; a bearer needs clients:revoke for that.
+         */
         delete: operations["delete_v1_user_machines_machine_id"];
         options?: never;
         head?: never;
-        /** Rename machine or set its device type */
+        /**
+         * Rename machine or set its device type
+         * @description A phone's name is shown, never an address: any text without control characters, trimmed, at most 120 bytes. Its device type is fixed.
+         */
         patch: operations["patch_v1_user_machines_machine_id"];
         trace?: never;
     };
@@ -3050,26 +3235,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/apps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the account's signed-in Paperboat apps as devices
-         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.
-         */
-        get: operations["list_apps"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/apps/{app_id}/file-transfer-descriptor": {
         parameters: {
             query?: never;
@@ -3081,7 +3246,7 @@ export interface paths {
         put?: never;
         /**
          * Send files to an app through this machine
-         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.
+         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. An app may send to another app of the same account: source_machine_id is then a machine that account owns, never a team's, and the descriptor's source is the sending app. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.
          */
         post: operations["create_app_send_descriptor"];
         delete?: never;
@@ -3139,8 +3304,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Report what the calling app runs on
-         * @description The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.
+         * Report what the calling phone runs on
+         * @description The Paperboat app sends this for its own machine each time it starts; machine lists and pages show it. 404 for any other session.
          */
         put: operations["set_app_device"];
         post?: never;
@@ -6323,7 +6488,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set an operator password (first operator, or an invited operator with their setup token) */
+        /** Set an operator password (the first operator, or an invited one) with their setup token */
         post: operations["operator_setup"];
         delete?: never;
         options?: never;
@@ -6882,7 +7047,7 @@ export interface paths {
         };
         /**
          * List Personal and currently available team workspaces
-         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.
+         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.
          */
         get: operations["get_v1_workspaces"];
         put?: never;
@@ -6902,7 +7067,7 @@ export interface paths {
         };
         /**
          * Read workspace resource bandwidth history
-         * @description Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
+         * @description Active account and selected workspace membership required. In a team, members who neither read the policy nor manage billing get their own traffic only. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
          */
         get: operations["get_v1_usage"];
         put?: never;
@@ -7775,7 +7940,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser inspector ticket
-         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to a preview's machine for one of the caller's own live inspector credentials (preview only). The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
+         * @description Authenticated, CSRF-protected (F17). Opens the console's end-to-end encrypted inspector channel to the machine that serves a preview or tunnel, for one of the caller's own live inspector credentials. The ticket is single-use, lasts 30 seconds and is bound to the user, browser login, origin, browser key and credential. Captures never pass through the server; every request on the channel carries its own inspector grant, re-verified by the machine.
          */
         post: operations["inspector_browser_ticket_issue"];
         delete?: never;
@@ -7813,7 +7978,7 @@ export interface paths {
         };
         /**
          * Search everything the reader can open in a workspace
-         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
+         * @description One search across machines (phones too), running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
          */
         get: operations["get_v1_search"];
         put?: never;
@@ -7833,7 +7998,7 @@ export interface paths {
         };
         /**
          * Read the workspace policy
-         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version.
+         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members.
          */
         get: operations["get_v1_workspace_policy"];
         /**
@@ -7859,7 +8024,7 @@ export interface paths {
         put?: never;
         /**
          * Validate a policy file (dry run)
-         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version.
+         * @description Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version. 403 policy_read_forbidden for members who may not read the policy.
          */
         post: operations["post_v1_workspace_policy_validate"];
         delete?: never;
@@ -7879,7 +8044,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can. Optional draft policy and api_token.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -8295,7 +8460,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a CLI's GitHub connection request
-         * @description One use; binds the OAuth state server-side.
+         * @description One use; sets this browser's OAuth state cookie, which the callback needs.
          */
         post: operations["post_github_native_link_approve"];
         delete?: never;
@@ -8520,7 +8685,7 @@ export interface paths {
         };
         /**
          * List machines shared into the team
-         * @description Keyset page for a current team member; Machines ordered by machine id. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
+         * @description Keyset page for a current team member; Machines ordered by machine id. A member who may not read the policy gets the machines they reach. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).
          */
         get: operations["team_machines_list"];
         put?: never;
@@ -9862,30 +10027,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/apps/{app_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read one signed-in Paperboat app
-         * @description One of the account's apps, as the list shows it. 404 app_not_found when it is not signed in to this account.
-         */
-        get: operations["get_app"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Rename a signed-in Paperboat app
-         * @description Sets the name the account's devices list shows for the app. Trimmed, not blank, no control characters, at most the client label limit (120 bytes). Kept as typed: it is shown, never addressed. The app renames itself with its bearer, the console with its session.
-         */
-        patch: operations["rename_app"];
-        trace?: never;
-    };
     "/v1/runtime-lan-requests": {
         parameters: {
             query?: never;
@@ -10086,6 +10227,45 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description An AI agent (MCP client) connected to the hosted MCP endpoint: one WorkOS authorization (consent). */
+        McpClient: {
+            /** @description The authorization (WorkOS consent id, sid). */
+            id: string;
+            /** @description The OAuth client id: a Client ID Metadata Document URL or a registered client id. */
+            client_id: string;
+            /** Format: date-time */
+            connected_at: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** @description Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only. */
+            write_toolsets: string[];
+            /** Format: date-time */
+            write_updated_at?: string | null;
+            /** @description The name the client gave (MCP clientInfo), when known. */
+            client_name?: string | null;
+        };
+        /** @description One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires. */
+        McpApproval: {
+            id: string;
+            mcp_client_id: string;
+            client_id: string;
+            /** @description The MCP tool name (shared catalog). */
+            tool: string;
+            /** @description What the person decides, in words. Empty when the tool no longer exists. */
+            question: string;
+            /** @description The exact tool arguments the approval is for. */
+            arguments: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** @enum {string} */
+            state: "pending" | "approved" | "denied" | "expired" | "used";
+        };
         /** @description Public half of one generation of the team recording key. */
         RecordingKey: {
             /** Format: int64 */
@@ -10870,7 +11050,7 @@ export interface components {
             route_id: string;
             request_id: string;
             /** @enum {string} */
-            kind: "connector_ready" | "tcp_public" | "http_browser" | "http" | "https" | "h2c" | "websocket" | "sse" | "grpc" | "tcp_private" | "private_access_http" | "private_access_tcp";
+            kind: "connector_ready" | "tcp_public" | "udp_public" | "http_browser" | "http" | "https" | "h2c" | "websocket" | "sse" | "grpc" | "tcp_private" | "private_access_http" | "private_access_tcp";
         };
         BrowserIngressAuthorizeRequest: {
             decision: components["schemas"]["BrowserIngressDecision"];
@@ -10989,7 +11169,7 @@ export interface components {
             tunnel_id: string;
             name: string;
             /** @enum {unknown} */
-            protocol: "http" | "tcp" | "tls" | "tcp_private";
+            protocol: "http" | "tcp" | "udp" | "tls" | "tcp_private";
             host_match: components["schemas"]["TunnelRouteHostMatch"];
             path_prefix?: string | null;
             origin: components["schemas"]["TunnelRouteOrigin"];
@@ -10998,6 +11178,16 @@ export interface components {
             idle_timeout_ms: number;
             max_concurrent_streams: number;
             rewrite_rules?: components["schemas"]["TunnelRouteRewriteRules"];
+            /**
+             * @description udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it.
+             * @enum {unknown}
+             */
+            proxy_protocol?: "off" | "first" | "every";
+            /** @description The public port of a tcp route (443 for tls). */
+            public_tcp_port?: number;
+            /** @description The public port of a udp route. A tunnel's tcp and udp routes share one number, and no other tunnel gets it while either exists. */
+            public_udp_port?: number;
+            public_tcp_listener_id?: string;
             /** @enum {unknown} */
             desired_state: "active" | "disabled" | "deleted";
             generation: number;
@@ -11027,12 +11217,14 @@ export interface components {
         OriginCredentialReference: string;
         TunnelRouteOrigin: {
             /** @enum {unknown} */
-            scheme: "http" | "https" | "h2c" | "unix" | "tcp";
+            scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
             address: string;
             preserve_host: boolean;
             /** @description Origin HTTP Host override; independent of TLS server_name/SNI. */
             host_override?: string | null;
             tls?: components["schemas"]["TunnelRouteTLS"];
+            /** @description Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service. */
+            acknowledge_abuse_risk?: boolean;
         } & (unknown & unknown);
         TunnelRoutePage: {
             items: components["schemas"]["TunnelRoute"][];
@@ -11047,7 +11239,7 @@ export interface components {
         TunnelRouteCreateRequest: {
             name: string;
             /** @enum {unknown} */
-            protocol: "http" | "tcp" | "tls" | "tcp_private";
+            protocol: "http" | "tcp" | "udp" | "tls" | "tcp_private";
             host_match: components["schemas"]["TunnelRouteHostMatch"];
             path_prefix?: string | null;
             origin: components["schemas"]["TunnelRouteOrigin"];
@@ -11056,11 +11248,16 @@ export interface components {
             idle_timeout_ms?: number;
             max_concurrent_streams?: number;
             rewrite_rules?: components["schemas"]["TunnelRouteRewriteRules"];
+            /**
+             * @description udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it.
+             * @enum {unknown}
+             */
+            proxy_protocol?: "off" | "first" | "every";
         };
         TunnelRoutePatchRequest: {
             name?: string;
             /** @enum {unknown} */
-            protocol?: "http" | "tcp" | "tls" | "tcp_private";
+            protocol?: "http" | "tcp" | "udp" | "tls" | "tcp_private";
             host_match?: components["schemas"]["TunnelRouteHostMatch"];
             path_prefix?: string | null;
             origin?: components["schemas"]["TunnelRouteOrigin"];
@@ -11069,6 +11266,11 @@ export interface components {
             idle_timeout_ms?: number;
             max_concurrent_streams?: number;
             rewrite_rules?: components["schemas"]["TunnelRouteRewriteRules"];
+            /**
+             * @description udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it.
+             * @enum {unknown}
+             */
+            proxy_protocol?: "off" | "first" | "every";
             /** @enum {unknown} */
             desired_state?: "active" | "disabled";
         };
@@ -11231,6 +11433,8 @@ export interface components {
              * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
              */
             upgrade_url?: string;
+            /** @description The tunnel this preview was made permanent as. The preview is then in no list. */
+            tunnel_id?: string;
         } & (unknown & unknown);
         PreviewLeasePage: {
             items: components["schemas"]["PreviewLease"][];
@@ -11255,10 +11459,10 @@ export interface components {
                 address: string;
             };
             /**
-             * @default public
+             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             expires_at?: string | null;
             domains: string[];
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -11290,6 +11494,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -11329,19 +11534,21 @@ export interface components {
         };
         TunnelOriginRequest: {
             /** @enum {string} */
-            scheme: "http" | "https" | "h2c" | "unix" | "tcp";
+            scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
             address: string;
             /** @default true */
             preserve_host: boolean;
             host_override?: string | null;
+            /** @description Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service. */
+            acknowledge_abuse_risk?: boolean;
         };
         TunnelCreateRequest: {
             name: string;
             /**
-             * @default public
+             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             origin: components["schemas"]["TunnelOriginRequest"];
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -11472,6 +11679,8 @@ export interface components {
             /** @constant */
             scope: "account:read clients:revoke diagnostics:upload operations:read operations:write previews:read previews:write machines:connect machines:read session:refresh tunnels:read tunnels:write";
             cli_client_session_id: string;
+            /** @description A phone's machine id. It belongs to the app's installation and the account, so it is the same after signing out and in again; a computer gets its id when it enrolls. */
+            machine_id?: string;
             /** @description One-shot machine enrollment minted when an enrolling device login is approved; present only for that device. */
             enrollment?: {
                 bootstrap_token: string;
@@ -12650,7 +12859,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -12682,6 +12891,15 @@ export interface components {
                 public_tcp: {
                     used: number;
                     /** @description Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
+                    limit: number | null;
+                    /** @description The limit is an operator's override, not the plan's. */
+                    granted?: boolean;
+                    /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
+                    self_hosted?: boolean;
+                };
+                public_udp: {
+                    used: number;
+                    /** @description Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
                     limit: number | null;
                     /** @description The limit is an operator's override, not the plan's. */
                     granted?: boolean;
@@ -12856,6 +13074,23 @@ export interface components {
             unit_bytes?: number | null;
             /** @description Configured integer purchase limit; default 100. Null for subscriptions. */
             max_quantity?: number | null;
+            /** @description What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list. */
+            plan?: {
+                /** @description Traffic included each month, per seat for a team. Null when the catalog names none. */
+                allowance_bytes: number | null;
+                /** @description Relay speed in Mbit/s. */
+                relay_mbit: number;
+                /** @description Speed in Mbit/s once the included traffic is used up. */
+                throttle_mbit: number;
+                /** @description Count limits; null is unlimited. public_tcp and public_udp are per seat for a team. */
+                limits: {
+                    machines: number | null;
+                    publications: number | null;
+                    browser_terminals: number | null;
+                    public_tcp: number | null;
+                    public_udp: number | null;
+                };
+            };
         };
         MachineServicePort: {
             port: number;
@@ -12882,6 +13117,8 @@ export interface components {
             started_at: string;
             generation: number;
             services: components["schemas"]["MachineServicePort"][];
+            /** @description The announced UDP ports; services are TCP. */
+            udp_services: components["schemas"]["MachineServicePort"][];
         };
         MachineServiceRuntimePolicy: {
             /** @description Monotonic generation of the derived discovery policy. Advances when discovery enablement or explicit ports change, independently of native source-policy generations. */
@@ -12899,6 +13136,8 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             services: components["schemas"]["MachineServicePublishedPort"][];
+            /** @description The listed UDP ports, reached at the machine's address; services are TCP. */
+            udp_services: components["schemas"]["MachineServicePort"][];
             /** @description Browser names of listed ports: <name>.<alias>.<domain>. Machine names beat all-machines names of the same label. */
             port_names: components["schemas"]["PortName"][];
             /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
@@ -13850,6 +14089,13 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
+            /** @description Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
+            default_access: {
+                /** @enum {string} */
+                previews: "public" | "private" | "team";
+                /** @enum {string} */
+                tunnels: "public" | "private" | "team";
+            };
         };
         ResourceBandwidthHistory: {
             /** Format: date-time */
@@ -13882,7 +14128,7 @@ export interface components {
                 machine_name: string;
                 paths: {
                     /** @enum {string} */
-                    mode: "direct" | "relay" | "edge" | "unknown";
+                    mode: "direct" | "relay" | "edge";
                     /** @enum {string} */
                     hosting: "managed" | "self_hosted" | "none" | "unknown";
                     node_id: string;
@@ -13914,9 +14160,9 @@ export interface components {
                 access_session_id: string;
                 stream_id: string;
                 /** @enum {string} */
-                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "inspector" | "config_compare" | "recording";
+                consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "private_udp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown";
+                mode: "direct" | "relay" | "edge";
                 node_id: string;
                 /** Format: date-time */
                 interval_start: string;
@@ -14281,6 +14527,27 @@ export interface components {
             recipe?: string;
             /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
             exit_node_offered: boolean;
+            /** @description Present on a phone, and only there: the Paperboat app on it receives files and hosts no terminal, command, port or tunnel. Every route that needs one of those answers 409 machine_is_a_phone for a phone of the caller's account. */
+            phone?: {
+                model?: string;
+                os_version?: string;
+                app_version?: string;
+                /** Format: date-time */
+                signed_in_at: string;
+                /** @description Files held for it on the account's machines until Paperboat is opened on it. */
+                waiting_files: number;
+                /** Format: int64 */
+                waiting_bytes: number;
+                /** @description Those machines' names. */
+                waiting_on: string[];
+            };
+            /** @description Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then. */
+            reach?: {
+                /** @description The ports the caller may reach, such as 22,8000-8100; empty for none. */
+                ports: string;
+                exit_node: boolean;
+                services: string[];
+            };
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -14324,7 +14591,7 @@ export interface components {
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
              * @enum {string}
              */
-            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
             /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
             phrase: string;
             actor: {
@@ -14366,7 +14633,7 @@ export interface components {
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
-            mode: "direct" | "relay" | "edge" | "unknown";
+            mode: "direct" | "relay" | "edge";
             /** @enum {string} */
             hosting: "managed" | "self_hosted" | "none" | "unknown";
             /** Format: int64 */
@@ -14689,6 +14956,8 @@ export interface components {
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
+            /** @description Uses by tunnels and previews the caller cannot see */
+            used_by_others: number;
             /** Format: date-time */
             created_at: string;
         };
@@ -15643,7 +15912,7 @@ export interface components {
              * @description grant only.
              * @enum {string}
              */
-            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "public_tcp" | "seats" | "viewers_per_terminal" | "sso" | "scim";
+            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "public_tcp" | "public_udp" | "seats" | "viewers_per_terminal" | "sso" | "scim";
             /**
              * Format: int64
              * @description grant only: bytes for bandwidth, else the limit; at least 1, and seats at most 128 (the most a team can hold).
@@ -16142,10 +16411,10 @@ export interface components {
                 target: string;
             };
             /** @enum {string} */
-            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+            protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown" | "server";
+                mode: "direct" | "relay" | "edge" | "server";
                 node_id: string;
             };
             bytes_up: number;
@@ -16162,33 +16431,6 @@ export interface components {
             next_cursor?: string;
             retention_days: number;
             dropped: number;
-        };
-        PaperboatApp: {
-            /** @description The app's signed-in session id. */
-            id: string;
-            /** @description The name its person gave it. */
-            label: string;
-            /** @description The app's operating system as it signed in ("android"); empty when unknown. */
-            platform: string;
-            /** @description Seen in the last three minutes: Paperboat is open on it. */
-            online: boolean;
-            /** Format: date-time */
-            last_seen_at: string | null;
-            capabilities: "file_receive"[];
-            /** Format: date-time */
-            signed_in_at: string;
-            /** @description Files held on the account's machines until this app collects them. */
-            waiting_files: number;
-            /** Format: int64 */
-            waiting_bytes: number;
-            /** @description The device's model as the app reported it ("Google Pixel 6a"); absent until it has. */
-            model?: string;
-            /** @description The version of platform ("16"); absent until the app reported it. */
-            os_version?: string;
-            /** @description The Paperboat app's version; absent until the app reported it. */
-            app_version?: string;
-            /** @description Names of the machines that hold them; each must be online for the app to collect. */
-            waiting_on: string[];
         };
         /** @description A name on a machine: one of its ports (kind port), a LAN host and ports reached through it (host) or a LAN range (subnet). */
         Service: {
@@ -16207,7 +16449,7 @@ export interface components {
             port?: number;
             /** @description host: an IP address or DNS name; subnet: a CIDR. */
             target?: string;
-            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
             ports?: string;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
             ports_checking: boolean;
@@ -16235,7 +16477,7 @@ export interface components {
             ip: string;
             /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address: string;
-            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
             ports: string;
             /** @description A hint from the last scan, for display only; absent when there is none. */
             name?: string;
@@ -16253,7 +16495,7 @@ export interface components {
             port?: number;
             /** @description host: an IP address or DNS name of two or more labels; subnet: a canonical CIDR, IPv4 /16-/32 or IPv6 /48-/128. */
             target?: string;
-            /** @description host and subnet: ports and ranges like 22,80,8000-8100; may be left out (a host's common ports are checked). */
+            /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
             ports?: string;
             /**
              * @description Default machine; host and subnet are machine scope only.
@@ -16276,7 +16518,7 @@ export interface components {
             /** @enum {string} */
             kind: "host" | "subnet";
             target: string;
-            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all. */
             ports: string;
             /** @description host: the server's preferred client address. */
             address?: string;
@@ -16352,6 +16594,8 @@ export interface components {
                 /** @description The probed target, telling a subnet's hosts apart. */
                 target: string;
                 open_ports: number[];
+                /** @description UDP ports whose service answered a question in its own protocol (DNS, NTP). */
+                open_udp_ports: number[];
                 error?: string;
             };
         };
@@ -16401,6 +16645,222 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_v1_mcp_clients: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            clients: components["schemas"]["McpClient"][];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_mcp_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            client: components["schemas"]["McpClient"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_mcp_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    write_toolsets: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            client: components["schemas"]["McpClient"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_mcp_approval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            approval: components["schemas"]["McpApproval"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_approval_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            approval: components["schemas"]["McpApproval"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_approval_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            approval: components["schemas"]["McpApproval"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_tool_call: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    tool: string;
+                    client_name?: string;
+                    /** @enum {string} */
+                    outcome: "ok" | "error" | "denied" | "timeout";
+                    duration_ms: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     team_recordings: {
         parameters: {
             query?: {
@@ -17345,7 +17805,7 @@ export interface operations {
                     resource_id: string;
                     route_id: string;
                     /** @enum {string} */
-                    protocol: "tcp";
+                    protocol: "tcp" | "udp";
                 };
             };
         };
@@ -18827,6 +19287,91 @@ export interface operations {
             428: components["responses"]["Error"];
         };
     };
+    patch_v1_previews_preview_id: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                preview_id: components["parameters"]["PreviewID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    access_mode: "public" | "private" | "team";
+                };
+            };
+        };
+        responses: {
+            /** @description The preview with its new access mode. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewLeaseResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    post_v1_previews_preview_id_make_permanent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                preview_id: components["parameters"]["PreviewID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The tunnel name. The first label of the address when absent. */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The tunnel, once it is serving (idempotent replay). */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelResponse"];
+                };
+            };
+            /** @description The tunnel exists; the operation ends when it serves. */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewTunnelOperationResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     post_v1_previews_preview_id_lease_renew: {
         parameters: {
             query?: {
@@ -19332,6 +19877,40 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    post_v1_machines_machine_id_tunnels: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The tunnel the machine created. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_tunnels_tunnel_id: {
@@ -21843,7 +22422,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to the console's /github/done?result=connected&login=… or ?result=error&code=github_scope_denied|github_identity_conflict|github_oauth_failed|github_link_expired, plus return_to when set. */
+            /** @description Redirect to the console's /github/callback with GitHub's code, state, error and setup_action. The console finishes with POST /v1/github/oauth/callback. */
             303: {
                 headers: {
                     [name: string]: unknown;
@@ -22087,9 +22666,9 @@ export interface operations {
                 state?: "online" | "offline" | "pending";
                 /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
                 owner?: string;
-                /** @description Keyset position from next_cursor: the page after it in alias order. Not with offset. */
+                /** @description Keyset position from next_cursor: the page after it, in the list's order. Not with offset. */
                 cursor?: string;
-                platform?: "linux" | "macos" | "windows";
+                platform?: "linux" | "macos" | "windows" | "android";
                 /** @description A workspace policy tag (tag:prod or prod): machines the selected workspace's policy tags with it. */
                 tag?: string;
                 /** @description recipe lists only machines paired from a recipe, direct only the others; omitted lists both. */
@@ -22295,6 +22874,7 @@ export interface operations {
                                 linux: number;
                                 macos: number;
                                 windows: number;
+                                android: number;
                             } & {
                                 [key: string]: number;
                             };
@@ -22503,6 +23083,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description A computer's name is its hostname: lower-case letters, digits and hyphens, at most 63 (^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$). */
                     alias?: string;
                     /**
                      * @description The device type override; an empty string returns the machine to Automatic (the detected type).
@@ -23101,45 +23682,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             503: components["responses"]["Error"];
-        };
-    };
-    list_apps: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
-                workspace?: string;
-                limit?: number;
-                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. Matches the app's label, ignoring case. */
-                q?: string;
-                /** @description Keyset position from next_cursor: the page after it. */
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of Paperboat apps. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @description Every app matching q, not only this page. */
-                            total: number;
-                            /** @description Present when more apps follow this page. */
-                            next_cursor?: string;
-                            items: components["schemas"]["PaperboatApp"][];
-                        };
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
         };
     };
     create_app_send_descriptor: {
@@ -25812,6 +26354,7 @@ export interface operations {
                 };
             };
             412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     list_team_invitations_for_team: {
@@ -26051,6 +26594,7 @@ export interface operations {
                 };
             };
             412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     browser_access_viewer_policy_get: {
@@ -31754,8 +32298,8 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     password: string;
-                    /** @description The single-use setup token from an admin's invitation. Without it this is the first operator's setup. */
-                    token?: string;
+                    /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
+                    token: string;
                 };
             };
         };
@@ -32950,7 +33494,7 @@ export interface operations {
                 end: string;
                 workspace?: string;
                 resource_id?: string;
-                mode?: "direct" | "relay" | "edge" | "unknown";
+                mode?: "direct" | "relay" | "edge";
                 hosting?: "managed" | "self_hosted" | "none" | "unknown";
                 limit?: number;
                 offset?: number;
@@ -34335,7 +34879,7 @@ export interface operations {
             query?: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -34374,7 +34918,7 @@ export interface operations {
             query: {
                 workspace?: string;
                 machine_id?: string;
-                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "billing" | "support" | "other";
+                area?: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other";
                 q?: string;
                 actor?: string;
                 action?: string;
@@ -34412,7 +34956,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -34449,7 +34993,7 @@ export interface operations {
                 workspace?: string;
                 machine_id?: string;
                 src_account_id?: string;
-                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
+                consumer?: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_udp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
@@ -35046,6 +35590,7 @@ export interface operations {
                 };
             };
             412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     inspector_browser_ticket_issue: {
@@ -35148,7 +35693,7 @@ export interface operations {
                         data: {
                             groups: {
                                 /** @enum {string} */
-                                type: "machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
+                                type: "machine" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
                                 items: {
                                     id: string;
                                     name: string;
@@ -35168,7 +35713,7 @@ export interface operations {
                                 more: boolean;
                             }[];
                             /** @description Types that could not be searched this time. */
-                            failed: ("machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
+                            failed: ("machine" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
                         };
                     };
                 };
@@ -40302,71 +40847,6 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
-        };
-    };
-    get_app: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                app_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The app. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["PaperboatApp"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    rename_app: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                app_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    label: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The renamed app. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["PaperboatApp"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            404: components["responses"]["Error"];
         };
     };
     get_v1_runtime_lan_requests: {

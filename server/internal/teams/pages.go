@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -120,7 +121,8 @@ func (s *Service) Members(ctx context.Context, account, team, q, cursor string, 
 	return out, err
 }
 
-// Machines pages the machines shared into the team by machine id.
+// Machines pages the machines shared into the team by machine id: for a member who may not read the policy, those they
+// reach.
 func (s *Service) Machines(ctx context.Context, account, team, cursor string, limit int) (Page[MachineBinding], error) {
 	out := Page[MachineBinding]{Items: []MachineBinding{}}
 	limit, err := pageLimit(limit)
@@ -136,10 +138,20 @@ func (s *Service) Machines(ctx context.Context, account, team, cursor string, li
 		after = key[0]
 	}
 	err = s.readPage(ctx, account, team, func(ctx context.Context, tx *db.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active`, team).Scan(&out.Total); err != nil {
+		var seen []string // nil: every machine
+		if reader, err := ReadsPolicyTx(ctx, tx, account, team); err != nil {
+			return err
+		} else if !reader {
+			policy, err := teamPolicyTx(ctx, tx, team)
+			if err != nil {
+				return err
+			}
+			seen = policy.compiled().SeenBy(account).MachineIDs()
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active AND ($2::text[] IS NULL OR m.id=ANY($2))`, team, seen).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT m.id,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,coalesce(m.owner_team_id,''),m.alias,m.state,m.online,m.configured_capabilities,b.generation,b.active FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active AND m.id>$2 ORDER BY m.id LIMIT $3`, team, after, limit+1)
+		rows, err := tx.Query(ctx, `SELECT m.id,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,coalesce(m.owner_team_id,''),m.alias,m.state,m.online,m.configured_capabilities,b.generation,b.active FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active AND m.id>$2 AND ($4::text[] IS NULL OR m.id=ANY($4)) ORDER BY m.id LIMIT $3`, team, after, limit+1, seen)
 		if err != nil {
 			return err
 		}
@@ -161,7 +173,7 @@ func (s *Service) Machines(ctx context.Context, account, team, cursor string, li
 }
 
 // Grants pages the team's grants: the stored rows by (resource kind, resource id, account), then the policy's
-// grants in their own order. The cursor is the last stored row's key, or "policy" and the count already sent.
+// grants in their own order; a member who may not read the policy gets their own only. The cursor is the last stored row's key, or "policy" and the count already sent.
 func (s *Service) Grants(ctx context.Context, account, team, cursor string, limit int) (Page[Grant], error) {
 	out := Page[Grant]{Items: []Grant{}}
 	limit, err := pageLimit(limit)
@@ -182,8 +194,14 @@ func (s *Service) Grants(ctx context.Context, account, team, cursor string, limi
 		}
 	}
 	err = s.readPage(ctx, account, team, func(ctx context.Context, tx *db.Tx) error {
+		own := "" // the one account whose grants are shown; empty for all
+		if reader, err := ReadsPolicyTx(ctx, tx, account, team); err != nil {
+			return err
+		} else if !reader {
+			own = account
+		}
 		var stored int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter, team).Scan(&stored); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_grants WHERE team_id=$1 AND ($2='' OR account_id=$2) AND `+grantRowFilter, team, own).Scan(&stored); err != nil {
 			return err
 		}
 		policy, err := teamPolicyTx(ctx, tx, team)
@@ -191,9 +209,12 @@ func (s *Service) Grants(ctx context.Context, account, team, cursor string, limi
 			return err
 		}
 		fromPolicy := policyGrants(policy, team)
+		if own != "" {
+			fromPolicy = slices.DeleteFunc(fromPolicy, func(g Grant) bool { return g.AccountID != own })
+		}
 		out.Total = stored + len(fromPolicy)
 		if policyOffset < 0 {
-			rows, err := tx.Query(ctx, `SELECT account_id,resource_kind,resource_id,permission,generation,active FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` AND (resource_kind,resource_id,account_id)>($2,$3,$4) ORDER BY resource_kind,resource_id,account_id LIMIT $5`, team, key[0], key[1], key[2], limit+1)
+			rows, err := tx.Query(ctx, `SELECT account_id,resource_kind,resource_id,permission,generation,active FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` AND (resource_kind,resource_id,account_id)>($2,$3,$4) AND ($6='' OR account_id=$6) ORDER BY resource_kind,resource_id,account_id LIMIT $5`, team, key[0], key[1], key[2], limit+1, own)
 			if err != nil {
 				return err
 			}

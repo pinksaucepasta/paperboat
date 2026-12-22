@@ -24,7 +24,6 @@ type DaemonBackend interface {
 	GetStatus(ctx context.Context) (*pb.StatusResponse, error)
 	SubscribeStatus(ctx context.Context) (<-chan *pb.StatusResponse, func(), error)
 	ResolveMachine(ctx context.Context, query string) (*pb.MachineAddress, error)
-	ApprovePeer(ctx context.Context, machineID string, approved bool) error
 	// Account is the signed-in account this daemon serves (id and a label to show people).
 	Account() (id, label string)
 }
@@ -326,29 +325,4 @@ func (s *Server) ResolveMachine(ctx context.Context, query *pb.MachineQuery) (*p
 		return nil, backendRPCFailure(ctx, "daemon could not resolve the requested machine", err)
 	}
 	return resp, nil
-}
-
-// ApprovePeer handles requests to approve or revoke peer machines.
-func (s *Server) ApprovePeer(ctx context.Context, req *pb.ApprovePeerRequest) (*pb.ApprovePeerResponse, error) {
-	if s.backend == nil {
-		return nil, status.Error(codes.Unavailable, "backend not configured")
-	}
-	if req.GetMachineId() == "" {
-		return nil, status.Error(codes.InvalidArgument, "machine_id is required")
-	}
-	if err := s.requireAccount(req.GetAccountId()); err != nil {
-		return nil, err
-	}
-	if err := s.backend.ApprovePeer(ctx, req.GetMachineId(), req.GetApproved()); err != nil {
-		var refusal Refusal
-		if errors.As(err, &refusal) {
-			return nil, refusalStatus(refusal)
-		}
-		return nil, backendRPCFailure(ctx, "daemon could not update machine approval", err)
-	}
-	return &pb.ApprovePeerResponse{
-		MachineId: req.GetMachineId(),
-		Approved:  req.GetApproved(),
-		Success:   true,
-	}, nil
 }

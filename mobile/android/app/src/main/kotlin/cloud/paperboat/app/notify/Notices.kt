@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
+import cloud.paperboat.app.vpn.VpnExit
 import cloud.paperboat.app.vpn.VpnNotification
 import cloud.paperboat.app.vpn.VpnStatus
 import org.json.JSONObject
@@ -27,6 +28,7 @@ object Notices {
     const val HEALTH = "health"
     const val ID_ACCOUNT = 2
     const val ID_HEALTH = 3
+    const val ID_EXIT = 5 // 4 is TransferService.NOTIFICATION_ID
 
     /** Whether the app's screen is showing: results it already shows are not repeated as notifications. */
     @Volatile var appVisible = false
@@ -34,6 +36,7 @@ object Notices {
     // A notification Android refuses must neither crash the app nor keep the event from the screen's listener.
     private val listener: (String) -> Unit = { line -> runCatching { onEvent(app, JSONObject(line)) } }
     private lateinit var app: Context
+    private var exitUsed = "" // the exit node seen carrying traffic; "" once its loss was told
 
     /**
      * Starts following the core's events for the life of the process (the UI and the VPN service both call it; the
@@ -57,7 +60,11 @@ object Notices {
                     signedOut(app, event.optString("message").ifEmpty { app.getString(R.string.notice_signed_out_text) })
                 }
             }
-            "vpn" -> if (event.optString("state") == "on") clear(app)
+            "vpn" -> {
+                val on = event.optString("state") == "on"
+                if (on) clear(app)
+                exitNotice(app, if (on) VpnExit.of(event) else null)
+            }
         }
     }
 
@@ -97,6 +104,21 @@ object Notices {
     fun vpnFailed(context: Context, message: String) =
         post(context, ID_HEALTH, HEALTH, context.getString(R.string.notice_vpn_failed_title), message)
 
+    /**
+     * The exit node in use carries nothing any more: one notice per loss, as the menu bar app's (cli/cmd/pb/tray_feed.go
+     * exitLost), and none for one found that way at the start or chosen so. It goes when the node is back or left.
+     */
+    private fun exitNotice(context: Context, exit: VpnExit?) {
+        if (exit == null || !exit.blocked) {
+            if (exit != null) exitUsed = exit.id
+            context.getSystemService(NotificationManager::class.java).cancel(ID_EXIT)
+            return
+        }
+        val news = exitUsed == exit.id
+        exitUsed = ""
+        if (news) post(context, ID_EXIT, HEALTH, context.getString(R.string.vpn_blocked_title), exit.why(context), stopExit = true)
+    }
+
     fun cancelAccount(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID_ACCOUNT)
 
     /** Both notices are answered once the VPN is on again. */
@@ -111,9 +133,10 @@ object Notices {
      * so the notice says so and offers Android's VPN settings, where lockdown is turned off (WireGuard reads the same
      * mode, tunnel/.../GoBackend.java:194-204).
      */
-    private fun post(context: Context, id: Int, channel: String, title: String, message: String) {
+    private fun post(context: Context, id: Int, channel: String, title: String, message: String, stopExit: Boolean = false) {
         channels(context)
-        val text = if (VpnStatus.lockdown) "$message ${context.getString(R.string.notice_lockdown)}" else message
+        val lockdown = VpnStatus.lockdown && !stopExit // the VPN is on then
+        val text = if (lockdown) "$message ${context.getString(R.string.notice_lockdown)}" else message
         val builder = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -123,7 +146,8 @@ object Notices {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-        if (VpnStatus.lockdown) {
+        if (stopExit) builder.addAction(0, context.getString(R.string.vpn_exit_stop), VpnNotification.stopExit(context))
+        if (lockdown) {
             val settings = Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             builder.addAction(
                 0,

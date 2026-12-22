@@ -17,13 +17,12 @@ func TestMarkDeniedSeesThroughOfflineAndResumeConn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer usage.Close(context.Background())
-	path := func(string) bandwidth.Path { return bandwidth.Path{Mode: "direct"} }
 	for name, wrap := range map[string]func(net.Conn) net.Conn{
 		"offline": func(c net.Conn) net.Conn { return &native.OfflineConn{Conn: c} },
 		"resume":  func(c net.Conn) net.Conn { return &native.ResumeConn{Conn: c} },
 	} {
 		client, host := net.Pipe()
-		metered := usage.Wrap(host, bandwidth.Binding{AccessSessionID: "a", StreamID: "s", Consumer: "ssh"}, path)
+		metered := usage.Wrap(host, bandwidth.Binding{AccessSessionID: "a", StreamID: "s", Consumer: "ssh"}, bandwidth.Edge{})
 		if !bandwidth.MarkDenied(wrap(metered), "login_not_allowed") {
 			t.Errorf("%s: MarkDenied did not find the metered stream", name)
 		}

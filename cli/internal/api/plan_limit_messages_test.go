@@ -33,7 +33,15 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if !strings.HasPrefix(free, strings.TrimSuffix(PublicTCPNeedsPro, ".")) || !strings.Contains(free, "self-hosted edges have no plan limits") || !strings.Contains(free, "pb resolve <machine>") || !strings.HasSuffix(free, "https://console.example.test/billing") {
 		t.Fatalf("public TCP on Free: %q", free)
 	}
-	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached"} {
+	udp := apiErrorMessageFor("public_udp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(10), "billing_url": "https://console.example.test/billing"})
+	if !strings.Contains(udp, "allows 10 public UDP tunnels") || !strings.Contains(udp, "own tunnel edge") {
+		t.Fatalf("public UDP: %q", udp)
+	}
+	freeUDP := apiErrorMessageFor("public_udp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free"})
+	if freeUDP != PublicUDPNeedsPro {
+		t.Fatalf("public UDP on Free: %q", freeUDP)
+	}
+	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached"} {
 		if (&APIError{Code: code}).PublicCode() != code {
 			t.Fatalf("%s is not a public code", code)
 		}

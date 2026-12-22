@@ -230,7 +230,7 @@ func TestTLSRouteRequiresExactManagedHostnameAndPlainTCPOrigin(t *testing.T) {
 
 func TestTLSRouteManagedHostnameCannotClaimAnotherName(t *testing.T) {
 	tunnel := dbsqlc.Tunnel{AccessMode: AccessPublic, StableEndpoint: "https://owned.example.test"}
-	base := dbsqlc.TunnelRoute{Protocol: "tls", MatchType: "managed", MatchHostname: sql.NullString{String: "owned.example.test", Valid: true}, OriginScheme: "tcp", TlsVerification: "not_applicable"}
+	base := dbsqlc.TunnelRoute{Protocol: "tls", MatchType: "managed", MatchHostname: sql.NullString{String: "owned.example.test", Valid: true}, OriginScheme: "tcp", TlsVerification: "not_applicable", ProxyProtocol: "off"}
 	if err := validateEffectiveRouteCandidate(tunnel, base); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestPublicTCPRouteMayLeaveTheHostnameToTheServer(t *testing.T) {
 }
 
 func TestPublicHTTPRouteRejectsCatchAll(t *testing.T) {
-	route := dbsqlc.TunnelRoute{Protocol: "http", MatchType: "catch_all", OriginScheme: "http", TlsVerification: "not_applicable"}
+	route := dbsqlc.TunnelRoute{Protocol: "http", MatchType: "catch_all", OriginScheme: "http", TlsVerification: "not_applicable", ProxyProtocol: "off"}
 	if err := validateEffectiveRouteCandidate(dbsqlc.Tunnel{AccessMode: AccessPublic}, route); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("public catch-all HTTP route error=%v, want invalid input", err)
 	}

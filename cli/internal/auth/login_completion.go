@@ -24,6 +24,7 @@ type LoginCompletion struct {
 	Issuer            string
 	Credential        config.Credential
 	SessionID         string
+	MachineID         string // config.Profile.MachineID
 	ExpectedAccountID string
 	// Browser approval freezes the session being replaced. Bootstrap leaves this
 	// nil and may replace only a profile belonging to the validated account.
@@ -54,7 +55,7 @@ func CompleteLogin(ctx context.Context, r LoginCompletion) (config.Profile, erro
 	if r.ExpectedAccountID != "" && me.ID != r.ExpectedAccountID {
 		return config.Profile{}, errors.New("approved account differs from the expected account")
 	}
-	p := config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: r.SessionID, ServerAuthorized: r.ServerAuthorized, AccessExpiresAt: r.Credential.ExpiresAt}
+	p := config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: r.SessionID, MachineID: r.MachineID, ServerAuthorized: r.ServerAuthorized, AccessExpiresAt: r.Credential.ExpiresAt}
 	if err = r.Store.Recover(issuer); err != nil {
 		return config.Profile{}, err
 	}
@@ -73,7 +74,7 @@ func CompleteLogin(ctx context.Context, r LoginCompletion) (config.Profile, erro
 			return config.Profile{}, loadErr
 		}
 	}
-	if _, err = identitybootstrap.EnrollCLI(ctx, identitybootstrap.CLIRequest{Store: r.Store, Client: r.Client, Issuer: issuer, AccountID: me.ID, CLIClientSessionID: r.SessionID, Fresh: true}); err != nil {
+	if _, err = identitybootstrap.EnrollCLI(ctx, identitybootstrap.CLIRequest{Store: r.Store, Client: r.Client, Issuer: issuer, AccountID: me.ID, CLIClientSessionID: r.SessionID}); err != nil {
 		return config.Profile{}, fmt.Errorf("enroll CLI peer identity: %w", err)
 	}
 	if err = ctx.Err(); err != nil {

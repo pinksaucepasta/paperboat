@@ -1,10 +1,12 @@
+import type { TerminalThemeColors } from "@wterm/core"
+
 /**
  * Terminal colour themes. Each is the theme's published palette: background, foreground,
  * cursor, selection and the 16 ANSI colours (0–7 normal, 8–15 bright).
  *
  * Each theme is applied twice: as CSS variables for what wterm draws itself (default text,
- * background, selection) and as escape sequences inside Ghostty's core for the ANSI palette
- * (`paletteSequence`). Both switch at once, with no reconnect.
+ * background, selection) and inside Ghostty's core (`terminalThemeColors`). Both switch at once,
+ * with no reconnect.
  */
 export type TerminalTheme = {
   id: string
@@ -169,19 +171,16 @@ export function resolveTerminalTheme(id: string | null, appAppearance: "dark" | 
   )
 }
 
-/**
- * Ghostty's core resolves the 16 ANSI colours itself, from its built-in palette, and hands the
- * renderer finished RGB values, so the CSS variables alone don't recolour them. These standard
- * escape sequences (OSC 4 for the palette, 10/11/12 for foreground, background and cursor) set
- * the theme inside the core. They are written to the local renderer only, never to the machine.
- */
-export function paletteSequence(theme: TerminalTheme): string {
-  const rgb = (hex: string) => `rgb:${hex.slice(1, 3)}/${hex.slice(3, 5)}/${hex.slice(5, 7)}`
-  const st = "\x1b\\"
-  return (
-    theme.ansi.map((color, index) => `\x1b]4;${index};${rgb(color)}${st}`).join("") +
-    `\x1b]10;${rgb(theme.foreground)}${st}\x1b]11;${rgb(theme.background)}${st}\x1b]12;${rgb(theme.cursor)}${st}`
-  )
+/** The theme as Ghostty's core takes it (`WTerm.setThemeColors`): it resolves the 16 ANSI colours itself, and answers
+ *  programs that ask whether the terminal is dark or light. */
+export function terminalThemeColors(theme: TerminalTheme): TerminalThemeColors {
+  const rgb = (hex: string) => Number.parseInt(hex.slice(1), 16)
+  return {
+    foreground: rgb(theme.foreground),
+    background: rgb(theme.background),
+    cursor: rgb(theme.cursor),
+    palette: theme.ansi.map(rgb),
+  }
 }
 
 /** The CSS variables wterm reads, for the terminal's host element. */

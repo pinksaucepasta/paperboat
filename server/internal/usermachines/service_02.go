@@ -16,8 +16,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -502,6 +504,31 @@ type UserMachine struct {
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
 	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
 	ExitNodeOffered bool `json:"exit_node_offered"`
+	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
+	// use on it. The details they do not see are empty then (withoutDetails).
+	Reach *MachineReach `json:"reach,omitempty"`
+	// Phone is set on a phone, and only there.
+	Phone *Phone `json:"phone,omitempty"`
+	// sortKey is the machine list's sort key of this row (Position).
+	sortKey string
+}
+
+// MachineReach is what a viewer who does not see a machine's details may use on it.
+type MachineReach struct {
+	Ports    string   `json:"ports"` // "22,8000-8100"
+	ExitNode bool     `json:"exit_node"`
+	Services []string `json:"services"`
+}
+
+// withoutDetails keeps what naming and reaching the machine needs.
+func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
+	out := mapMachine(dbsqlc.UserMachine{})
+	out.ID, out.EnvironmentID, out.Alias, out.State, out.SeatState, out.Online = m.ID, m.EnvironmentID, m.Alias, m.State, m.SeatState, m.Online
+	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
+	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
+	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
+	out.Tags, out.Reach, out.sortKey = []string{}, &reach, m.sortKey
+	return out
 }
 
 type ClientInstallation struct {
@@ -599,6 +626,14 @@ func (s *Service) TransferDestinationDefault(ctx context.Context, userID string)
 	if err != nil {
 		return UserMachine{}, err
 	}
+	if token := auth.ScopedToken(ctx); token.Valid {
+		var sees bool
+		if err := s.db.SQL().QueryRowContext(ctx, `SELECT paperboat.api_token_scope_sees($1,$2,NULL)`, token, row.ID).Scan(&sees); err != nil {
+			return UserMachine{}, err
+		} else if !sees {
+			return UserMachine{}, ErrNotFound
+		}
+	}
 	return mapMachine(row), nil
 }
 
@@ -645,7 +680,7 @@ func (s *Service) TerminalSessionTransferDestination(ctx context.Context, userID
 			return ErrNotFound
 		}
 		var destinationID sql.NullString
-		_, teamID := workspaceTeamArgument(ctx)
+		_, teamID := machineaccess.WorkspaceTeam(ctx)
 		if err := tx.QueryRow(ctx, `SELECT transfer_destination_machine_id FROM user_machine_terminal_sessions
 			WHERE id=$1 AND owner_account=$2 AND user_machine_id=$3
 			AND owner_team_id IS NOT DISTINCT FROM $4::text AND deleted_at IS NULL`,
@@ -657,7 +692,7 @@ func (s *Service) TerminalSessionTransferDestination(ctx context.Context, userID
 		row, err := s.machineForCapability(ctx, tx.Queries(), dbsqlc.GetUserMachineForCapabilityParams{
 			ID: destinationID.String, UserID: userID, Capability: "files",
 		})
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, auth.ErrOutsideTokenScope) {
 			return ErrNotFound
 		}
 		if err != nil {
@@ -695,7 +730,7 @@ func (s *Service) SetTerminalSessionTransferDestination(ctx context.Context, use
 		if err != nil {
 			return err
 		}
-		_, teamID := workspaceTeamArgument(ctx)
+		_, teamID := machineaccess.WorkspaceTeam(ctx)
 		updated, err := tx.Exec(ctx, `UPDATE user_machine_terminal_sessions
 			SET transfer_destination_machine_id=$1, version=version+1, updated_at=now()
 			WHERE id=$2 AND owner_account=$3 AND user_machine_id=$4
@@ -726,7 +761,7 @@ func (s *Service) ClearTerminalSessionTransferDestination(ctx context.Context, u
 		if err != nil {
 			return ErrNotFound
 		}
-		_, teamID := workspaceTeamArgument(ctx)
+		_, teamID := machineaccess.WorkspaceTeam(ctx)
 		updated, err := tx.Exec(ctx, `UPDATE user_machine_terminal_sessions
 			SET transfer_destination_machine_id=NULL, version=version+1, updated_at=now()
 			WHERE id=$1 AND owner_account=$2 AND user_machine_id=$3

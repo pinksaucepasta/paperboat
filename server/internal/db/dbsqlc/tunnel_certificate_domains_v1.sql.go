@@ -89,6 +89,7 @@ WHERE d.deleted_at IS NULL
   AND d.conflict_state = 'clear'
   AND (d.certificate_failure_code IS NULL OR d.certificate_renewal_attempted_at IS NULL OR d.certificate_renewal_attempted_at <= $1::timestamptz - interval '1 minute')
   AND lease.terminal_state = 'active'
+  AND NOT EXISTS (SELECT 1 FROM preview_handovers h WHERE h.preview_id = lease.id) -- its tunnel renews the certificate now
   AND (lease.owner_session_kind<>'lazy_runtime' OR EXISTS (SELECT 1 FROM lazy_access_policies policy WHERE policy.account_id=lease.account_id AND policy.machine_id=lease.owner_machine_id AND lease.endpoint='https://'||policy.hostname AND policy.target_scheme=lease.target_scheme AND policy.target_address=lease.target_address AND policy.access_mode=lease.access_mode AND policy.deleted_at IS NULL))
   AND lease.generation = d.preview_generation
   AND lease.lease_deadline > $1

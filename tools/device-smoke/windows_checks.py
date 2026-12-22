@@ -210,7 +210,7 @@ def checks(args):
     for name in ('status_bar_lifecycle', 'completion_lifecycle', 'bugreport_lifecycle', 'inventory_freshness',
                  'session_limit', 'doctor_lifecycle'):  # inventory-freshness renames the peer and back
         table[name.replace('_lifecycle', '').replace('_', '-')] = ([name + '.py', peer], ['--peer'])
-    for name in ('config_customize', 'cli_paging', 'network_inventory', 'approve_refusals'):
+    for name in ('config_customize', 'cli_paging', 'network_inventory'):
         table[name.replace('_', '-')] = ([name + '.py'], [])
     table['machine-tags'] = (['machine_tags.py', '--owner-cmd', winhost.WINDOWS, '--target', peer], ['--peer'])
     # free-plan is fixture_checks.py's (the Free fixture account on its own machine): a device account of the smoke team is never Free.
@@ -458,7 +458,7 @@ def run_check(check, argv, args, device):
         if '{machine_id}' in argv:
             replacements['{machine_id}'] = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['machine_id']
         if '{restart_client}' in argv:
-            command = "powershell -NoProfile -NonInteractive -Command \"& '%s' service restart\"" % device.pb_exe
+            command = "powershell -NoProfile -NonInteractive -Command \"& '%s' daemon restart\"" % device.pb_exe
             replacements['{restart_client}'] = shlex.join(device.ssh_prefix(device.target, command))
             environment = device.ssh_environment() or environment  # the password (never printed) for sshpass -e
             environment['PB_SMOKE_WINDOWS_PB'] = device.pb_exe

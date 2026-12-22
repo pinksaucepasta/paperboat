@@ -57,7 +57,7 @@ defaults**. An empty machine file inherits applicable defaults. To change only o
 setting, add that setting locally; all other defaults remain inherited. The machine file
 cannot contain OS or machine sections. OS keys are `linux`, `darwin`, and `windows`.
 
-A device-specific difference that every machine of the repository should know about goes
+A machine-specific difference that every machine of the repository should know about goes
 in a `machine.<name>` entry of the shared file, where `<name>` is the machine's
 Paperboat name (shown by `pb machine list`; lowercase letters, digits and hyphens). It
 takes the same keys as an OS entry and applies only to that machine, on top of the OS

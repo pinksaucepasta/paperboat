@@ -45,6 +45,7 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	writer := audit.NewWriter(store)
 	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"terminal-code-session"}, true, "https://login.example.test")
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
+	machines.ConfigureInstallationEncryption("test-encryption-key")
 	gateway := &browserterminal.Gateway{Tickets: browserterminal.TicketStore{DB: store}, Authorizer: browserterminal.MachineAuthorizer{Service: machines}, AllowedOrigins: []string{"https://login.example.test"}}
 	router := NewRouter(Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"terminal-code-machine"}), Machines: machines, BrowserTerminal: gateway})
 	suffix := fmt.Sprint(time.Now().UnixNano())

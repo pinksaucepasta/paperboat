@@ -16,18 +16,16 @@ import (
 
 // Recipes (PLAN F26). Byte fields (auth, wrapped, sealed, envelope) are standard base64 in JSON.
 
-type recipeWorkspaceKey struct{}
-
-func recipeWorkspace(c *auth.ClientPrincipal) workspace.Scope {
-	if c.RecipeTeamID == "" {
+func teamOrPersonal(team string) workspace.Scope {
+	if team == "" {
 		return workspace.Scope{ID: "personal"}
 	}
-	return workspace.Scope{ID: c.RecipeTeamID, TeamID: c.RecipeTeamID}
+	return workspace.Scope{ID: team, TeamID: team}
 }
 
 // recipeRoute is what a recipe machine's pb session may call: every read (as the creator, in the
 // recipe's workspace), the machine actions whose authorization checks the reach
-// (usermachines.heldToCredential), its own machine's routes, pairing and the connection
+// (machineaccess.HeldToCredential), its own machine's routes, pairing and the connection
 // plumbing pb needs. Anything else (recipes, policy, team and account changes) is refused.
 func recipeRoute(r *http.Request, own string) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -111,10 +109,6 @@ func recipeRequest(w http.ResponseWriter, r *http.Request) (string, workspace.Sc
 	ws, err := workspace.Parse(r.PathValue("ws"))
 	if err != nil {
 		writeWorkspaceError(w, r, workspace.ErrInvalid)
-		return "", workspace.Scope{}, false
-	}
-	if p.Client != nil && p.Client.RecipeID != "" && recipeWorkspace(p.Client) != ws {
-		writeWorkspaceError(w, r, workspace.ErrForbidden)
 		return "", workspace.Scope{}, false
 	}
 	return p.User.ID, ws, true
@@ -428,19 +422,19 @@ func recipeMachineApply(service *recipes.Service) http.HandlerFunc {
 	}
 }
 
-func registerRecipeRoutes(mux *http.ServeMux, service *recipes.Service, account func(http.Handler) http.Handler, csrf func(http.Handler) http.Handler, device *auth.DeviceService) {
-	mux.Handle("POST /v1/workspaces/{ws}/recipes", account(csrf(recipeCreate(service))))
-	mux.Handle("GET /v1/workspaces/{ws}/recipes", account(recipeList(service)))
-	mux.Handle("GET /v1/workspaces/{ws}/recipes/{name}", account(recipeGet(service)))
-	mux.Handle("PUT /v1/workspaces/{ws}/recipes/{name}", account(csrf(recipeUpdate(service))))
-	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/rotate", account(csrf(recipeRotate(service))))
-	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/revoke", account(csrf(recipeRevoke(service))))
-	mux.Handle("GET /v1/workspaces/{ws}/env-vaults", account(vaultList(service)))
-	mux.Handle("POST /v1/workspaces/{ws}/env-vaults", account(csrf(vaultCreate(service))))
-	mux.Handle("GET /v1/workspaces/{ws}/env-vaults/{name}", account(vaultGet(service)))
-	mux.Handle("PUT /v1/workspaces/{ws}/env-vaults/{name}/values", account(csrf(vaultPutValues(service))))
-	mux.Handle("POST /v1/workspaces/{ws}/env-vaults/{name}/rekey", account(csrf(vaultRekey(service))))
-	mux.Handle("DELETE /v1/workspaces/{ws}/env-vaults/{name}", account(csrf(vaultDelete(service))))
+func registerRecipeRoutes(mux *http.ServeMux, service *recipes.Service, read, write func(http.Handler) http.Handler, device *auth.DeviceService) {
+	mux.Handle("POST /v1/workspaces/{ws}/recipes", write(recipeCreate(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/recipes", read(recipeList(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/recipes/{name}", read(recipeGet(service)))
+	mux.Handle("PUT /v1/workspaces/{ws}/recipes/{name}", write(recipeUpdate(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/rotate", write(recipeRotate(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/revoke", write(recipeRevoke(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/env-vaults", read(vaultList(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/env-vaults", write(vaultCreate(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/env-vaults/{name}", read(vaultGet(service)))
+	mux.Handle("PUT /v1/workspaces/{ws}/env-vaults/{name}/values", write(vaultPutValues(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/env-vaults/{name}/rekey", write(vaultRekey(service)))
+	mux.Handle("DELETE /v1/workspaces/{ws}/env-vaults/{name}", write(vaultDelete(service)))
 	if device != nil {
 		mux.Handle("POST /v1/auth/recipe-sessions", recipeSessionCreate(device))
 		mux.Handle("GET /v1/recipe-machine", requireBearerAuth(device, recipeMachine(service)))

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
 )
 
@@ -121,14 +122,12 @@ func openTrayTree(root string) error {
 	})
 }
 
-// placeTrayBundle builds the bundle beside /Applications/Paperboat.app, seals it with this Mac's ad-hoc signature
-// (notifications need a valid one) and swaps it in with two renames: a running app or a relaunch only ever sees a
+// placeTrayBundle builds the bundle in root's own folder (every admin can write to /Applications, and could swap a
+// folder there for a link while root writes into it), seals it with this Mac's ad-hoc signature (notifications need a
+// valid one) and swaps it in with two renames, both on the Mac's data volume: a running app or a relaunch only ever sees a
 // whole, signed bundle. Modes are set explicitly: paperboatd's umask (077) would leave the folders to root alone.
 func placeTrayBundle(ctx context.Context, payload, plist []byte) error {
-	stage := filepath.Join(filepath.Dir(trayDarwinApp), ".Paperboat-update")
-	if err := os.MkdirAll(filepath.Dir(stage), 0o755); err != nil { // /Applications itself, on a Mac always there
-		return fmt.Errorf("creating %s: %w", filepath.Dir(stage), err)
-	}
+	stage := filepath.Join(statedir.RootDir(), "menu-bar")
 	if err := os.RemoveAll(stage); err != nil {
 		return fmt.Errorf("clearing %s: %w", stage, err)
 	}

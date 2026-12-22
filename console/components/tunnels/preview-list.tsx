@@ -1,12 +1,13 @@
 "use client"
 
-import { CopyIcon, EyeIcon, InfoIcon, MagnifyingGlassIcon, StopIcon } from "@phosphor-icons/react"
+import { CopyIcon, EyeIcon, InfoIcon, MagnifyingGlassIcon, PushPinIcon, StopIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useDeferredValue } from "react"
 import { toast } from "sonner"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import {
+  canMakePermanent,
   tunnelKeys,
   hostOf,
   originLabel,
@@ -18,11 +19,13 @@ import {
 } from "@/lib/tunnels"
 import { usePageParam } from "@/lib/use-page-param"
 import { ListPager } from "@/components/list-pager"
+import { formatCount } from "@/lib/billing"
 import { formatRelative } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
+import { MakePermanentDialog } from "@/components/tunnels/make-permanent"
 import { NewPreviewButton, NewPreviewDialog } from "@/components/tunnels/new-preview"
 import { ConfirmAction, ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
-import { PageTabs, tabPanelProps } from "@/components/page-tabs"
+import { TunnelTabs } from "@/components/tunnels/tunnel-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -48,15 +51,11 @@ export const ended = (preview: Preview, now: number) =>
   Date.parse(preview.user_deadline ?? preview.lease_deadline) < now
 
 /**
- * When a preview ends. One started with a time limit ends at it; one tied to a running command
- * (`pb preview 3000` in the foreground) lasts while the command runs, so its short, constantly
- * renewed lease deadline would only look alarming.
+ * When a preview ends: at the time limit it was given, otherwise when it is stopped. Its lease deadline is only how long
+ * it outlives a machine that went silent, and is renewed all the time.
  */
-function endsLabel(preview: Preview, now: number) {
-  if (preview.user_deadline) return formatRelative(preview.user_deadline, now)
-  if (preview.owner_session_kind === "foreground") return "When stopped"
-  return formatRelative(preview.lease_deadline, now)
-}
+const endsLabel = (preview: Preview, now: number) =>
+  preview.user_deadline ? formatRelative(preview.user_deadline, now) : "When stopped"
 
 /** When an ended preview stopped: its last renewal, or its deadline when it ran out. */
 function endedAt(preview: Preview) {
@@ -86,7 +85,7 @@ export function PreviewStatus({ preview }: { preview: Preview }) {
   )
 }
 
-/** The machine page's Previews tab. */
+/** The previews of a machine page's Tunnels tab. */
 export function MachinePreviews() {
   return <PreviewList machine={useCurrentMachine()} />
 }
@@ -101,10 +100,11 @@ export function PreviewList({ machine: tabMachine }: { machine?: Machine }) {
   // The dialog sits beside the page, not inside it: the first preview turns the empty state into the list,
   // which would otherwise unmount the dialog that is following that preview (P9: never showed it live).
   return (
-    <>
+    <div className="flex flex-col gap-6">
+      <TunnelTabs value="previews" machine={tabMachine} />
       <PreviewListBody machine={tabMachine} onNew={() => setCreating(true)} />
       {creating && <NewPreviewDialog machine={machine} onClose={() => setCreating(false)} />}
-    </>
+    </div>
   )
 }
 
@@ -129,8 +129,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
     query,
     { searching: q !== "", enabled: Boolean(workspace) },
   )
-  // A total that failed to load shows no number, rather than one that never arrives.
-  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
+  const counted = (title: string, count?: number) => (count === undefined ? title : `${title} ${formatCount(count)}`)
   const total = live === undefined || over === undefined ? undefined : live + over
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -161,78 +160,79 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   const remembered = lastEmpty === undefined && total === undefined && !q
 
   const list = (
-    <section className="flex flex-col gap-6">
-      <PageTabs
-        label="Previews"
-        value={view}
-        onChange={setView}
-        tabs={[
-          { id: "live", title: "Live", ...counted(live) },
-          { id: "ended", title: "Ended", ...counted(over) },
+    <section className="flex flex-col gap-3">
+      <ListToolbar
+        search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}
+        filters={[
+          {
+            key: "state",
+            label: "Status",
+            value: view === "ended" ? view : undefined,
+            initial: "live",
+            options: { live: counted("Live", live), ended: counted("Ended", over) },
+            onChange: (next) => setView(next === "ended" ? next : "live"),
+          },
         ]}
-      />
-      <div {...tabPanelProps(view)} className="flex flex-col gap-3">
-        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}>
-          <NewPreviewButton machine={machine} onOpen={onNew} />
-        </ListToolbar>
-        <div>
-          <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col />
-              {!scope && <col className="hidden w-[14%] md:table-column" />}
-              {view === "live" && <col className="hidden w-[18%] lg:table-column" />}
-              <col className="hidden w-[14%] sm:table-column" />
-              {view === "live" && <col className="hidden w-[18%] md:table-column" />}
-              <col className="w-12" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>{view === "live" ? "Address" : "Preview"}</th>
-                {!scope && <th className="hidden md:table-cell">Machine</th>}
-                {view === "live" && <th className="hidden lg:table-cell">Forwards to</th>}
-                <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
-                {view === "live" && <th className="hidden md:table-cell">Status</th>}
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {query.isPending ? (
-                <TableRowsSkeleton
-                  rows={
-                    lastRows ??
-                    Math.min((view === "live" ? live : over) ?? 12, cursorPageSize)
-                  }
-                  columns={[
-                    { bar: "w-56", second: "w-48 sm:hidden" },
-                    !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                    view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
-                    { className: "hidden sm:table-cell", bar: "w-20" },
-                    view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
-                    { empty: true },
-                  ]}
+      >
+        <NewPreviewButton machine={machine} onOpen={onNew} />
+      </ListToolbar>
+      <div>
+        <table className="w-full table-fixed text-sm">
+          <colgroup>
+            <col />
+            {!scope && <col className="hidden w-[14%] md:table-column" />}
+            {view === "live" && <col className="hidden w-[18%] lg:table-column" />}
+            <col className="hidden w-[14%] sm:table-column" />
+            {view === "live" && <col className="hidden w-[18%] md:table-column" />}
+            <col className="w-12" />
+          </colgroup>
+          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+              <th>{view === "live" ? "Address" : "Preview"}</th>
+              {!scope && <th className="hidden md:table-cell">Machine</th>}
+              {view === "live" && <th className="hidden lg:table-cell">Forwards to</th>}
+              <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
+              {view === "live" && <th className="hidden md:table-cell">Status</th>}
+              <th className="w-12" aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-divider border-b border-divider">
+            {query.isPending ? (
+              <TableRowsSkeleton
+                rows={
+                  lastRows ??
+                  Math.min((view === "live" ? live : over) ?? 12, cursorPageSize)
+                }
+                columns={[
+                  { bar: "w-56", second: "w-48 sm:hidden" },
+                  !scope && { className: "hidden md:table-cell", bar: "w-20" },
+                  view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden sm:table-cell", bar: "w-20" },
+                  view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
+                  { empty: true },
+                ]}
+              />
+            ) : (
+              shown.map((preview) => (
+                <Row
+                  key={preview.id}
+                  preview={preview}
+                  now={now}
+                  machineName={scope ? undefined : (aliasOf(preview.owner_machine_id) ?? "")}
                 />
-              ) : (
-                shown.map((preview) => (
-                  <Row
-                    key={preview.id}
-                    preview={preview}
-                    now={now}
-                    machineName={scope ? undefined : (aliasOf(preview.owner_machine_id) ?? "")}
-                  />
-                ))
-              )}
-            </tbody>
-          </table>
-          {query.data && (
-            <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
-          )}
-          {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
-          {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
-            <p className="py-12 text-center text-sm text-muted-foreground">
-              {q ? `No previews match “${q}”` : view === "live" ? "No live previews" : "No ended previews"}
-            </p>
-          )}
-        </div>
+              ))
+            )}
+          </tbody>
+        </table>
+        {query.data && (
+          <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
+        )}
+        {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
+        {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
+          <p className="py-12 text-center text-sm text-muted-foreground">
+            {q ? `No previews match “${q}”` : view === "live" ? "No live previews" : "No ended previews"}
+          </p>
+        )}
       </div>
     </section>
   )
@@ -281,6 +281,7 @@ export function StopPreview({
 
 function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: React.ReactNode }) {
   const [stopping, setStopping] = useShellState(`tunnels/preview-list.tsx:stopping:${preview.id}`, false)
+  const [keeping, setKeeping] = useShellState(`tunnels/preview-list.tsx:keeping:${preview.id}`, false)
   const live = !ended(preview, now)
   const host = hostOf(preview.endpoint)
 
@@ -305,6 +306,12 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
           icon: MagnifyingGlassIcon,
           href: `/previews/${encodeURIComponent(preview.id)}/inspect`,
         },
+        ...(canMakePermanent(preview)
+          ? ([
+              { kind: "separator" },
+              { kind: "item", label: "Make permanent…", icon: PushPinIcon, onSelect: () => setKeeping(true) },
+            ] satisfies Entry[])
+          : []),
         { kind: "separator" },
         { kind: "item", label: "Stop preview", icon: StopIcon, destructive: true, onSelect: () => setStopping(true) },
       ]
@@ -368,7 +375,10 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
       entries={entries}
       row={row}
       dialogs={
-        <StopPreview preview={preview} open={stopping} onOpenChange={setStopping} />
+        <>
+          <StopPreview preview={preview} open={stopping} onOpenChange={setStopping} />
+          {keeping && <MakePermanentDialog preview={preview} onClose={() => setKeeping(false)} />}
+        </>
       }
     />
   )

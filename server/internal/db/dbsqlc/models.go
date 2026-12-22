@@ -1947,6 +1947,7 @@ type MachineServiceSnapshot struct {
 	Services               []byte
 	ExpiresAt              time.Time
 	UpdatedAt              time.Time
+	UdpServices            []byte
 }
 
 type MachineSshHostKey struct {
@@ -2078,6 +2079,34 @@ type ManagedSshUserCa struct {
 	PrivateKeyCiphertext []byte
 	CreatedAt            time.Time
 	StateChangedAt       time.Time
+}
+
+type McpApproval struct {
+	ID            string
+	ConsentID     string
+	UserID        string
+	Tool          string
+	Arguments     []byte
+	ArgumentsHash string
+	State         string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	DecidedAt     sql.NullTime
+	UsedAt        sql.NullTime
+}
+
+type McpAuthorization struct {
+	ConsentID       string
+	UserID          string
+	Subject         string
+	ClientID        string
+	ClientName      sql.NullString
+	WriteToolsets   []string
+	WriteUpdatedAt  sql.NullTime
+	CreatedAt       time.Time
+	LastUsedAt      time.Time
+	RevokedAt       sql.NullTime
+	WorkosRevokedAt sql.NullTime
 }
 
 type MintWithdrawnKey struct {
@@ -2357,6 +2386,31 @@ type PeerNetworkRegistrationOperation struct {
 	CreatedAt     time.Time
 }
 
+type Phone struct {
+	ID               string
+	UserID           string
+	InstallationHash string
+	SessionID        sql.NullString
+	Name             string
+	Os               string
+	Model            sql.NullString
+	OsVersion        sql.NullString
+	AppVersion       sql.NullString
+	CreatedAt        time.Time
+}
+
+type PhoneDelivery struct {
+	ID              string
+	UserID          string
+	PhoneID         string
+	SourceMachineID string
+	BatchID         string
+	FileCount       int32
+	TotalBytes      int64
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+}
+
 type PolicyEnvMigration struct {
 	TeamID    string
 	AccountID string
@@ -2410,6 +2464,16 @@ type PreviewDomain struct {
 	DeletedAt                     sql.NullTime
 	QuarantineUntil               sql.NullTime
 	WorkspaceDomainID             sql.NullString
+}
+
+type PreviewHandover struct {
+	PreviewID              string
+	TunnelID               string
+	PolicyGeneration       int64
+	TunnelPolicyGeneration int64
+	CreatedXid             int64
+	CreatedAt              time.Time
+	EndsAt                 sql.NullTime
 }
 
 type PreviewLease struct {
@@ -3480,6 +3544,11 @@ type TunnelPlatformCertificateTarget struct {
 	UpdatedAt                     time.Time
 }
 
+type TunnelPublicPort struct {
+	Port     int32
+	TunnelID string
+}
+
 type TunnelRoute struct {
 	ID                      string
 	TunnelID                string
@@ -3513,6 +3582,7 @@ type TunnelRoute struct {
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
 	RewriteRules            []byte
+	ProxyProtocol           string
 }
 
 type TunnelRouteOriginHealth struct {

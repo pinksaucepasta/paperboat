@@ -100,7 +100,7 @@ func (c *Core) reportSend(arguments) (any, error) {
 	}
 	recorder := c.diagnosticsRecorder()
 	if recorder == nil {
-		return nil, failure("internal", "Paperboat is not recording problems on this device. Restart the app and try again.", nil)
+		return nil, failure("internal", "Paperboat is not recording problems on this phone. Restart the app and try again.", nil)
 	}
 	client, err := c.unscopedClient(s)
 	if err != nil {
@@ -130,7 +130,7 @@ func (c *Core) reportSend(arguments) (any, error) {
 			return map[string]any{"reference": result.ServerCorrelationID}, nil
 		}
 		if errors.As(err, &stage) && stage.Stage == "create local bundle" { // the bundle was not made: not a network failure
-			return nil, failure("internal", "Paperboat could not prepare the report. Free some storage on this device and try again.", err)
+			return nil, failure("internal", "Paperboat could not prepare the report. Free some storage on this phone and try again.", err)
 		}
 		return nil, apiFailure("Paperboat could not send the report", err)
 	}

@@ -3,10 +3,11 @@ package reporting
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // beginSubmit fences only bounded SDK enqueue work, never an operation lifetime.
@@ -89,7 +90,7 @@ func (t sdkHTTPObserver) RoundTrip(req *http.Request) (*http.Response, error) {
 	return response, err
 }
 
-var refusalReason = regexp.MustCompile(`\A[a-z0-9_]{1,64}\z`)
+var refusalReason = lazyre.New(`\A[a-z0-9_]{1,64}\z`)
 
 // Refusal is the bounded summary of a non-2xx tracker answer: its status and the reason code of the first rate limit
 // ("429:error_usage_exceeded"); nil for an accepted one. The one parser every service and the CLI use.

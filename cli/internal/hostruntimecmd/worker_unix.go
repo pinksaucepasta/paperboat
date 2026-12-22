@@ -80,6 +80,9 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 		// A failure before commit closes this connection and leaves the old generation serving.
 		defer handover.Close()
 	}
+	if err := listeners.announceInherited(); err != nil {
+		return err
+	}
 	host, err := newHost(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err, notifier.Degraded("hostd initialization failed"))
@@ -87,7 +90,7 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := host.StartHostd(ctx); err != nil {
 		return runtimeFailure("hostd startup failed", err, notifier.Degraded("hostd startup failed"))
 	}
-	if err := listeners.bindRuntime(host); err != nil {
+	if err := errors.Join(announceRuntimeAddress(host), listeners.bindRuntime(host)); err != nil {
 		return err
 	}
 	private := HostdPrivateSocket(socket)

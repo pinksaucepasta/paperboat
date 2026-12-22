@@ -27,7 +27,7 @@ func TestFlowUploadFailuresAreReportedOncePerStreak(t *testing.T) {
 	sink := &flowSink{fail: true}
 	r := openFlowRecorder(t, t.TempDir(), sink)
 	defer r.Close(context.Background())
-	r.Denied("acct", "ep", "exec", "", "scope")
+	r.Denied("acct", "ep", "exec", "", "scope", directly)
 	advance(time.Minute) // the refusal's minute has passed: it is due
 	for range 1000 {
 		r.uploadFlows(context.Background(), time.Now())
@@ -43,7 +43,7 @@ func TestFlowUploadFailuresAreReportedOncePerStreak(t *testing.T) {
 		t.Fatalf("refused flows: %d failures, %d recoveries; want 2 and 0", failed, recovered)
 	}
 	for i := range 1000 {
-		r.Denied("acct", "ep", "exec", "", "scope"+string(rune('a'+i%26)))
+		r.Denied("acct", "ep", "exec", "", "scope"+string(rune('a'+i%26)), directly)
 		advance(time.Minute)
 		r.uploadFlows(context.Background(), time.Now())
 	}
@@ -53,7 +53,7 @@ func TestFlowUploadFailuresAreReportedOncePerStreak(t *testing.T) {
 	sink.mu.Lock()
 	sink.reject = nil
 	sink.mu.Unlock()
-	r.Denied("acct", "ep", "exec", "", "accepted")
+	r.Denied("acct", "ep", "exec", "", "accepted", directly)
 	advance(time.Minute)
 	r.uploadFlows(context.Background(), time.Now())
 	if failed != 2 || recovered != 1 {

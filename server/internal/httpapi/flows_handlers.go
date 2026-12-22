@@ -17,13 +17,10 @@ func flowsRequest(w http.ResponseWriter, r *http.Request, extra ...string) (stri
 		writeError(w, r, 401, "unauthenticated", "Sign in to view network flows.")
 		return "", workspace.Scope{}, flowlog.Query{}, false
 	}
-	scope, present, err := requestWorkspace(r)
+	scope, err := selectedWorkspace(r)
 	if err != nil {
 		writeWorkspaceError(w, r, err)
 		return "", scope, flowlog.Query{}, false
-	}
-	if !present {
-		scope = workspace.Scope{ID: "personal"}
 	}
 	values := r.URL.Query()
 	allowed := map[string]bool{"workspace": true, "limit": true, "cursor": true, "machine_id": true, "src_account_id": true,

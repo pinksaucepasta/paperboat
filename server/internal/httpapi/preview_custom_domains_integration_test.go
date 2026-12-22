@@ -647,6 +647,10 @@ func (f *previewCustomDomainsRepository) StopPreviewLeaseV1(_ context.Context, i
 	return result, nil
 }
 
+func (f *previewCustomDomainsRepository) SetPreviewAccessV1(context.Context, previewtunnelstore.SetPreviewAccessV1Input) (previewtunnelstore.PreviewLeaseRecord, error) {
+	return previewtunnelstore.PreviewLeaseRecord{}, previewtunnelstore.ErrNotFound
+}
+
 func (f *previewCustomDomainsRepository) MarkPreviewLeaseReadyV1(_ context.Context, input previewtunnelstore.MarkPreviewLeaseReadyV1Input) (previewtunnelstore.PreviewLeaseRecord, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

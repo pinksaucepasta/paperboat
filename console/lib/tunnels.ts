@@ -9,11 +9,11 @@ import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 /*
  * The server's tunnel API. Previews and tunnels are one tunnel resource with two lifecycles (plans: "Preview and tunnel
  * strategy"): a preview is a temporary lease on a generated address, a tunnel is durable
- * desired state with routes and domains. Both are created on the machine itself (the server
- * accepts creation only with the machine's signed proof), so the console lists, inspects,
- * changes and stops them, and hands out the `pb` command for creating one.
+ * desired state with routes and domains. Both run on a machine: the console asks the server, which has the machine
+ * start the preview or create the tunnel with its own signed proof.
  */
 
+/** One with a tunnel_id was made into that tunnel: it is a preview no more, and in no list of them. */
 export type Preview = Data<"/v1/previews">["items"][number]
 export type Tunnel = Data<"/v1/tunnels">["items"][number]
 export type TunnelRoute = Data<"/v1/tunnels/{tunnel_id}/routes">["items"][number]
@@ -144,25 +144,32 @@ function change<T = unknown>(path: string, method: string, options: { etag?: str
   })
 }
 
-/**
- * Stops a preview. The lease carries no ETag in its body, so the current one comes from reading
- * it first; a preview that changed in between is still the one being stopped.
- */
-export async function stopPreview(id: string) {
+/** Changes who can open a running preview; its address stays. */
+export const patchPreview = (id: string, access_mode: Preview["access_mode"]) =>
+  change<Preview>(previewPath(id), "PATCH", { body: { access_mode } })
+
+/** A preview's current ETag: the lease carries none in its body, so it comes from reading it. Undefined: it is gone. */
+async function previewEtag(id: string) {
   const response = await send(`/api/v1/${previewPath(id)}`, { headers: { accept: "application/json" } })
   const etag = response.headers.get("etag")
   if (!response.ok || !etag) {
-    if (response.status === 404) return
+    if (response.status === 404) return undefined
     throw new ApiError(
       response.status,
       "unavailable",
-      "Couldn’t read the preview to stop it. Try again.",
+      "Couldn’t read the preview. Try again.",
       undefined,
       undefined,
       traceFrom(response),
     )
   }
-  await change(previewPath(id), "DELETE", { etag })
+  return etag
+}
+
+/** Stops a preview; one that changed since it was read is still the one being stopped. */
+export async function stopPreview(id: string) {
+  const etag = await previewEtag(id)
+  if (etag) await change(previewPath(id), "DELETE", { etag })
 }
 
 export const previewQuery = (id: string) =>
@@ -190,6 +197,12 @@ export const previewPoll =
         (untilReady && isRouting(data)))
     return settled ? false : ms
   }
+
+/** Turns a live preview into a tunnel: same address, access and domains, no time limit. Returns the tunnel's ID. */
+export async function makePermanent(id: string, name: string) {
+  const etag = await previewEtag(id)
+  return resourceId(await change<OperationOrResource>(`${previewPath(id)}/make-permanent`, "POST", { etag, body: { name } }))
+}
 
 /** A fresh owner session per create (3 to 128 characters, no whitespace); the machine binds it on first dispatch. */
 function ownerSessionId() {
@@ -228,6 +241,36 @@ export async function createPreview(input: {
   )
   return result.kind === "operation" ? result.resource_id! : result.id
 }
+
+/**
+ * Creates a tunnel from the console: the server asks the machine, which creates it with its own signed request, the
+ * only kind the control plane accepts.
+ */
+export const createTunnel = (input: {
+  machineId: string
+  workspace: string
+  name: string
+  port: number
+  access: Tunnel["access_mode"]
+  udp: boolean
+  /** Its time limit; 0 for none. */
+  hours: number
+  /** The person said yes to sharing a service that is often abused (`confirm_abused_service`). */
+  acknowledge: boolean
+}) =>
+  change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
+    body: {
+      workspace: input.workspace,
+      name: input.name,
+      access_mode: input.access,
+      ...(input.hours > 0 && { expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString() }),
+      origin: {
+        scheme: input.udp ? "udp" : "http",
+        address: `localhost:${input.port}`,
+        ...(input.acknowledge && { acknowledge_abuse_risk: true }),
+      },
+    },
+  })
 
 /** Files that open in the browser from a shared-file preview; anything else downloads. */
 export function opensInBrowser(file: { name: string; type: string }) {
@@ -284,7 +327,7 @@ export type RouteInput = {
   name: string
   host_match: TunnelRoute["host_match"]
   path_prefix: string | null
-  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean }
+  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean; acknowledge_abuse_risk?: true }
 }
 
 /** Creates a route and returns its ID (from the route, or from the operation still applying it). */
@@ -293,7 +336,7 @@ export async function createRoute(tunnelId: string, input: RouteInput) {
     `${tunnelPath(tunnelId)}/routes`,
     "POST",
     {
-      body: { ...input, protocol: input.origin.scheme === "tcp" ? "tcp" : "http" },
+      body: { ...input, protocol: input.origin.scheme === "tcp" || input.origin.scheme === "udp" ? input.origin.scheme : "http" },
     },
   )
   return result.kind === "operation" ? result.resource_id! : result.id
@@ -337,6 +380,9 @@ export type OperationOrResource = { kind: string; id: string; resource_id?: stri
 export const resourceId = (result: OperationOrResource) =>
   result.kind === "operation" ? result.resource_id! : result.id
 
+/** Whether a live preview can become a tunnel: a file shared from a machine cannot, a tunnel only forwards to a service. */
+export const canMakePermanent = (preview: Preview) => preview.target.scheme !== "file"
+
 /** The host a resource answers on, without the scheme, for display. */
 export const hostOf = (url: string) => url.replace(/^[a-z]+:\/\//, "").replace(/\/$/, "")
 /** A tunnel's address split into its label and its base domain, whatever domain the server serves: "calm-summer-3476.example.test" → "calm-summer-3476" and ".example.test". */
@@ -345,6 +391,8 @@ export function addressParts(endpoint: string) {
   const dot = Math.max(host.indexOf("."), 0)
   return { label: host.slice(0, dot), base: host.slice(dot) }
 }
+/** Whether a browser can open a tunnel's address; one that serves only TCP or UDP ports is a host:port. */
+export const isWebAddress = (address: string) => address.startsWith("https://")
 export const urlOf = (host: string) => (/^[a-z]+:\/\//.test(host) ? host : `https://${host}`)
 
 /** Where traffic goes on the machine, written the way people type it: `localhost:3000`. */

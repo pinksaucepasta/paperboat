@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // ErrUnauthenticated means the server rejected the reused credential. Callers
@@ -154,7 +155,7 @@ func BoundedServerMessage(message string) string {
 	return string(out)
 }
 
-var serverCodeShape = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+var serverCodeShape = lazyre.New(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Refusal is what the server said about a request the CLI has no text for: its own code and message, so a refusal
 // is never hidden behind a generic failure. It applies to the statuses that carry a refusal (400, 403, 404, 409,

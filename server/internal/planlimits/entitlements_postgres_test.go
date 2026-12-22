@@ -297,7 +297,7 @@ func TestOverridesOfEveryKindAndRefusedGrantsPostgres(t *testing.T) {
 		return g, err
 	}
 	personal := "personal:" + user
-	for i, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP} {
+	for i, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP} {
 		value := int64(40 + i)
 		if _, err := grant(personal, kind, value, nil); err != nil {
 			t.Fatalf("%s: %v", kind, err)

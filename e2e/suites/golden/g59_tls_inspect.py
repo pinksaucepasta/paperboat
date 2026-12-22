@@ -154,7 +154,7 @@ def preview_and_tunnel(t, rigged, env):
     live_preview.clear()
     t.wait_until(common.gone(preview_url + '/', body), STOP_BOUND, f'{preview_url} to stop', interval=3)
 
-    tun = common.pb_json(t, rigged, 'tunnel', 'create', t.unique('g59tun'), '--port', str(port), '--duration',
+    tun = common.pb_json(t, rigged, 'tunnel', 'create', t.unique('g59tun'), '--port', str(port), '--ttl',
                          '30m', '--wait', '--timeout', '120s', '--json', timeout=300, env=env)
     tun_id = tun['tunnel']['id']
     tun_url = tun['tunnel']['stable_endpoint'].rstrip('/')

@@ -75,13 +75,15 @@ type Verifier struct {
 	Keys                         map[string]ed25519.PublicKey
 }
 
+// ParseKey reads a WireGuard or disco key as the server encodes it. A low-order key (the zero key included) is refused:
+// sealing to one panics.
 func ParseKey(s string) (key.NodePublic, error) {
 	var k key.NodePublic
 	b, e := base64url.Decode(s)
 	if e != nil || len(b) != 32 || base64.RawURLEncoding.EncodeToString(b) != s {
 		return k, ErrAdmission
 	}
-	if k.UnmarshalText([]byte("nodekey:"+hex.EncodeToString(b))) != nil || k.IsZero() {
+	if k.UnmarshalText([]byte("nodekey:"+hex.EncodeToString(b))) != nil || k.IsLowOrder() {
 		return k, ErrAdmission
 	}
 	return k, nil

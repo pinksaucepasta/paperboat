@@ -16,60 +16,66 @@ means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https def
 unix:///path).
 
 .PP
-A preview is public by default. --private limits it to your account and --team requires an
-explicit team grant (they cannot be combined). --ttl limits its lifetime to at most 24h; 0
-keeps it until stopped. --host-header sends a different Host to the origin, for servers that
-allow-list one (a bare name without a port). --domain attaches a verified custom domain
-and waits up to 15 minutes for its DNS and certificate.
+A preview is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public preview sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+preview, --allow adds people by email, and pb preview access changes it later. --ttl sets how long the
+link stays up, at most 24h; without it the preview stays until you stop it. --domain serves it at a
+verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
+different Host to the app, for servers that allow-list one (a bare name without a port).
 
 .PP
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. Use a tunnel (pb tunnel) for something permanent.
+restarts. pb preview make-permanent keeps the same link for good, as a tunnel.
 
 .PP
 In a terminal, pb preview without a target opens the share screen: it lists the apps listening
-on this computer, and Enter makes a private link and copies it.
+on this computer, and Enter makes a link and copies it.
 
 .PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
+\fB--public\fP[=false]
+	let anyone with the link open it (on Free, browser visitors sign in)
+
+.PP
+\fB--private\fP[=false]
+	only you can open it
+
+.PP
+\fB--team\fP[=false]
+	teammates you grant access can open it
+
+.PP
 \fB--allow\fP=[]
-	let these people open the private preview too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
+	let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
+
+.PP
+\fB--ttl\fP=0s
+	how long the link stays up, such as 30m or 24h; without it, until you stop or delete it
+
+.PP
+\fB--domain\fP=[]
+	serve it at this verified custom domain too (repeatable)
+
+.PP
+\fB--host-header\fP=""
+	send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
 
 .PP
 \fB--background\fP[=false]
 	hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
 
 .PP
-\fB--domain\fP=[]
-	attach a verified custom domain (repeatable)
-
-.PP
-\fB-h\fP, \fB--help\fP[=false]
-	help for preview
-
-.PP
-\fB--host-header\fP=""
-	send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
-
-.PP
 \fB--json\fP[=false]
 	print the canonical preview resource as JSON
 
 .PP
-\fB--private\fP[=false]
-	limit the preview to this account
-
-.PP
-\fB--team\fP[=false]
-	require an explicit team grant for browser access
-
-.PP
-\fB--ttl\fP=0s
-	preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)
+\fB-h\fP, \fB--help\fP[=false]
+	help for preview
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -100,4 +106,4 @@ JSON output is supported with --json.
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-preview-delete(1)\fP, \fBpb-preview-inspect(1)\fP, \fBpb-preview-ip-rules(1)\fP, \fBpb-preview-list(1)\fP, \fBpb-preview-replay(1)\fP, \fBpb-preview-status(1)\fP, \fBpb-preview-stop(1)\fP
+\fBpb(1)\fP, \fBpb-preview-access(1)\fP, \fBpb-preview-delete(1)\fP, \fBpb-preview-inspect(1)\fP, \fBpb-preview-ip-rules(1)\fP, \fBpb-preview-list(1)\fP, \fBpb-preview-make-permanent(1)\fP, \fBpb-preview-replay(1)\fP, \fBpb-preview-status(1)\fP, \fBpb-preview-stop(1)\fP

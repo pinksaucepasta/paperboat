@@ -18,6 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -27,12 +29,13 @@ type shareLink struct {
 	url            string
 	target         string // empty for a tunnel: its routes say where traffic goes
 	access, state  string
+	effective      string     // the server's effective_access: a public link on Free asks browser visitors to sign in
 	deadline       *time.Time // when it stops by itself
 	here           bool       // the app runs on this computer
 }
 
 func previewShareLink(lease api.PreviewLease, machineID string) shareLink {
-	link := shareLink{kind: "preview", id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, state: lease.State, here: lease.OwnerMachineID == machineID,
+	link := shareLink{kind: "preview", id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, state: lease.State, here: lease.OwnerMachineID == machineID,
 		target: formatPreviewTarget(preview.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
 	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < previewUntilStoppedTTL-24*time.Hour {
 		link.deadline = lease.UserDeadline
@@ -41,7 +44,7 @@ func previewShareLink(lease api.PreviewLease, machineID string) shareLink {
 }
 
 func tunnelShareLink(tunnel api.Tunnel) shareLink {
-	return shareLink{kind: "tunnel", id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
+	return shareLink{kind: "tunnel", id: tunnel.ID, name: tunnel.Name, url: tunnel.StableEndpoint, access: tunnel.AccessMode, effective: tunnel.EffectiveAccess, state: tunnel.DesiredState, deadline: tunnel.ExpiresAt}
 }
 
 // accessLabel says who can open a link, in the words used on every screen.
@@ -55,6 +58,14 @@ func accessLabel(mode string) string {
 		return "Anyone with the link"
 	}
 	return mode
+}
+
+// who says who can open this link; a public one on Free asks browser visitors to sign in.
+func (l shareLink) who() string {
+	if l.effective == tunnelv1.EffectiveAccessSignInFree {
+		return "You and people you add"
+	}
+	return accessLabel(l.access)
 }
 
 func (l shareLink) port() string {
@@ -98,7 +109,7 @@ func (l shareLink) item() selector.Item {
 	if port := l.port(); port != "" {
 		where = "port " + port
 	}
-	return selector.Item{ID: l.kind + ":" + l.id, Group: "Shared links", Title: title, Description: facts(l.stateLabel(), where, accessLabel(l.access), l.lifetime()), Search: "link " + l.url + " " + l.access + " " + l.state + " " + l.id}
+	return selector.Item{ID: l.kind + ":" + l.id, Group: "Shared links", Title: title, Description: facts(l.stateLabel(), where, l.who(), l.lifetime()), Search: "link " + l.url + " " + l.access + " " + l.state + " " + l.id}
 }
 
 // shareData is what the share screen lists.
@@ -107,29 +118,9 @@ type shareData struct {
 	names         map[uint16]string
 	links         []shareLink
 	filters       url.Values
-	previewCursor string // more previews than listed
+	defaults      policy.DefaultAccess // who opens a new link when nobody chooses; empty until it is read
+	previewCursor string               // more previews than listed
 	tunnelCursor  string
-}
-
-// shareState hands the data between the menu's refresh and the screen.
-type shareState struct {
-	mu   sync.Mutex
-	data shareData
-}
-
-func (s *shareState) get() shareData {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.data
-}
-
-// set keeps the data unless the menu that asked for it is gone.
-func (s *shareState) set(ctx context.Context, data shareData) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ctx.Err() == nil {
-		s.data = data
-	}
 }
 
 func (d *shareData) loadServices(ctx context.Context) {
@@ -137,6 +128,7 @@ func (d *shareData) loadServices(ctx context.Context) {
 	if err != nil {
 		return // typing a port still works
 	}
+	services = slices.DeleteFunc(services, func(s machineservices.Service) bool { return s.UDP }) // a preview or tunnel made here is TCP
 	ports := make([]uint16, 0, len(services))
 	for _, service := range services {
 		ports = append(ports, service.Port)
@@ -177,6 +169,9 @@ func (d *shareData) loadLinks(ctx context.Context, command *cobra.Command, more 
 			tunnels, tunnelErr = tunnelClient.ListTunnelsV1Filtered(ctx, d.tunnelCursor, shareLinkPage, d.filters)
 		})
 	}
+	if d.defaults == (policy.DefaultAccess{}) {
+		group.Go(func() { d.defaults = workspaceDefaultAccess(ctx, previewClient) })
+	}
 	group.Wait()
 	if err := errors.Join(previewErr, tunnelErr); err != nil {
 		return err
@@ -197,6 +192,22 @@ func (d *shareData) loadLinks(ctx context.Context, command *cobra.Command, more 
 	}
 	d.links, d.previewCursor, d.tunnelCursor = links, previews.NextCursor, tunnels.NextCursor
 	return nil
+}
+
+// workspaceDefaultAccess is the current workspace's default access, or empty when it cannot be read: the server applies
+// it to a link made without a choice either way.
+func workspaceDefaultAccess(ctx context.Context, client *api.Client) policy.DefaultAccess {
+	page, err := client.ListWorkspaces(ctx)
+	if err != nil {
+		return policy.DefaultAccess{}
+	}
+	current := firstNonEmpty(client.Workspace(), "personal")
+	for _, item := range page.Items {
+		if item.ID == current {
+			return item.DefaultAccess
+		}
+	}
+	return policy.DefaultAccess{}
 }
 
 // likelyApp ranks ports people develop on before databases and other services.
@@ -225,7 +236,7 @@ func (d *shareData) items() []selector.Item {
 		port := strconv.Itoa(int(service.Port))
 		already := ""
 		if link, ok := shared[port]; ok {
-			already = "shared: " + strings.ToLower(accessLabel(link.access))
+			already = "shared: " + strings.ToLower(link.who())
 		}
 		items = append(items, selector.Item{ID: "app:" + port, Group: "Apps on this computer", Title: port, Description: facts(d.names[service.Port], already), Search: "port",
 			Hidden: service.OtherUser || service.Port < 1024 || service.Port >= ephemeralPorts})
@@ -240,11 +251,22 @@ func (d *shareData) items() []selector.Item {
 }
 
 func shareTypedRows(value string) []selector.Item {
+	value = strings.TrimSpace(value)
+	udp := func(target, label string) selector.Item {
+		return selector.Item{ID: "udp:" + target, Title: "Share UDP " + label, Description: "Makes a public host name and port; anyone can send to it", Action: true}
+	}
+	if scheme, address, err := splitTunnelOrigin(value); err == nil && scheme == "udp" {
+		return []selector.Item{udp(value, address)}
+	}
 	target, err := parsePreviewTarget(value)
 	if err != nil {
 		return nil
 	}
-	return []selector.Item{{ID: "app:" + strings.TrimSpace(value), Title: "Share " + targetLabel(target), Description: "Makes a private link and copies it", Action: true}}
+	rows := []selector.Item{{ID: "app:" + value, Title: "Share " + targetLabel(target), Description: "Makes a link and copies it", Action: true}}
+	if port, err := strconv.ParseUint(value, 10, 16); err == nil && port != 0 {
+		rows = append(rows, udp(fmt.Sprintf("udp://127.0.0.1:%d", port), "port "+value))
+	}
+	return rows
 }
 
 // targetLabel names an app the way a person would: its port when it is a local one.
@@ -256,10 +278,13 @@ func targetLabel(target preview.LeaseTarget) string {
 }
 
 // actionShare is the one screen for links: the apps running here, and every link there is. Enter on an app
-// makes a private link and copies it; Tab asks who, how long and under which name first.
+// makes a link with the workspace's default access and copies it; Tab asks who, how long and under which name first.
 func actionShare(command *cobra.Command) error {
-	state := &shareState{data: shareData{filters: url.Values{}}}
-	if err := homeLoading(command, "Share a port", "Looking for apps on this computer", func(ctx context.Context) error {
+	home, _ := command.Context().Value(homeDataKey{}).(*homeData)
+	state := &latest[shareData]{value: shareData{filters: url.Values{}}}
+	if known, ok := home.lastRows("share").(shareData); ok {
+		state.value = known
+	} else if err := homeLoading(command, "Share a port", "Looking for apps on this computer", func(ctx context.Context) error {
 		data := state.get()
 		data.loadServices(ctx)
 		state.set(ctx, data)
@@ -267,6 +292,11 @@ func actionShare(command *cobra.Command) error {
 	}); err != nil {
 		return err
 	}
+	defer func() {
+		if data := state.get(); len(data.filters) == 0 {
+			home.keepRows("share", data)
+		}
+	}()
 	selected, loaded := "", false
 	for {
 		selection, err := homeDependenciesOf(command.Context()).menu(shareMenu(command, state, selected, !loaded))
@@ -285,9 +315,9 @@ func actionShare(command *cobra.Command) error {
 	}
 }
 
-func shareMenu(command *cobra.Command, state *shareState, selected string, now bool) selector.Options {
+func shareMenu(command *cobra.Command, state *latest[shareData], selected string, now bool) selector.Options {
 	data := state.get()
-	subtitle := "Enter makes a private link and copies it. Any port, URL or socket path can be typed."
+	subtitle := "Enter makes a link and copies it; Tab first asks who can open it. Any port, URL or socket path can be typed."
 	if len(data.filters) > 0 {
 		subtitle = "Links filtered by " + strings.ReplaceAll(data.filters.Encode(), "&", ", ") + ". Ctrl+L changes it."
 	}
@@ -296,7 +326,7 @@ func shareMenu(command *cobra.Command, state *shareState, selected string, now b
 		Items: data.items(), Selected: selected, Select: "share", Typed: shareTypedRows,
 		Empty: "No app is listening on this computer. Start one, or type its port.",
 		Refresh: func(ctx context.Context) ([]selector.Item, error) {
-			next := shareData{filters: data.filters}
+			next := shareData{filters: data.filters, defaults: data.defaults}
 			next.loadServices(ctx)
 			if err := next.loadLinks(ctx, command, false); err != nil {
 				return nil, err
@@ -307,14 +337,14 @@ func shareMenu(command *cobra.Command, state *shareState, selected string, now b
 		RefreshNow: now, RefreshEvery: homeServerEvery,
 		Keys: []selector.Key{
 			{Key: "tab", Action: "options", Desc: "options"},
-			{Key: "ctrl+y", Action: "copy", Desc: "copy link"},
+			{Key: "ctrl+y", Action: "copy", Desc: "copy link", Row: true},
 			{Key: "ctrl+l", Action: "filter", Desc: "filter links"},
 			{Key: "ctrl+r", Action: "refresh", Desc: "refresh"},
 		},
 	}
 }
 
-func runShareSelection(command *cobra.Command, state *shareState, selection selector.Result) error {
+func runShareSelection(command *cobra.Command, state *latest[shareData], selection selector.Result) error {
 	data := state.get()
 	kind, value, _ := strings.Cut(selection.Item.ID, ":")
 	reload := func(more bool) error {
@@ -339,13 +369,18 @@ func runShareSelection(command *cobra.Command, state *shareState, selection sele
 		return reload(false)
 	case kind == "more":
 		return reload(true)
+	case kind == "udp":
+		if err := executeInteractiveCommand(command, []string{"tunnel", "create", value}); err != nil {
+			return err
+		}
+		return reload(false)
 	case kind == "app" && selection.Action == "options":
-		if err := shareWithOptions(command, value); err != nil {
+		if err := shareWithOptions(command, value, data.defaults); err != nil {
 			return err
 		}
 		return reload(false)
 	case kind == "app":
-		if index := slices.IndexFunc(data.links, func(link shareLink) bool { return link.here && link.port() == value && link.access == "private" }); index >= 0 {
+		if index := slices.IndexFunc(data.links, func(link shareLink) bool { return link.here && link.port() == value }); index >= 0 {
 			return linkMenu(command, data.links[index]) // one link per app is enough
 		}
 		if err := shareTarget(command, value); err != nil {
@@ -369,9 +404,9 @@ func runShareSelection(command *cobra.Command, state *shareState, selection sele
 	return nil
 }
 
-// shareTarget shares an app with the safe defaults: only its owner can open the link, until it is stopped.
+// shareTarget shares an app without questions: with the workspace's default access, until it is stopped.
 func shareTarget(command *cobra.Command, target string) error {
-	return makeLink(command, shareOptions{target: target, access: "private"})
+	return makeLink(command, shareOptions{target: target})
 }
 
 func makeLink(command *cobra.Command, options shareOptions) error {

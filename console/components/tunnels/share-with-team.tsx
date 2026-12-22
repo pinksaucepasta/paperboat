@@ -12,8 +12,8 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * The teams you run that this preview or tunnel is attached to, with the members who may use it, and one row to
- * attach it to another. Attaching alone lets nobody use it. A team-owned resource shows only its team's list.
+ * The teams you run that this preview or tunnel is shared with, with the members who may use it, and one row to
+ * share it with another. Sharing alone lets nobody use it. A team-owned resource shows only its team's list.
  */
 export function ShareWithTeam({
   kind,
@@ -40,7 +40,7 @@ export function ShareWithTeam({
       attachResource({ team_id: team.id }, kind, id, active),
     onSuccess: async (_, { team, active }) => {
       await queryClient.invalidateQueries({ queryKey: [kind, id] })
-      toast.success(active ? `Attached to ${team.name}` : `Detached from ${team.name}`)
+      toast.success(active ? `Shared with ${team.name}` : `No longer shared with ${team.name}`)
     },
   })
   if (inUse.length === 0 && others.length === 0) return null
@@ -56,7 +56,7 @@ export function ShareWithTeam({
                 disabled={change.isPending}
                 onClick={() => change.mutate({ team: entry, active: false })}
               >
-                Detach
+                Stop sharing
               </Button>
             </SettingRow>
           )}
@@ -67,8 +67,8 @@ export function ShareWithTeam({
         <SettingRow
           label={
             others.length > 1 ? (
-              <span className="flex items-center gap-1.5">
-                Attach to
+              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+                Share with
                 <Choice
                   name="share-with-team"
                   label={chosen.name}
@@ -78,10 +78,10 @@ export function ShareWithTeam({
                 />
               </span>
             ) : (
-              `Attach to ${chosen.name}`
+              `Share with ${chosen.name}`
             )
           }
-          description="Then choose which members can use it."
+          description="After sharing, choose what its members can do."
         >
           <Button
             variant="outline"
@@ -89,7 +89,7 @@ export function ShareWithTeam({
             disabled={change.isPending}
             onClick={() => change.mutate({ team: chosen, active: true })}
           >
-            Attach
+            Share
           </Button>
         </SettingRow>
       )}

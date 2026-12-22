@@ -1,7 +1,7 @@
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
-import { safeReturnPath } from "@/lib/server/control-plane"
+import { safeReturnPath } from "@/lib/return-path"
 import { prefetchSession, type PageRead } from "@/lib/server/prefetch"
 import { ServerData } from "@/components/server-data"
 import { ShellScope } from "@/lib/use-shell-state"

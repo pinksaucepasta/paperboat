@@ -106,7 +106,7 @@ func TestRunHostdKeepsStableObservationAliveAfterWorkerActivation(t *testing.T) 
 	config := HostChildHostd{Socket: socket, StateDir: hostdRoot, Executable: filepath.Join(root, "pb"), Token: bytes.Repeat([]byte{0x53}, 32)}
 
 	host := newRunHostdObservationHost()
-	// The host child's "ready" (pb service restart's wait) comes from Ready: only once the worker is active.
+	// The host child's "ready" (pb daemon restart's wait) comes from Ready: only once the worker is active.
 	readyActive := make(chan bool, 1)
 	config.Ready = func() { readyActive <- host.activated.Load() }
 	worker := &runHostdObservationWorker{host: host}

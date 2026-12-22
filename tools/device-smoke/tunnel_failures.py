@@ -67,7 +67,7 @@ def main():
         (Path(directory) / 'index.html').write_text('synthetic tunnel origin')
         port, stop_origin = stoppable_origin(directory, 'synthetic tunnel origin')  # on the device itself for Windows
         try:
-            created = run('tunnel', 'create', name, '--port', str(port), '--duration', '30m', '--wait', '--timeout', '90s')
+            created = run('tunnel', 'create', name, '--port', str(port), '--ttl', '30m', '--wait', '--timeout', '90s')
             identifier = created['tunnel']['id']
             endpoint = created['tunnel']['stable_endpoint']
             wait_status(endpoint, 200, 'after creation')

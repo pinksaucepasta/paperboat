@@ -56,8 +56,27 @@ func TestPublicTCPOnFreeNeedsPro(t *testing.T) {
 	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.PublicTCP) {
 		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
-	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address).") || strings.Contains(body.Error.Message, "limit of 0") {
+	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address).") || strings.Contains(body.Error.Message, "limit of 0") {
 		t.Fatalf("error=%+v", body.Error)
+	}
+}
+
+// UDP is counted apart from TCP, so its refusals name UDP.
+func TestPublicUDPLimitNamesUDP(t *testing.T) {
+	for want, limit := range map[string]*planlimits.LimitError{
+		PublicUDPNeedsPro:                {Kind: planlimits.PublicUDP, Plan: planlimits.Free},
+		"limit of 10 public UDP tunnels": {Kind: planlimits.PublicUDP, Plan: planlimits.Pro, Limit: 10, Used: 10},
+	} {
+		recorder := httptest.NewRecorder()
+		if !writePreviewTunnelLimitReached(recorder, httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil), limit) {
+			t.Fatal("the limit was not handled")
+		}
+		var body struct {
+			Error struct{ Code, Message string }
+		}
+		if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil || body.Error.Code != "public_udp_limit_reached" || !strings.Contains(body.Error.Message, want) {
+			t.Fatalf("status=%d body=%s, want %q", recorder.Code, recorder.Body.String(), want)
+		}
 	}
 }
 

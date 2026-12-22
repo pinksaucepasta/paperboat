@@ -187,7 +187,7 @@ func (m *DispatchManager) restoreAttempt(ctx context.Context, record BackgroundR
 	if !validActiveLeaseState(current.State) || !current.LeaseDeadline.After(now) {
 		return ErrLeaseExpired
 	}
-	if !record.Foreground && (current.UserDeadline == nil || !current.UserDeadline.After(now)) {
+	if !record.Foreground && current.TunnelID == "" && (current.UserDeadline == nil || !current.UserDeadline.After(now)) {
 		return ErrLeaseExpired
 	}
 	request := refreshedDispatch(stored, current)
@@ -219,6 +219,7 @@ func (m *DispatchManager) restoreAttempt(ctx context.Context, record BackgroundR
 func refreshedDispatch(stored DispatchRequest, current Lease) DispatchRequest {
 	request := stored
 	request.Target.HostHeader = current.Target.HostHeader // the server lease is the authority for the Host the origin gets
+	request.AccessMode = current.AccessMode               // may have changed since the preview was dispatched
 	request.LeaseDeadline = current.LeaseDeadline.UTC()
 	request.UserDeadline = utcTimePointer(current.UserDeadline)
 	request.LeaseETag = current.ETag

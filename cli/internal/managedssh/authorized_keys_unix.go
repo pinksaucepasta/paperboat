@@ -35,8 +35,8 @@ type AuthorizedKeysResult struct {
 }
 
 // ReconcileAuthorizedKeys makes the Paperboat lines of the owner's authorized_keys trust exactly caKeys for
-// certificates carrying principal (wire.CATrustOptions). The file is the owner's, so only the owner logs in by it.
-func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, principal string) (AuthorizedKeysResult, error) {
+// certificates carrying principal (wire.CATrustOptions, bridgeOnly: Host.BridgeOnly). The file is the owner's, so only the owner logs in by it.
+func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, principal string, bridgeOnly bool) (AuthorizedKeysResult, error) {
 	if !filepath.IsAbs(home) || len(caKeys) > wire.MaxUserCAs || len(caKeys) > 0 && !wire.ValidCAPrincipal(principal) {
 		return AuthorizedKeysResult{}, ErrAuthorizedKeysConflict
 	}
@@ -89,7 +89,7 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 	if err != nil {
 		return AuthorizedKeysResult{}, err
 	}
-	managed, err := canonicalManagedAuthorizedKeys(caKeys, principal)
+	managed, err := canonicalManagedAuthorizedKeys(caKeys, principal, bridgeOnly)
 	if err != nil {
 		return AuthorizedKeysResult{}, err
 	}
@@ -123,7 +123,7 @@ func openAuthorizedKeysLock(directoryFD int) (int, bool, error) {
 	return fd, false, err
 }
 
-func canonicalManagedAuthorizedKeys(values []string, principal string) ([]string, error) {
+func canonicalManagedAuthorizedKeys(values []string, principal string, bridgeOnly bool) ([]string, error) {
 	result := make([]string, 0, len(values))
 	seen := make(map[[32]byte]bool, len(values))
 	for _, value := range values {
@@ -137,7 +137,7 @@ func canonicalManagedAuthorizedKeys(values []string, principal string) ([]string
 		}
 		seen[fingerprint] = true
 		canonical := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public)))
-		result = append(result, wire.CATrustOptions(principal)+" "+canonical+" "+managedAuthorizedKeyMarker+hex.EncodeToString(fingerprint[:]))
+		result = append(result, wire.CATrustOptions(principal, bridgeOnly)+" "+canonical+" "+managedAuthorizedKeyMarker+hex.EncodeToString(fingerprint[:]))
 	}
 	slices.Sort(result)
 	return result, nil
@@ -178,7 +178,7 @@ func replaceManagedAuthorizedKeys(existing []byte, managed []string) ([]byte, er
 }
 
 // managedOptions: our options (wire.CATrustOptions), any principal, each at most once, some possibly edited out, and
-// a from= narrowed to loopback addresses (the line an earlier pb wrote for 127.0.0.1 only). A from= reaching beyond
+// a from= that is wire.CATrustFromBridge or names only loopback addresses. A from= reaching beyond
 // loopback is someone else's edit and a conflict.
 func managedOptions(options []string) bool {
 	seen := map[string]bool{}
@@ -186,7 +186,7 @@ func managedOptions(options []string) bool {
 		kind := option
 		if principal, ok := strings.CutPrefix(option, `principals="`); ok && strings.HasSuffix(principal, `"`) && wire.ValidCAPrincipal(strings.TrimSuffix(principal, `"`)) {
 			kind = "principals"
-		} else if loopbackFrom(option) {
+		} else if option == wire.CATrustFromBridge || loopbackFrom(option) {
 			kind = "from"
 		} else if option != "cert-authority" {
 			return false

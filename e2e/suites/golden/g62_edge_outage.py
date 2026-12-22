@@ -102,7 +102,7 @@ def run(t):
         urls['preview'] = (preview.get('url') or preview.get('endpoint') or '').rstrip('/') + '/'
         t.check(urls['preview'].startswith('https://'), f'pb preview gave no https address: {sorted(preview)}')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('g62tun'), '--port', str(port),
-                                 '--duration', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
+                                 '--ttl', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
         live['tunnel'].append(created['tunnel']['id'])
         urls['tunnel'] = created['tunnel']['stable_endpoint'].rstrip('/') + '/'
         for kind, url in urls.items():

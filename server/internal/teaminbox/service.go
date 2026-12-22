@@ -15,11 +15,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	serverconfig "github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -193,8 +195,10 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	predicate := ` FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE (r.sender_account=$1 OR r.recipient_account=$1)
  AND ($2='' OR position(lower($2) in lower(r.request_id||' '||r.team_id||' '||r.sender_account||' '||r.recipient_account))>0)
  AND ($3='' OR ` + effectiveStatus + `=$3)
- AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)`
-	args := []any{account, q, state, owner}
+ AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
+ AND (NOT $5::boolean OR r.team_id=$6)`
+	pin, pinned := workspace.Pinned(ctx)
+	args := []any{account, q, state, owner, pinned, pin.TeamID}
 	// Count and rows must describe one inventory snapshot even while requests
 	// are created or decided.
 	tx, err := s.db.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -206,7 +210,7 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+predicate, args...).Scan(&total); err != nil {
 		return Page{}, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
+	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
 	if err != nil {
 		return Page{}, 0, err
 	}
@@ -345,15 +349,15 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 
 // inboxSourceAllowed is where a sender may send from ($1 the source endpoint, $3 the sender): their own personal
 // machine, a machine of a team they are an active member of (the same rule as every descriptor's source check), or
-// their own signed-in app, whose endpoint id is its cli session (an app hosts nothing, so it is never a machine).
+// their own signed-in phone.
 const inboxSourceAllowed = `(EXISTS(SELECT 1 FROM user_machines source WHERE source.id=$1
  AND source.revoked_at IS NULL AND source.deleted_at IS NULL AND (source.owner_team_id IS NULL AND source.user_id=$3
  OR EXISTS(SELECT 1 FROM team_members tm JOIN teams t ON t.team_id=tm.team_id
   WHERE tm.team_id=source.owner_team_id AND tm.account_id=$3 AND tm.active AND t.deleted_at IS NULL AND NOT t.suspended)))
  OR ` + appSource + `)`
 
-// appSource is the sender's own active app session as the source endpoint ($1 the source, $3 the sender).
-const appSource = `EXISTS(SELECT 1 FROM cli_client_sessions app WHERE app.id=$1 AND app.user_id=$3
+// appSource is the sender's own signed-in phone as the source ($1 the source, $3 the sender).
+const appSource = `EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=$1 AND p.user_id=$3
  AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL)`
 
 // route is where a send goes: one of the sender's own machines (live, no request), or a teammate's machine,
@@ -370,6 +374,34 @@ type route struct {
 // Exact machine capability is checked under the same team lock used by Task 39.
 func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destination string) (route, error) {
 	var out route
+	// A scoped API token sends from the machine its session signed in on, to its creator's own machines its scope gives
+	// files on. Not to a teammate: that waits in their Team Inbox, which no scope covers.
+	token := auth.ScopedToken(ctx)
+	if token.Valid {
+		var allowed bool
+		// The workspace rule of GetUserMachineForCapabilityInWorkspace, which the send itself is held to.
+		if err := tx.QueryRow(ctx, `SELECT api_token_scope_allows($1,$2,'files',NULL)
+ AND EXISTS(SELECT 1 FROM cli_client_sessions WHERE api_token_id=$1 AND user_machine_id=$3 AND state='active' AND revoked_at IS NULL)
+ AND EXISTS(SELECT 1 FROM api_tokens t JOIN user_machines m ON m.id=$2 WHERE t.id=$1 AND CASE WHEN t.team_id IS NULL
+  THEN m.owner_team_id IS NULL AND machine_capability_allowed(t.account_id,m.id,'files')
+  ELSE team_machine_capability_allowed(t.account_id,t.team_id,m.id,'files') END)`, token, destination, source).Scan(&allowed); err != nil {
+			return route{}, err
+		}
+		if !allowed {
+			return route{}, auth.ErrOutsideTokenScope
+		}
+	}
+	// An API token or recipe sends only to machines of its own workspace.
+	pin, pinned := workspace.Pinned(ctx)
+	if pinned {
+		var here bool
+		if err := tx.QueryRow(ctx, `SELECT workspace_sees_item($1,nullif($2,''),'machine',$3)`, sender, pin.TeamID, destination).Scan(&here); err != nil {
+			return route{}, err
+		}
+		if !here {
+			return route{}, ErrForbidden
+		}
+	}
 	err := tx.QueryRow(ctx, `SELECT destination.state,destination.online,
  destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive']
  FROM user_machines destination
@@ -385,7 +417,10 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	if !noRows(err) {
 		return route{}, err
 	}
-	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') ORDER BY b.team_id LIMIT 1`, source, destination, sender).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
+	if token.Valid {
+		return route{}, auth.ErrOutsideTokenScope
+	}
+	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') AND ($4='' OR b.team_id=$4) ORDER BY b.team_id LIMIT 1`, source, destination, sender, pin.TeamID).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
 	if noRows(err) {
 		return route{}, ErrForbidden
 	}
@@ -578,7 +613,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			JOIN user_machines destination ON destination.id=r.destination_machine_id AND destination.user_id=r.recipient_account AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL
 			WHERE r.request_id=$1 AND r.recipient_account=$2
 			AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
-			 OR EXISTS(SELECT 1 FROM cli_client_sessions app WHERE app.id=r.source_machine_id AND app.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
+			 OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
 			AND destination.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR destination.observed_capabilities @> ARRAY['file_receive'])
 			AND team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files'))`, requestID, recipient).Scan(&authorized); readErr != nil {
 			return readErr

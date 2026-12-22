@@ -94,7 +94,7 @@ func TestUnavailableAndServiceRefusalsAreSentences(t *testing.T) {
 	var reran []string
 	_, err := escalatorFor(errors.Join(adminapi.ErrUnavailable, errors.New("dial")), true, &reran).Do(context.Background(), adminapi.Request{Op: adminapi.OpOnline})
 	var refusal *Refusal
-	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "not running") || !strings.Contains(refusal.Message, "`"+StartCommand()+"`") ||
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "not running") || !strings.Contains(refusal.Message, "`"+StartCommand+"`") ||
 		!errors.Is(err, adminapi.ErrUnavailable) {
 		t.Fatalf("unavailable: got %v", err)
 	}
@@ -151,26 +151,6 @@ func TestAssumeYesAddsYesToTheRerun(t *testing.T) {
 	AssumeYes()
 	if args := Default().Args; !slices.Contains(args, "--yes") {
 		t.Fatalf("args %q", args)
-	}
-}
-
-// A service that does not answer is started with pb service start, which also starts a unit an administrator stopped
-// (P-14); a container without systemd has no unit, so pb daemon start (6822acec7a). Before, the sentence named
-// `sudo systemctl start paperboatd`, wrong in a container and a dead end beside pb service start.
-func TestStartCommandNamesDaemonStartWithoutSystemd(t *testing.T) {
-	original := systemd
-	t.Cleanup(func() { systemd = original })
-	systemd = func() bool { return true }
-	if got := StartCommand(); got != "pb service start" {
-		t.Fatalf("service manager: %q", got)
-	}
-	systemd = func() bool { return false }
-	want := "pb service start"
-	if runtime.GOOS == "linux" {
-		want = "pb daemon start"
-	}
-	if got := StartCommand(); got != want {
-		t.Fatalf("no systemd: %q, want %q", got, want)
 	}
 }
 

@@ -6,8 +6,9 @@ Add a tunnel route
 
 Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
 the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
-prefix, which may end in *. --protocol is http (the default), tcp, tls passthrough or
-tcp_private.
+prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
+tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
+--proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
 
 Origin options: --host-header or --preserve-host choose the Host the app sees; --tls-verification
 (system, custom_ca, pinned or insecure) with --tls-ca, --tls-pin and --tls-server-name decide
@@ -31,6 +32,7 @@ pb tunnel route add <tunnel> [flags]
 ```
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432 --domain db.example.com
+  pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait
 ```
 
@@ -52,7 +54,8 @@ pb tunnel route add <tunnel> [flags]
       --path string                          HTTP path prefix, optionally ending in *
       --preserve-host                        preserve the incoming Host header (default true)
       --priority int32                       route priority
-      --protocol string                      route protocol (http, tcp, tls passthrough, or tcp_private) (default "http")
+      --protocol string                      route protocol (http, tcp, udp, tls passthrough, or tcp_private) (default "http")
+      --proxy-protocol string                udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every) (default "off")
       --redirect stringArray                 redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
       --request-header stringArray           request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
       --response-header stringArray          response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
@@ -64,13 +67,13 @@ pb tunnel route add <tunnel> [flags]
       --tls-verification string              origin TLS verification: system, custom_ca, pinned (shows the origin certificate and pins it), or insecure
       --to string                            origin URL the route forwards to (required)
       --wait                                 wait for the operation to reach a terminal state
+      --yes                                  do not ask for confirmation
 ```
 
 ### Options inherited from parent commands
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

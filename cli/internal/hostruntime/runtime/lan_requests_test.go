@@ -66,11 +66,11 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 			}
 			return []wire.Neighbor{{IP: "192.168.1.20", MAC: "aa:bb:cc:dd:ee:01", Names: []string{"nas"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_ssh._tcp", Port: 22}}}}, nil
 		},
-		probe: func(_ context.Context, host string) ([]int, error) {
+		probe: func(_ context.Context, host string) ([]int, []int, error) {
 			if host != "192.168.1.30" {
 				t.Errorf("probed %s", host)
 			}
-			return []int{22, 80}, nil
+			return []int{22, 80}, []int{53}, nil
 		},
 		wake: func(mac net.HardwareAddr, target netip.Addr) error {
 			woke = append(woke, mac.String()+"@"+target.String())
@@ -88,7 +88,7 @@ func TestLANRequestsRunWakeProbeAndDiscovery(t *testing.T) {
 		t.Fatalf("posted = %v", posted)
 	}
 	probe, _ := reports[0]["probe"].(map[string]any)
-	if probe["service_id"] != "svc_3" || probe["requested_at"] != requestedAt.Format(time.RFC3339) || fmt.Sprint(probe["open_ports"]) != "[22 80]" {
+	if probe["service_id"] != "svc_3" || probe["requested_at"] != requestedAt.Format(time.RFC3339) || fmt.Sprint(probe["open_ports"]) != "[22 80]" || fmt.Sprint(probe["open_udp_ports"]) != "[53]" {
 		t.Fatalf("probe report = %v", reports[0])
 	}
 	items, _ := reports[1]["items"].([]any)

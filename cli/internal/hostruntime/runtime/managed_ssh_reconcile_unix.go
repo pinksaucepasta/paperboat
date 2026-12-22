@@ -56,6 +56,7 @@ type managedSSHKeyReconciler struct {
 	events       *machineevents.Subscription
 	sequence     atomic.Uint64
 	ready        atomic.Bool
+	applied      *managedSSHCASet // the set the key file trusts now (run goroutine only)
 	untrustedSet *managedSSHCASet // the set paperboatd refused for want of a trusted owner (run goroutine only)
 	hostKeyInUse atomic.Bool
 
@@ -141,6 +142,7 @@ func (s *managedSSHKeyReconciler) run(ctx context.Context, done chan<- struct{},
 			keysSignalled = s.keyWatch == nil && s.openKeyWatch(ctx)
 			published = s.untrustedSet != nil && s.ownerTrusted()
 		}
+		s.followBridgeSources()
 		now := time.Now()
 		if !s.reconcileDue(now, last, failed, published, keysSignalled) {
 			continue
@@ -182,6 +184,7 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		if !s.hostKeyInUse.Load() && retryableManagedSSHAuthorityError(err) {
 			return &managedSSHAuthorityUnavailable{cause: err}
 		}
+		s.applied = nil
 		_, cleanupErr := reconcileAuthorizedKeys(s.home, s.ownerUID, nil)
 		if cleanupErr == nil && s.hostKeyInUse.Load() {
 			return &managedSSHHostKeyInUse{cause: err}
@@ -194,7 +197,13 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 		revoked = set.RevokedKeyIDs
 	}
 	s.host.SetRevoked(revoked)
-	_, err = reconcileAuthorizedKeys(s.home, s.ownerUID, set)
+	if set != nil {
+		set.bridgeOnly = s.host.BridgeOnly()
+	}
+	s.applied = nil
+	if _, err = reconcileAuthorizedKeys(s.home, s.ownerUID, set); err == nil {
+		s.applied = set
+	}
 	s.noteOwnerTrust(err, set)
 	if managedSSHServiceBusy(err) {
 		// Paperboat's service is restarting or busy: the files it wrote stay; asking again is enough.
@@ -206,6 +215,19 @@ func (s *managedSSHKeyReconciler) reconcile(ctx context.Context) error {
 
 // reconcileAuthorizedKeys is reconcilePlatformAuthorizedKeys; tests answer for paperboatd.
 var reconcileAuthorizedKeys = reconcilePlatformAuthorizedKeys
+
+// followBridgeSources rewrites the trusted CAs' lines, without asking the server, when the addresses the bridge connects
+// to sshd from have changed since: on a Mac the machine guard's aliases can come back after a restart, or go missing.
+func (s *managedSSHKeyReconciler) followBridgeSources() {
+	if s.applied == nil || s.applied.bridgeOnly == s.host.BridgeOnly() {
+		return
+	}
+	s.applied.bridgeOnly = !s.applied.bridgeOnly
+	if _, err := reconcileAuthorizedKeys(s.home, s.ownerUID, s.applied); err != nil {
+		s.applied.bridgeOnly = !s.applied.bridgeOnly // offered again at the next tick
+		slog.Warn("managed SSH trust could not follow the bridge's source addresses", "error", err)
+	}
+}
 
 // noteOwnerTrust records whether paperboatd refused the set because no account is trusted on this computer yet
 // (Windows: the login user has not signed in through pb login). That refusal changes no file: the set is kept and

@@ -33,7 +33,8 @@ Access), never by a role. Every role takes a seat.
 | `team.own` | ✓ |  |  |  |  |
 <!-- roles-matrix:end -->
 
-- `team.read`: see the team, members, machines, settings and policy.
+- `team.read`: see the team, its members and settings, and the machines the policy lets you reach. The policy itself and
+  every machine's name need `settings.manage` or `audit.read`, or a machine of your own shared into the team.
 - `members.manage`: invite and remove members, change roles. Admins manage only people
   without `members.manage` and never make someone an admin; only the owner makes or removes admins.
 - `settings.manage`: team name, machine approval, private access, team machines, resource grants.
@@ -85,16 +86,19 @@ Directory sync needs the **SCIM add-on** (see Billing). Connect your directory f
 Security page (`pb team scim setup`). Paperboat then follows
 it within seconds:
 
-- Active directory users become members. Someone without a Paperboat account gets a seat held
-  for them as a directory invitation (role from their groups) and becomes a member at their
-  first sign-in with that email. The invitation has the normal invitation lifetime; every sync
+- Active directory users whose email is in one of the team's **verified domains** become members.
+  Someone without a Paperboat account gets a seat held for them as a directory invitation (role
+  from their groups) and becomes a member at their first sign-in with that email. Anyone with
+  another address gets the invitation too, but joins only by accepting it. The invitation has the normal invitation lifetime; every sync
   renews it while they stay in the directory and updates its role when their groups change.
 - **Group → role:** map directory groups to `admin`, `billing`, `auditor` or `member`
   (`pb team scim map <group> <role>`). Someone in several mapped groups gets the highest role
   (admin > billing > auditor > member); everyone else is a member, or is left out when
   **Only provision mapped groups** is on.
-- Members the directory provisioned are **managed by the directory**: their role and membership
-  change only there (`409 directory_managed` otherwise).
+- Members the directory provisioned are **managed by the directory**: the team changes their role
+  and membership only there (`409 directory_managed` otherwise). They can always leave by
+  themselves. The sync does not add or invite someone again who left or declined; the team can
+  invite them by hand.
 - **Deprovisioning:** a user deleted or suspended in the directory (or removed from every mapped
   group, with Only provision mapped groups) is removed from the team exactly like `pb team
   remove`: their open sessions end at once, their team API tokens stop working and their shared
@@ -128,7 +132,7 @@ The same shape in the API, the export and the stream:
 | `occurred_at` | When it happened (UTC, RFC 3339). |
 | `workspace` | `personal:<account>` or `team:<team>`. |
 | `action` | What happened, `<namespace>.<verb>`, e.g. `team.role`, `user_machine.renamed`, `private_access.denied`. |
-| `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
+| `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `agents`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
 | `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
 | `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
 | `actor.id`, `actor.email` | The account and its email when the event happened. |
@@ -185,6 +189,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `helper` | Self-hosted helper enrollment and replacement. |
 | `machine` | Machine setup and access: `machine.access_started`, `machine.access_denied`. |
 | `managed_ssh` | Managed SSH targets and host keys. |
+| `mcp` | AI agents (`agents` area): a hosted agent connected, expired or disconnected; the toolsets it may change; the approvals it asked for; every tool call, hosted and from `pb mcp` (`mcp.tool.called`, details `tool`, `client_name`, `outcome`, `duration_ms`, `source`, never arguments or output). |
 | `mint` | Paperboat operations: credential signing keys. |
 | `operation` | Preview and tunnel operations completed or cancelled. |
 | `operator` | Paperboat operations: staff actions on an account. |
@@ -264,6 +269,9 @@ Cloudflare R2, Backblaze B2 or MinIO endpoint, `region`, `bucket`, optional `pre
 `access_key_id`, `secret_access_key`): each batch is one gzip NDJSON object at
 `<prefix>/team-<team>/YYYY/MM/DD/<first>-<last>.ndjson.gz` (path-style URL, SigV4). The key only
 needs permission to put objects into that prefix.
+
+Paperboat uses a stored header value or secret access key only at the host it was saved for: changing `url`
+to another host needs it again (`secret_required`).
 
 Destinations must be on the public internet over https. On failure Paperboat retries with
 exponential backoff up to `business.audit_stream_max_backoff` (1 hour); events wait until

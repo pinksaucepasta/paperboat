@@ -27,7 +27,7 @@ describe("reattach", () => {
   })
 
   test("a resumed reattach after a resize in the outage replays at the host's size, then the page may fit", async () => {
-    const cores = await loadGhosttyCores(new URL("../../public/terminal/ghostty-vt-0.5.1.wasm", import.meta.url).href)
+    const cores = await loadGhosttyCores(new URL("../../public/terminal/ghostty-vt-0.6.1.wasm", import.meta.url).href)
     const core = cores({ scrollbackLimit: 100 })
     core.init(10, 4)
     core.writeString("$ ")

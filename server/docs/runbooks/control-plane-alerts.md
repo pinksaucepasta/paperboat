@@ -1,6 +1,7 @@
 # Control-Plane Alerts
 
-The server `/metrics` endpoint is localhost-only. Each helper also exposes metrics only on
+The server `/metrics` and `/diagnostics` endpoints answer only programs on the same host that call them by a
+loopback address, never a request that came through a proxy there. Each helper also exposes metrics only on
 its configured numeric loopback listener. Scrape both through trusted host-local
 collectors; never expose or route either endpoint publicly.
 

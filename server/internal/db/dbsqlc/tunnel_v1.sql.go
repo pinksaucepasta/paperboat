@@ -14,6 +14,7 @@ import (
 const countPreviewTunnelsV1 = `-- name: CountPreviewTunnelsV1 :one
 SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean,
   $3::text, $4::text, $5::text, $6::text, $7::text, NULL, NULL, NULL))
+ AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
 `
 
 type CountPreviewTunnelsV1Params struct {
@@ -24,6 +25,7 @@ type CountPreviewTunnelsV1Params struct {
 	State           string
 	Owner           string
 	MachineID       string
+	ScopedToken     sql.NullString
 }
 
 // Every tunnel ListPreviewTunnelsV1 can page through with the same filters.
@@ -36,6 +38,7 @@ func (q *Queries) CountPreviewTunnelsV1(ctx context.Context, arg CountPreviewTun
 		arg.State,
 		arg.Owner,
 		arg.MachineID,
+		arg.ScopedToken,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -95,7 +98,7 @@ SELECT EXISTS (
   WHERE tunnel_id = $1
     AND deleted_at IS NULL
     AND desired_state = 'active'
-    AND (protocol = 'private_tcp' OR origin_scheme = 'tcp' OR (protocol = 'http' AND match_type = 'catch_all'))
+    AND (protocol = 'private_tcp' OR origin_scheme IN ('tcp', 'udp') OR (protocol = 'http' AND match_type = 'catch_all'))
 ) AS has_active_private_tcp_route
 `
 
@@ -170,9 +173,11 @@ SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation,
 FROM tunnels AS c
 WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean, $3::text,
   $4::text, $5::text, $6::text, $7::text,
-  $8::timestamptz, $9::text, $10::integer))
+  $8::timestamptz, $9::text,
+  CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
+ AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'tunnel', c.id))
 ORDER BY c.created_at DESC, c.id DESC
-LIMIT $10
+LIMIT $11
 `
 
 type ListPreviewTunnelsV1Params struct {
@@ -185,6 +190,7 @@ type ListPreviewTunnelsV1Params struct {
 	MachineID       string
 	AfterCreatedAt  sql.NullTime
 	AfterID         sql.NullString
+	ScopedToken     sql.NullString
 	RowLimit        int32
 }
 
@@ -202,6 +208,7 @@ func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunne
 		arg.MachineID,
 		arg.AfterCreatedAt,
 		arg.AfterID,
+		arg.ScopedToken,
 		arg.RowLimit,
 	)
 	if err != nil {

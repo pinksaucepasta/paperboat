@@ -61,7 +61,7 @@ def main():
     stack = contextlib.ExitStack()  # holds the ssh -R forward on Windows
     try:
         port = stack.enter_context(exposed(server.server_port))
-        created = run('tunnel', 'create', name, '--port', str(port), '--duration', '30m',
+        created = run('tunnel', 'create', name, '--port', str(port), '--ttl', '30m',
                       '--wait', '--timeout', '90s')
         identifier = created['tunnel']['id']
         endpoint = created['tunnel']['stable_endpoint']

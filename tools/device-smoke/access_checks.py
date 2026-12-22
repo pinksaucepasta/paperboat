@@ -693,7 +693,7 @@ def tunnel_create(m):
     m.at(prefix, 'nohup python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1')
     for label, arguments, private in (('public from --port', '%s --port 8765' % name, False),
                                       ('private from --from', '%s-p --from http://127.0.0.1:8765 --private' % name, True)):
-        code, out, both = pb('tunnel create %s --duration 30m --wait --timeout 90s --json' % arguments)
+        code, out, both = pb('tunnel create %s --ttl 30m --wait --timeout 90s --json' % arguments)
         made = data(out).get('tunnel', {}) if code == 0 else {}
         endpoint = made.get('stable_endpoint', '')
         step('C279 create %s: the receipt names the tunnel, its id and https endpoint' % label,
@@ -711,7 +711,7 @@ def tunnel_create(m):
         code, _, both = pb('tunnel create %s' % arguments)
         step('C279 %s is refused with a short reason' % label, code != 0 and re.search(words, both, re.I) and not re.search(r'panic|goroutine|Traceback|could not finish|Support reference', both), both)
     code, out, both = pb('tunnel create --help')
-    step('C279 --help lists --port, --from, --private, --duration', code == 0 and all(f in out for f in ('--port', '--from', '--private', '--duration')), both)
+    step('C279 --help lists --port, --from, --private, --ttl', code == 0 and all(f in out for f in ('--port', '--from', '--private', '--ttl')), both)
     return line_verdict('tunnel-create', 0, '\n'.join(steps), 'pb tunnel create: receipts, public and private, refusals in plain words', 7)
 
 

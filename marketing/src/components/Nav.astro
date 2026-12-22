@@ -14,6 +14,7 @@ const group = (title: string): Group => ({
   items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
 })
 const [work, online, setup] = featureGroups.map(group)
+setup.items.push({ href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" })
 const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
 // The short "Put things online" column goes last, with the newest blog post under it.
 const [latest] = await posts()
@@ -234,7 +235,7 @@ const menuColumns = [work, setup, online]
     box-shadow: inset 0 0 0 0.5px #cfd2d8, 0 1px 2px rgb(20 20 20 / 0.06);
   }
 
-  @media (max-width: 420px) {
+  @media (max-width: 420px), (min-width: 960px) and (max-width: 1039px) {
     .gh span {
       display: none;
     }

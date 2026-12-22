@@ -141,8 +141,9 @@ func (q *Queries) CompletePreviewLeaseCreateOperationV1(ctx context.Context, arg
 }
 
 const countPreviewLeasesV1 = `-- name: CountPreviewLeasesV1 :one
-SELECT count(*) FROM paperboat.manageable_preview_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, $6::text, $7::text, NULL, NULL, NULL)
+SELECT count(*) FROM (SELECT paperboat.manageable_preview_ids($1::text, $2::boolean,
+  $3::text, $4::text, $5::text, $6::text, $7::text, NULL, NULL, NULL) AS id) AS c
+WHERE $8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'preview', c.id)
 `
 
 type CountPreviewLeasesV1Params struct {
@@ -153,6 +154,7 @@ type CountPreviewLeasesV1Params struct {
 	State           string
 	Owner           string
 	MachineID       string
+	ScopedToken     sql.NullString
 }
 
 // Every preview ListPreviewLeasesV1 can page through with the same filters.
@@ -165,6 +167,7 @@ func (q *Queries) CountPreviewLeasesV1(ctx context.Context, arg CountPreviewLeas
 		arg.State,
 		arg.Owner,
 		arg.MachineID,
+		arg.ScopedToken,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -419,9 +422,11 @@ SELECT c.id, c.endpoint, c.account_id, c.actor_id, c.owner_machine_id, c.owner_s
 FROM preview_leases AS c
 WHERE c.id IN (SELECT paperboat.manageable_preview_ids($1::text, $2::boolean, $3::text,
   $4::text, $5::text, $6::text, $7::text,
-  $8::timestamptz, $9::text, $10::integer))
+  $8::timestamptz, $9::text,
+  CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
+ AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'preview', c.id))
 ORDER BY c.created_at DESC, c.id DESC
-LIMIT $10
+LIMIT $11
 `
 
 type ListPreviewLeasesV1Params struct {
@@ -434,6 +439,7 @@ type ListPreviewLeasesV1Params struct {
 	MachineID       string
 	AfterCreatedAt  sql.NullTime
 	AfterID         sql.NullString
+	ScopedToken     sql.NullString
 	RowLimit        int32
 }
 
@@ -450,6 +456,7 @@ func (q *Queries) ListPreviewLeasesV1(ctx context.Context, arg ListPreviewLeases
 		arg.MachineID,
 		arg.AfterCreatedAt,
 		arg.AfterID,
+		arg.ScopedToken,
 		arg.RowLimit,
 	)
 	if err != nil {

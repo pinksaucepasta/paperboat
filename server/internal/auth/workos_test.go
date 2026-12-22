@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -226,5 +227,37 @@ func TestHTTPWorkOSVerifierPreservesResponseReadCause(t *testing.T) {
 	}
 	if verification.Reason != "response_read" || verification.Error() != "workos verification failed" || verification.DiagnosticStatus() != http.StatusBadGateway {
 		t.Fatalf("response read failure is not safely classified: %+v", verification)
+	}
+}
+
+// WorkOS deletes an authorization by the application's own ID, never by the client ID the token names, so the user's
+// list is read (every page) and only this client's entries are deleted.
+func TestRevokeWorkOSAuthorizedApplicationDeletesByApplicationID(t *testing.T) {
+	const client = "https://agent.example.test/client.json"
+	var deleted []string
+	workOS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer key" {
+			t.Errorf("no API key on %s", r.URL)
+		}
+		switch {
+		case r.Method == http.MethodDelete:
+			deleted = append(deleted, r.URL.EscapedPath())
+			w.WriteHeader(http.StatusNoContent)
+		case r.URL.Query().Get("after") == "":
+			fmt.Fprint(w, `{"data":[{"id":"aa_1","application":{"id":"app_other","client_id":"other"}}],"list_metadata":{"after":"aa_1"}}`)
+		default:
+			fmt.Fprintf(w, `{"data":[{"id":"aa_2","application":{"id":"app_mine","client_id":%q}}],"list_metadata":{"after":null}}`, client)
+		}
+	}))
+	defer workOS.Close()
+	verifier := HTTPWorkOSVerifier{BaseURL: workOS.URL, APIKey: "key", HTTPClient: workOS.Client()}
+	if err := verifier.RevokeWorkOSAuthorizedApplication(t.Context(), "user_1", client); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 || deleted[0] != "/user_management/users/user_1/authorized_applications/app_mine" {
+		t.Errorf("deleted %v", deleted)
+	}
+	if err := verifier.RevokeWorkOSAuthorizedApplication(t.Context(), "user_1", "unknown"); err != nil || len(deleted) != 1 {
+		t.Errorf("a client the person already removed at WorkOS: %v, deleted %v", err, deleted)
 	}
 }

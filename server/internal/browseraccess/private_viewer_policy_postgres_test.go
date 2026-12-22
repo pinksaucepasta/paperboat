@@ -372,14 +372,15 @@ func TestTeamPrivatePreviewAllowListOnlyNarrowsPostgres(t *testing.T) {
 	}
 }
 
-// listThenPublic saves an allow list on a public tunnel and then makes it public again.
+// listThenPublic saves an allow list on a public tunnel and then opens it to everyone again. The route stays public at
+// the edge all along: the list decides who signs in to open its pages (user decision 2026-12-22).
 func (f *privatePolicyFixture) listThenPublic(id, route, host string) {
 	f.t.Helper()
 	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		f.t.Fatalf("allow list on a public tunnel = %v", err)
 	}
-	if mode := f.edgeMode(route); mode != "private" {
-		f.t.Fatalf("edge mode of a listed public tunnel = %q", mode)
+	if mode := f.edgeMode(route); mode != "public" {
+		f.t.Fatalf("edge mode of a listed public tunnel = %q, want public (APIs and webhooks pass)", mode)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.subdomain: false, f.other: false, f.unverified: false})
 	if _, err := f.set("tunnel", id, route, AudiencePublic, 1); err != nil {
@@ -426,14 +427,14 @@ func TestFreeAccountSetsAllowListsPostgres(t *testing.T) {
 	for _, host := range []string{previewHost, privateHost} {
 		f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
 	}
-	// A free public tunnel takes a list too: fully restricted at the edge (every request signs in), and it cannot be
+	// A free public tunnel takes a list too: its APIs and webhooks keep passing, and it cannot be
 	// set back to "public": on the free plan browser visitors must sign in.
 	public, publicRoute, publicHost := f.tunnel("freepublic", "public")
 	if _, err := f.set("tunnel", public, publicRoute, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatalf("allow list on a free public tunnel = %v", err)
 	}
-	if mode := f.edgeMode(publicRoute); mode != "private" {
-		t.Fatalf("edge mode of a listed free public tunnel = %q, want private (all traffic signs in)", mode)
+	if mode := f.edgeMode(publicRoute); mode != "public" {
+		t.Fatalf("edge mode of a listed free public tunnel = %q, want public (APIs and webhooks pass)", mode)
 	}
 	f.admits(publicHost, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
 	if _, err := f.set("tunnel", public, publicRoute, AudiencePublic, 1); !errors.Is(err, ErrPlanBrowserPublic) {

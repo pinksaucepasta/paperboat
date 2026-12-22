@@ -316,6 +316,19 @@ const empty = (text: string) => text === "n/a" || text === "No"
     color: var(--fog);
   }
 
+  /* Two tools side by side where they fit; the title and the note stay full width. */
+  @media (min-width: 860px) {
+    .sources {
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      align-items: start;
+    }
+
+    .sources-title,
+    .sources-note {
+      grid-column: 1 / -1;
+    }
+  }
+
   .sources-title {
     margin: 0;
     font-family: var(--font-brand);

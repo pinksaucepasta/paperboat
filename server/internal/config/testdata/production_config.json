@@ -144,6 +144,11 @@
     "free": 0,
     "pro": 10,
     "team_per_seat": 10
+   },
+   "public_udp": {
+    "free": 0,
+    "pro": 10,
+    "team_per_seat": 10
    }
   },
   "fair_use": {
@@ -194,6 +199,8 @@
   "sign_in_burst": 10,
   "token_failures_per_minute": 20,
   "token_failures_burst": 10,
+  "mcp_calls_per_minute": 120,
+  "mcp_calls_burst": 30,
   "machine_peer_network_config_per_minute": 30,
   "machine_peer_network_config_burst": 20,
   "machine_usage_upload_per_minute": 30,
@@ -499,6 +506,13 @@
   "github": {
    "base_url": "https://api.github.com"
   }
+ },
+ "mcp": {
+  "approval_ttl": 600000000000,
+  "authorization_server": "",
+  "max_authorization_age": 2592000000000000,
+  "max_in_flight_calls": 4,
+  "max_pending_approvals": 20
  },
  "secrets": {
   "resend_api_key": "re_placeholder",

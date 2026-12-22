@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { Suspense } from "react"
 import { InspectorPage } from "@/components/tunnels/inspector-page"
 
-export const metadata: Metadata = { title: "Inspect preview" }
+export const metadata: Metadata = { title: "Requests" }
 
 export default function Page({ params }: PageProps<"/previews/[id]/inspect">) {
   return (
@@ -14,5 +14,5 @@ export default function Page({ params }: PageProps<"/previews/[id]/inspect">) {
 
 async function Inspect({ params }: Pick<PageProps<"/previews/[id]/inspect">, "params">) {
   const { id } = await params
-  return <InspectorPage id={id} />
+  return <InspectorPage kind="preview" id={id} />
 }

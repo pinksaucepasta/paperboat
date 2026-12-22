@@ -17,6 +17,11 @@ class MachinesModel extends ChangeNotifier {
   /// The id of the workspace the app shows, null when it is not known.
   final String? Function() _workspace;
   LoadState state = LoadState.loading;
+
+  /// Every machine, phones included, in the server's order: online first, then by name.
+  List<Machine> all = const [];
+
+  /// The computers among them: what can host a terminal, a port or an Inbox.
   List<Machine> machines = const [];
   String? localDomain;
   String? error;
@@ -25,8 +30,18 @@ class MachinesModel extends ChangeNotifier {
   /// The machines on screen are the ones the device kept, not yet read again.
   bool _fromKept = false;
 
+  void _show(MachineList list) {
+    all = list.machines;
+    machines = [
+      for (final m in all)
+        if (m.phone == null) m,
+    ];
+    localDomain = list.localDomain;
+    state = LoadState.ready;
+  }
+
   Machine? byId(String id) {
-    for (final m in machines) {
+    for (final m in all) {
       if (m.id == id) return m;
     }
     return null;
@@ -62,9 +77,7 @@ class MachinesModel extends ChangeNotifier {
               list.workspace != shown)) {
         return;
       }
-      machines = list.machines;
-      localDomain = list.localDomain;
-      state = LoadState.ready;
+      _show(list);
       _fromKept = false;
       error = null;
     } catch (e) {
@@ -91,9 +104,7 @@ class MachinesModel extends ChangeNotifier {
       return;
     }
     if (kept == null || epoch != _epoch || state != LoadState.loading) return;
-    machines = kept.machines;
-    localDomain = kept.localDomain;
-    state = LoadState.ready;
+    _show(kept);
     _fromKept = true;
     notifyListeners();
   }
@@ -102,7 +113,7 @@ class MachinesModel extends ChangeNotifier {
     _epoch++;
     _inFlight = null; // a load still on its way is the old workspace's: the next one starts fresh
     _fromKept = false;
-    machines = const [];
+    all = machines = const [];
     localDomain = null;
     error = null;
     state = LoadState.loading;

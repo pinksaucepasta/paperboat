@@ -18,8 +18,12 @@ Set `PAPERBOAT_OPERATOR_EMAIL` to the first operator's email in the server
 environment. The email-first API is `POST /v1/operator/email` with
 `{"email":"..."}`; it returns `setup_password` for the configured email until
 the first operator is created, `password` for an existing active operator, and
-404 otherwise. Submit `{"email":"...","password":"..."}` to
-`POST /v1/operator/setup` once, or to `POST /v1/operator/login` afterward.
+404 otherwise. The first operator also needs the setup token that
+`paperboat-server admin operator-setup-token` prints on the server (in its
+container, with the server's own settings): it follows from the server's
+encryption key, so knowing the email is not enough. Submit
+`{"email":"...","token":"...","password":"..."}` to `POST /v1/operator/setup`
+once, or `{"email":"...","password":"..."}` to `POST /v1/operator/login` afterward.
 The first setup is permanently consumed in the database, including across
 restarts and configuration changes. The password is stored as an Argon2id hash.
 
@@ -205,7 +209,7 @@ the older one; `seats` only for teams). `ends_at` is optional and must be in the
 instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, preview,
 tunnel, terminal and seat admission, the bandwidth gate, and the usage the customer sees as "granted") reads plan plus grant
 from one place, `internal/planlimits`; an override that lowers a limit below current use deletes nothing, it only refuses new
-use. A seats override sets what invitations may fill; it does not grow the team's public TCP pool (override `public_tcp` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs the operator's reference and an
+use. A seats override sets what invitations may fill; it does not grow the team's public TCP and UDP pools (override `public_tcp` and `public_udp` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs the operator's reference and an
 idempotency key and is audited as `operator.entitlement_grant` or `operator.entitlement_revoke` in the same transaction.
 Bans (`POST /v1/admin/accounts/{id}/ban`, `.../unban`, `POST /v1/admin/teams/{id}/ban`, `.../unban`; admin only, typed id in the panel,
 `revision` = the version or generation just read, the reference in `Operator-Reason` is the ban's recorded reason). An account ban, in one
