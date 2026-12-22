@@ -76,7 +76,7 @@ export const pangolin: Product = {
     {
       label: "Tunnel protocols",
       them: { text: "HTTP/S, SSH, RDP, VNC; raw TCP/UDP when self-hosted", source: sources.resources },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP",
     },
     {
       label: "Single sign-on and audit log",

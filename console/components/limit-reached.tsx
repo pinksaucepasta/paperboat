@@ -28,7 +28,7 @@ export function LimitReached({ error, removeMachines }: { error: ApiError; remov
           </Button>
         )}
         {error.code === "public_tcp_limit_reached" && (
-          // Workspaces on their own edge have no public TCP limit.
+          // Workspaces on their own edge have no limit on public TCP and UDP.
           <Button variant="secondary" size="sm" nativeButton={false} render={<Link href="/network/regions" />}>
             Use your own edge
           </Button>

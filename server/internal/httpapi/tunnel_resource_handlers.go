@@ -588,7 +588,7 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 	case expectedHTTPErrorOnly(err, workspacedomain.ErrNotVerified):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_not_verified", "This hostname's domain is not verified yet. Add its DNS records (Domains page or pb domain show <domain>), then check again.", "unchanged", true, "verify_workspace_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error()+" To confirm, send origin.acknowledge_abuse_risk.", "unchanged", false, "confirm_target"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", "The resource request is invalid.", "unchanged", false, "fix_request"
 	}

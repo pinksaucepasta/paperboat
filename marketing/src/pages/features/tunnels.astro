@@ -18,6 +18,10 @@ const faq = [
     a: `Yes, with a tcp route, which gets its own public port. Public TCP addresses need Pro: Pro includes ${publicTcp[1]} and Team ${publicTcp[2]}; on Free, use a private route through pb. On a tunnel server you host, there is no limit. If only your machines need it, use a private route.`,
   },
   {
+    q: "Can I host a game server, WireGuard or another UDP service?",
+    a: "Yes. <code>pb tunnel create minecraft --udp 19132</code> gives it a name and a port that anyone can send to, without Paperboat on their side. It counts with your public TCP addresses, so it needs Pro or your own tunnel server. You can allow or refuse addresses with <code>pb tunnel ip-rules</code>.",
+  },
+  {
     q: "Can I limit who reaches a tunnel?",
     a: "Yes. A tunnel created with <code>--private</code> or <code>--team</code> answers only you, or the teammates you give access to, once they sign in. Add people by email with <code>--allow</code>, or later with <code>pb tunnel access</code>. On Free, a public tunnel asks browser visitors to sign in too; APIs and webhooks pass.",
   },
@@ -103,7 +107,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `Raw TCP on a public port, ${publicTcp[1]} on Pro`, "Private routes only your machines reach"]}>
+  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `Raw TCP and UDP on a public port, ${publicTcp[1]} on Pro`, "Private routes only your machines reach"]}>
     <p>Send each path or name to a different app. Put a database online on a TCP port, or keep a route private to your machines.</p>
     <Fragment slot="stage">
       <div class="solo">

@@ -19,7 +19,7 @@ const kinds: Record<string, { label: string; team?: boolean }> = {
   machines: { label: "Machines" },
   publications: { label: "Previews & tunnels" },
   browser_terminals: { label: "Browser terminals" },
-  public_tcp: { label: "Public TCP tunnels" },
+  public_tcp: { label: "Public TCP and UDP tunnels" },
   seats: { label: "Seats", team: true },
   viewers_per_terminal: { label: "Viewers per shared terminal" },
   sso: { label: "SSO add-on", team: true },

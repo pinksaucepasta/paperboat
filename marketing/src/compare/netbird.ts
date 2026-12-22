@@ -101,7 +101,7 @@ export const netbird: Product = {
     },
     {
       title: "Tunnels and your own domains",
-      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP.",
+      body: "Permanent names, your domains on every plan, and HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP.",
     },
     {
       title: "New machines in one command",

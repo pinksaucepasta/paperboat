@@ -22,7 +22,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Direct traffic between your machines", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Machines", cells: limitCells("machines") },
       { feature: "Previews and tunnels running at once", cells: limitCells("publications") },
-      { feature: "Public raw-TCP tunnel addresses", cells: [false, publicTcp[1], publicTcp[2]] },
+      { feature: "Public TCP and UDP tunnel addresses", cells: [false, publicTcp[1], publicTcp[2]] },
       { feature: "Terminals open in the web console at once", cells: limitCells("browserTerminals") },
       { feature: "Terminals from the pb command", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: `Extra bandwidth, ${topUp.price} per ${topUp.size}`, cells: [false, true, true] },

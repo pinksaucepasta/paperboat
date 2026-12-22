@@ -337,18 +337,10 @@ Heavy admin work after launch. Backlog from the OSS operator-console comparison:
 
 ## Previews, tunnels and network
 
-### Generic UDP support — later
+### Private UDP over 127.100.x.y — next
 
-Recorded 2026-09-07 by Codex from the user's direction.
-
-Add generic public and private UDP forwarding in a future scoped task. Preserve datagram
-boundaries, bounded return-path mappings, expiry and cleanup. Public UDP needs assigned
-endpoint ports, owner-authorized publication and abuse/traffic limits; private UDP needs
-Paperboat-authorized encrypted native access. Application authentication remains protocol-specific.
-
-UDP is deferred, not part of the current HTTP/HTTPS/WebSocket and raw TCP delivery tasks.
-Internal QUIC support does not constitute generic UDP forwarding. Define actual client UX,
-limits and acceptance before implementation; this note is not implementation/deployment evidence.
+Public UDP tunnels are built (`pb tunnel create NAME --udp PORT`). Private UDP is the next lane: end-to-end
+encrypted native access that reuses `shared/udpflow` (packet framing, bounded flows).
 
 ### Tunnel redirect and rewrite rules like Cloudflare — after launch (user 2026-11-18)
 

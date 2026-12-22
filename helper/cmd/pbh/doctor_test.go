@@ -77,7 +77,7 @@ func TestDoctorReportsAWrongOutgoingRangeAndAClosedHostFirewall(t *testing.T) {
 
 func TestDoctorReportsAFailedProbeCall(t *testing.T) {
 	deps, out := doctorFixture(t, "60000 65535", nil, containers.PortProbe{}, errors.New("HTTP 503"))
-	if err := runDoctor(t.Context(), tunnelConfig(), deps, out); err == nil || !strings.Contains(out.String(), "could not run the reachability check") {
+	if err := runDoctor(t.Context(), tunnelConfig(), deps, out); err == nil || !strings.Contains(out.String(), "could not check test port 25000/udp") {
 		t.Fatalf("err %v output:\n%s", err, out)
 	}
 }
@@ -92,7 +92,7 @@ func TestDoctorFixLinesNameTheAnsweredReference(t *testing.T) {
 	}
 	_ = runDoctor(t.Context(), tunnelConfig(), deps, out)
 	named := "(" + refused.Error() + " (support reference " + refused.SupportReference + "))"
-	for _, want := range []string{"the control plane could not run the reachability check " + named, "could not read the endpoint host status from the control plane " + named} {
+	for _, want := range []string{"the control plane could not check test port 25000/tcp " + named, "could not read the endpoint host status from the control plane " + named} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
@@ -181,6 +181,7 @@ func TestDoctorChecksEveryNodePort(t *testing.T) {
 		{nil, []string{"ok   TCP 7272 (tunnel) is reachable", "ok   TCP 7274 (relay) is reachable", "ok   UDP 7274 (relay STUN) is reachable", "skip UDP 7273 (tunnel QUIC): the control plane does not send QUIC; make sure inbound UDP 7273 is allowed", "skip UDP 7275 (relay QUIC)"}},
 		{map[string]string{"tcp 7272": "timeout"}, []string{"FIX  TCP 7272 (tunnel) is not reachable", "allow inbound TCP 7272 from anywhere"}},
 		{map[string]string{"udp 7274": "timeout"}, []string{"allow inbound UDP 7274 from anywhere"}},
+		{map[string]string{"udp 25000": "timeout"}, []string{"ok   test port 25000/tcp is reachable", "FIX  test port 25000/udp is not reachable", "and UDP "}},
 		{map[string]string{"tcp 7274": "refused"}, []string{"FIX  TCP 7274 (relay) is not reachable", "connection refused", "run pbh status and check the relay service"}},
 		{map[string]string{"tcp 7272": "unreachable"}, []string{"rejected by the network (unreachable)", "host firewall check above"}},
 	} {
@@ -206,7 +207,7 @@ func TestDoctorChecksEveryNodePort(t *testing.T) {
 				t.Errorf("missing %q in:\n%s", want, out)
 			}
 		}
-		if got := strings.Join(probed, ","); got != "tcp 25000,tcp 7272,tcp 7274,udp 7274" {
+		if got := strings.Join(probed, ","); got != "tcp 25000,udp 25000,tcp 7272,tcp 7274,udp 7274" {
 			t.Errorf("probed %s", got)
 		}
 	}

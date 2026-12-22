@@ -560,7 +560,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressBlocked):
 		writePreviewTunnelError(w, r, http.StatusForbidden, "address_blocked", "This tunnel's address is blocked by Paperboat and cannot be changed.", "unchanged", false, "contact_support", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
-		writePreviewTunnelError(w, r, http.StatusConflict, "confirm_abused_service", err.Error()+" To confirm, send origin.acknowledge_abuse_risk.", "unchanged", false, "confirm_target", err)
+		writePreviewTunnelError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
 		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request", err)
 	default:

@@ -212,7 +212,7 @@ export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
           `${formatBytes(plan.allowance_bytes)} a month${team ? " per seat, shared by the team," : ""} ${hostedTraffic(plan.throttle_mbit)}`,
         ]),
     counts.charAt(0).toUpperCase() + counts.slice(1),
-    `Public links open without signing in, and ${count(public_tcp, "public TCP tunnels")}${team ? " per seat" : ""}`,
+    `Public links open without signing in, and ${count(public_tcp, "public TCP and UDP tunnels")}${team ? " per seat" : ""}`,
     `${formatSpeed(plan.relay_mbit)} through relays`,
     ...(team ? ["Shared machines, with a role for each member. SSO and SCIM are add-ons."] : []),
   ]

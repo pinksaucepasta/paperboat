@@ -506,7 +506,7 @@ function answer(path, url, scenario, wrote) {
   }
   if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
-  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: m[1] === "tunnel_t1" ? routes : [], next_cursor: "", total: 2 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
@@ -540,8 +540,12 @@ function change(method, path, body) {
     return Object.assign(state.previews.find((row) => row.id === m[1]), body)
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
     if (tunnels.some((row) => row.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    const udp = body.origin.scheme === "udp"
+    if (udp && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
+      return { refused: 409, code: "confirm_abused_service", message: "Local port 53 on your machine is usually DNS, a service that is often abused to flood other people. Share it only if you mean to." }
     const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
     tunnels.unshift(created)
+    routes.push(route(`r_${created.id}`, { type: "managed_exact", hostname: `${body.name}.tunnel.example.test` }, { tunnel_id: created.id, protocol: udp ? "udp" : "http", origin: body.origin, ...(udp && { public_udp_port: 24567 }) }))
     setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }
