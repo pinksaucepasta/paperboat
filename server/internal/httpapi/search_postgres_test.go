@@ -63,10 +63,10 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
 	exec(`INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',4,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+team, team)
-	// The team's policy lets the owner alone manage previews and tunnels, so the member's lists have none.
+	// The team's policy lets the owner alone use terminals and manage previews and tunnels, so the member's lists have none.
 	exec(`INSERT INTO workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
 	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
- SELECT p.id,n,false,'account',$2,'all_machines','',a,int4range(1,65536) FROM workspace_policies p CROSS JOIN unnest(ARRAY['preview_manage','tunnel_manage']) WITH ORDINALITY AS x(a,n) WHERE p.team_id=$1`, team, owner)
+ SELECT p.id,n,false,'account',$2,'all_machines','',a,int4range(1,65536) FROM workspace_policies p CROSS JOIN unnest(ARRAY['terminal','preview_manage','tunnel_manage']) WITH ORDINALITY AS x(a,n) WHERE p.team_id=$1`, team, owner)
 
 	// seed adds one of every type owned by account, in its Personal workspace or in team; every name starts with "nd".
 	seed := func(account, team, tag string) map[string]string {
