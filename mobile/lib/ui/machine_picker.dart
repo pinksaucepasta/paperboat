@@ -221,7 +221,10 @@ class _PickerState extends State<_Picker> {
                       const SizedBox(width: Space.x2),
                       Semantics(
                         label: p.online ? 'Open' : 'Closed',
-                        child: StatusDot(on: p.online),
+                        child: StatusDot(
+                          on: p.online,
+                          letters: DotLetters.mixed,
+                        ),
                       ),
                     ],
                   ),
@@ -257,7 +260,15 @@ class _PickerState extends State<_Picker> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Opacity(opacity: ready ? 1 : 0.6, child: MachineName(m)),
+                Opacity(
+                  opacity: ready ? 1 : 0.6,
+                  child: MachineName(
+                    m,
+                    letters: widget.onPhone == null
+                        ? DotLetters.small
+                        : DotLetters.mixed,
+                  ),
+                ),
                 if (!ready)
                   Text(
                     blockedWord(why) ?? machineStatus(m, DateTime.now()),

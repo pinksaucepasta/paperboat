@@ -147,7 +147,7 @@ try {
   const tiles = page.locator("[data-connect]")
   check("empty: one tile per client (7)", (await tiles.count()) === 7, String(await tiles.count()))
   check("empty: no list and no Connect button in the heading", (await page.getByRole("button", { name: "Connect an agent" }).count()) === 0)
-  check("sidebar: AI agents follows API tokens", /API tokens\s+AI agents/.test(await text(page.locator("[data-sidebar='content'], nav").first())))
+  check("sidebar: AI agents follows Access", /Access\s+AI agents/.test(await text(page.locator("[data-sidebar='content'], nav").first())))
   await both("agents-empty")
 
   // 2. A tile opens its steps with the address from the server's own configuration.

@@ -3,7 +3,7 @@ import { AnalyticsPageviews } from "@/components/analytics-pageviews"
 import { AnnouncementBanner } from "@/components/announcement-banner"
 import { ActiveNavigation, AppSidebar, Navigation } from "@/components/app-sidebar"
 import { statusUrl } from "@/lib/status-url"
-import { HelpLinks } from "@/components/help-links"
+import { HelpMenu, StatusUrl } from "@/components/help-links"
 import { QuotaBanner } from "@/components/quota-banner"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { UserMenu } from "@/components/user-menu"
@@ -12,6 +12,7 @@ import { WorkspacePage } from "@/components/workspace-page"
 
 export default function ConsoleLayout({ children }: LayoutProps<"/">) {
   return (
+    <StatusUrl value={statusUrl(process.env.PAPERBOAT_SITE_URL, process.env.PAPERBOAT_STATUS_URL)}>
     <SidebarProvider>
       <AppSidebar
         navigation={
@@ -20,12 +21,12 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
             <ActiveNavigation />
           </Suspense>
         }
-        helpLinks={<HelpLinks />}
         userMenu={
           <WithSession>
-            <UserMenu statusUrl={statusUrl(process.env.PAPERBOAT_SITE_URL, process.env.PAPERBOAT_STATUS_URL)} />
+            <UserMenu />
           </WithSession>
         }
+        help={<HelpMenu />}
       />
       <SidebarInset className="min-w-0">
         <Suspense>
@@ -38,5 +39,6 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
         </WithSession>
       </SidebarInset>
     </SidebarProvider>
+    </StatusUrl>
   )
 }

@@ -54,4 +54,30 @@ func TestSDKSessionPrivatePortAuthorization(t *testing.T) {
 	if g, e := service.Issue(ctx, request); e == nil || g.Credential != "" {
 		t.Fatal("exec-only token obtained private access")
 	}
+	// A service in the reach opens exactly the port it names on its machine, and nothing else there.
+	name := "pn_reach_" + f.suffix
+	if _, err := f.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine','db',5432,$2,$3)`, name, f.machine, f.account); err != nil {
+		t.Fatal(err)
+	}
+	for kind, target := range map[string]string{"service": name, "machine_services": f.machine, "all_services": ""} {
+		if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.recipe_reach_rules SET action='private_access',target_kind=$2,target_id=$3,ports='[1,65535]' WHERE recipe_id=$1`, token, kind, target); err != nil {
+			t.Fatal(err)
+		}
+		for route, open := range map[string]bool{"tcp:5432": true, "tcp:5433": false} {
+			r := request
+			r.OperationID, r.RouteID = "operation_"+kind+route[4:], route
+			if g, e := service.Issue(ctx, r); (e == nil && g.Credential != "") != open {
+				t.Errorf("%s, %s: granted %v (%v), want %v", kind, route, e == nil, e, open)
+			}
+		}
+		for _, no := range []struct {
+			machine, capability string
+			port                any
+		}{{f.machine, "private_access", nil}, {f.machine, "exec", nil}, {f.machine, "exec", 5432}, {"foreign-machine", "private_access", 5432}} {
+			var got bool
+			if err := f.store.SQL().QueryRowContext(ctx, `SELECT paperboat.recipe_reach_allows($1,$2,$3,$4::integer)`, token, no.machine, no.capability, no.port).Scan(&got); err != nil || got {
+				t.Errorf("%s: %s %v on %s = %v (%v)", kind, no.capability, no.port, no.machine, got, err)
+			}
+		}
+	}
 }

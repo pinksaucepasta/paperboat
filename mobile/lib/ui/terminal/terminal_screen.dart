@@ -568,7 +568,7 @@ class _TabChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              StatusDot(on: true, color: dot),
+              StatusDot(on: true, color: dot, letters: DotLetters.mixed),
               const SizedBox(width: Space.x2),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 140),

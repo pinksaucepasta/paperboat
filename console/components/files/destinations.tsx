@@ -166,7 +166,7 @@ export function DestinationChips({
                         <span className="min-w-0 truncate" title={entry.label}>
                           {entry.label}
                         </span>
-                        <StatusDot online={entry.online} />
+                        <StatusDot online={entry.online} letters="mixed" />
                         {(reason || closed) && (
                           <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                             {reason ??
