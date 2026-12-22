@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
@@ -182,6 +183,7 @@ func (s *mcpServer) process(ctx context.Context, workspace string, args ...strin
 		full = append(full, "--workspace="+workspace)
 	}
 	command := exec.CommandContext(ctx, s.executable, append(full, args...)...)
+	processlaunch.ConfigureBackground(command)
 	command.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, mcpTokenEnv+"=") }), s.env...)
 	command.Cancel = func() error {
 		if runtime.GOOS == "windows" { // no interrupt for another process on Windows

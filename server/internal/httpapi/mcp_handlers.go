@@ -83,9 +83,9 @@ func registerMCPEndpoint(mux *http.ServeMux, opts Options, routes http.Handler) 
 		ResourceName:           "Paperboat",
 	})
 	// RFC 9728 places the document under the resource's path; some clients ask at the root first.
-	for _, path := range []string{"/.well-known/oauth-protected-resource" + mcpPath, "/.well-known/oauth-protected-resource"} {
-		mux.Handle("GET "+path, metadata)
-		mux.Handle("OPTIONS "+path, metadata)
+	for _, route := range []string{"GET ", "OPTIONS "} {
+		mux.Handle(route+"/.well-known/oauth-protected-resource"+mcpPath, metadata)
+		mux.Handle(route+"/.well-known/oauth-protected-resource", metadata)
 	}
 	servers := &mcpServers{routes: routes, calls: &mcpCalls{agents: opts.MCPAgents, consoleOrigin: config.NormalizeIssuer(opts.Config.HTTP.BrowserLoginOrigin),
 		maxInFlight: opts.Config.MCP.MaxInFlightCalls, inFlight: map[string]int{}}}

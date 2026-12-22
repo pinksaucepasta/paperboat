@@ -503,8 +503,11 @@
   }
  },
  "mcp": {
+  "approval_ttl": 600000000000,
   "authorization_server": "",
-  "max_authorization_age": 2592000000000000
+  "max_authorization_age": 2592000000000000,
+  "max_in_flight_calls": 4,
+  "max_pending_approvals": 20
  },
  "secrets": {
   "resend_api_key": "re_placeholder",
