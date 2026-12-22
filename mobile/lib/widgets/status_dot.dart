@@ -38,7 +38,11 @@ class StatusDot extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Transform.translate(
-      offset: Offset(0, MediaQuery.textScalerOf(context).scale(letters.drop)),
+      // Not scale(drop): a text scaler takes no negative size.
+      offset: Offset(
+        0,
+        letters.drop * MediaQuery.textScalerOf(context).scale(1),
+      ),
       child: ExcludeSemantics(
         child: AnimatedContainer(
           duration: Motion.of(context, Motion.short3),
