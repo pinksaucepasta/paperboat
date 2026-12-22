@@ -138,3 +138,17 @@ func TestRedactorRefusesUndecodableString(t *testing.T) {
 		t.Errorf("got %s", output)
 	}
 }
+
+// An SSH ending can be one label, which does not read as a domain: it is hidden once known, and only as that name.
+func TestRedactorHidesAKnownSingleLabelDomain(t *testing.T) {
+	r := NewRedactor(testServiceURL)
+	r.AddDomain("aliceboat")
+	r.AddDomain("alice-box.test")
+	const text = "ssh me@nas.box.aliceboat. Box.AliceBoat: refused, box.alice-box.test, aliceboat.dev and aliceboats stay"
+	for name, output := range map[string]string{"text": string(r.Text([]byte(text))), "json": string(r.JSON([]byte(`{"reason":"` + text + `"}`)))} {
+		lower := strings.ToLower(output)
+		if strings.Contains(lower, "box.aliceboat") || strings.Contains(lower, "alice-box") || !strings.Contains(lower, "aliceboats stay") {
+			t.Errorf("%s: %s", name, output)
+		}
+	}
+}
