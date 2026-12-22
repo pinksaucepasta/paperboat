@@ -14,6 +14,9 @@ func TestAddressChangeMessageSaysWhereTheTunnelIs(t *testing.T) {
 	if got := addressChangeMessage(mutation("https://old-name-1.pprbt.test", "running"), "hello"); !strings.Contains(got, "moving to https://hello.pprbt.test") || !strings.Contains(got, "keeps serving at https://old-name-1.pprbt.test") {
 		t.Fatalf("pending change: %q", got)
 	}
+	if got := addressChangeMessage(mutation("old-name-1.pprbt.test:24567", "running"), "hello"); !strings.Contains(got, "moving to hello.pprbt.test:24567.") {
+		t.Fatal(got)
+	}
 	if got := addressChangeMessage(mutation("https://old-name-1.pprbt.test", "succeeded"), "hello"); !strings.Contains(got, "now at https://hello.pprbt.test") {
 		t.Fatalf("finished change: %q", got)
 	}
