@@ -60,7 +60,7 @@ func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID s
 	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer}
 	err := s.db.Pool().QueryRow(ctx, `SELECT coalesce(c.enabled,false),coalesce(c.generation,0),coalesce(c.role,'viewer'),c.expires_at
  FROM user_machine_terminal_sessions t LEFT JOIN terminal_code_access c ON c.terminal_session_id=t.id
- WHERE t.id=$1 AND t.owner_account=$2 AND t.deleted_at IS NULL`, sessionID, accountID).Scan(&out.Enabled, &out.Generation, &out.Role, &out.ExpiresAt)
+ WHERE t.id=$1 AND t.owner_account=$2 AND t.deleted_at IS NULL AND machine_capability_allowed(t.owner_account,t.user_machine_id,'terminal')`, sessionID, accountID).Scan(&out.Enabled, &out.Generation, &out.Role, &out.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalCodeAccess{}, ErrTerminalSessionNotFound
 	}
@@ -107,7 +107,7 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 	var out TerminalCodeAccess
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var owner, state, runtime string
-		err := tx.QueryRow(ctx, `SELECT owner_account,desired_state,runtime_state FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, sessionID).Scan(&owner, &state, &runtime)
+		err := tx.QueryRow(ctx, `SELECT owner_account,desired_state,runtime_state FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL AND machine_capability_allowed(owner_account,user_machine_id,'terminal') FOR UPDATE`, sessionID).Scan(&owner, &state, &runtime)
 		if errors.Is(err, pgx.ErrNoRows) || owner != accountID {
 			return ErrTerminalSessionNotFound
 		}
@@ -201,7 +201,8 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
   JOIN user_machine_terminal_sessions t ON t.id=c.terminal_session_id
   JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
   JOIN users owner ON owner.id=t.owner_account AND owner.status='active'
-  WHERE c.terminal_session_id=$1 AND c.enabled AND c.expires_at>now() AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted') FOR UPDATE OF c`, sessionID).Scan(&hash, &generation, &expires)
+  WHERE c.terminal_session_id=$1 AND c.enabled AND c.expires_at>now() AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')
+  AND machine_capability_allowed(t.owner_account,m.id,'terminal') FOR UPDATE OF c`, sessionID).Scan(&hash, &generation, &expires)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTerminalCodeInvalid
 		}
@@ -270,7 +271,8 @@ func (s *Service) ResolveTerminalGuestRole(ctx context.Context, guestID, session
  JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
  JOIN users owner ON owner.id=t.owner_account AND owner.status='active'
  WHERE g.id=$1 AND g.terminal_session_id=$2 AND c.enabled AND c.generation=g.code_generation
- AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')`, guestID, sessionID).Scan(&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &decision.Role, &decision.PolicyGeneration)
+ AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')
+ AND machine_capability_allowed(t.owner_account,m.id,'terminal')`, guestID, sessionID).Scan(&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &decision.Role, &decision.PolicyGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 	}

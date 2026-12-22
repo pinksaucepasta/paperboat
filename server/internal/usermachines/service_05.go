@@ -598,6 +598,9 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 			return ErrTerminalSessionNotFound
 		}
 		row, err := getTerminalSession(ctx, tx.Queries(), dbsqlc.GetUserMachineTerminalSessionParams{ID: id, UserMachineID: userMachineID, UserID: userID})
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrTerminalSessionNotFound
+		}
 		if err != nil {
 			return err
 		}

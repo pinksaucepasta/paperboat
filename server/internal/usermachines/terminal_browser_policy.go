@@ -94,7 +94,8 @@ SELECT p.terminal_session_id,p.audience,coalesce(p.team_id,''),p.allowed_emails,
        p.interactive_emails,p.generation,p.updated_at
 FROM terminal_browser_access_policies p
 JOIN user_machine_terminal_sessions s ON s.id=p.terminal_session_id
-WHERE p.terminal_session_id=$1 AND s.owner_account=$2 AND s.deleted_at IS NULL`, sessionID, accountID).
+WHERE p.terminal_session_id=$1 AND s.owner_account=$2 AND s.deleted_at IS NULL
+ AND machine_capability_allowed(s.owner_account,s.user_machine_id,'terminal')`, sessionID, accountID).
 		Scan(&policy.TerminalSessionID, &policy.Audience, &policy.TeamID, &policy.AllowedEmails,
 			&policy.InteractiveEmails, &policy.Generation, &policy.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
@@ -120,7 +121,8 @@ func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID,
 	var saved TerminalBrowserAccessPolicy
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var ownerID string
-		if err := tx.QueryRow(ctx, `SELECT owner_account FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, sessionID).Scan(&ownerID); errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT owner_account FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL
+ AND machine_capability_allowed(owner_account,user_machine_id,'terminal') FOR UPDATE`, sessionID).Scan(&ownerID); errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			return ErrTerminalSessionNotFound
 		} else if err != nil {
 			return err
@@ -198,6 +200,9 @@ WHERE terminal_session_id=$1 AND generation=$7`, sessionID, requested.Audience, 
 	return saved, nil
 }
 
+// ResolveTerminalBrowserRole is the account's current role on the terminal. Like a native connect it asks whether the
+// terminal's owner may use `terminal` on the machine now: without that neither they nor anyone they shared it with
+// has a role. Open connections are checked with it every 2 s (browserterminal.ServeEdgeControl).
 func (s *Service) ResolveTerminalBrowserRole(ctx context.Context, accountID, sessionID string) (TerminalBrowserDecision, error) {
 	var decision TerminalBrowserDecision
 	var actorEmail, audience, desiredState, runtimeState string
@@ -218,7 +223,7 @@ LEFT JOIN teams t ON t.team_id=p.team_id AND t.deleted_at IS NULL AND NOT t.susp
 LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.account_id=actor.id AND tm.active
 LEFT JOIN team_members owner_member ON owner_member.team_id=p.team_id AND owner_member.account_id=s.owner_account AND owner_member.active
 LEFT JOIN team_resource_bindings b ON b.team_id=p.team_id AND b.resource_kind='terminal_session' AND b.resource_id=s.id AND b.owner_account=s.owner_account AND b.active
-WHERE s.id=$1 AND s.deleted_at IS NULL`, sessionID, accountID).Scan(
+WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_account,m.id,'terminal')`, sessionID, accountID).Scan(
 		&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &desiredState, &runtimeState,
 		&actorEmail, &actorVerified, &audience, &decision.TeamID, &allowed, &interactive, &decision.PolicyGeneration,
 		&actorIsOwner, &member, &teamPaid, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember)
