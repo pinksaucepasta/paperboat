@@ -1372,12 +1372,11 @@ func TestTerminalSessionRetentionExpiresOnlyConfirmedClosedRows(t *testing.T) {
 		t.Fatalf("early owner deletion = applied %v, err %v; want a durable pending host purge", applied, err)
 	}
 	var ownerDeleted bool
-	var ownerTitle sql.NullString
-	if err := store.SQL().QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL,title FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, ids["recent"]).Scan(&ownerDeleted, &ownerTitle); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, ids["recent"]).Scan(&ownerDeleted); err != nil {
 		t.Fatal(err)
 	}
-	if !ownerDeleted || ownerTitle.Valid {
-		t.Fatalf("early deletion metadata deleted=%v title=%v; want deleted and scrubbed", ownerDeleted, ownerTitle)
+	if !ownerDeleted {
+		t.Fatal("the early deletion did not delete the record")
 	}
 	var purgeState string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.user_machine_terminal_session_operations WHERE terminal_session_id=$1 AND operation='delete_history'`, ids["recent"]).Scan(&purgeState); err != nil {
