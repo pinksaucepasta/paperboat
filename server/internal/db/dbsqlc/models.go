@@ -2095,6 +2095,7 @@ type McpApproval struct {
 	ExpiresAt     time.Time
 	DecidedAt     sql.NullTime
 	UsedAt        sql.NullTime
+	Question      string
 }
 
 type McpAuthorization struct {
