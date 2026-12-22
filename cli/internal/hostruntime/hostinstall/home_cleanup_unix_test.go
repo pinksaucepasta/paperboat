@@ -71,6 +71,32 @@ func TestCleanUserHomeRemovesTheSSHLocks(t *testing.T) {
 	}
 }
 
+// A ~/.ssh others may list, with a config others may read, is common, and Paperboat never writes to one: uninstall failed on it after it had removed
+// everything else (GitHub macOS runner, 2026-12-23). One others may write to is still refused.
+func TestCleanUserHomeWithAnOpenSSHDirectory(t *testing.T) {
+	for mode, refused := range map[os.FileMode]bool{0o755: false, 0o777: true} {
+		home := shorttemp.Dir(t)
+		t.Setenv("HOME", home)
+		directory := filepath.Join(home, ".ssh")
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		config := filepath.Join(directory, "config")
+		if err := os.WriteFile(config, []byte("Host example\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(directory, mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := CleanUserHome(); (err != nil) != refused {
+			t.Fatalf("~/.ssh %v: %v", mode, err)
+		}
+		if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+			t.Fatalf("~/.ssh %v holds %v after the cleanup, want only the user's config (%v)", mode, entries, err)
+		}
+	}
+}
+
 func TestCleanUserHomeKeepsAnInboxWithFiles(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)
