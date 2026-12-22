@@ -86,40 +86,41 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb domain verify](pb_domain_verify.md) | Check a domain's DNS now and wait until it is verified |
 | [pb edge](pb_edge.md) | Inspect the regions tunnels and previews are served from |
 | [pb edge list](pb_edge_list.md) | List the regions tunnels and previews are served from |
-| [pb env](pb_env.md) | Manage automatic global ENV and device overrides |
-| [pb env grants](pb_env_grants.md) | Reconcile encrypted ENV team grants |
-| [pb env grants sync](pb_env_grants_sync.md) | Accept pending team grants into this account's encrypted vault |
+| [pb env](pb_env.md) | Set environment variables for your machines or your team |
+| [pb env grants](pb_env_grants.md) | Accept team keys other members gave you |
+| [pb env grants sync](pb_env_grants_sync.md) | Accept team keys now (pb env unlock does it too) |
 | [pb env hook](pb_env_hook.md) | Load ENV in plain ssh and VS Code shells through a shell startup hook |
-| [pb env host](pb_env_host.md) | Inspect automatic workspace ENV delivery |
-| [pb env host show](pb_env_host_show.md) | Show published ENV delivery and observed application on a host |
-| [pb env init](pb_env_init.md) | Create a password-protected ENV vault |
-| [pb env list](pb_env_list.md) | List configured environment-variable metadata |
+| [pb env host](pb_env_host.md) | Check whether a machine has received its variables |
+| [pb env host show](pb_env_host_show.md) | Show whether a machine has received its variables |
+| [pb env import](pb_env_import.md) | Set every variable in a .env file |
+| [pb env init](pb_env_init.md) | Set up variables: choose the password that encrypts them |
+| [pb env list](pb_env_list.md) | List variables and who each is set for |
 | [pb env load](pb_env_load.md) | Load your workspace ENV into the current shell |
-| [pb env lock](pb_env_lock.md) | Clear unlocked vault keys while retaining encrypted custody |
+| [pb env lock](pb_env_lock.md) | Lock your variables on this machine |
 | [pb env names](pb_env_names.md) | List the names of the ENV variables commands on this machine receive (never values) |
 | [pb env names access](pb_env_names_access.md) | Show or set whether commands on machines can list ENV names in this workspace |
-| [pb env password](pb_env_password.md) | Rewrap unlocked ENV keys with a new password |
-| [pb env recover](pb_env_recover.md) | Recover vault access and replace the password and recovery code |
-| [pb env recovery](pb_env_recovery.md) | Enable, replace, or disable the optional recovery code |
-| [pb env remove](pb_env_remove.md) | Remove this machine's local ENV vault custody |
-| [pb env reset](pb_env_reset.md) | Replace personal ENV keys and delete every personal value |
-| [pb env resume](pb_env_resume.md) | Reconcile an interrupted vault publication |
-| [pb env rotate](pb_env_rotate.md) | Rotate personal ENV scope keys while preserving values |
-| [pb env rotate cancel](pb_env_rotate_cancel.md) | Cancel an uncommitted personal ENV key rotation |
+| [pb env password](pb_env_password.md) | Change the password that unlocks your variables |
+| [pb env recover](pb_env_recover.md) | Forgot the password: use the recovery code to set a new one |
+| [pb env recovery](pb_env_recovery.md) | Create, replace or turn off the recovery code |
+| [pb env remove](pb_env_remove.md) | Forget your variables' keys on this machine |
+| [pb env reset](pb_env_reset.md) | Lost password and recovery code: delete your variables and start over |
+| [pb env resume](pb_env_resume.md) | Finish a change that was interrupted |
+| [pb env rotate](pb_env_rotate.md) | Replace your encryption key; your variables stay |
+| [pb env rotate cancel](pb_env_rotate_cancel.md) | Cancel an unfinished key replacement |
 | [pb env run](pb_env_run.md) | Run a command with your workspace ENV in its environment |
-| [pb env set](pb_env_set.md) | Set one environment variable through a hidden prompt or bounded stdin |
-| [pb env team](pb_env_team.md) | Manage encrypted ENV team scopes |
-| [pb env team create](pb_env_team_create.md) | Create an encrypted ENV team scope |
-| [pb env team grant](pb_env_team_grant.md) | Grant an account access to an encrypted ENV team scope |
-| [pb env team reset](pb_env_team_reset.md) | Discard all values and replace an encrypted ENV team key |
-| [pb env team revoke](pb_env_team_revoke.md) | Rotate an ENV team scope and revoke selected members |
-| [pb env team rotate](pb_env_team_rotate.md) | Rotate an encrypted ENV team key while preserving its values |
-| [pb env unlock](pb_env_unlock.md) | Unlock this account's ENV vault on this machine |
-| [pb env unset](pb_env_unset.md) | Remove one environment variable |
-| [pb env vault](pb_env_vault.md) | Create, list and delete named ENV vaults that recipes read |
-| [pb env vault create](pb_env_vault_create.md) | Create a named ENV vault |
-| [pb env vault delete](pb_env_vault_delete.md) | Delete a named ENV vault and its values |
-| [pb env vault list](pb_env_vault_list.md) | List the workspace's named ENV vaults |
+| [pb env set](pb_env_set.md) | Set a variable; the value is typed hidden or read from stdin or a file |
+| [pb env team](pb_env_team.md) | Share a team's variables: give members the key, replace it, start over |
+| [pb env team create](pb_env_team_create.md) | Turn on shared variables for a team (its owner, once) |
+| [pb env team grant](pb_env_team_grant.md) | Give a member the team's key, so they can use its variables |
+| [pb env team reset](pb_env_team_reset.md) | Delete every team variable and start again with a new key |
+| [pb env team revoke](pb_env_team_revoke.md) | Replace the team's key and leave some members out |
+| [pb env team rotate](pb_env_team_rotate.md) | Replace the team's key; its variables stay |
+| [pb env unlock](pb_env_unlock.md) | Unlock your variables on this machine |
+| [pb env unset](pb_env_unset.md) | Remove a variable |
+| [pb env vault](pb_env_vault.md) | Manage vaults: sets of variables for machines made from a recipe |
+| [pb env vault create](pb_env_vault_create.md) | Create a vault |
+| [pb env vault delete](pb_env_vault_delete.md) | Delete a vault and its variables |
+| [pb env vault list](pb_env_vault_list.md) | List the workspace's vaults |
 | [pb environments](pb_environments.md) | List enrolled machines available to this account |
 | [pb exec](pb_exec.md) | Execute an exact command on a machine |
 | [pb inbox](pb_inbox.md) | Manage the Paperboat Inbox |

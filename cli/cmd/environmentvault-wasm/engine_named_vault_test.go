@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -60,9 +61,9 @@ func TestBrowserNamedVaultValues(t *testing.T) {
 	if len(empty["names"].([]string)) != 0 || empty["envelope"] != nil {
 		t.Fatalf("a new vault has values: %v", empty)
 	}
-	set := call(request{Variable: "TOKEN", Value: "s3cret"})
+	set := call(request{Values: []dotenv.Variable{{Name: "TOKEN", Value: "s3cret"}}})
 	envelope := set["envelope"].([]byte)
-	set = call(request{ValuesEnvelope: envelope, Variable: "ALPHA", Value: "x"})
+	set = call(request{ValuesEnvelope: envelope, Values: []dotenv.Variable{{Name: "ALPHA", Value: "x"}}})
 	if names := set["names"].([]string); len(names) != 2 || names[0] != "ALPHA" || names[1] != "TOKEN" {
 		t.Fatalf("names = %v", names)
 	}
@@ -74,7 +75,7 @@ func TestBrowserNamedVaultValues(t *testing.T) {
 	if err != nil || values["TOKEN"] != "s3cret" || values["ALPHA"] != "x" {
 		t.Fatalf("values = %v, %v", values, err)
 	}
-	removed := call(request{ValuesEnvelope: set["envelope"].([]byte), Variable: "TOKEN", Delete: true})
+	removed := call(request{ValuesEnvelope: set["envelope"].([]byte), Deleted: true, Values: []dotenv.Variable{{Name: "TOKEN"}}})
 	if names := removed["names"].([]string); len(names) != 1 || names[0] != "ALPHA" {
 		t.Fatalf("names after delete = %v", names)
 	}
@@ -82,7 +83,7 @@ func TestBrowserNamedVaultValues(t *testing.T) {
 		t.Fatal("an envelope of another key epoch opened")
 	}
 	for _, bad := range []string{"1BAD", "LD_PRELOAD", strings.Repeat("A", 129)} {
-		if _, err := e.run(context.Background(), request{Action: "named-vault-values", Vault: v, Name: "canary-env", VaultWraps: wraps, KeyEpoch: 1, Variable: bad}); err == nil {
+		if _, err := e.run(context.Background(), request{Action: "named-vault-values", Vault: v, Name: "canary-env", VaultWraps: wraps, KeyEpoch: 1, Values: []dotenv.Variable{{Name: bad}}}); err == nil {
 			t.Fatalf("the variable name %q was accepted", bad)
 		}
 	}

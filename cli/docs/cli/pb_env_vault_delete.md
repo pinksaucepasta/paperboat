@@ -1,10 +1,10 @@
 ## pb env vault delete
 
-Delete a named ENV vault and its values
+Delete a vault and its variables
 
 ### Synopsis
 
-Delete a named vault and its values. A vault a recipe still reads cannot be deleted:
+Delete a vault and its variables. A vault a recipe still reads cannot be deleted:
 remove it from the recipe's [env] vaults and run pb recipe update first.
 
 JSON output is supported with --json.
@@ -31,5 +31,5 @@ pb env vault delete <vault> [flags]
 
 ### SEE ALSO
 
-* [pb env vault](pb_env_vault.md)	 - Create, list and delete named ENV vaults that recipes read
+* [pb env vault](pb_env_vault.md)	 - Manage vaults: sets of variables for machines made from a recipe
 

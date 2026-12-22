@@ -95,7 +95,7 @@ func (e *engine) teamKey(t teamState, permission string) ([]byte, teamMember, er
 			return key.Key, actor, nil
 		}
 	}
-	return nil, actor, errors.New("Accept the current Team ENV key grant first.")
+	return nil, actor, errors.New("You don’t have this team’s current key. Ask an owner or admin for it.")
 }
 func scopeDocument(state scopeState) (env.VaultScope, error) {
 	raw, err := decode(state.Envelope)

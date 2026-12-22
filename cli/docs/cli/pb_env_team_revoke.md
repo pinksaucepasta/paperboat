@@ -1,14 +1,14 @@
 ## pb env team revoke
 
-Rotate an ENV team scope and revoke selected members
+Replace the team's key and leave some members out
 
 ### Synopsis
 
-Rotate an ENV team scope and revoke selected members
+Replace the team's key and leave some members out
 
-Remove selected members and also rotate the team scope key. Removing a member never requires this: removal already revokes access and deletes their key copy; rotate only to lock out a copy they may have saved. --total-loss chooses the destructive recovery path when preserving existing values is impossible.
+Removing someone from the team already ends their access; use this to also lock out a copy of the key they may have kept. --total-loss deletes the variables instead of keeping them.
 
-Team ENV scopes have their own encrypted keys and explicit account grants. Rotation preserves values while replacing access keys; reset discards values. Review the confirmation and affected members before changing custody.
+A team's variables are encrypted with a key that only the members you give it to hold.
 
 JSON output is supported with --json.
 
@@ -37,5 +37,5 @@ pb env team revoke <team> [flags]
 
 ### SEE ALSO
 
-* [pb env team](pb_env_team.md)	 - Manage encrypted ENV team scopes
+* [pb env team](pb_env_team.md)	 - Share a team's variables: give members the key, replace it, start over
 

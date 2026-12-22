@@ -16,7 +16,7 @@ const helper = (
   </>
 )
 
-/** Environment page: whether `pb env names` on the active workspace's machines may list ENV names. */
+/** Environment settings: whether `pb env names` on the active workspace's machines may list ENV names. */
 export function EnvNamesSwitch() {
   const workspace = useWorkspace()
   // The static shell has no session yet: the same row, on and disabled, until the workspace is known.
@@ -81,7 +81,7 @@ function EnvNamesSetting({
   onChange: (on: boolean) => void
 }) {
   return (
-    <Section title="Settings">
+    <Section title="On your machines">
       <SettingRow
         label={label}
         htmlFor="env-names-listable"

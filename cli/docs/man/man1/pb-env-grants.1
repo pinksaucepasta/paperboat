@@ -2,7 +2,7 @@
 .TH "PB-ENV-GRANTS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-grants - Reconcile encrypted ENV team grants
+pb-env-grants - Accept team keys other members gave you
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-grants - Reconcile encrypted ENV team grants
 
 
 .SH DESCRIPTION
-Reconcile encrypted ENV team grants
+Accept team keys other members gave you
 
 .PP
-Reconcile encrypted grants offered by a team into this account's vault. Current grants are accepted automatically on unlock and refresh; sync provides an explicit recovery action.
+An owner or admin gives you a team's key with pb env team grant. pb env unlock accepts it by itself; sync does it without unlocking again.
 
 .PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 With --json, this command group lists its available commands.

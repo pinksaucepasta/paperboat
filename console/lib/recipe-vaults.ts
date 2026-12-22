@@ -2,7 +2,7 @@
 
 import { api, apiAction, ApiError, idempotencyKey, type Data } from "@/lib/api"
 import { vaultCrypto, vaultUnlocked } from "@/lib/envvault/crypto"
-import { currentVault } from "@/lib/envvault/vault"
+import { currentVault, type Source, type VaultSource } from "@/lib/envvault/vault"
 
 /*
  * Named ENV vaults for recipes (PLAN F26), with the CLI's own code in the browser's vault engine
@@ -15,10 +15,10 @@ type Vault = Data<"/v1/workspaces/{ws}/env-vaults/{name}">["vault"]
 /** A vault key wrapped to a recipe (`vault_wraps` of a recipe create or update). */
 export type VaultWrap = { vault: string; wrapped: string }
 
-/** The recipe reads a vault, and the ENV vault is locked in this browser, so its key cannot be wrapped yet. */
+/** The recipe reads a vault, and the account's variables are locked in this browser, so its key cannot be wrapped yet. */
 export class VaultLockedError extends Error {
   constructor(readonly vault: string) {
-    super(`This recipe reads the vault ${vault}. Unlock ENV to give the recipe its key.`)
+    super(`This recipe reads the vault ${vault}. Unlock your variables to give the recipe its key.`)
   }
 }
 
@@ -44,10 +44,7 @@ export async function wrapVault(
   token: { id: string; publicKey: string },
 ): Promise<VaultWrap> {
   if (!vaultUnlocked()) throw new VaultLockedError(name)
-  const [{ vault }, current] = await Promise.all([
-    api<Data<"/v1/workspaces/{ws}/env-vaults/{name}">>(vaultPath(workspace, name)),
-    currentVault(),
-  ])
+  const [vault, current] = await Promise.all([readNamedVault(workspace, name), currentVault()])
   return vaultCrypto<VaultWrap>({
     action: "named-vault-recipe-wrap",
     vault: current,
@@ -113,21 +110,27 @@ export const namedVaultsKey = (workspace: string) => ["env-named-vaults", worksp
 export const listNamedVaults = (workspace: string, signal?: AbortSignal) =>
   api<Data<"/v1/workspaces/{ws}/env-vaults">>(vaultsPath(workspace), { signal }).then((answer) => answer.vaults)
 
+const readNamedVault = async (workspace: string, name: string) =>
+  (await api<Data<"/v1/workspaces/{ws}/env-vaults/{name}">>(vaultPath(workspace, name))).vault
+
+/** Some variables of a named vault, for a copy to another place: sealed here, opened only in the engine. */
+export async function vaultSource(workspace: string, name: string, names: string[]): Promise<VaultSource> {
+  const { wraps, key_epoch, envelope } = await readNamedVault(workspace, name)
+  return { name, wraps, key_epoch, envelope, names }
+}
+
 /**
- * The variable names of a named vault; with `change` it first sets (`value`) or removes (`value: null`) one.
+ * The variable names of a named vault; with `change` it first sets a source's variables, or removes some.
  * Values are opened and sealed in the engine (as `pb env set --vault` does), and only the sealed result is sent;
  * a vault that changed meanwhile is refused by the server's revision check.
  */
 export async function namedVaultNames(
   workspace: string,
   name: string,
-  change?: { variable: string; value: string | null },
+  change?: Source | { remove: string[] },
 ): Promise<string[]> {
   if (!vaultUnlocked()) throw new VaultLockedError(name)
-  const [{ vault }, current] = await Promise.all([
-    api<Data<"/v1/workspaces/{ws}/env-vaults/{name}">>(vaultPath(workspace, name)),
-    currentVault(),
-  ])
+  const [vault, current] = await Promise.all([readNamedVault(workspace, name), currentVault()])
   const opened = await vaultCrypto<{ names: string[]; envelope?: string }>({
     action: "named-vault-values",
     vault: current,
@@ -135,7 +138,10 @@ export async function namedVaultNames(
     vault_wraps: vault.wraps,
     key_epoch: vault.key_epoch,
     values_envelope: vault.envelope,
-    ...(change && { variable: change.variable, value: change.value ?? "", delete: change.value === null }),
+    ...(change &&
+      ("remove" in change
+        ? { deleted: true, values: change.remove.map((variable) => ({ name: variable, value: "" })) }
+        : change)),
   })
   if (!change) return opened.names
   await api(`${vaultPath(workspace, name)}/values`, {

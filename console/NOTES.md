@@ -233,20 +233,26 @@ Backend gaps against this (current behaviour in brackets):
 
 ## Environment
 
-The Environment page and a machine's Environment tab are a Vercel-style list: names, set, remove,
-never a value. Record ids are hashed and names live inside the encrypted record, so the vault is
-opened in the browser with its password (`lib/envvault/`): the CLI's own Go crypto
-(`cli/cmd/environmentvault-wasm`, built by `scripts/build-environment-vault-wasm.sh`) runs in a
-worker, keys exist only in its memory (terminating the worker is the lock; 10 minutes idle or page
-leave), and the page makes the same `/v1/environment-vault`, scope, record and layer calls as
-`pb env set`. After each set or remove it seals host layers for machines that have no key for the
-scope yet (the CLI's `refreshENVRecordScope` step), applying stricter recipient checks than the CLI.
+One list of variables; each value is **set for** one place: the team, all your machines, or one machine. The closest value
+wins on a machine (one machine, then all your machines, then the team), in the console, `pb env list` and the CLI's help
+alike. Tabs, a route each: **Variables**, **Vaults** (named sets that only machines set up by a recipe get; "vault" means
+nothing else) and **Settings** (the environment password, the recovery code, the keys, and who in the active team has
+access). A machine's Environment tab, or a machine picked in the header, shows each name once with the value that machine
+uses and what it replaces.
 
-- Scopes: Personal, the selected Team workspace's shared set, and a machine's own override (its tab).
-- Not in the browser: vault init, recovery code, password change, reset, Team key grants. The page
-  points to `pb env init` when no vault exists.
-- Delivery status per machine (`/v1/environment/layers`) is not shown yet.
-- Browser check: `scripts/check-environment.js` (F10-06).
+- Record ids are hashed and names live inside the encrypted record, so the variables are opened in the browser with the
+  environment password (`lib/envvault/`): the CLI's own Go crypto (`cli/cmd/environmentvault-wasm`, built by
+  `scripts/build-environment-vault-wasm.sh`) runs in a worker, and keys exist only in its memory (terminating the worker
+  is the lock; 10 minutes idle or page leave).
+- A saved value is never shown, on purpose (user decision 2026-12-22): the engine has no action that returns one. Copy,
+  move and .env import hand it sealed records or the typed text, and get sealed records back.
+- The list is one read (`GET /v1/environment/records`) and one engine call for every place; a change is one batch write
+  (`records-write`) however many variables it sets. Nothing polls.
+- After a change the browser seals a key for each machine that has none for that place yet (the CLI's
+  `refreshENVRecordScope`). A machine added later shows "Send them" on its own list.
+- A key someone gave the user for a team is taken in when the team's variables are opened, as the CLI does on unlock.
+- Browser checks: `scripts/check-env-places.mjs`, `check-environment.js`, `check-named-vaults.mjs`,
+  `check-env-vault-recovery.mjs`, `check-env-team-vault.mjs`, `check-env-form-and-rotate-error.mjs`.
 
 ## Machine capabilities
 

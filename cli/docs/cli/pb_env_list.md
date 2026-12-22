@@ -1,14 +1,12 @@
 ## pb env list
 
-List configured environment-variable metadata
+List variables and who each is set for
 
 ### Synopsis
 
-List the names configured in one scope (yours, or --team, or --machine), for managing ENV from your own CLI; this reads your unlocked vault and never prints values. To see which names commands on this machine receive, merged across scopes and without a vault password, run `pb env names`.
+List your variables and who each is set for; values are never printed. --machine shows what that machine gets and which value it uses when a name is set more than once.
 
-List ENV names and scope metadata, optionally limited to a team or host. This does not print plaintext values or key material.
-
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+This needs your variables unlocked (pb env unlock). pb env names lists what commands on this machine receive, without the password.
 
 JSON output is supported with --json.
 
@@ -16,13 +14,21 @@ JSON output is supported with --json.
 pb env list [flags]
 ```
 
+### Examples
+
+```
+  pb env list
+  pb env list --machine web-1
+  pb env list --team
+```
+
 ### Options
 
 ```
   -h, --help             help for list
-      --json             print redacted JSON metadata
-      --machine string   Private device override in the active workspace; omitted uses your global values
-      --team string      team scope; defaults to this account's personal scope
+      --json             print names as JSON, never values
+      --machine string   one of your machines only
+      --team             everyone in the active team workspace
 ```
 
 ### Options inherited from parent commands
@@ -36,5 +42,5 @@ pb env list [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 
