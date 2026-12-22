@@ -233,13 +233,13 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
 export type Setup = {
   id: string
   title: string
-  /** The steps in order; a step may carry the command, address or file to copy. */
-  steps: { text: string; copy?: { label?: string; code: string } }[]
+  /** The steps in order; a step may carry the command, address or file to copy. `label` names it for screen readers. */
+  steps: { text: string; copy?: { label: string; code: string } }[]
   /** `pb mcp install <client>`: the local option; absent for clients that only connect to a hosted address. */
   local?: string
   localNote?: string
-  /** What the vendor's docs don't settle for this client, shown with a link to them. */
-  seeDocs?: string
+  /** What the person must know first, such as the plan it needs. */
+  note?: string
   /** The vendor's documentation. */
   docs: string
 }
@@ -261,8 +261,7 @@ export const setups = (url: string): Setup[] => [
     id: "claude-code",
     title: "Claude Code",
     steps: [
-      { text: "Add the server.", copy: { code: `claude mcp add --transport http paperboat ${url}` } },
-      { text: "In Claude Code, run /mcp, choose paperboat and sign in." },
+      { text: "Add it, then run /mcp in Claude Code to sign in.", copy: { label: "Command", code: `claude mcp add --transport http paperboat ${url}` } },
     ],
     local: "pb mcp install claude-code",
     docs: "https://code.claude.com/docs/en/mcp",
@@ -271,26 +270,22 @@ export const setups = (url: string): Setup[] => [
     id: "claude-desktop",
     title: "Claude Desktop",
     steps: [
-      { text: "In Claude Desktop or on claude.ai, open Customize → Connectors, choose + Add, then Add custom connector." },
-      { text: "Paste the address and choose Continue.", copy: { label: "Address", code: url } },
-      { text: "Under Sign-in method choose OAuth, then Add." },
+      { text: "Open Customize → Connectors → Add → Add custom connector." },
+      { text: "Paste the address, choose OAuth and sign in.", copy: { label: "Address", code: url } },
     ],
     local: "pb mcp install claude-desktop",
-    seeDocs: "On Team and Enterprise plans an owner adds it in organization settings first.",
+    note: "On Team and Enterprise, an owner adds it first.",
     docs: "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
   },
   {
     id: "chatgpt",
     title: "ChatGPT",
     steps: [
-      { text: "Open Plugins, choose + and Add custom MCP server." },
-      {
-        text: "Name it paperboat, paste the server URL and set authentication to OAuth.",
-        copy: { label: "Server URL", code: url },
-      },
-      { text: "Confirm the risk warning, choose Create as a plugin, then Install." },
+      { text: "Open Plugins → + → Add custom MCP server." },
+      { text: "Paste the address and choose OAuth.", copy: { label: "Address", code: url } },
+      { text: "Create the plugin and install it." },
     ],
-    seeDocs: "Custom MCP servers need a Business, Enterprise or Edu plan.",
+    note: "Needs a Business, Enterprise or Edu plan.",
     docs: "https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt",
   },
   {
@@ -298,32 +293,28 @@ export const setups = (url: string): Setup[] => [
     title: "Cursor",
     steps: [
       {
-        text: "Add this to ~/.cursor/mcp.json, or .cursor/mcp.json in a project.",
+        text: "Add this to ~/.cursor/mcp.json.",
         copy: { label: "mcp.json", code: JSON.stringify({ mcpServers: { paperboat: { url } } }, null, 2) },
       },
     ],
     local: "pb mcp install cursor",
-    seeDocs: "Signing in to the server isn't spelled out for this file.",
     docs: "https://cursor.com/docs/mcp",
   },
   {
     id: "vscode",
     title: "VS Code",
     steps: [
-      { text: "Run MCP: Add Server from the Command Palette and choose HTTP." },
-      { text: "Paste the address and name the server paperboat.", copy: { label: "Address", code: url } },
-      { text: "Sign in when VS Code asks." },
+      { text: "Run MCP: Add Server, choose HTTP and paste the address.", copy: { label: "Address", code: url } },
     ],
     local: "pb mcp install vscode",
-    seeDocs: "Where VS Code keeps the server depends on how you set it up.",
     docs: "https://code.visualstudio.com/docs/agent-customization/mcp-servers",
   },
   {
     id: "codex",
     title: "Codex",
     steps: [
-      { text: "Add the server.", copy: { code: `codex mcp add paperboat --url ${url}` } },
-      { text: "Sign in.", copy: { code: "codex mcp login paperboat" } },
+      { text: "Add it.", copy: { label: "Command", code: `codex mcp add paperboat --url ${url}` } },
+      { text: "Sign in.", copy: { label: "Command", code: "codex mcp login paperboat" } },
     ],
     local: "pb mcp install codex",
     docs: "https://developers.openai.com/codex/mcp",
@@ -332,15 +323,14 @@ export const setups = (url: string): Setup[] => [
     id: "other",
     title: "Another agent",
     steps: [
-      { text: "Add an MCP server of the type HTTP (also called remote or streamable HTTP) with this address.", copy: { label: "Address", code: url } },
-      { text: "Sign in when the agent asks." },
+      { text: "Add this address as an HTTP MCP server and sign in.", copy: { label: "Address", code: url } },
       {
-        text: "No browser, as in CI? Send an API token from Access → API tokens with every request instead. Calls that need your approval are then refused here. But an agent that holds the token can also call the Paperboat API directly, where nothing asks you, so give the token only the machines and permissions the agent needs.",
+        text: "No browser? Use an API token instead. Give it only what the agent needs.",
         copy: { label: "Header", code: "Authorization: Bearer <API token>" },
       },
     ],
     local: "pb mcp install gemini-cli",
-    localNote: "Also for windsurf, zed, opencode and copilot-cli. For any other agent, add the command pb with the argument mcp.",
+    localNote: "Or windsurf, zed, opencode, copilot-cli. Any other agent: add the command pb mcp.",
     docs: "https://modelcontextprotocol.io/clients",
   },
 ]

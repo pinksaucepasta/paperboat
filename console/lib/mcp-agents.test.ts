@@ -136,8 +136,11 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     expect(setup.docs.startsWith("https://")).toBe(true)
   }
   const token = all.find((setup) => setup.id === "other")!.steps.find((step) => step.copy?.label === "Header")!
-  expect(token.text).toContain("call the Paperboat API directly, where nothing asks you")
-  expect(token.text).toContain("only the machines and permissions the agent needs")
+  expect(token.text).toContain("only what the agent needs")
+  // The dialog is read while doing: one short line per step.
+  for (const { steps, note = "", localNote = "" } of all) {
+    for (const line of [...steps.map((step) => step.text), note, localNote]) expect(line.length).toBeLessThanOrEqual(90)
+  }
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,

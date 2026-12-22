@@ -2,6 +2,7 @@
 
 import { ArrowLeftIcon, ChatCircleIcon, CodeIcon, DesktopIcon, TerminalWindowIcon } from "@phosphor-icons/react"
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { mcpEndpoint, setups, type Setup } from "@/lib/mcp-agents"
 import { CommandBlock } from "@/components/add-machine-dialog"
 import { Button } from "@/components/ui/button"
@@ -71,7 +72,7 @@ export function ConnectAgent({ initial, onClose }: { initial?: string; onClose: 
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{setup ? `Connect ${setup.title}` : "Connect an agent"}</DialogTitle>
+          <DialogTitle>{setup ? `Connect ${setup.id === "other" ? "another agent" : setup.title}` : "Connect an agent"}</DialogTitle>
         </DialogHeader>
         {setup ? (
           <Steps setup={setup} onBack={() => setId(undefined)} />
@@ -88,42 +89,35 @@ function Steps({ setup, onBack }: { setup: Setup; onBack: () => void }) {
     <div className="flex min-w-0 flex-col gap-4 text-sm" data-setup={setup.id}>
       {setup.local && (
         <div className="flex flex-col gap-2 border-b border-divider pb-4">
-          <span className="font-medium">With pb on this computer</span>
-          <CommandBlock command={setup.local} />
-          <span className="text-muted-foreground">
-            It can also run commands and read files on your machines. {setup.localNote}
+          <span>
+            <span className="font-medium">With pb</span>{" "}
+            <span className="text-muted-foreground">also runs commands and reads files</span>
           </span>
+          <CommandBlock command={setup.local} />
+          {setup.localNote && <span className="text-muted-foreground">{setup.localNote}</span>}
         </div>
       )}
       {setup.local && <span className="font-medium">Without pb</span>}
-      <ol className="flex list-decimal flex-col gap-3 pl-5 marker:text-muted-foreground">
+      <ol className={cn("flex flex-col gap-3", setup.steps.length > 1 && "list-decimal pl-5 marker:text-muted-foreground")}>
         {setup.steps.map((step) => (
-          <li key={step.text} className="pl-1">
+          <li key={step.text} className={cn(setup.steps.length > 1 && "pl-1")}>
             <div className="flex min-w-0 flex-col gap-2">
               <span>{step.text}</span>
-              {step.copy && (
-                <div className="flex min-w-0 flex-col gap-1.5">
-                  {step.copy.label && <span className="text-xs text-muted-foreground">{step.copy.label}</span>}
-                  <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label?.toLowerCase() ?? "command"}`} />
-                </div>
-              )}
+              {step.copy && <CommandBlock command={step.copy.code} label={`Copy ${step.copy.label.toLowerCase()}`} />}
             </div>
           </li>
         ))}
       </ol>
-      {setup.seeDocs && (
-        <p className="text-muted-foreground">
-          {setup.seeDocs}{" "}
-          <a className="underline underline-offset-4 hover:text-foreground" href={setup.docs} target="_blank" rel="noreferrer">
-            See {setup.title}’s docs
-          </a>
-          .
-        </p>
-      )}
-      <Button variant="ghost" className="self-start px-0 text-muted-foreground" onClick={onBack}>
-        <ArrowLeftIcon data-icon="inline-start" />
-        All agents
-      </Button>
+      {setup.note && <p className="text-muted-foreground">{setup.note}</p>}
+      <div className="flex items-center justify-between">
+        <Button variant="ghost" className="px-0 text-muted-foreground" onClick={onBack}>
+          <ArrowLeftIcon data-icon="inline-start" />
+          All agents
+        </Button>
+        <a className="text-muted-foreground underline underline-offset-4 hover:text-foreground" href={setup.docs} target="_blank" rel="noreferrer">
+          Docs
+        </a>
+      </div>
     </div>
   )
 }
