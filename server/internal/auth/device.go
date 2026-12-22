@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
@@ -692,6 +693,10 @@ func (s *DeviceService) revokeTx(ctx context.Context, tx *db.Tx, sid, reason str
 			return err
 		}
 	}
+	// A signed-out phone leaves the account's machine list.
+	if _, err := tx.Exec(ctx, `SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM phones WHERE session_id=$1`, sid); err != nil {
+		return err
+	}
 	if _, err = q.ExpireAuthenticatedMachineInstallationPairingsForCLISession(ctx, dbsqlc.ExpireAuthenticatedMachineInstallationPairingsForCLISessionParams{Now: now, CLIClientSessionID: sql.NullString{String: sid, Valid: true}}); err != nil {
 		return err
 	}
@@ -759,7 +764,10 @@ func signInPhoneTx(ctx context.Context, tx *db.Tx, userID, installationHash, ses
  ON CONFLICT (user_id,installation_hash) DO UPDATE SET session_id=excluded.session_id,os=excluded.os,
   name=CASE WHEN EXISTS(SELECT 1 FROM cli_client_sessions last WHERE last.id=phones.session_id AND last.client_label<>excluded.name) THEN excluded.name ELSE phones.name END
  RETURNING id`, newID("machine"), userID, installationHash, sessionID, label, os, now).Scan(&id)
-	return id, err
+	if err != nil {
+		return "", err
+	}
+	return id, machineevents.PublishAccount(ctx, tx, userID, machineevents.TopicInventory)
 }
 
 // validInstallation: 16 to 64 characters of [A-Za-z0-9_-], as clients mint it (random, base64url).

@@ -323,8 +323,9 @@ func requireAnyScope(scopes []string, next http.Handler) http.Handler {
 	})
 }
 
+// A held wait must not rotate: the old cookie would stop working at once and the new one arrive only with the answer.
 func shouldRotateForRequest(r *http.Request) bool {
-	return !unsafeMethod(r.Method) && r.URL.Path != "/v1/auth/csrf"
+	return !unsafeMethod(r.Method) && r.URL.Path != "/v1/auth/csrf" && r.URL.Path != MachineListEventsPath
 }
 
 func requireCSRF(service *auth.Service, next http.Handler) http.Handler {

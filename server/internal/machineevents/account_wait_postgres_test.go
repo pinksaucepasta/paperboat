@@ -235,3 +235,68 @@ func TestAccountWaitCapIsReleasedWhenWaitsEndOnPostgres(t *testing.T) {
 		t.Fatalf("wait after the others ended: %v", err)
 	}
 }
+
+// A held inventory wait reads nothing until its account is notified, a missing or other generation is answered at once,
+// and each cap refuses only what is past it.
+func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
+	f := newAccountWaitFixture(t)
+	hub, mine := f.hub, f.mine
+	generation, err := hub.WaitInventory(f.ctx, mine, "s1", "", MaxInventoryWait)
+	if err != nil || generation == "" {
+		t.Fatalf("no generation: %q %v", generation, err)
+	}
+	started := time.Now()
+	if got, err := hub.WaitInventory(f.ctx, mine, "s1", "other", MaxInventoryWait); err != nil || got != generation || time.Since(started) > 5*time.Second {
+		t.Fatalf("another generation: %q %v after %v, want %q at once", got, err, time.Since(started), generation)
+	}
+
+	held, abandon := context.WithCancel(f.ctx)
+	defer abandon()
+	ended := make(chan error, MaxAccountInventoryWaits)
+	hold := func(session string, n int) {
+		for range n {
+			go func() { _, err := hub.WaitInventory(held, mine, session, generation, MaxInventoryWait); ended <- err }()
+		}
+	}
+	waiting := func(n int) func() bool {
+		return func() bool {
+			hub.mu.Lock()
+			defer hub.mu.Unlock()
+			return len(hub.subs[accountKey(mine)]) == n
+		}
+	}
+	hold("s1", MaxSessionInventoryWaits)
+	eventually(t, "the session's waits", waiting(MaxSessionInventoryWaits))
+	if _, err := hub.WaitInventory(f.ctx, mine, "s1", "", time.Second); err != ErrTooManyWaits {
+		t.Fatalf("past the session cap: %v", err)
+	}
+	for n := MaxSessionInventoryWaits; n < MaxAccountInventoryWaits; n += MaxSessionInventoryWaits {
+		hold(fmt.Sprint("more", n), MaxSessionInventoryWaits)
+	}
+	eventually(t, "the account's waits", waiting(MaxAccountInventoryWaits))
+	if _, err := hub.WaitInventory(f.ctx, mine, "s9", "", time.Second); err != ErrTooManyWaits {
+		t.Fatalf("past the account cap: %v", err)
+	}
+	if _, err := hub.WaitInventory(f.ctx, f.other, "s1-other", "", time.Second); err != nil {
+		t.Fatalf("another account: %v", err)
+	}
+
+	pool := f.database.Pool()
+	eventually(t, "the first reads to finish", func() bool { return pool.Stat().AcquiredConns() == 0 })
+	before := pool.Stat().AcquireCount()
+	time.Sleep(time.Second)
+	if after := pool.Stat().AcquireCount(); after != before {
+		t.Fatalf("%d held waits took %d database connections in a second, want none", MaxAccountInventoryWaits, after-before)
+	}
+	abandon()
+	for range MaxAccountInventoryWaits {
+		if err := <-ended; err != context.Canceled {
+			t.Fatalf("abandoned wait: %v", err)
+		}
+	}
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	if len(hub.accountWaits) != 0 || len(hub.subs) != 0 {
+		t.Fatalf("ended waits left slots %v or subscriptions %v", hub.accountWaits, hub.subs)
+	}
+}
