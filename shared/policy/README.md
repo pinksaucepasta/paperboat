@@ -106,7 +106,7 @@ all machines/tags, all previews/tunnels, all services, or `env:team`.
 | `record` | machines (team, Teams plan) | the subject's Paperboat terminal sessions there are recorded (not ssh, scp, sftp or exec); not part of `*` |
 | `recording_view` | machines (team, Teams plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
-| `exit_node` | machines | allow only: use the machine as an exit node (browsers and proxy-aware apps) once its managers offer it; the owner of a personal machine always may; not part of `*` |
+| `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
 | `*` | machines | every machine action above except `record`, `recording_view`, `publish_service` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
 

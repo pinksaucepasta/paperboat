@@ -1,6 +1,6 @@
 // Package exitnode keeps this computer's exit node choice (per OS user) and decides which hosts the one
-// PAC + local proxy sends through it. Only browsers and proxy-aware apps follow the PAC: this is not a
-// VPN and not a kill switch, and nothing here may claim otherwise.
+// PAC + local proxy sends through it: web browsing, apps that use the system proxy, and apps set to the SOCKS5 address.
+// While it cannot carry that traffic it is blocked, never sent direct. Other apps are untouched, and no text may claim otherwise.
 //
 // Prior art: tailscale ipn/prefs.go (ExitNodeID: the choice is the machine's stable ID, not an address)
 // and cmd/tailscale/cli/exitnode.go; netbird client/ui/tray_exitnodes.go (one selected exit at a time).
