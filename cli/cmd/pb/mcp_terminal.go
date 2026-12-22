@@ -490,6 +490,7 @@ func (s *mcpServer) typeInto(ctx context.Context, caller *mcpcatalog.Caller, ter
 	}
 	for i, input := range inputs {
 		if i > 0 {
+			//paperboat:allow-source-policy sleep owner=mcp-terminal reason=pause-between-typed-keys
 			time.Sleep(mcpKeyPause)
 		}
 		if err := screen.write(ctx, input); err != nil {
