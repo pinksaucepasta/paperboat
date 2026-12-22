@@ -60,6 +60,9 @@ func actionSSH(command *cobra.Command, args []string) error {
 	defer cancelConnect()
 	connect := *ctx
 	connect.Context = connectCtx
+	if err := refuseSSHWithoutAccount(os.Geteuid()); err != nil {
+		return err
+	}
 	lookupNames := func() sshnames.Endings {
 		names, _ := configuredManagedSSHNames(&connect)
 		return names

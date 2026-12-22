@@ -138,7 +138,11 @@ func TestLowPortsRefusedCrossesTheSocket(t *testing.T) {
 // Only its own user reaches the control socket of a guard without root.
 func TestUserModeControlSocketIsPrivate(t *testing.T) {
 	t.Setenv("PAPERBOAT_USER_MODE", "1")
-	path := filepath.Join(t.TempDir(), "guard", "control.sock")
+	root := t.TempDir()
+	if err := os.Chmod(root, 0o700); err != nil { // whatever the umask
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "guard", "control.sock")
 	listener, err := listenControl(path)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +158,11 @@ func TestUserModeControlSocketIsPrivate(t *testing.T) {
 // The placeholder written for early children never replaces the list that holds the local CA.
 func TestCABundlePlaceholderNeverReplacesTheList(t *testing.T) {
 	t.Setenv("PAPERBOAT_USER_MODE", "1")
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil { // whatever the umask
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", state)
 	system := filepath.Join(t.TempDir(), "system.crt")
 	if err := os.WriteFile(system, []byte("system"), 0o600); err != nil {
 		t.Fatal(err)
