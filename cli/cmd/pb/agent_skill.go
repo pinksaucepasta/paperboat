@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 )
 
 const agentSkillNotice = "Added a skill that teaches AI agents on this computer to use pb. Turn it off with `pb config set agent-skill off`."
@@ -42,11 +43,10 @@ func noteAgentSkill(cfg *config.Config, output io.Writer) {
 func installedAgentSkill(ctx context.Context, executable string) []string {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, executable, "daemon", "__userdir", "agent-skill")
-	processlaunch.ConfigureBackground(command)
-	output, err := command.Output()
+	output, err := hostinstall.LoginUserOutput(ctx, executable, "daemon", "__userdir", "agent-skill")
 	if err != nil {
 		return nil
 	}
-	return strings.FieldsFunc(string(output), func(r rune) bool { return r == '\n' || r == '\r' })
+	lines := strings.FieldsFunc(string(output), func(r rune) bool { return r == '\n' || r == '\r' })
+	return slices.DeleteFunc(lines, func(line string) bool { return !filepath.IsAbs(line) }) // a warning is not a folder
 }

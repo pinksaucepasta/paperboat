@@ -119,6 +119,7 @@ func TestSyncLeavesWhatThePersonChanged(t *testing.T) {
 			write(t, filepath.Join(folder, mainFile), string(content)+"my note\n")
 		},
 		"file added":   func(t *testing.T, folder string) { write(t, filepath.Join(folder, "notes.md"), "my note\n") },
+		"folder added": func(t *testing.T, folder string) { _ = os.Mkdir(filepath.Join(folder, "drafts"), 0o755) },
 		"file removed": func(t *testing.T, folder string) { _ = os.Remove(filepath.Join(folder, "references/problems.md")) },
 		"their own": func(t *testing.T, folder string) {
 			_ = os.RemoveAll(folder)
@@ -143,8 +144,12 @@ func tree(t *testing.T, home string) string {
 	t.Helper()
 	var all strings.Builder
 	if err := filepath.Walk(home, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
+		if err != nil {
 			return err
+		}
+		if info.IsDir() {
+			all.WriteString(path + "/\n")
+			return nil
 		}
 		content, err := os.ReadFile(path)
 		all.WriteString(path + "\n" + string(content))

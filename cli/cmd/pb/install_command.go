@@ -60,10 +60,11 @@ func platformInstallCommand() *cobra.Command {
 			if len(warnings) > 0 {
 				result["warnings"] = warnings
 			}
+			awaiting := installDependenciesOf(c.Context()).awaitingEnrollment(c.Context())
 			skill := installDependenciesOf(ctx).agentSkill(ctx, installed)
 			if len(skill) > 0 {
 				result["agent_skill"] = skill
-				if !current {
+				if awaiting { // a first install; later ones change nothing the person has not seen
 					fmt.Fprintln(c.ErrOrStderr(), agentSkillNotice)
 				}
 			}
@@ -83,7 +84,7 @@ func platformInstallCommand() *cobra.Command {
 			// Install never signs in or pairs: say where this computer stands and the next step (2026-11-26: "Enrollment
 			// is unchanged" on a revoked computer hid that only `pb login` would bring it back).
 			next := "Sign-in and pairing are unchanged; `pb status` shows them."
-			if installDependenciesOf(c.Context()).awaitingEnrollment(c.Context()) {
+			if awaiting {
 				next = "This computer is not signed in to Paperboat; run `pb login` to add it to your account."
 			}
 			if current {

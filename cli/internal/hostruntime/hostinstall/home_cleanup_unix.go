@@ -155,5 +155,11 @@ func runAsLoginUser(ctx context.Context, binary string, record statedir.Install,
 	return nil
 }
 
+// LoginUserOutput runs the installed pb with args and returns its output. A pb started by root becomes the login user
+// itself for every command that touches a home (cmd/pb/login_user.go).
+func LoginUserOutput(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	return execCommand(ctx, executable, args...).Output()
+}
+
 // execCommand is exec.CommandContext; a variable for tests.
 var execCommand = exec.CommandContext

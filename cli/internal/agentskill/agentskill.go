@@ -248,10 +248,14 @@ func ownDigest(root *os.Root, target string) (string, error) {
 	if !info.IsDir() {
 		return "", errNotOurs
 	}
-	files := map[string]string{}
+	files, folders := map[string]string{}, map[string]bool{target: true}
 	err = fs.WalkDir(root.FS(), target, func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil {
 			return err
+		}
+		if entry.IsDir() {
+			folders[name] = true
+			return nil
 		}
 		info, err := entry.Info()
 		if err != nil {
@@ -266,6 +270,12 @@ func ownDigest(root *os.Root, target string) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	for name := range files {
+		delete(folders, path.Dir(path.Join(target, name)))
+	}
+	if len(folders) > 0 { // pb writes no empty folder and none that holds only folders
+		return "", errNotOurs
 	}
 	stated := digestLine.FindStringSubmatch(files[mainFile])
 	if stated == nil || stated[1] != digest(files) {
