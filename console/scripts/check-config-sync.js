@@ -123,6 +123,13 @@
     pass(`row for ${environment.alias} matches the server`, ok, ok ? `${cells[3]} · ${cells[5]}` : JSON.stringify(cells))
   }
 
+  const conflicted = environments.find((e) => e.conflicts?.length)
+  if (conflicted) {
+    const row = rows.find((r) => r.querySelector("td a")?.textContent.trim() === conflicted.alias)
+    const dot = row?.querySelector("td span[aria-hidden].rounded-full")
+    pass("a conflict's dot has the warning colour", Boolean(dot?.classList.contains("bg-warning")), dot?.className ?? "no dot")
+  }
+
   // Refresh re-reads the server without changing anything.
   const refresh = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Refresh")
   if (refresh) {
