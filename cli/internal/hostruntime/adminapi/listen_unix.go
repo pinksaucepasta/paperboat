@@ -137,24 +137,24 @@ func platformConnPeer(conn net.Conn) (peer, error) {
 		return nil, err
 	}
 	return func() caller {
-		recorded, err := installUID()
-		loginUser := err == nil && recorded >= 0 && identity.UID == recorded || usermode.Enabled() && identity.UID == os.Geteuid()
-		return caller{role: roleForUID(identity.UID), loginUser: loginUser, pid: identity.PID}
+		role, loginUser := roleForUID(identity.UID)
+		return caller{role: role, loginUser: loginUser, pid: identity.PID}
 	}, nil
 }
 
 // roleForUID: root = admin; in user mode the service's own account is admin (and so also the user); the recorded
 // login user = user; everyone else = other. No group makes an account admin (Fable B9: a macOS admin-group process
-// needs no password, so it must still go through sudo).
-func roleForUID(uid int) Role {
-	if uid == 0 {
-		return RoleAdmin
+// needs no password, so it must still go through sudo). loginUser: uid is the recorded login user itself. Both come
+// from one read of the install record, which every call to the service pays for.
+func roleForUID(uid int) (role Role, loginUser bool) {
+	own := usermode.Enabled() && uid == os.Geteuid()
+	recorded, err := installUID()
+	loginUser = own || err == nil && recorded >= 0 && uid == recorded
+	switch {
+	case uid == 0 || own:
+		return RoleAdmin, loginUser
+	case loginUser:
+		return RoleUser, true
 	}
-	if usermode.Enabled() && uid == os.Geteuid() {
-		return RoleAdmin
-	}
-	if recorded, err := installUID(); err == nil && recorded >= 0 && uid == recorded {
-		return RoleUser
-	}
-	return RoleOther
+	return RoleOther, false
 }
