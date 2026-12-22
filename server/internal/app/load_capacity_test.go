@@ -1,0 +1,530 @@
+//go:build load
+
+package app
+
+// TestCapacityRun answers "do N machines fit on these hosts" (tools/loadtest/run-capacity.sh limits the containers): N machines
+// at rest with the edges that poll and report their carriers, a server restart under them, and a busy hour on top. Every
+// request is the real one, signed as pb signs it. A machine at rest sends what a quiet live machine sent (2026-12-22, 52
+// requests in 15 minutes): one held events wait, and a round of its periodic requests every 5 minutes.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+)
+
+const (
+	capacityEdgeEpoch      = "fleet-edge-epoch-0123456789"
+	capacityEdgeCredential = "capacity-edge-control-credential-0123456789abcdef"
+	capacityEdges          = 3
+	capacityEdgePoll       = 5 * time.Second // the edge's runtime carrier interval
+	capacityRound          = 5 * time.Minute
+)
+
+type capacityCall struct {
+	count, failed int
+	bytes         int64
+	took          []time.Duration
+	example       string
+}
+
+type capacity struct {
+	base   string
+	client *http.Client
+	mu     sync.Mutex
+	calls  map[string]*capacityCall
+	down   atomic.Bool // the server is stopped on purpose: a refused connection is not a failure
+	backAt []atomic.Int64
+}
+
+func (c *capacity) reset() { c.mu.Lock(); c.calls = map[string]*capacityCall{}; c.mu.Unlock() }
+
+func (c *capacity) do(ctx context.Context, name, method, path string, body []byte, prepare func(*http.Request)) (int, []byte) {
+	request, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
+	if err != nil {
+		panic(err)
+	}
+	prepare(request)
+	started := time.Now()
+	response, err := c.client.Do(request)
+	status, raw := 0, []byte(nil)
+	if err == nil {
+		status = response.StatusCode
+		raw, _ = io.ReadAll(response.Body)
+		response.Body.Close()
+	}
+	if ctx.Err() != nil || (status == 0 && c.down.Load()) {
+		return 0, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	call := c.calls[name]
+	if call == nil {
+		call = &capacityCall{}
+		c.calls[name] = call
+	}
+	call.count++
+	call.bytes += int64(len(raw))
+	call.took = append(call.took, time.Since(started))
+	if status == 0 || status >= 400 {
+		call.failed++
+		if call.example == "" {
+			call.example = fmt.Sprintf("%d %v %.300s", status, err, raw)
+		}
+	}
+	return status, raw
+}
+
+// machine sends one signed request; body gets the operation id the proof names.
+func (c *capacity) machine(ctx context.Context, m fleetMachine, name, method, path string, body func(operation string) any) (int, []byte) {
+	proofBody := []byte(nil)
+	operation := "op-" + m.id + "-" + strconv.FormatInt(rand.Int64(), 36)
+	if body != nil {
+		proofBody, _ = json.Marshal(body(operation))
+	}
+	return c.do(ctx, name, method, path, proofBody, func(r *http.Request) {
+		r.Header.Set("X-Paperboat-Machine-Proof", fleetProofFor(m, method, path, proofBody, operation))
+		r.Header.Set("Idempotency-Key", operation)
+		r.Header.Set("X-Paperboat-Machine-Identity", m.token)
+		r.Header.Set("Authorization", "Bearer "+m.token)
+		r.Header.Set("Content-Type", "application/json")
+	})
+}
+
+func (c *capacity) browser(ctx context.Context, m fleetMachine, name, method, path string, body []byte) (int, []byte) {
+	return c.do(ctx, name, method, path, body, func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: auth.DevSessionCookieName, Value: m.cookie})
+		r.AddCookie(&http.Cookie{Name: auth.DevCSRFCookieName, Value: m.cookie})
+		r.Header.Set(auth.CSRFHeaderName, m.cookie)
+		r.Header.Set("Origin", loadOrigin)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", "busy-"+strconv.FormatInt(rand.Int64(), 36)+strconv.FormatInt(rand.Int64(), 36))
+	})
+}
+
+func (c *capacity) attach(ctx context.Context, m fleetMachine) {
+	c.machine(ctx, m, "carrier-attachment", http.MethodPost, runtimewire.HostPath, func(operation string) any {
+		return runtimewire.Request{OperationID: operation, ProcessID: "process_" + m.id, WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 38080, Capabilities: []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}}
+	})
+}
+
+func (c *capacity) observe(ctx context.Context, m fleetMachine) {
+	c.machine(ctx, m, "runtime-observations", http.MethodPost, "/v1/runtime-observations", func(string) any {
+		now := time.Now().UTC()
+		return map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
+			"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"},
+				"worker_generation": 1, "os_boot_id": "boot-" + m.id, "worker_service_scope": "user", "connector_state": "ready", "connector_generation": 1, "observed_at": now}}
+	})
+}
+
+// round is a quiet machine's periodic work.
+func (c *capacity) round(ctx context.Context, m fleetMachine) {
+	c.attach(ctx, m)
+	c.observe(ctx, m)
+	c.machine(ctx, m, "endpoint-tunnels", http.MethodPost, runtimewire.HostTunnelsPath, func(operation string) any { return runtimewire.TunnelsRequest{OperationID: operation} })
+	c.machine(ctx, m, "peer-network-config", http.MethodPost, "/v1/machine-peer-network/config", func(operation string) any { return map[string]any{"operation_id": operation} })
+	c.machine(ctx, m, "stored-transfers", http.MethodGet, "/v1/machine/stored-transfers", nil)
+	c.machine(ctx, m, "lan-requests", http.MethodGet, "/v1/runtime-lan-requests", nil)
+}
+
+func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
+	topics := map[string]int64{}
+	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests"} {
+		topics[name] = 0
+	}
+	delay := time.Duration(0)
+	for ctx.Err() == nil {
+		started := time.Now()
+		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
+		if status == http.StatusOK || status == http.StatusNoContent {
+			c.backAt[index].CompareAndSwap(0, started.UnixNano())
+			if delay != 0 { // the daemon's senders report again once the control plane is back (machineevents recovered)
+				delay = 0
+				c.observe(ctx, m)
+			}
+			var answer struct {
+				Topics map[string]int64 `json:"topics"`
+			}
+			if json.Unmarshal(raw, &answer) == nil {
+				for name, generation := range answer.Topics {
+					topics[name] = generation
+				}
+			}
+			continue
+		}
+		// machineevents.retryDelay: the first retry is spread over [1 s, 6 s), later ones double up to 30 s plus half.
+		if delay == 0 {
+			delay = time.Second
+			sleepFor(ctx, time.Second+time.Duration(rand.Int64N(int64(5*time.Second))))
+			continue
+		}
+		delay = min(delay*2, 30*time.Second)
+		sleepFor(ctx, delay+time.Duration(rand.Int64N(int64(delay/2)+1)))
+	}
+}
+
+func sleepFor(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// edge polls and reports as an edge does: its carriers and their readiness every 5 s, its endpoint routes held 25 s.
+func (c *capacity) edge(ctx context.Context, node string) {
+	capabilities := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
+	post := func(name, path string, request any) (int, []byte) {
+		body, _ := json.Marshal(request)
+		return c.do(ctx, name, http.MethodPost, path, body, func(r *http.Request) {
+			r.Header.Set("Authorization", "Bearer "+capacityEdgeCredential)
+			r.Header.Set("X-Paperboat-Edge-Node-ID", node)
+			r.Header.Set("X-Paperboat-Edge-Process-Epoch", capacityEdgeEpoch)
+			r.Header.Set("Content-Type", "application/json")
+		})
+	}
+	go func() {
+		since := ""
+		for ctx.Err() == nil {
+			status, raw := post("edge endpoint-admissions", runtimewire.EdgeEndpointPullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since, WaitMilliseconds: 25_000})
+			var answer runtimewire.Snapshot
+			if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Cursor != "" {
+				since = answer.Cursor
+			}
+			sleepFor(ctx, 200*time.Millisecond)
+		}
+	}()
+	held, since := map[string]runtimewire.Observation{}, ""
+	for ctx.Err() == nil {
+		started := time.Now()
+		status, raw := post("edge carrier-admissions", runtimewire.EdgePullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since})
+		var answer runtimewire.Snapshot
+		if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Admissions != nil {
+			if answer.Complete {
+				clear(held)
+			}
+			for _, route := range answer.RemovedRouteIDs {
+				delete(held, route)
+			}
+			for _, a := range *answer.Admissions {
+				held[a.Binding.RouteID] = runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true}
+			}
+			since = answer.Cursor
+			observations := slices.Collect(maps.Values(held))
+			for batch := range slices.Chunk(observations, 500) {
+				post("edge carrier-observations", runtimewire.EdgeObservePath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Observations: batch})
+			}
+		}
+		post("edge private-access", "/v1/edge/private-access/carrier-admissions", map[string]string{"edge_node_id": node, "edge_process_epoch": capacityEdgeEpoch})
+		sleepFor(ctx, capacityEdgePoll-time.Since(started))
+	}
+}
+
+// capacityPages are the lists the console and pb read.
+var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/machine-services", "/v1/terminal-sessions", "/v1/previews", "/v1/tunnels"}
+
+// busy adds a busy hour's actions at its own rate until ctx ends: per machine per hour, 60 list reads (console, app and menu
+// bar), 2 terminals opened and closed, half a preview, and 30 minutes of a metered stream (one usage report a minute).
+func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup) {
+	every := func(perMachineHour float64, action func(fleetMachine)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			interval := time.Duration(float64(time.Hour) / (perMachineHour * float64(len(fleet))))
+			var running sync.WaitGroup
+			defer running.Wait()
+			slots := make(chan struct{}, 2000)
+			for next := time.Now(); ctx.Err() == nil; next = next.Add(interval) {
+				sleepFor(ctx, time.Until(next))
+				select {
+				case slots <- struct{}{}:
+				case <-ctx.Done():
+					return
+				}
+				running.Go(func() { defer func() { <-slots }(); action(fleet[rand.IntN(len(fleet))]) })
+			}
+		}()
+	}
+	every(60, func(m fleetMachine) {
+		path := capacityPages[rand.IntN(len(capacityPages))]
+		c.browser(ctx, m, "GET "+strings.Split(path, "?")[0], http.MethodGet, path, nil)
+	})
+	every(2, func(m fleetMachine) {
+		status, raw := c.browser(ctx, m, "terminal create", http.MethodPost, "/v1/machines/"+m.id+"/terminal-sessions", []byte(`{"name":"busy"}`))
+		var created struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if status < 300 && json.Unmarshal(raw, &created) == nil && created.Data.ID != "" {
+			c.browser(ctx, m, "terminal close", http.MethodPost, "/v1/machines/"+m.id+"/terminal-sessions/"+created.Data.ID+"/close", []byte(`{}`))
+		}
+	})
+	every(0.5, func(m fleetMachine) {
+		expires := time.Now().UTC().Add(time.Hour)
+		c.machine(ctx, m, "preview create", http.MethodPost, "/v1/previews", func(string) any {
+			return map[string]any{"owner_machine_id": m.id, "owner_session_id": "busy_" + strconv.FormatInt(rand.Int64(), 36), "owner_session_kind": "local_lease",
+				"target": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "expires_at": expires, "domains": []string{}}
+		})
+	})
+	every(30, func(m fleetMachine) {
+		c.machine(ctx, m, "usage report", http.MethodPost, "/v1/usage/native", func(string) any {
+			start := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
+			return map[string]any{"reports": []map[string]any{{"access_session_id": m.id, "stream_id": "stream_" + strconv.FormatInt(rand.Int64(), 36), "consumer": "ssh", "mode": "direct", "node_id": "",
+				"interval_start": start, "interval_end": start.Add(time.Minute), "upload_bytes": 1000, "download_bytes": 9000, "peer_account_id": m.account}}, "unrecorded_bytes": 0, "expired_bytes": 0, "recording_incomplete": false}
+		})
+	})
+}
+
+func capacityMemory(container string) string {
+	raw, _ := exec.Command("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container).Output()
+	return strings.TrimSpace(string(raw))
+}
+
+func TestCapacityRun(t *testing.T) {
+	base, server, postgres := os.Getenv("PAPERBOAT_FLEET_URL"), os.Getenv("PAPERBOAT_CAPACITY_SERVER"), os.Getenv("PAPERBOAT_FLEET_PG_CONTAINER")
+	if base == "" || server == "" || postgres == "" {
+		t.Skip("run tools/loadtest/run-capacity.sh")
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: fleetDSN(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	machines, accounts := envInts("PAPERBOAT_FLEET_MACHINES", []int{10000})[0], envInts("PAPERBOAT_FLEET_ACCOUNTS", []int{5000})[0]
+	window := time.Duration(envInts("PAPERBOAT_FLEET_SECONDS", []int{60})[0]) * time.Second
+	started := time.Now()
+	fleet := fleetSeedDatabase(t, store, machines, accounts)
+	for _, statement := range []string{
+		`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state,desired_version,applied_state,applied_version,created_at,updated_at) SELECT environment_id,environment_id,user_id,'active',1,'ready',1,now(),now() FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
+		`INSERT INTO paperboat.control_routes(id,environment_id,connector_id,kind,public_host,managed_public_host,target_host,target_port,desired_state) SELECT 'route_'||id,environment_id,'runtime','runtime_https_wss',replace(id,'_','-')||'.runtime.example.test',replace(id,'_','-')||'.runtime.example.test','127.0.0.1',38080,'attached' FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
+		`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key) SELECT sha256(convert_to(id,'UTF8')),user_id,id,'machine',1,1,decode(repeat('00',200),'hex'),sha256(convert_to('key'||id,'UTF8')),now()-interval '1 minute',now()+interval '1 day','key',sha256(convert_to('key'||id,'UTF8')) FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
+		`INSERT INTO paperboat.peer_network_identities(user_id,endpoint_id,role,machine_id,endpoint_generation,machine_generation,key_generation,wireguard_public_key,disco_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at) SELECT user_id,id,'machine',id,1,1,1,sha256(convert_to('key'||id,'UTF8')),sha256(convert_to('disco'||id,'UTF8')),sha256(convert_to(id,'UTF8')),('fd7a:115c:a1e0::'::inet+nextval('paperboat.peer_network_virtual_address_seq')),now(),now() FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
+		`SELECT count(*) FROM (SELECT user_id,array_agg(id) ids FROM paperboat.user_machines GROUP BY user_id) u, LATERAL paperboat.ensure_machine_address_leases(u.user_id,u.ids)`,
+		`ANALYZE`,
+	} {
+		if _, err := store.SQL().Exec(statement); err != nil {
+			t.Fatalf("%v\n%.200s", err, statement)
+		}
+	}
+	t.Logf("seeded %d machines of %d accounts in %v", machines, accounts, time.Since(started).Round(time.Second))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fleetEdges(ctx, t, store, capacityEdges)
+	c := &capacity{base: base, calls: map[string]*capacityCall{}, backAt: make([]atomic.Int64, machines),
+		client: &http.Client{Transport: &http.Transport{MaxIdleConns: 2 * machines, MaxIdleConnsPerHost: 2 * machines, IdleConnTimeout: 90 * time.Second}}}
+	var wg sync.WaitGroup
+	attached := time.Now()
+	attachers := make(chan struct{}, 32)
+	for _, m := range fleet {
+		attachers <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-attachers }()
+			c.attach(ctx, m)
+		})
+	}
+	wg.Wait()
+	c.report(t, "first attachment of every machine", time.Since(attached), 0, 0, machines)
+	var carriers int
+	if err := store.SQL().QueryRow(`SELECT count(*) FROM paperboat.runtime_carrier_attachments`).Scan(&carriers); err != nil || carriers < machines {
+		t.Fatalf("%d carriers for %d machines (%v): the fixture is wrong and nothing below would count", carriers, machines, err)
+	}
+	for i := range capacityEdges {
+		wg.Go(func() { c.edge(ctx, "fleet_edge_"+strconv.Itoa(i+1)) })
+	}
+	for i, m := range fleet {
+		wg.Go(func() { c.hold(ctx, i, m) })
+		wg.Go(func() {
+			for sleepFor(ctx, rand.N(capacityRound)); ctx.Err() == nil; sleepFor(ctx, capacityRound) {
+				c.round(ctx, m)
+			}
+		})
+		if i%100 == 99 {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	measure := func(name string, length time.Duration, during func()) {
+		c.reset()
+		if _, err := store.SQL().Exec(`SELECT public.pg_stat_statements_reset()`); err != nil {
+			t.Error(err)
+		}
+		pg, srv, at := cgroupCores(t, postgres), cgroupCores(t, server), time.Now()
+		wal := queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)
+		peak, busyPeak := int64(0), int64(0)
+		stop := make(chan struct{})
+		var sampler sync.WaitGroup
+		sampler.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(time.Second):
+				}
+				var all, active int64
+				if store.SQL().QueryRow(`SELECT count(*),count(*) FILTER (WHERE state<>'idle') FROM pg_stat_activity WHERE datname=current_database() AND application_name IS DISTINCT FROM 'capacity'`).Scan(&all, &active) == nil {
+					peak, busyPeak = max(peak, all), max(busyPeak, active)
+				}
+			}
+		})
+		if during != nil {
+			during()
+		}
+		sleepFor(ctx, time.Until(at.Add(length)))
+		close(stop)
+		sampler.Wait()
+		elapsed := time.Since(at)
+		c.report(t, name, elapsed, (cgroupCores(t, postgres)-pg)/elapsed.Seconds(), (cgroupCores(t, server)-srv)/elapsed.Seconds(), machines)
+		t.Logf("CAPACITY %s: database connections peak %d (%d busy, this test's own included), WAL %.0f KB/s, memory server %s, postgres %s",
+			name, peak, busyPeak, float64(queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)-wal)/1024/elapsed.Seconds(), capacityMemory(server), capacityMemory(postgres))
+		// The database is what runs out first: its costliest statements of this phase, per second.
+		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),110)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 14`, elapsed.Seconds())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Error(err)
+			}
+			t.Logf("BUSIEST %s: %s", name, line)
+		}
+	}
+	for deadline := time.Now().Add(4 * time.Minute); ; sleepFor(ctx, 2*time.Second) {
+		waiting := queryInt(t, store, `SELECT count(*) FROM paperboat.runtime_carrier_attachments WHERE ready IS NOT TRUE`)
+		if waiting == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the edges did not report %d carriers", waiting)
+		}
+	}
+	sleepFor(ctx, 20*time.Second)
+	measure("at rest", window, nil)
+	if os.Getenv("PAPERBOAT_CAPACITY_RESTART") != "0" {
+		var up time.Time
+		measure("restart", 100*time.Second, func() {
+			c.down.Store(true)
+			_ = exec.Command("docker", "kill", server).Run()
+			sleepFor(ctx, 3*time.Second)
+			for i := range c.backAt {
+				c.backAt[i].Store(0)
+			}
+			if out, err := exec.Command("docker", "start", server).CombinedOutput(); err != nil {
+				t.Errorf("start: %v %s", err, out)
+			}
+			for {
+				response, err := http.Get(base + "/healthz")
+				if err == nil {
+					response.Body.Close()
+					if response.StatusCode == http.StatusOK {
+						break
+					}
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			up = time.Now()
+			c.down.Store(false)
+		})
+		var back []time.Duration
+		for i := range c.backAt {
+			if at := c.backAt[i].Load(); at != 0 {
+				back = append(back, max(0, time.Unix(0, at).Sub(up)))
+			}
+		}
+		slices.Sort(back)
+		if len(back) > 0 {
+			t.Logf("CAPACITY restart: %d of %d machines back; half within %v, 99%% within %v, last %v after the server was ready", len(back), machines, back[len(back)/2].Round(time.Millisecond), back[len(back)*99/100].Round(time.Millisecond), back[len(back)-1].Round(time.Millisecond))
+		}
+	}
+	busyCtx, stopBusy := context.WithCancel(ctx)
+	var busy sync.WaitGroup
+	c.busy(busyCtx, fleet, &busy)
+	sleepFor(ctx, 10*time.Second)
+	measure("busy hour", window, nil)
+	stopBusy()
+	busy.Wait()
+	cancel()
+	wg.Wait()
+	if os.Getenv("PAPERBOAT_CAPACITY_PLANS") == "" {
+		return
+	}
+	// One machine's requests on the idle server, often enough for every kept plan: PostgreSQL logs each plan over 1.5 ms.
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	fleetEdges(ctx, t, store, capacityEdges)
+	for _, statement := range []string{`ALTER SYSTEM SET auto_explain.log_analyze=on`, `ALTER SYSTEM SET auto_explain.log_buffers=on`, `ALTER SYSTEM SET auto_explain.log_nested_statements=on`, `ALTER SYSTEM SET auto_explain.log_min_duration='1.5ms'`, `SELECT pg_reload_conf()`} {
+		if _, err := store.SQL().Exec(statement); err != nil {
+			t.Error(err)
+		}
+	}
+	c.reset()
+	for range 8 {
+		c.round(ctx, fleet[0])
+		for _, path := range capacityPages {
+			c.browser(ctx, fleet[0], "GET "+path, http.MethodGet, path, nil)
+		}
+	}
+	c.report(t, "one at a time on an idle server", time.Second, 0, 0, machines)
+}
+
+func queryInt(t *testing.T, store *db.DB, query string) (n int64) {
+	if err := store.SQL().QueryRow(query).Scan(&n); err != nil {
+		t.Error(err)
+	}
+	return n
+}
+
+func (c *capacity) report(t *testing.T, name string, elapsed time.Duration, postgres, server float64, machines int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	total, failed := 0, 0
+	var lines []string
+	for path, call := range c.calls {
+		total, failed = total+call.count, failed+call.failed
+		slices.Sort(call.took)
+		line := fmt.Sprintf("  %-28s %7.1f/s  p50 %6.0f ms  p99 %6.0f ms  %8.0f KB/s  failed %d", path, float64(call.count)/elapsed.Seconds(),
+			call.took[len(call.took)/2].Seconds()*1000, call.took[len(call.took)*99/100].Seconds()*1000, float64(call.bytes)/1024/elapsed.Seconds(), call.failed)
+		if call.example != "" {
+			line += "  first: " + call.example
+		}
+		lines = append(lines, line)
+	}
+	slices.Sort(lines)
+	t.Logf("CAPACITY %s: %d machines, %.0f s, %.0f requests/s, %d failed, postgres %.2f cores, server %.2f cores\n%s", name, machines, elapsed.Seconds(), float64(total)/elapsed.Seconds(), failed, postgres, server, strings.Join(lines, "\n"))
+}
+
+// fleetProofFor is fleetProof for an operation id the body names too.
+func fleetProofFor(m fleetMachine, method, path string, body []byte, operation string) string {
+	digest := sha256.Sum256(body)
+	now := time.Now().UTC()
+	nonce := make([]byte, 16)
+	for i := range nonce {
+		nonce[i] = byte(rand.Uint32())
+	}
+	payload, _ := json.Marshal(map[string]any{"machine_id": m.id, "environment_id": m.env, "installation_generation": 1, "operation_id": operation,
+		"method": method, "path": path, "body_sha256": base64.RawURLEncoding.EncodeToString(digest[:]), "issued_at": now, "expires_at": now.Add(time.Minute),
+		"nonce": base64.RawURLEncoding.EncodeToString(nonce)})
+	return signFleetPayload(m, payload)
+}
