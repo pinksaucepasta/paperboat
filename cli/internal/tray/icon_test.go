@@ -136,6 +136,19 @@ func TestMenuBarTemplate(t *testing.T) {
 	}
 }
 
+// The boat of a Linux icon is as visible as drawn after the panel multiplies by alpha a second time.
+func TestPanelPNGSurvivesASecondAlpha(t *testing.T) {
+	want, got := Render(IconOff, 24, white), PanelPNG(IconOff, 24, white)
+	img, err := png.Decode(bytes.NewReader(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, _, a := img.At(12, 14).RGBA()
+	if shown, drawn := float64(r)/0xffff*float64(a)/0xffff, float64(alphaAt(want, 12, 14))/255; math.Abs(shown-drawn) > 0.01 || drawn == 0 {
+		t.Fatalf("shown %.2f, drawn %.2f", shown, drawn)
+	}
+}
+
 func TestICOFrames(t *testing.T) {
 	sizes := []int{16, 20, 24, 32}
 	ico := ICO(IconUpdate, white, sizes...)

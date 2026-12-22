@@ -232,9 +232,24 @@ func coverage(x, y float64, sailPx, hullPx [][4]float64, sailAlpha, hullAlpha fl
 }
 
 // PNG encodes Render's image.
-func PNG(state Icon, size int, ink color.NRGBA) []byte {
+func PNG(state Icon, size int, ink color.NRGBA) []byte { return encodePNG(Render(state, size, ink)) }
+
+// PanelPNG is PNG for a Linux panel. fyne.io/systray sends the pixmap with the colour already multiplied by alpha
+// (argbForImage) and panels multiply it again, which hid a dimmed white boat on a dark panel: the root makes the two
+// give the drawn alpha. Black has no colour to multiply.
+func PanelPNG(state Icon, size int, ink color.NRGBA) []byte {
+	img := Render(state, size, ink)
+	if ink.R > 127 {
+		for i := 3; i < len(img.Pix); i += 4 {
+			img.Pix[i] = uint8(math.Round(math.Sqrt(float64(img.Pix[i]) * 255)))
+		}
+	}
+	return encodePNG(img)
+}
+
+func encodePNG(img image.Image) []byte {
 	var out bytes.Buffer
-	_ = png.Encode(&out, Render(state, size, ink)) // writing to a bytes.Buffer cannot fail
+	_ = png.Encode(&out, img) // writing to a bytes.Buffer cannot fail
 	return out.Bytes()
 }
 
