@@ -90,7 +90,7 @@ The same command publishes a host on a machine's local network (`pb service publ
 <ip|host>`; it finds the common ports of the host, and `pb service ports add|remove <service> <port>...` changes them) or a whole network (`<cidr>`). `pb discover <machine>` lists what the
 machine sees and prints a ready publish command for each device; `pb wake <service>` sends a
 Wake-on-LAN packet; `pb service ls`, `rename` and `unpublish` manage them; `pb exit offer <machine>`
-offers a machine as an exit node for browsers and proxy-aware apps.
+offers a machine as an exit node for web browsing and apps that use the system proxy.
 
 ### Machine names and ports
 

@@ -6,30 +6,33 @@ import (
 	"testing"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 )
 
 func TestDoctorLANCheckSaysWhatGoesThroughTheProxy(t *testing.T) {
 	exit := lanroute.Routes{Exit: "  return proxy;\n"}
 	cases := []struct {
-		name, goos, pac string
-		routes          lanroute.Routes
-		routesErr       error
-		pacErr          error
-		status          string
-		summary         []string
-		recovery        string
+		name       string
+		browser    privateproxyconfig.Browser
+		routes     lanroute.Routes
+		routesErr  error
+		browserErr error
+		status     string
+		summary    []string
+		recovery   string
 	}{
-		{name: "daemon down", goos: "linux", routesErr: errors.New("dial"), status: doctorpkg.StatusUnavailable, summary: []string{"could not be read"}},
-		{name: "no exit node", goos: "linux", status: doctorpkg.StatusPass, summary: []string{"No exit node is in use"}},
-		{name: "installed", goos: "windows", pac: "http://127.0.0.1:5/proxy-a.pac", routes: exit, status: doctorpkg.StatusPass, summary: []string{"goes through your exit node"}},
-		{name: "macOS setting is the guard's", goos: "darwin", routes: exit, status: doctorpkg.StatusPass, summary: []string{"goes through your exit node"}},
-		{name: "no desktop", goos: "linux", routes: exit, status: doctorpkg.StatusWarning, summary: []string{"browsers are not set to use the proxy"}, recovery: "GNOME-family desktop"},
-		{name: "journal unreadable", goos: "windows", routes: exit, pacErr: errors.New("bad journal"), status: doctorpkg.StatusWarning, summary: []string{"could not be read"}, recovery: "pb service restart"},
+		{name: "daemon down", routesErr: errors.New("dial"), status: doctorpkg.StatusUnavailable, summary: []string{"could not be read"}},
+		{name: "no exit node", browser: privateproxyconfig.BrowserOther, status: doctorpkg.StatusPass, summary: []string{"No exit node is in use"}},
+		{name: "set", browser: privateproxyconfig.BrowserPaperboat, routes: exit, status: doctorpkg.StatusPass, summary: []string{"go through your exit node"}},
+		{name: "company proxy", browser: privateproxyconfig.BrowserOther, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"does not go through", "another proxy setting"}, recovery: "pb exit off"},
+		{name: "no desktop", browser: privateproxyconfig.BrowserNoDesktop, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"does not go through"}, recovery: "GNOME-family desktop"},
+		{name: "not set yet", browser: privateproxyconfig.BrowserUnset, routes: exit, status: doctorpkg.StatusWarning, summary: []string{"not set"}, recovery: "pb service restart"},
+		{name: "unreadable", routes: exit, browserErr: errors.New("registry"), status: doctorpkg.StatusWarning, summary: []string{"could not be read"}, recovery: "pb service restart"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := doctorLANCheck(c.goos, c.routes, c.routesErr, c.pac, c.pacErr)
+			got := doctorLANCheck(c.routes, c.routesErr, c.browser, c.browserErr)
 			if got.Status != c.status || got.Code != "exit_node" {
 				t.Fatalf("check = %+v", got)
 			}

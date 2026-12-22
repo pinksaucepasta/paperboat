@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -110,11 +111,17 @@ const (
 	PreviewPACPath = "/proxy.pac"
 )
 
-// IsOwnPAC reports the guard's exact PAC URL. Userinfo, a query or a fragment make it someone else's PAC, even on the
-// guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
+// hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows): "/proxy-" and a SHA-256, on any port.
+var hostdPACPath = regexp.MustCompile(`^/proxy-[0-9a-f]{64}\.pac$`)
+
+// IsOwnPAC reports the guard's exact PAC URL or a user's own proxy's. Userinfo, a query or a fragment make it someone
+// else's PAC, even on the guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
 func IsOwnPAC(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && *u == url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(PreviewPACPort)), Path: PreviewPACPath}
+	if err != nil || u.Hostname() != "127.0.0.1" || *u != (url.URL{Scheme: "http", Host: u.Host, Path: u.Path}) {
+		return false
+	}
+	return u.Port() == strconv.Itoa(PreviewPACPort) && u.Path == PreviewPACPath || u.Port() != "" && hostdPACPath.MatchString(u.Path)
 }
 
 func normalizeNativeExceptions(value string) string {

@@ -101,8 +101,9 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	privatePAC := config.PrivatePAC
+	privatePAC, addressFile := config.PrivatePAC, ""
 	if privatePAC == nil {
+		addressFile = privatepreviewproxy.AddressPath(config.StateRoot)
 		if err := os.MkdirAll(filepath.Join(config.StateRoot, "private-access"), 0o700); err != nil {
 			_ = runtime.Close(context.WithoutCancel(config.RunContext))
 			return nil, errors.Join(ErrProductionInvalid, err)
@@ -114,8 +115,8 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		}
 	}
 	privateService, err := privatepreviewproxy.NewAccessService(privatepreviewproxy.AccessServiceConfig{
-		Proxy: privatepreviewproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource()}, Configurator: privatePAC,
-		NoDesktop: privateproxyconfig.UnsupportedOnly,
+		Proxy:        privatepreviewproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource(), AddressFile: addressFile},
+		Configurator: privatePAC, NoDesktop: privateproxyconfig.NothingToSet,
 	})
 	if err != nil {
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
@@ -260,16 +261,24 @@ func startPreviewPrivateAccess(ctx context.Context, service previewPrivateAccess
 		return ErrProductionInvalid
 	}
 	err := service.Start(ctx)
-	if privateproxyconfig.UnsupportedOnly(err) {
+	if privateproxyconfig.NothingToSet(err) {
 		return nil
 	}
-	// The Windows hostd runs as LocalSystem, which has no interactive user whose PAC it could set.
+	// A user registry that cannot be read or written must not take previews and owner sessions down on Windows.
 	var configurator *privatepreviewproxy.ConfiguratorError
 	if goruntime.GOOS == "windows" && errors.As(err, &configurator) {
-		slog.Warn("private preview access is not configured for any desktop user", "error", err)
+		slog.Warn("the browser proxy setting of this user could not be made", "error", err)
 		return nil
 	}
 	return err
+}
+
+// StopAccepting hands the browser proxy to the next generation (Host.DrainLocal).
+func (a *productionPreviewAssembly) StopAccepting(ctx context.Context) error {
+	if a == nil || a.privateAccess == nil {
+		return nil
+	}
+	return a.privateAccess.StopAccepting(ctx)
 }
 
 func (a *productionPreviewAssembly) Shutdown(ctx context.Context) error {

@@ -54,6 +54,7 @@ var lanRefusals = []struct {
 	{"lan_not_published", http.StatusForbidden, lanroute.ErrNotPublished},
 	{"lan_no_access", http.StatusForbidden, lanroute.ErrNoAccess},
 	{"lan_machine_offline", http.StatusBadGateway, lanroute.ErrOffline},
+	{"lan_port_closed", http.StatusBadGateway, lanroute.ErrPortClosed},
 	{"lan_not_answering", http.StatusBadGateway, lanroute.ErrNotAnswering},
 }
 

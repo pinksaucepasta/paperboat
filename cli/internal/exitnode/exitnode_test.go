@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -25,11 +26,11 @@ func TestExcludedKeepsLocalTrafficOffTheExit(t *testing.T) {
 		"203.0.113.7", "2001:db8:1::42", "[2001:db8:1::42]",
 		// local-only names and Paperboat's own names
 		"localhost", "app.localhost", "printer.local", "nas.lan", "router.home.arpa", "db.internal", "intranet", "intranet.", "LOCALHOST.", "localhost..", "printer.local.",
-		"example.test", "homelab.example.test", "app.homelab.example.test", "App.HomeLab.Example.Test.",
+		"console.example.org", "example.test", "homelab.example.test", "app.homelab.example.test", "App.HomeLab.Example.Test.",
 		"",
 	}
 	for _, host := range excluded {
-		if !Excluded(host, interfaces, "Example.Test.") {
+		if !Excluded(host, interfaces, []string{"Example.Test.", "console.example.org"}) {
 			t.Errorf("%q went through the exit node", host)
 		}
 	}
@@ -40,17 +41,17 @@ func TestExcludedKeepsLocalTrafficOffTheExit(t *testing.T) {
 		"example.com", "www.example.com", "notexample.test", "example.test.evil.com", "local.example.com", "lan.io",
 	}
 	for _, host := range routed {
-		if Excluded(host, interfaces, "example.test") {
+		if Excluded(host, interfaces, []string{"example.test", ""}) {
 			t.Errorf("%q stayed off the exit node", host)
 		}
 	}
-	if Excluded("anything.example", nil, "") {
+	if Excluded("anything.example", nil, nil) {
 		t.Error("an empty domain excluded a public name")
 	}
 }
 
 func TestPACRulesProxyEverythingElseWithoutDirectFallback(t *testing.T) {
-	rules := pacRules([]netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}, "Example.Test")
+	rules := pacRules([]netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}, []string{"Example.Test"})
 	for _, want := range []string{
 		`isInNet(exitHost, "10.0.0.0", "255.0.0.0")`,
 		`isInNet(exitHost, "100.64.0.0", "255.192.0.0")`,
@@ -91,7 +92,7 @@ func TestSelectionPersistsPerStateFolder(t *testing.T) {
 	if _, ok, err := Load(path); ok || err != nil {
 		t.Fatalf("missing selection: ok=%v err=%v", ok, err)
 	}
-	want := Selection{MachineID: "mch_01HXYZ", Alias: "team/exit-box", SelectedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}
+	want := Selection{MachineID: "mch_01HXYZ", Alias: "team/exit-box", SelectedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC), Direct: []string{"api.example.org"}}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestSelectionPersistsPerStateFolder(t *testing.T) {
 		t.Fatalf("selection file is readable by others: %v %v", info, err)
 	}
 	got, ok, err := Load(path)
-	if err != nil || !ok || got != want {
+	if err != nil || !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Load = %+v %v %v, want %+v", got, ok, err, want)
 	}
 	if ok, err := Clear(path); !ok || err != nil {
@@ -162,21 +163,23 @@ func TestEvaluateNeverClaimsTheExitWhenItCarriesNothing(t *testing.T) {
 		if got.State != c.want {
 			t.Errorf("Evaluate(%v,%v,%v) = %s, want %s", c.selected, c.allowed, c.online, got.State, c.want)
 		}
-		claims := strings.Contains(got.Line, "go through exit-box")
-		if claims != (c.want == Active) {
+		if claims := strings.Contains(got.Line, "go through exit-box"); claims != (c.want == Active) {
 			t.Errorf("state %s line %q", got.State, got.Line)
 		}
-	}
-	if line := Evaluate(selection, true, true, true).Line; line != "Browsers and proxy-aware apps go through exit-box. Other apps use your network. Not a kill switch." {
-		t.Fatalf("scope line = %q", line)
-	}
-	for _, state := range []State{NotAllowed, Offline} {
-		line := Evaluate(selection, true, state == Offline, false).Line
-		if !strings.Contains(line, "all apps use your network") || !strings.Contains(line, "pb exit off") {
-			t.Errorf("%s line does not say traffic is direct: %q", state, line)
+		if blocked := strings.Contains(got.Line, "blocked, not sent directly") && strings.Contains(got.Line, "pb exit off"); blocked != (c.want == NotAllowed || c.want == Offline) {
+			t.Errorf("state %s does not say what happens to web browsing: %q", got.State, got.Line)
 		}
-	}
-	if line := Evaluate(selection, true, false, true).Line; !strings.Contains(line, "exit_node") {
-		t.Errorf("refusal does not name the policy action: %q", line)
+		for _, browser := range []string{"other_proxy", "no_desktop", "not_set", ""} {
+			here := got.OnThisComputer(browser, "127.0.0.1:17392")
+			if c.want == Off {
+				if here != got {
+					t.Errorf("off status changed: %+v", here)
+				}
+				continue
+			}
+			if !strings.Contains(here.Line, "does not go through exit-box") || !strings.Contains(here.OtherApps, "socks5h://127.0.0.1:17392") {
+				t.Errorf("%s with browser %q: %+v", c.want, browser, here)
+			}
+		}
 	}
 }

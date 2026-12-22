@@ -261,10 +261,18 @@ invalid policy prevents the runtime from starting. On macOS and Windows, Paperbo
 operating system to evaluate the system PAC script (CFNetwork on macOS, WinHTTP on Windows);
 on macOS it downloads the script itself, directly and without a proxy, up to 1 MiB. Linux uses
 the environment variables only. Paperboat never accepts proxy credentials in configuration. For
-private preview hostnames, hostd may install its own narrow local PAC rule that routes only those
-names through the authenticated local Paperboat proxy. On macOS that rule is installed only on
-network services that have no PAC of their own: a PAC or proxy you or your company set is never
-replaced.
+private preview hostnames and a selected exit node, hostd sets one local PAC as this OS user's
+system proxy (GNOME settings, Windows Internet Settings, macOS network services). A PAC or proxy
+you or your company set is never replaced; web browsing then does not use them, and
+`pb exit status` and `pb doctor` say so. The previous setting is journaled first and put back when
+the service stops, at the next start after a crash, and on uninstall.
+
+`pb exit use <machine>` covers web browsing and apps that use the system proxy. Every other app
+keeps your own network; one that supports a SOCKS5 proxy can use the address `pb exit status`
+prints (`curl -x socks5h://127.0.0.1:<port> <url>`, `git -c http.proxy=socks5h://127.0.0.1:<port>
+clone <url>`). With `socks5h` the exit machine resolves the name. The local proxy serves only the
+OS user it runs as and asks for no password. While the exit machine is offline or no longer
+offered to you, requests to it are blocked, not sent directly, until `pb exit off`.
 
 When a firewall inspects TLS (a company CA re-signs HTTPS) or blocks UDP, connections to machines
 fall back to an HTTPS tunnel (WebSocket over HTTPS, port 443) to the Paperboat node. The tunnel

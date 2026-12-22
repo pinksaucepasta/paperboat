@@ -38,7 +38,7 @@ func TestPACRulesAgreeWithExcluded(t *testing.T) {
 		"router.home.arpa", "app.localhost", "example.test", "a.homelab.example.test", "A.HomeLab.Example.Test.",
 		"127.1", "0x7f.0.0.1", "0177.0.0.1", "010.0.0.1", "300.1.1.1", "example.com", "www.example.com.", "notexample.test", "local.example.com",
 	}
-	rules := pacRules(interfaces, "example.test")
+	rules := pacRules(interfaces, []string{"example.test"})
 	encoded, _ := json.Marshal(hosts)
 	script := pacBuiltins + "function FindProxyForURL(url, host) {\n  var proxy = 'PROXY 127.0.0.1:4567';\n" + rules + "}\n" +
 		"var out = []; var hosts = " + string(encoded) + ";\n" +
@@ -54,7 +54,7 @@ func TestPACRulesAgreeWithExcluded(t *testing.T) {
 	}
 	for i, host := range hosts {
 		want := "PROXY 127.0.0.1:4567"
-		if Excluded(host, interfaces, "example.test") {
+		if Excluded(host, interfaces, []string{"example.test"}) {
 			want = "DIRECT"
 		}
 		if answers[i] != want {

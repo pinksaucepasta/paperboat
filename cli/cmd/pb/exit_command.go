@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,27 +13,31 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
+	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
 	"github.com/spf13/cobra"
 )
 
 // exitCobraCommand is the one `pb exit` parent: use/off/status pick this computer's exit node; offer/stop
 // (machine managers) say which machines may be one. Prior art: tailscale cmd/tailscale/cli/exitnode.go.
 func exitCobraCommand() *cobra.Command {
-	exit := &cobra.Command{Use: "exit", Short: "Send browser traffic through one of your machines", Long: `Use a machine as an exit node: browsers and proxy-aware apps on this computer then reach
-the internet through that machine, through Paperboat's local proxy. Other apps keep using
-your own network, and this is not a kill switch: when the exit node is offline nothing goes
-through it. Machine managers offer a machine; the policy action exit_node decides who may
-use it (its owner always may).`, Args: commandArgs(cobra.NoArgs)}
+	exit := &cobra.Command{Use: "exit", Short: "Send browser traffic through one of your machines", Long: `Use a machine as an exit node: web browsing and apps that use the system proxy on this
+computer then reach the internet through that machine. Other apps keep using your own
+network; one that supports a SOCKS5 proxy can use the address pb exit status prints. While
+the exit node is offline, what goes to it is blocked, not sent directly. Machine managers
+offer a machine; the policy action exit_node decides who may use it (its owner always may).`, Args: commandArgs(cobra.NoArgs)}
 	exit.AddCommand(exitUseCommand(), exitOffCommand(), exitStatusCommand(), exitOfferCommand(true), exitOfferCommand(false))
 	return exit
 }
 
 func exitUseCommand() *cobra.Command {
-	command := &cobra.Command{Use: "use <machine>", Short: "Send browser traffic through a machine", Long: `Send this computer's browser and proxy-aware app traffic through <machine>. The machine
+	command := &cobra.Command{Use: "use <machine>", Short: "Send browser traffic through a machine", Long: `Send web browsing and apps that use the system proxy on this computer through <machine>. The machine
 must be offered as an exit node and the policy must allow you the action exit_node on it.
 Addresses on your own network, private ranges and Paperboat's own names never go through
-it. The choice is kept for this OS user until pb exit off; the local proxy picks it up within
-a few seconds.`, Example: "  pb exit use homelab", Args: commandArgs(cobra.ExactArgs(1)),
+it. The choice is kept for this OS user until pb exit off or pb auth logout; the local proxy
+picks it up within a few seconds. A proxy setting you or your company already made is left in
+place, and web browsing then does not go through the machine.`, Example: "  pb exit use homelab", Args: commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
 			if err != nil {
@@ -53,11 +59,16 @@ a few seconds.`, Example: "  pb exit use homelab", Args: commandArgs(cobra.Exact
 			if err != nil {
 				return err
 			}
-			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, SelectedAt: time.Now().UTC()}
+			configuration, err := client.ClientConfiguration(command.Context())
+			if err != nil {
+				return friendlyCommandError(err)
+			}
+			selection := exitnode.Selection{MachineID: machine.ID, Alias: machine.Alias, SelectedAt: time.Now().UTC(),
+				Direct: hostNames(client.ServerURL(), configuration.ConsoleURL, configuration.MachinesURL)}
 			if err := exitnode.Save(path, selection); err != nil {
 				return err
 			}
-			return writeExitStatus(command, exitnode.Evaluate(selection, true, true, machine.Online))
+			return writeExitStatus(command, onThisComputer(command.Context(), exitnode.Evaluate(selection, true, true, machine.Online)))
 		}}
 	command.Flags().Bool("json", false, "print JSON")
 	return command
@@ -70,8 +81,8 @@ func exitOfferCommand(offer bool) *cobra.Command {
 	}
 	long := `Machine managers only. The machine must be online for the offer to take effect. Who may use it is decided by the exit_node policy action; the machine's owner may always use it.`
 	if !offer {
-		long = `Machine managers only. Withdraw the machine's offer as an exit node: everyone who was using it as
-their exit node leaves it at once and goes back to their normal network. The machine itself is not touched, and you can offer it again later.`
+		long = `Machine managers only. Withdraw the machine's offer as an exit node: what the people using it as
+their exit node send through it is blocked at once, until they run pb exit off. The machine itself is not touched, and you can offer it again later.`
 	}
 	command := &cobra.Command{Use: use, Short: short, Long: long, Example: "  pb exit " + strings.Fields(use)[0] + " homelab",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
@@ -98,7 +109,7 @@ their exit node leaves it at once and goes back to their normal network. The mac
 
 func exitOffCommand() *cobra.Command {
 	command := &cobra.Command{Use: "off", Short: "Stop sending browser traffic through an exit node", Long: `Stop using the exit node on this computer: within a few seconds the local proxy stops
-sending anything to it, and browsers and proxy-aware apps go back to your own network.
+sending anything to it, and web browsing goes back to your own network.
 Running it when no exit node is in use changes nothing and still succeeds.`, Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			path, err := exitSelectionPath(command.Context())
@@ -115,16 +126,15 @@ Running it when no exit node is in use changes nothing and still succeeds.`, Arg
 }
 
 func exitStatusCommand() *cobra.Command {
-	command := &cobra.Command{Use: "status", Short: "Show whether traffic goes through an exit node", Long: `Show the exit node this computer uses and whether anything goes through it now. An exit
-node that went offline, or that the policy no longer allows you, carries nothing: your apps
-then use your own network, and the status says so. Only browsers and proxy-aware apps ever
-go through an exit node.`, Args: commandArgs(cobra.NoArgs),
+	command := &cobra.Command{Use: "status", Short: "Show whether traffic goes through an exit node", Long: `Show the exit node this computer uses, what goes through it and what does not. While the
+exit node is offline, or you may no longer use it, web browsing is blocked instead of going
+out through your own network. The status also prints the SOCKS5 address for other apps.`, Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			status, err := exitNodeStatus(command, args)
 			if err != nil {
 				return err
 			}
-			return writeExitStatus(command, status)
+			return writeExitStatus(command, onThisComputer(command.Context(), status))
 		}}
 	command.Flags().Bool("json", false, "print JSON")
 	return command
@@ -169,6 +179,36 @@ func exitNodeAllowed(ctx context.Context, client *api.Client, machineID string) 
 	return false, nil
 }
 
+// hostNames are the host names of urls, without repeats.
+func hostNames(urls ...string) []string {
+	var names []string
+	for _, raw := range urls {
+		if parsed, err := url.Parse(raw); err == nil && parsed.Hostname() != "" && !slices.Contains(names, parsed.Hostname()) {
+			names = append(names, parsed.Hostname())
+		}
+	}
+	return names
+}
+
+// onThisComputer adds this computer's browser setting and SOCKS5 address to a selected exit node's status.
+func onThisComputer(ctx context.Context, status exitnode.Status) exitnode.Status {
+	if status.State == exitnode.Off {
+		return status
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return status.OnThisComputer(hostDependenciesOf(ctx).localProxy(ctx))
+}
+
+// readLocalProxy reads the system proxy setting of this OS user and the address of their local proxy.
+func readLocalProxy(ctx context.Context) (browser, socks5 string) {
+	setting, err := privateproxyconfig.BrowserProxy(ctx)
+	if err != nil {
+		setting = privateproxyconfig.BrowserUnset
+	}
+	return string(setting), privatepreviewproxy.SOCKSAddress(ctx, privatepreviewproxy.AddressPath(hostconfig.RuntimeRoot()))
+}
+
 func exitSelectionPath(ctx context.Context) (string, error) {
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
@@ -181,7 +221,11 @@ func writeExitStatus(command *cobra.Command, status exitnode.Status) error {
 	if wantsJSON(command) {
 		return writeJSON(command.OutOrStdout(), status)
 	}
-	_, err := fmt.Fprintln(command.OutOrStdout(), status.Line)
+	lines := status.Line
+	if status.OtherApps != "" {
+		lines += "\n" + status.OtherApps
+	}
+	_, err := fmt.Fprintln(command.OutOrStdout(), lines)
 	return err
 }
 
@@ -195,7 +239,8 @@ func doctorExitNodeProbe(command *cobra.Command) []doctorpkg.Probe {
 		return nil
 	}
 	return []doctorpkg.Probe{{Code: "exit_node", Run: func(context.Context) doctorpkg.Check {
-		return doctorExitNodeCheck(exitNodeStatus(command, nil))
+		status, err := exitNodeStatus(command, nil)
+		return doctorExitNodeCheck(onThisComputer(command.Context(), status), err)
 	}}}
 }
 
@@ -209,8 +254,10 @@ func doctorExitNodeCheck(status exitnode.Status, err error) doctorpkg.Check {
 		}
 		check.Summary = "The exit node could not be checked: " + string(cause)
 		check.Recovery, check.Fix = "Run `pb exit status` again, or `pb exit off` to stop using the exit node.", "pb exit status"
-	case status.State == exitnode.Active:
+	case status.State == exitnode.Active && status.Browser == string(privateproxyconfig.BrowserPaperboat):
 		check.Status = doctorpkg.StatusPass
+	case status.State == exitnode.Active:
+		check.Recovery, check.Fix = "Run `pb exit status` for what goes through it, or `pb exit off` to stop using it.", "pb exit status"
 	default:
 		check.Recovery, check.Fix = "Bring "+status.Machine+" back online, or run `pb exit off` to stop using it.", "pb exit off"
 	}

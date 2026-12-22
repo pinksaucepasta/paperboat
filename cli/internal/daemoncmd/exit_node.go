@@ -11,8 +11,8 @@ import (
 )
 
 // feedLANRoutes plugs this OS user's exit node selection into the LAN route table and returns the observer that keeps
-// the table's services and the exit rule on the latest viewer snapshot. A change of the exit's state is logged: an
-// exit that went offline or was withdrawn stops carrying traffic, and the log and pb exit status say so.
+// the table's services and the exit rule on the latest viewer snapshot. A change of the exit's state is logged: requests
+// to an exit that went offline or was withdrawn are refused, and the log and pb exit status say so.
 func feedLANRoutes(stateRoot string, lan *lanroute.Router) func([]api.UserMachine, []api.MachineServicesMachine, daemonrpc.MachineNames, string) {
 	rule := exitnode.NewRule(exitnode.Path(stateRoot), lanroute.LocalPrefixes, func(status exitnode.Status) {
 		diagnosticlog.TryInfo("exit node state changed", "state", string(status.State), "machine_id", status.MachineID)

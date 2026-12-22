@@ -1,9 +1,12 @@
 package exitnode
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,69 +23,96 @@ func exitMachines(online bool) []api.UserMachine {
 	return []api.UserMachine{{ID: "mch_exit1", Alias: "exit-box", Online: online}}
 }
 
-// The rule plugged into D1's route table routes only while the selection is offered and online, and stops at
-// once (no reconcile needed) when pb exit off removes the selection.
-func TestRuleRoutesOnlyAnActiveExitThroughTheRouteTable(t *testing.T) {
+// The rule plugged into the route table: a selected exit always takes its traffic, and refuses it while the machine
+// cannot carry it, so nothing goes direct unseen. Only pb exit off (no reconcile needed) sends it direct again.
+func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 	path := Path(t.TempDir())
+	networks := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}
+	readable := true
 	var reported []State
-	rule := NewRule(path, func() ([]netip.Prefix, bool) { return []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}, true }, func(s Status) { reported = append(reported, s.State) })
-	router := lanroute.NewRouter(nil)
-	router.SetExit(rule)
-	var _ lanroute.ExitRule = rule
-
-	assertCarries := func(step string, want bool) {
-		t.Helper()
-		target, err := router.Resolve("example.com", 443)
-		routes, _ := router.LANRoutes(t.Context())
-		if want {
-			if err != nil || target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Address != "example.com:443" {
-				t.Fatalf("%s: Resolve = %+v %v", step, target, err)
-			}
-			if !strings.HasSuffix(routes.Exit, "return proxy;\n") || rule.MachineID() != "mch_exit1" {
-				t.Fatalf("%s: PAC statements %q", step, routes.Exit)
-			}
-			for _, local := range []string{"192.168.1.10", "203.0.113.9", "printer.local", "app.homelab.example.test"} {
-				if _, err := router.Resolve(local, 80); !errors.Is(err, lanroute.ErrNotRouted) {
-					t.Fatalf("%s: local %s went to the exit: %v", step, local, err)
-				}
-			}
-			return
+	rule := NewRule(path, func() ([]netip.Prefix, bool) { return networks, readable }, func(s Status) { reported = append(reported, s.State) })
+	dialed := 0
+	router := lanroute.NewRouter(func(_ context.Context, target lanroute.Target) (net.Conn, error) {
+		dialed++
+		if target.Kind != lanroute.KindExit || target.MachineID != "mch_exit1" || target.Address != "example.com:443" {
+			t.Errorf("target %+v", target)
 		}
-		if !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || rule.MachineID() != "" || rule.Routes("example.com") {
-			t.Fatalf("%s: an exit that carries nothing still routes: %+v %v exit=%q", step, target, err, routes.Exit)
+		near, far := net.Pipe()
+		_ = far.Close()
+		return near, nil
+	})
+	router.SetExit(rule)
+
+	routed := func(step string, want error) {
+		t.Helper()
+		if routes, _ := router.LANRoutes(t.Context()); !strings.HasSuffix(routes.Exit, "return proxy;\n") || strings.Contains(routes.Exit, "proxy;DIRECT") {
+			t.Fatalf("%s: PAC statements %q", step, routes.Exit)
+		}
+		before := dialed
+		conn, err := router.OpenLAN(t.Context(), "example.com", 443)
+		if conn != nil {
+			_ = conn.Close()
+		}
+		if !errors.Is(err, want) || (want == nil) != (dialed == before+1) {
+			t.Fatalf("%s: err=%v want %v, dialed %d", step, err, want, dialed-before)
+		}
+		if want != nil && !strings.Contains(err.Error(), "pb exit off") {
+			t.Fatalf("%s: %q does not say how to go direct again", step, err)
+		}
+		for _, local := range []string{"192.168.1.10", "203.0.113.9", "printer.local", "console.example.org"} {
+			if _, err := router.Resolve(local, 80); !errors.Is(err, lanroute.ErrNotRouted) {
+				t.Fatalf("%s: local %s went to the exit: %v", step, local, err)
+			}
+		}
+	}
+	direct := func(step string) {
+		t.Helper()
+		routes, _ := router.LANRoutes(t.Context())
+		if _, err := router.Resolve("example.com", 443); !errors.Is(err, lanroute.ErrNotRouted) || routes.Exit != "" || rule.MachineID() != "" {
+			t.Fatalf("%s: still routed: %v exit=%q", step, err, routes.Exit)
 		}
 	}
 
-	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now()}); err != nil {
+	direct("nothing selected")
+	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now(), Direct: []string{"console.example.org"}}); err != nil {
 		t.Fatal(err)
 	}
-	assertCarries("before the first reconcile", false)
+	routed("before the first list: the server decides", nil)
 	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
-	assertCarries("offered and online", true)
+	routed("offered and online", nil)
+	if _, err := router.Resolve("app.homelab.example.test", 443); !errors.Is(err, lanroute.ErrNotRouted) {
+		t.Fatalf("a Paperboat name went to the exit: %v", err)
+	}
 	rule.Observe(exitMachines(false), exitSnapshot(true), "example.test")
-	assertCarries("offline", false)
+	routed("offline", lanroute.ErrOffline)
 	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
-	assertCarries("back online", true)
+	routed("back online", nil)
 	rule.Observe(exitMachines(true), exitSnapshot(false), "example.test")
-	assertCarries("offer withdrawn", false)
+	routed("offer withdrawn", lanroute.ErrNoAccess)
 	rule.Observe(exitMachines(true), exitSnapshot(true), "example.test")
-	assertCarries("offered again", true)
+	routed("offered again", nil)
+
+	// Another network: the PAC follows this computer's addresses at the next read.
+	networks = []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("198.51.100.0/24")}
+	if !strings.Contains(rule.PAC(), `"198.51.100.0"`) || rule.Routes("198.51.100.7") {
+		t.Fatal("the rule kept the old network")
+	}
+	readable = false
+	if rule.PAC() == "" || rule.Routes("example.com") {
+		t.Fatal("unreadable networks must be refused by the proxy, not sent direct")
+	}
+	readable = true
+
 	if _, err := Clear(path); err != nil {
 		t.Fatal(err)
 	}
-	assertCarries("pb exit off", false)
+	direct("pb exit off")
 	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	assertCarries("corrupt selection", false)
+	direct("corrupt selection")
 
-	want := []State{Active, Offline, Active, NotAllowed, Active, Off}
-	if len(reported) != len(want) {
+	if want := []State{Active, Offline, Active, NotAllowed, Active, Off}; !slices.Equal(reported, want) {
 		t.Fatalf("reported %v, want %v", reported, want)
-	}
-	for i := range want {
-		if reported[i] != want[i] {
-			t.Fatalf("reported %v, want %v", reported, want)
-		}
 	}
 }

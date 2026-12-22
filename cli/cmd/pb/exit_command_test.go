@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,8 @@ func newExitFake(t *testing.T) (*exitFake, string) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines":
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/client-configuration":
+			writeAPIData(t, w, map[string]string{"version": "1", "machines_url": "https://console.example.test/machines", "console_url": "https://console.example.test", "installer_base_url": "https://install.example.test"})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_exit1":
 			writeAPIData(t, w, machine)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
@@ -63,12 +66,22 @@ func (f *exitFake) set(exitNode, listed, online bool) {
 
 func runExitCLI(t *testing.T, serverURL, stateRoot string, args ...string) (int, string, string) {
 	t.Helper()
+	return runExitCLIWith(t, "paperboat", "127.0.0.1:17392", serverURL, stateRoot, args...)
+}
+
+func runExitCLIWith(t *testing.T, browser, socks5, serverURL, stateRoot string, args ...string) (int, string, string) {
+	t.Helper()
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, serverURL)
+	socket := filepath.Join(stateRoot, "pb.sock")
+	if runtime.GOOS == "windows" {
+		socket = `\\.\pipe\pb-exit-command-test`
+	}
 	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {
+		d.localProxy = func(context.Context) (string, string) { return browser, socks5 }
 		d.daemonPaths = func() (localapi.Paths, error) {
-			return localapi.Paths{StateRoot: stateRoot, RuntimeRoot: stateRoot, SocketPath: filepath.Join(stateRoot, "pb.sock"), LockPath: filepath.Join(stateRoot, "daemon.lock")}, nil
+			return localapi.Paths{StateRoot: stateRoot, RuntimeRoot: stateRoot, SocketPath: socket, LockPath: filepath.Join(stateRoot, "daemon.lock")}, nil
 		}
 	})
 	var stdout, stderr bytes.Buffer
@@ -76,7 +89,12 @@ func runExitCLI(t *testing.T, serverURL, stateRoot string, args ...string) (int,
 	return code, stdout.String(), stderr.String()
 }
 
-const exitScopeLine = "Browsers and proxy-aware apps go through exit-box. Other apps use your network. Not a kill switch.\n"
+const exitScopeLine = "Web browsing and apps that use the system proxy go through exit-box."
+
+const exitScope = exitScopeLine + `
+Other apps use your own network. To send one through exit-box, set its SOCKS5 proxy to 127.0.0.1:17392, for example:
+  curl -x socks5h://127.0.0.1:17392 <url>   or   git -c http.proxy=socks5h://127.0.0.1:17392 clone <url>
+`
 
 func TestExitUseRefusesAMachineTheSnapshotDoesNotOffer(t *testing.T) {
 	fake, serverURL := newExitFake(t)
@@ -102,20 +120,20 @@ func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 	state := t.TempDir()
 
 	code, stdout, stderr := runExitCLI(t, serverURL, state, "exit", "use", "exit-box")
-	if code != 0 || stdout != exitScopeLine {
+	if code != 0 || stdout != exitScope {
 		t.Fatalf("use: code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	selection, ok, err := exitnode.Load(exitnode.Path(state))
-	if err != nil || !ok || selection.MachineID != "mch_exit1" || selection.Alias != "exit-box" {
+	if err != nil || !ok || selection.MachineID != "mch_exit1" || selection.Alias != "exit-box" || strings.Join(selection.Direct, " ") != "127.0.0.1 console.example.test" {
 		t.Fatalf("saved selection = %+v %v %v", selection, ok, err)
 	}
-	if code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "status"); code != 0 || stdout != exitScopeLine {
+	if code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "status"); code != 0 || stdout != exitScope {
 		t.Fatalf("status: code=%d stdout=%q", code, stdout)
 	}
 
 	fake.set(true, true, false)
 	code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "status")
-	if code != 0 || strings.Contains(stdout, "go through exit-box") || !strings.Contains(stdout, "exit-box is offline") || !strings.Contains(stdout, "all apps use your network") {
+	if code != 0 || strings.Contains(stdout, "go through exit-box") || !strings.Contains(stdout, "exit-box is offline") || !strings.Contains(stdout, "blocked, not sent directly") || !strings.Contains(stdout, "pb exit off") {
 		t.Fatalf("offline status claims the exit: %q", stdout)
 	}
 	fake.set(false, false, true)
@@ -123,6 +141,15 @@ func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 	var status exitnode.Status
 	if code != 0 || json.Unmarshal([]byte(stdout), &status) != nil || status.State != exitnode.NotAllowed || status.MachineID != "mch_exit1" || !strings.Contains(status.Line, "exit_node") {
 		t.Fatalf("withdrawn status: code=%d %q", code, stdout)
+	}
+
+	// A company proxy, no desktop or a stopped local proxy: the status never claims web browsing goes through.
+	fake.set(true, true, true)
+	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no desktop session", "not_set": "pb service restart"} {
+		code, stdout, _ = runExitCLIWith(t, browser, "", serverURL, state, "exit", "status")
+		if code != 0 || !strings.Contains(stdout, "does not go through exit-box") || !strings.Contains(stdout, want) || strings.Contains(stdout, "SOCKS5") {
+			t.Fatalf("%s: code=%d stdout=%q", browser, code, stdout)
+		}
 	}
 
 	if code, stdout, _ = runExitCLI(t, serverURL, state, "exit", "off"); code != 0 || stdout != "No exit node. All apps use your network.\n" {
@@ -141,8 +168,11 @@ func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 
 func TestDoctorExitNodeLine(t *testing.T) {
 	selection := exitnode.Selection{MachineID: "mch_1", Alias: "exit-box"}
-	if check := doctorExitNodeCheck(exitnode.Evaluate(selection, true, true, true), nil); check.Status != doctorpkg.StatusPass || check.Summary != strings.TrimSuffix(exitScopeLine, "\n") {
+	if check := doctorExitNodeCheck(exitnode.Evaluate(selection, true, true, true).OnThisComputer("paperboat", ""), nil); check.Status != doctorpkg.StatusPass || check.Summary != exitScopeLine {
 		t.Fatalf("active: %+v", check)
+	}
+	if check := doctorExitNodeCheck(exitnode.Evaluate(selection, true, true, true).OnThisComputer("other_proxy", ""), nil); check.Status != doctorpkg.StatusWarning || check.Fix != "pb exit status" {
+		t.Fatalf("another proxy: %+v", check)
 	}
 	for _, status := range []exitnode.Status{exitnode.Evaluate(selection, true, true, false), exitnode.Evaluate(selection, true, false, true)} {
 		check := doctorExitNodeCheck(status, nil)

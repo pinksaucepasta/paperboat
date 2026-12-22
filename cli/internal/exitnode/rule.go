@@ -5,12 +5,14 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 )
 
 // Rule is the exit node as the daemon's LAN route table sees it (lanroute.ExitRule), set once at start. It
-// reads this OS user's selection on every use, so pb exit use and off take effect at the next PAC poll, and
-// routes only while the selected machine is offered to this user and online. Otherwise PAC is empty and
-// Routes is false: nothing goes through an exit that cannot carry it, and nothing claims it does.
+// reads this OS user's selection on every use, so pb exit use and off take effect at the next PAC poll. While a
+// machine is selected its traffic is routed to it, also when that machine is offline or no longer offered: the
+// route table then refuses each request (Unusable), so nothing falls back to a direct connection unseen. That is
+// Tailscale's behavior too: an offline exit node drops traffic until the user turns it off.
 type Rule struct {
 	path   string
 	local  func() ([]netip.Prefix, bool)
@@ -26,7 +28,7 @@ type Rule struct {
 }
 
 // NewRule reads the selection at path; local lists this computer's networks (lanroute.LocalPrefixes;
-// false when they cannot be read: then nothing is routed); report
+// false when they cannot be read: then every request is refused); report
 // hears every change of state (the daemon logs it).
 func NewRule(path string, local func() ([]netip.Prefix, bool), report func(Status)) *Rule {
 	return &Rule{path: path, local: local, report: report}
@@ -56,46 +58,64 @@ func offered(services []api.MachineServicesMachine) map[string]bool {
 }
 
 // current evaluates the selection now and reports a change of state.
-func (r *Rule) current() (Status, string) {
+func (r *Rule) current() (selection Selection, selected bool, status Status, own []string) {
 	selection, selected, err := Load(r.path)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err != nil || !r.observed {
-		// Unreadable selection or nothing seen yet: route nothing (pb exit status says why).
+	if err != nil { // no machine to route to; pb exit status names the repair
 		selected = false
 	}
-	status := Evaluate(selection, selected, r.allowed[selection.MachineID], r.online[selection.MachineID])
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	status = Evaluate(selection, selected, r.allowed[selection.MachineID], r.online[selection.MachineID])
 	if r.observed && (status.State != r.last || status.MachineID != r.lastID) {
 		r.last, r.lastID = status.State, status.MachineID
 		if r.report != nil {
 			r.report(status)
 		}
 	}
-	return status, r.domain
+	return selection, selected, status, append([]string{r.domain}, selection.Direct...)
 }
 
-// MachineID is the exit machine while it carries traffic, else "".
+// MachineID is the selected exit machine, else "".
 func (r *Rule) MachineID() string {
-	status, _ := r.current()
-	if status.State != Active {
+	selection, selected, _, _ := r.current()
+	if !selected {
 		return ""
 	}
-	return status.MachineID
+	return selection.MachineID
 }
 
-// Routes reports whether host (lowercased, no trailing dot) goes through the exit node now.
+// Unusable is why the selected exit carries nothing now, or nil. Before the first list from the server it is nil: the
+// server answers each request then.
+func (r *Rule) Unusable() error {
+	_, selected, status, _ := r.current()
+	r.mu.Lock()
+	observed := r.observed
+	r.mu.Unlock()
+	switch {
+	case !selected || !observed:
+		return nil
+	case status.State == Offline:
+		return lanroute.ErrOffline
+	case status.State == NotAllowed:
+		return lanroute.ErrNoAccess
+	}
+	return nil
+}
+
+// Routes reports whether host (lowercased, no trailing dot) belongs to the selected exit node.
 func (r *Rule) Routes(host string) bool {
-	status, domain := r.current()
+	_, selected, _, own := r.current()
 	local, known := r.local()
-	return known && status.State == Active && !Excluded(host, local, domain)
+	return known && selected && !Excluded(host, local, own)
 }
 
-// PAC is the exit statements for the one PAC, "" while the exit carries nothing.
+// PAC is the exit statements for the one PAC, "" while no exit node is selected. When this computer's networks cannot
+// be read it still sends everything public to the proxy, which then refuses (Routes).
 func (r *Rule) PAC() string {
-	status, domain := r.current()
-	local, known := r.local()
-	if !known || status.State != Active {
+	_, selected, _, own := r.current()
+	if !selected {
 		return ""
 	}
-	return pacRules(local, domain)
+	local, _ := r.local()
+	return pacRules(local, own)
 }
