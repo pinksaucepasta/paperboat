@@ -145,12 +145,14 @@ export function Discovery({
       {failure && <p className="text-sm text-destructive">{failure}</p>}
       {result.isError ? (
         <LoadError what="the last scan" error={result.error} retry={() => result.refetch()} />
-      ) : data && !scanned && !all.length ? (
+      ) : data && !all.length ? (
         !failure && (
           <p className="border-t border-divider py-6 text-sm text-muted-foreground" role="status">
             {scanning
               ? `${machine.alias} is looking around its network. This takes a few seconds.`
-              : machine.online
+              : scanned
+                ? `No hosts found. ${machine.alias} greeted the addresses near it and listened for hosts that announce themselves. Check that the host is on and on the same network. If you know its address, use Publish a service.`
+                : machine.online
                 ? `Find the computers, NAS and printers near ${machine.alias}, and publish them with one click.`
                 : `${machine.alias} is offline. Scan its network when it is back.`}
           </p>
@@ -219,7 +221,7 @@ export function Discovery({
           </table>
           {data && !shown.length && (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              {q ? "No hosts match" : `Nothing answered on ${machine.alias}’s network`}
+              No hosts match
             </p>
           )}
           <ListPager

@@ -176,6 +176,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 }
                 "terminal.input" -> core().terminalWrite(args["handle"] as String, args["data"] as ByteArray).let { null }
                 "files.send" -> parse(core().sendFiles(args["machineId"] as String, detachFiles(args["files"] as List<*>)))
+                "files.sendToPhone" -> parse(core().sendFilesToPhone(args["appId"] as String, detachFiles(args["files"] as List<*>)))
                 "inbox.open" -> inboxIntent(args["id"] as String, Intent.ACTION_VIEW).let { null }
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
                 // A share link goes to another app as text: Android's own share sheet, like a received file's Share.

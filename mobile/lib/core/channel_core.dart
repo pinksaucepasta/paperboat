@@ -134,6 +134,16 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<String> renameMachine(String machineId, String name) async =>
+      asText(
+        (await _call('machine.rename', {
+          'machineId': machineId,
+          'name': name,
+        }))['name'],
+      ) ??
+      name;
+
+  @override
   Future<void> wakeService(String serviceId) =>
       _call('service.wake', {'serviceId': serviceId});
 
@@ -321,6 +331,25 @@ class ChannelCore implements Core {
       asText(
         (await _call('files.send', {
           'machineId': machineId,
+          'files': [for (final f in files) f.toJson()],
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
+  Future<List<Phone>> phones() async => [
+    for (final p in asJsonList((await _call('phones.list'))['phones']))
+      Phone.fromJson(p),
+  ];
+
+  @override
+  Future<String> filesSendToPhone(
+    String phoneId,
+    List<LocalFile> files,
+  ) async =>
+      asText(
+        (await _call('files.sendToPhone', {
+          'appId': phoneId,
           'files': [for (final f in files) f.toJson()],
         }))['transferId'],
       ) ??

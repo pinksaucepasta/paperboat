@@ -10,6 +10,18 @@ class SessionModel extends ChangeNotifier {
   Account? account;
   AppInfo? appInfo;
 
+  String _deviceName = '';
+
+  /// This device's name as the server has it; its model name until the server answers.
+  String get deviceName =>
+      _deviceName.isNotEmpty ? _deviceName : (appInfo?.deviceName ?? '');
+
+  void setDeviceName(String name) {
+    if (name == _deviceName) return;
+    _deviceName = name;
+    notifyListeners();
+  }
+
   /// A sentence for the sign-in screen: why the device was signed out, or why the app could not start.
   String? notice;
   bool online = true;
@@ -37,6 +49,7 @@ class SessionModel extends ChangeNotifier {
 
   void signedIn(Account who) {
     account = who;
+    _deviceName = ''; // each account has its own name for this device
     _set(SessionPhase.signedIn);
   }
 

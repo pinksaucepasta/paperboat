@@ -10,6 +10,7 @@ import '../../state/machines_model.dart';
 import '../../theme/space.dart';
 import '../../widgets/async_content.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/drawer_swipe.dart';
 import '../../widgets/reason_card.dart';
 import '../../widgets/row_skeletons.dart';
 import '../../widgets/search_field.dart';
@@ -25,7 +26,7 @@ import 'remote_inbox.dart';
 import 'team_rows.dart';
 import 'transfer_row.dart';
 
-/// The Send files button: to the machine whose Inbox shows, else picks files and asks which machine gets them.
+/// The Send files button: to the machine whose Inbox shows, else picks files and asks which device gets them.
 Future<void> sendFromFiles(BuildContext context) async {
   final models = AppScope.of(context);
   final shown = models.machines.byId(models.files.scope ?? '');
@@ -127,7 +128,9 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
                       for (final tr in files.transfers)
                         TransferRow(
                           transfer: tr,
-                          machineName: machineName(tr.machineId),
+                          deviceName: tr.phoneId == null
+                              ? machineName(tr.machineId)
+                              : files.phoneName(tr.phoneId!),
                           download: files.isDownload(tr.id),
                         ),
                       for (final t in files.serverTransfers)
@@ -304,7 +307,7 @@ class _EmptyInbox extends StatelessWidget {
           ),
           const SizedBox(height: Space.x1),
           Text(
-            'Files a machine sends to this device arrive here.',
+            'Files sent to this device from your machines and phones arrive here.',
             style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
@@ -485,58 +488,61 @@ class _InboxRow extends StatelessWidget {
         padding: const EdgeInsets.only(right: Space.x4),
         child: Icon(Icons.delete_outline, color: cs.onError),
       ),
-      child: TapRow(
-        onTap: () => _call(context, () => models.files.open(file.id)),
-        trailing: PopupMenuButton<_InboxAction>(
-          tooltip: 'Actions for ${file.name}',
-          icon: const Icon(Icons.more_vert),
-          onSelected: (a) {
-            switch (a) {
-              case _InboxAction.open:
-                _call(context, () => models.files.open(file.id));
-              case _InboxAction.save:
-                _save(context);
-              case _InboxAction.share:
-                _call(context, () => models.files.share(file.id));
-              case _InboxAction.delete:
-                _delete(context);
-            }
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
-            PopupMenuItem(
-              value: _InboxAction.save,
-              child: Text('Save to device'),
-            ),
-            PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
-            PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),
-          ],
-        ),
-        child: Row(
-          children: [
-            FileTile(name: file.name),
-            const SizedBox(width: Space.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    file.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium,
-                  ),
-                  if (details.isNotEmpty)
-                    Text(
-                      details,
-                      style: text.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                ],
+      // Dismissible takes every sideways swipe on the row; a swipe to the right is still the drawer's.
+      child: DrawerSwipe(
+        child: TapRow(
+          onTap: () => _call(context, () => models.files.open(file.id)),
+          trailing: PopupMenuButton<_InboxAction>(
+            tooltip: 'Actions for ${file.name}',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (a) {
+              switch (a) {
+                case _InboxAction.open:
+                  _call(context, () => models.files.open(file.id));
+                case _InboxAction.save:
+                  _save(context);
+                case _InboxAction.share:
+                  _call(context, () => models.files.share(file.id));
+                case _InboxAction.delete:
+                  _delete(context);
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
+              PopupMenuItem(
+                value: _InboxAction.save,
+                child: Text('Save to device'),
               ),
-            ),
-          ],
+              PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
+              PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),
+            ],
+          ),
+          child: Row(
+            children: [
+              FileTile(name: file.name),
+              const SizedBox(width: Space.x3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      file.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.titleMedium,
+                    ),
+                    if (details.isNotEmpty)
+                      Text(
+                        details,
+                        style: text.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

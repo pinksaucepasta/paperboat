@@ -19,9 +19,10 @@ import (
 )
 
 // Sending files to an app. An app hosts nothing and never listens, so a send to it is held on the sender's own
-// machine (that host's file-transfer spool, keyed by a delivery id) and the app collects it from there, dialing the
-// machine like any other client: no peer-network scope changes direction. app_deliveries tells the app where to
-// look. Prior art: Taildrop sends only to the sender's own user's devices (~/ref/tailscale/feature/taildrop/ext.go:348
+// machine or, when another of the account's apps sends it, on a machine the account owns (that host's file-transfer
+// spool, keyed by a delivery id), and the app collects it from there, dialing the machine like any other client: no
+// peer-network scope changes direction. app_deliveries tells the app where to look. Prior art: Taildrop sends only to
+// the sender's own user's devices (~/ref/tailscale/feature/taildrop/ext.go:348
 // FileTargets) and only while they are online; here the receiver pulls instead of serving.
 
 var (
@@ -241,40 +242,69 @@ func (s *Service) RenameApp(ctx context.Context, userID, appID, label string, ma
 	return s.GetApp(ctx, userID, appID)
 }
 
-// SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender
-// runs on sourceMachineID; the app must be the same account's; the machine must receive files.
-func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (AppDeliveryGrant, error) {
-	if s.controlSigner == nil || sourceMachineID == "" || appID == "" || cliClientSessionID == "" || appID == cliClientSessionID || batchID == "" || len(batchID) > maxAppBatchIDBytes || fileCount < 1 ||
+// SendToApp mints the sender's upload of one batch into a machine's spool, held for the app, which must be the same
+// account's. The sender runs on machineID, or is itself one of the account's apps: an app hosts nothing, so it uploads
+// to a machine the account owns, as its own endpoint. Everything is checked again on every renewal. The machine must
+// receive files.
+func (s *Service) SendToApp(ctx context.Context, userID, machineID, appID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (AppDeliveryGrant, error) {
+	if s.controlSigner == nil || machineID == "" || appID == "" || cliClientSessionID == "" || appID == cliClientSessionID || batchID == "" || len(batchID) > maxAppBatchIDBytes || fileCount < 1 ||
 		s.fileTransferPolicy.MaxBatchFiles > 0 && fileCount > s.fileTransferPolicy.MaxBatchFiles || intent.Direction != "" {
 		return AppDeliveryGrant{}, ErrInvalidTransferIntent
 	}
 	if err := s.checkTransferIntent(intent); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	// An app holds nothing, so it never sends to another app; every other caller passes the descriptor routes' own
-	// source gate (a token or recipe session only from the machine it is bound to).
-	if app, err := s.appSession(ctx, userID, cliClientSessionID); err != nil {
+	source := machineID
+	// By type alone, so a signed-out app is refused as one instead of passing as a computer.
+	var fromApp bool
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$1 AND device_type='app')`, cliClientSessionID).Scan(&fromApp); err != nil {
 		return AppDeliveryGrant{}, err
-	} else if app {
-		return AppDeliveryGrant{}, ErrNotFound
 	}
-	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, appID, "files"); err != nil {
+	if fromApp {
+		if err := s.requireApp(ctx, userID, cliClientSessionID); err != nil {
+			return AppDeliveryGrant{}, err
+		}
+		if err := s.requireOwnMachine(ctx, userID, machineID); err != nil {
+			return AppDeliveryGrant{}, err
+		}
+		source = cliClientSessionID
+	}
+	// The descriptor routes' own source gate: a token or recipe session sends only from the machine it is bound to.
+	if err := s.descriptorSourceAllowed(ctx, userID, source, cliClientSessionID, appID, "files"); err != nil {
 		return AppDeliveryGrant{}, err
 	}
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	machine, err := s.appDeliveryMachine(ctx, userID, sourceMachineID)
+	machine, err := s.appDeliveryMachine(ctx, userID, machineID)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
 	now := s.now().UTC()
-	deliveryID, err := s.holdAppDelivery(ctx, userID, appID, sourceMachineID, batchID, fileCount, intent.DeclaredBytes, now)
+	deliveryID, err := s.holdAppDelivery(ctx, userID, appID, machineID, batchID, fileCount, intent.DeclaredBytes, now)
 	if err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	input := mint.CredentialInput{SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, DeliveryClientID: appID, TransferMode: intent.Mode, MaxBytes: signedMaxBytes(intent)}
-	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
+	input := mint.CredentialInput{SourceMachineID: source, CLIClientSessionID: cliClientSessionID, DeliveryClientID: appID, TransferMode: intent.Mode, MaxBytes: signedMaxBytes(intent)}
+	grant, err := s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
+	if err != nil {
+		return AppDeliveryGrant{}, err
+	}
+	grant.Descriptor.SourceMachineID = source // what the credential names, and so what the machine accepts
+	return grant, nil
+}
+
+// requireOwnMachine is ErrNotFound unless the account itself owns the machine. What one app sends another never waits on
+// a team's machine or on one shared by somebody else.
+func (s *Service) requireOwnMachine(ctx context.Context, userID, machineID string) error {
+	var own bool
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND user_id=$2 AND owner_team_id IS NULL AND deleted_at IS NULL AND revoked_at IS NULL)`, machineID, userID).Scan(&own); err != nil {
+		return err
+	}
+	if !own {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // requireApp is ErrNotFound unless appID is one of the user's active apps. It may be closed: what is sent waits on the

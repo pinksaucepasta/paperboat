@@ -85,3 +85,47 @@ func TestSetDeviceTypePatchesTheMachine(t *testing.T) {
 		t.Fatalf("a refusal = %v, want the step and the core's standard permission text (403 text is fixed, see refusalText)", err)
 	}
 }
+
+// machine.rename sends the console's request with the typed name made valid; a blank name never leaves the device, and
+// the server's refusals read as sentences about the name.
+func TestRenameMachine(t *testing.T) {
+	var sent, code string
+	status := http.StatusOK
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodPatch {
+			refuse(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		sent = r.URL.Path + " " + string(raw)
+		if status != http.StatusOK {
+			refuse(w, status, code)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"id":"mch_1","alias":"zoes-mac"}}`)
+	})
+	out, err := c.Call("machine.rename", `{"machineId":"mch_1","name":"Zoë's Mac"}`)
+	if err != nil || !strings.Contains(out, `"zoes-mac"`) || sent != `/v1/machines/mch_1 {"alias":"zoes-mac"}` {
+		t.Fatalf("rename = %q, %v; sent %q", out, err, sent)
+	}
+	sent = ""
+	for _, args := range []string{`{"machineId":"mch_1","name":"  "}`, `{"name":"nas"}`} {
+		if got := callCode(c, "machine.rename", args); got != "invalid_request" || sent != "" {
+			t.Fatalf("%s = %q (sent %q), want invalid_request and nothing sent", args, got, sent)
+		}
+	}
+	for _, test := range []struct {
+		status           int
+		code, name, want string
+	}{
+		{http.StatusBadRequest, "invalid_machine_name", "ssh", "“ssh” cannot be a machine name"},
+		{http.StatusConflict, "machine_name_conflict", "NAS", "A machine named nas already exists"},
+		{http.StatusForbidden, "forbidden", "nas", "could not rename this machine"},
+	} {
+		status, code = test.status, test.code
+		if _, err := c.Call("machine.rename", `{"machineId":"mch_1","name":"`+test.name+`"}`); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s = %v, want %q", test.code, err, test.want)
+		}
+	}
+}

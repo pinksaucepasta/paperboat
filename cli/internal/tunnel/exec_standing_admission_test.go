@@ -64,4 +64,19 @@ func TestWarmExecToOwnMachineSkipsTheNetworkRefresh(t *testing.T) {
 	if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "managed_ssh")); err == nil || requests.Load() != 1 {
 		t.Fatalf("a grant without a standing rule skipped the refresh: requests=%d err=%v", requests.Load(), err)
 	}
+	// Paperboat did not answer the refresh above: an exec without the event stream goes on offline and asks nothing.
+	peer.config.HearsChanges = func() bool { return false }
+	requests.Store(0)
+	for range 2 {
+		if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "exec")); err != nil || requests.Load() != 0 {
+			t.Fatalf("exec without the event stream during an outage: requests=%d err=%v", requests.Load(), err)
+		}
+	}
+	// An announced change is asked for even so: the server that announced it answers again.
+	client.ChangeAnnounced()
+	peer.config.HearsChanges = nil
+	requests.Store(0)
+	if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, cliID, identity, hostRulesAdmission(target, machineID, "exec")); err != nil || requests.Load() != 1 {
+		t.Fatalf("exec after an announced change: requests=%d err=%v, want one request first", requests.Load(), err)
+	}
 }

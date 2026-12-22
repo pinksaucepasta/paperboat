@@ -87,6 +87,38 @@ func TestWorkerForwardsDaemonTopicsFromSingleWait(t *testing.T) {
 	}
 }
 
+// The daemon dials on the authority it holds only while it hears changes, so it learns at once that the worker's event
+// stream broke, not at the next 30 s heartbeat.
+func TestWorkerTellsTheDaemonAtOnceThatItsEventStreamBroke(t *testing.T) {
+	hub, _, plane := eventstest.Start(t, time.Hour, machineevents.DaemonTopics...)
+	pushed := make(chan localapi.MachineEventPush, 16)
+	forwarder := newDaemonEventForwarder(hub, "machine_test", func(_ context.Context, push localapi.MachineEventPush) error {
+		pushed <- push
+		return nil
+	})
+	for deadline := time.Now().Add(3 * time.Second); !hub.Healthy(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the event stream did not start")
+		}
+	}
+	if err := forwarder.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer forwarder.Shutdown(context.Background())
+	if push := <-pushed; !push.Healthy {
+		t.Fatalf("first push = %+v, want healthy", push)
+	}
+	plane.FailNext(1) // the server process died with the wait it held: the proxy answers for it
+	select {
+	case push := <-pushed:
+		if push.Healthy {
+			t.Fatalf("push after the cut = %+v, want unhealthy", push)
+		}
+	case <-time.After(time.Second): // the wait loop reconnects after 1-6 s
+		t.Fatal("the daemon was not told that the event stream broke")
+	}
+}
+
 func TestDaemonPushUIDIsNeverNegative(t *testing.T) {
 	if daemonPushUID() < 0 {
 		t.Fatal("daemon push uid must be valid on every OS (Windows os.Geteuid is -1)")
