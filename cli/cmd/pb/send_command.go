@@ -262,6 +262,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		return fmt.Errorf("file transfer was not accepted: %s", acceptance.Status)
 	}
 	var batch filetransfer.Batch
+	var closeErr error
 	if destination.ID == sourceMachineID {
 		// This computer is the destination: the files are copied into its own Inbox, with no transfer.
 		batch, err = deliverToThisComputer(batchID, sourceMachineID, destination.ID, destination.OwnerAccount, prepared.Sources)
@@ -398,11 +399,12 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 				progress.end(err)
 			}
 			err = folderChanged(destinationBusy(destination.Alias, destinationFileTooLarge(destination.Alias, destinationStorageFull(destination.Alias, destinationGone(destination.Alias, err)))))
-			if closeErr := nativeClient.Close(); closeErr != nil {
-				err = errors.Join(err, closeErr)
-			}
+			closeErr = nativeClient.Close()
 		}
 		if err != nil {
+			if closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
 			return transferCut(err)
 		}
 	}
@@ -410,6 +412,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		if err := client.CompleteTeamInboxRequest(localapi.AfterCommand(ctx.Context), acceptance.RequestID, acceptance.ManifestDigest); err != nil {
 			reportDeliveredReceiptFailure(ctx.Context, cobraCommand.ErrOrStderr(), jsonOutput, err)
 		}
+	}
+	// The files are delivered and the receipt says so, also when closing the connection failed.
+	if closeErr != nil {
+		return transferCut(closeErr)
 	}
 	if jsonOutput {
 		return json.NewEncoder(cobraCommand.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": batch})
