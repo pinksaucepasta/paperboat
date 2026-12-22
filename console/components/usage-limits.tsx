@@ -1,11 +1,22 @@
 "use client"
 
-import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react"
+import {
+  AppleLogoIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CaretDownIcon,
+  CaretRightIcon,
+  DeviceMobileIcon,
+  LinuxLogoIcon,
+  WindowsLogoIcon,
+  type Icon,
+} from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
 import { billingQuery, fairUse, formatCount, formatSpeed, type BillingWorkspace } from "@/lib/billing"
+import { appListQuery } from "@/lib/app-list"
 import { formatBytes } from "@/lib/format"
-import { parseQuery, withFilter } from "@/lib/machine-filter"
+import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
 import {
   DropdownMenu,
@@ -18,15 +29,16 @@ import { useMachineQuery } from "@/components/machine-query"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
-import { AllowanceBar } from "@/components/usage/allowance"
+import { StripedPanel } from "@/components/striped-panel"
+import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
 import { bucketsOf, namedPaths, PathName, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
 import { LoadError } from "@/components/load-error"
 import { loadState } from "@/lib/load-state"
 
 /**
- * One question per card: how many machines can I reach, how much included traffic is left, how much traffic was there and
- * when. The breakdowns (upload and download, relay and edge, managed and self-hosted) are on the Usage page. Every card is
- * a label, a figure and, on one line across the three, its quiet floor.
+ * The workspace at a glance, above the machine table: which machines can be reached and what they run, what is left of the
+ * included traffic and what used it, how much traffic there was and when. Dense and low, so the table starts high; the managed
+ * and self-hosted split is on the Usage page.
  */
 export function UsageLimits() {
   const workspace = useWorkspace()
@@ -34,20 +46,22 @@ export function UsageLimits() {
   const billing = useApiQuery(billingQuery(workspace))
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
-  const usageHref = period === "billing" ? "/usage" : `/usage?period=${period}`
+  // Phones signed in with the app belong to the account; the table lists them too.
+  const phones = useApiQuery({
+    ...appListQuery(workspace?.id ?? "", ""),
+    enabled: Boolean(workspace) && workspace?.kind !== "team",
+  }).data?.total
 
   return (
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Card
         label="Machines"
         what="machines"
         query={summary}
         ready={Boolean(workspace)}
-        skeleton={
-          <Body figure={<FigureSkeleton width="w-10" note="online" />} floor={<FloorSkeleton width="w-16" />} />
-        }
+        skeleton={<Machines />}
       >
-        {summary.data && <Machines summary={summary.data} />}
+        {summary.data && <Machines summary={summary.data} phones={phones} />}
       </Card>
       <Card
         label="Included traffic"
@@ -55,75 +69,106 @@ export function UsageLimits() {
         what="the included traffic"
         query={billing}
         ready={Boolean(workspace)}
-        skeleton={
-          <Body figure={<FigureSkeleton width="w-28" note="left" />} floor={<FloorSkeleton width="w-40" />}>
-            <div className="h-1.5 rounded-full bg-foreground/10" />
-          </Body>
-        }
+        skeleton={<IncludedSkeleton />}
       >
-        {billing.data && <Included billing={billing.data} />}
+        {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
       </Card>
       <Card
         label="Bandwidth"
-        href={usageHref}
-        action={<PeriodMenu value={period} options={periods} onChange={setWanted} />}
+        href={period === "billing" ? "/usage" : `/usage?period=${period}`}
+        action={
+          <>
+            {loadState(waiting) !== "failed" && <Ways usage={usage.data} />}
+            <PeriodMenu value={period} options={periods} onChange={setWanted} />
+          </>
+        }
         what="bandwidth"
         query={waiting}
         ready={Boolean(workspace)}
-        className="sm:col-span-2"
-        skeleton={
-          <Bandwidth>
-            <FigureSkeleton width="w-28" />
-          </Bandwidth>
-        }
+        className="col-span-2"
+        skeleton={<Bandwidth />}
       >
-        {usage.data && (
-          <Bandwidth usage={usage.data} stale={usage.isPlaceholderData}>
-            <Figure>{formatBytes(usage.data.totals.upload_bytes + usage.data.totals.download_bytes)}</Figure>
-          </Bandwidth>
-        )}
+        {usage.data && <Bandwidth usage={usage.data} stale={usage.isPlaceholderData} />}
       </Card>
     </section>
   )
 }
 
-/** The machines that can be reached now, and quietly the rest. Clicking either filters the table below; again clears it. */
-function Machines({ summary }: { summary: MachineSummary }) {
+const systems: { key: string; name: string; icon: Icon }[] = [
+  { key: "linux", name: "Linux", icon: LinuxLogoIcon },
+  { key: "macos", name: "macOS", icon: AppleLogoIcon },
+  { key: "windows", name: "Windows", icon: WindowsLogoIcon },
+  { key: "phone", name: "Phone", icon: DeviceMobileIcon },
+]
+
+/**
+ * Online and offline side by side, then what the devices run. Every count filters the table below; again clears it. Without
+ * `summary`, the same card before its numbers arrive.
+ */
+function Machines({ summary, phones = 0 }: { summary?: MachineSummary; phones?: number }) {
   const [query, setQuery] = useMachineQuery()
-  const { status } = parseQuery(query).filters
-  const online = summary.by_state.online
-  const offline = summary.total - online
-  const filter = (value: "online" | "offline") => ({
+  const { filters } = parseQuery(query)
+  const counts: Record<string, number> = { ...summary?.by_platform, phone: phones }
+  const online = summary?.by_state.online ?? 0
+  const filter = (key: FilterKey, value: string, count: number, name: string) => ({
     type: "button" as const,
-    "aria-pressed": status === value,
-    title: status === value ? "Show all machines" : `Show ${value} machines`,
+    "aria-pressed": filters[key] === value,
+    disabled: !count && filters[key] !== value,
+    title: filters[key] === value ? "Show all devices" : `Show ${name} devices`,
     onClick: () => {
-      setQuery(withFilter(query, "status", status === value ? undefined : value))
+      setQuery(withFilter(query, key, filters[key] === value ? undefined : value))
       document.getElementById("machines-table")?.scrollIntoView({ behavior: "smooth", block: "nearest" })
     },
     className: cn(
-      "rounded-sm underline-offset-4 decoration-foreground/30 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/30",
-      status === value && "text-foreground underline",
+      "group/count rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 enabled:hover:text-foreground",
+      filters[key] === value && "text-foreground",
     ),
   })
+  const state = (value: "online" | "offline", count: number, dot: string) => (
+    <button {...filter("status", value, count, value)}>
+      <span className="flex flex-col gap-1">
+        <span className={cn("flex h-9 items-center", summary && !count && "text-muted-foreground")}>
+          {summary ? <Figure>{formatCount(count)}</Figure> : <Placeholder className="h-6 w-8" />}
+        </span>
+        <span className="flex items-center gap-1.5 text-sm">
+          <span className={cn("size-2 shrink-0 rounded-full", dot)} />
+          <span className={cn("trim-cap underline-offset-4 group-enabled/count:group-hover/count:underline", filters.status === value && "underline")}>
+            {filterKeys.status.options[value]}
+          </span>
+        </span>
+      </span>
+    </button>
+  )
   return (
-    <Body
-      figure={
-        <button {...filter("online")} className={cn(filter("online").className, "flex items-baseline gap-2")}>
-          <Figure>{formatCount(online)}</Figure>
-          <Note>online</Note>
-        </button>
-      }
-      floor={
-        offline > 0 ? (
-          <button {...filter("offline")}>{formatCount(offline)} offline</button>
-        ) : summary.total > 0 ? (
-          "None offline"
-        ) : (
-          "None added yet"
-        )
-      }
-    />
+    <div className="flex flex-1 flex-col justify-between gap-2 text-muted-foreground">
+      <div className="grid grid-cols-2 gap-2">
+        {state("online", online, "bg-success")}
+        {state("offline", (summary?.total ?? 0) - online, "bg-muted-foreground/40")}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:gap-x-4" data-machine-platforms>
+        {systems
+          .filter(({ key }) => key !== "phone" || phones > 0)
+          .map(({ key, name, icon: SystemIcon }) => (
+            <button key={key} aria-label={`${name}: ${counts[key] ?? 0}`} {...filter("os", key, counts[key] ?? 0, name)}>
+              <span className="flex items-center gap-1">
+                <SystemIcon weight="fill" className="size-4" />
+                {summary ? (
+                  <span
+                    className={cn(
+                      "underline-offset-4 group-enabled/count:text-foreground group-enabled/count:group-hover/count:underline",
+                      filters.os === key && "underline",
+                    )}
+                  >
+                    {formatCount(counts[key] ?? 0)}
+                  </span>
+                ) : (
+                  <Placeholder className="h-2.5 w-2" />
+                )}
+              </span>
+            </button>
+          ))}
+      </div>
+    </div>
   )
 }
 
@@ -137,98 +182,129 @@ function usedOf(used: number, amount: number) {
   return `${value}${unit === totalUnit ? "" : ` ${unit}`} of ${total} ${totalUnit}`
 }
 
-/**
- * What is left of this period's included traffic (through Paperboat's own relays and edges; direct and self-hosted traffic
- * is never counted), or the reduced speed once it is used up: nothing is cut off.
- */
-function Included({ billing }: { billing: BillingWorkspace }) {
-  const fair = fairUse(billing)
-  const time = useTimeFormat()
-  if (!fair || fair.ownEdges)
-    return (
-      <Body
-        figure={
-          <>
-            <Figure>{fair ? "Unlimited" : formatBytes(billing.usage_bytes)}</Figure>
-            {!fair && <Note>used</Note>}
-          </>
-        }
-        floor={fair ? "On your own edges" : "No limit"}
-      />
-    )
+/** A figure, then what stands on the card's floor. */
+function Traffic({ figure, note, data, children }: { figure: React.ReactNode; note?: React.ReactNode; data?: object; children: React.ReactNode }) {
   return (
-    <Body
-      figure={
-        <>
-          <Figure>{fair.throttled ? "Slowed" : amountOf(Math.max(0, fair.amount - fair.used))}</Figure>
-          <Note>{fair.throttled ? `to ${formatSpeed(fair.mbit)}` : "left"}</Note>
-        </>
-      }
-      floor={`${usedOf(fair.used, fair.amount)}${fair.ends ? `, resets ${time.date(fair.ends, "day")}` : ""}`}
-      data={{ "data-fair-use-card": true, "data-throttled": fair.throttled }}
-    >
-      <AllowanceBar fair={fair} />
-    </Body>
-  )
-}
-
-/** The period's total and when it flowed. Without `usage`, the same card with nothing measured yet. */
-function Bandwidth({ usage, stale, children }: { usage?: Usage; stale?: boolean; children: React.ReactNode }) {
-  const traffic = usage && trafficBreakdown(usage.totals, "all")
-  // Nothing measured, nothing to name.
-  const named = traffic && traffic.upload + traffic.download === 0 ? [] : namedPaths(traffic?.byPath)
-  return (
-    <div className={cn("flex flex-1 flex-col justify-between gap-3 transition-opacity", stale && "opacity-60")}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        {children}
-        <span className="flex gap-4 text-xs">
-          {named.map((path) => (
-            <PathName key={path.mode} path={path} />
-          ))}
-        </span>
-      </div>
-      {usage ? (
-        <TrafficChart buckets={bucketsOf(usage, "all")} className="h-16" />
-      ) : (
-        <TrafficChartFrame className="h-16" />
-      )}
+    <div className="flex flex-1 flex-col justify-between gap-2" {...data}>
+      <span className="flex h-8 items-center gap-1.5 sm:gap-2">
+        {figure}
+        {note && <span className="truncate text-xs text-muted-foreground sm:text-sm">{note}</span>}
+      </span>
+      <div className="flex flex-col gap-2 text-xs text-muted-foreground">{children}</div>
     </div>
   )
 }
+/** Two facts on one line, or one under the other where the card is narrow. */
+const facts = "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 whitespace-nowrap"
 
-/** A card's figure on top, its floor at the bottom, and what belongs to the floor just above it. */
-function Body({
-  figure,
-  floor,
-  data,
-  children,
-}: {
-  figure: React.ReactNode
-  floor: React.ReactNode
-  data?: Record<string, unknown>
-  children?: React.ReactNode
-}) {
+/**
+ * What is left of this period's included traffic (through Paperboat's own relays and edges; direct and self-hosted traffic
+ * is never counted) and what used it, or the reduced speed once it is used up: nothing is cut off.
+ */
+function Included({ billing, workspace }: { billing: BillingWorkspace; workspace: string }) {
+  const fair = fairUse(billing)
+  const time = useTimeFormat()
+  const split = useHostedSplit(billing, workspace)
+  if (!fair || fair.ownEdges)
+    return (
+      <Traffic figure={<Figure>{fair ? "Unlimited" : formatBytes(billing.usage_bytes)}</Figure>} note={fair ? undefined : "used"}>
+        {fair && <span>On your own edges</span>}
+        <span>{fair ? "Never counted" : "No limit"}</span>
+      </Traffic>
+    )
   return (
-    <div className="flex flex-1 flex-col justify-between gap-3" {...data}>
-      <span className="flex items-baseline gap-2">{figure}</span>
-      <div className="flex flex-col gap-2.5">
-        {children}
-        <span className="flex h-4 items-center text-xs whitespace-nowrap text-muted-foreground">{floor}</span>
+    <Traffic
+      figure={<Figure>{fair.throttled ? "Slowed" : amountOf(Math.max(0, fair.amount - fair.used))}</Figure>}
+      note={
+        fair.throttled ? (
+          <>
+            <span className="max-sm:hidden">to </span>
+            {formatSpeed(fair.mbit)}
+          </>
+        ) : (
+          "left"
+        )
+      }
+      data={{ "data-fair-use-card": true, "data-throttled": fair.throttled }}
+    >
+      <AllowanceBar fair={fair} split={split.byPath} />
+      <span className={facts}>
+        <span>{usedOf(fair.used, fair.amount)}</span>
+        {fair.ends && <span>Resets {time.date(fair.ends, "day")}</span>}
+      </span>
+      <span className="max-sm:hidden">
+        <AllowanceLegend split={split} />
+      </span>
+    </Traffic>
+  )
+}
+
+function IncludedSkeleton() {
+  return (
+    <Traffic figure={<Placeholder className="h-6 w-24" />} note="left">
+      <div className="h-1.5 rounded-full bg-foreground/10" />
+      <span className={facts}>
+        <Placeholder className="my-[3px] h-2.5 w-16" />
+        <span className="flex items-center gap-1">
+          Resets <Placeholder className="h-2.5 w-9" />
+        </span>
+      </span>
+      <span className="max-sm:hidden">
+        <AllowanceLegend split={allowanceLoading} />
+      </span>
+    </Traffic>
+  )
+}
+
+const amount = (bytes: number | undefined) =>
+  bytes === undefined ? <Placeholder className="h-2.5 w-11" /> : <span className="text-foreground">{formatBytes(bytes)}</span>
+
+/** Upload and download, beside the period. */
+function Ways({ usage }: { usage?: Usage }) {
+  const traffic = usage && trafficBreakdown(usage.totals, "all")
+  return (
+    <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-sm:hidden">
+      <span className="flex items-center gap-1">
+        <ArrowUpIcon className="size-3" aria-label="Up" /> {amount(traffic?.upload)}
+      </span>
+      <span className="flex items-center gap-1">
+        <ArrowDownIcon className="size-3" aria-label="Down" /> {amount(traffic?.download)}
+      </span>
+    </span>
+  )
+}
+
+/** The period's total by path, and when it flowed. Without `usage`, the same card before it arrives. */
+function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
+  const traffic = usage && trafficBreakdown(usage.totals, "all")
+  return (
+    <div className={cn("flex flex-1 gap-5 transition-opacity sm:gap-8", stale && "opacity-60")}>
+      <div className="flex w-36 shrink-0 flex-col justify-between gap-1.5">
+        <span className="flex h-8 items-center">
+          {traffic ? <Figure>{formatBytes(traffic.upload + traffic.download)}</Figure> : <Placeholder className="h-6 w-24" />}
+        </span>
+        <div className="flex flex-col gap-1 text-xs whitespace-nowrap">
+          {namedPaths(traffic?.byPath).map((path) => (
+            <span key={path.mode} className="flex h-4.5 items-center justify-between">
+              <PathName path={path} /> {amount(traffic?.byPath[path.mode])}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col justify-end">
+        {usage ? (
+          <TrafficChart buckets={bucketsOf(usage, "all")} className="h-17" />
+        ) : (
+          <TrafficChartFrame className="h-17" />
+        )}
       </div>
     </div>
   )
 }
 
 function Figure({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="shrink-0 font-heading text-3xl font-semibold tracking-tight whitespace-nowrap text-foreground">
-      {children}
-    </span>
-  )
+  return <span className="shrink-0 font-heading text-2xl font-semibold tracking-tight whitespace-nowrap text-foreground sm:text-3xl">{children}</span>
 }
-const Note = ({ children }: { children: React.ReactNode }) => (
-  <span className="text-sm whitespace-nowrap text-muted-foreground">{children}</span>
-)
 
 /** The period, as a quiet "value ⌄" menu. */
 function PeriodMenu({
@@ -286,8 +362,7 @@ function Card({
 }) {
   const state = ready ? loadState(query) : "loading"
   return (
-    // The tallest body (the chart) sets one height for the three, loading and loaded, so nothing moves when data arrives.
-    <div className={cn("flex min-h-37 flex-col gap-3 surface p-5 lg:min-h-52", className)}>
+    <StripedPanel className={cn("flex min-w-0 flex-col gap-2 p-4", className)}>
       <div className="flex h-4 items-center justify-between gap-3 text-xs text-muted-foreground">
         {href ? (
           <Link
@@ -309,17 +384,9 @@ function Card({
       ) : (
         children
       )}
-    </div>
+    </StripedPanel>
   )
 }
 
-/** A number placeholder on the figure's 36 px line, with the word that follows it. */
-function FigureSkeleton({ width, note }: { width: string; note?: string }) {
-  return (
-    <span className="flex h-9 items-center gap-2">
-      <Skeleton className={cn("h-6 bg-foreground/10", width)} />
-      {note && <Note>{note}</Note>}
-    </span>
-  )
-}
-const FloorSkeleton = ({ width }: { width: string }) => <Skeleton className={cn("h-2.5 bg-foreground/10", width)} />
+/** On the cards' fill a placeholder needs more contrast than on the page. */
+const Placeholder = ({ className }: { className: string }) => <Skeleton className={cn("bg-foreground/10", className)} />

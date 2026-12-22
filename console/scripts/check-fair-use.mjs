@@ -205,9 +205,13 @@ try {
           await home.close()
           return { title: "", text: "", clipped: true }
         }
+        // Settled: one card (the page swap holds copies for a moment) with its split loaded.
+        for (let i = 0; i < 80 && ((await liveCard.count()) !== 1 || (await liveCard.locator("[data-slot=skeleton]").count())); i++)
+          await home.waitForTimeout(250)
         const out = await liveCard.evaluate((node) => {
           const card = node.parentElement
-          const clipped = [...card.querySelectorAll("*")].some(
+          // Not the stripes: they drift past their edge on purpose.
+          const clipped = [...card.querySelectorAll(":not([aria-hidden])")].some(
             (e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== "visible" && e.clientWidth > 0,
           )
           const leaves = []
@@ -292,8 +296,8 @@ try {
         const card = await homeCard(name, s)
         check(`${name}/${s}: home card is titled Included traffic`, card.title === "Included traffic", card.title)
         check(
-          `${name}/${s}: home card shows <used> of <total>, resets <date>, without the split, nothing truncated`,
-          new RegExp(`${used}(\\.0)? of 100 GB, resets [A-Za-z0-9 ]+$`).test(card.text) && !card.clipped,
+          `${name}/${s}: home card shows <used> of <total>, the reset date and the split, nothing truncated`,
+          new RegExp(`${used}(\\.0)? of 100 GB Resets [A-Za-z]+ \\d+ Relay .+ Edge `).test(card.text) && !card.clipped,
           `${card.text}${card.clipped ? " (clipped)" : ""}`,
         )
         if (s === "throttled") {

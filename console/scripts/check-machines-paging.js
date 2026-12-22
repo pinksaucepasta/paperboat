@@ -25,12 +25,12 @@
 
   const card = await until(() => {
     const el = [...document.querySelectorAll("section > div")].find((c) => /^Machines/.test(c.innerText.trim()))
-    return /\d\s*online/.test(el?.innerText ?? "") && el
+    return /\d\s*Online/.test(el?.innerText ?? "") && el
   })
-  const numbers = card?.innerText.replace(/,/g, "").match(/(\d+)\s*online[\s\S]*?(\d+|None) offline/)
+  const numbers = card?.innerText.replace(/,/g, "").match(/(\d+)\s*Online\s*(\d+)\s*Offline/)
   pass(
     "the card shows the summary's online and offline",
-    Number(numbers?.[1]) === online && (numbers?.[2] === "None" ? 0 : Number(numbers?.[2])) === total - online,
+    Number(numbers?.[1]) === online && Number(numbers?.[2]) === total - online,
     numbers ? `card ${numbers[1]}/${numbers[2]}, server ${online}/${total - online}` : "none",
   )
   // The table is the Machines tab (machines not added through a recipe); the summary counts every machine.

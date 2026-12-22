@@ -12,6 +12,7 @@ import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/components/load-error"
+import { StripedPanel } from "@/components/striped-panel"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
@@ -160,7 +161,7 @@ function Loaded({
 
   return (
     <div className={cn("flex flex-col gap-6 transition-opacity", stale && "opacity-60")}>
-      <div className="flex flex-col gap-6 surface p-5">
+      <StripedPanel className="flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">Total</span>
@@ -196,7 +197,7 @@ function Loaded({
         </div>
         {total > 0 && <TrafficChart buckets={bucketsOf(usage, source)} className="h-40" />}
         {total === 0 && <p className="text-sm text-muted-foreground">No traffic in this period.</p>}
-      </div>
+      </StripedPanel>
 
       {rows.length > 0 && (
         <div className="flex flex-col gap-3">
@@ -303,12 +304,12 @@ function PathBar({ paths: entries }: { paths: Row["paths"] }) {
 function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number }) {
   return (
     <>
-      <div className="flex flex-col gap-6 surface p-5">
+      <StripedPanel className="flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">Total</span>
-            <Skeleton className="my-1 h-6 w-24" />
-            <Skeleton className="my-[3px] h-3 w-28" />
+            <Skeleton className="my-1 h-6 w-24 bg-foreground/10" />
+            <Skeleton className="my-[3px] h-3 w-28 bg-foreground/10" />
           </div>
           <dl className="flex gap-6">
             {namedPaths().map((path) => (
@@ -317,14 +318,14 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
                   <PathName path={path} />
                 </dt>
                 <dd>
-                  <Skeleton className="my-1 h-3 w-20" />
+                  <Skeleton className="my-1 h-3 w-20 bg-foreground/10" />
                 </dd>
               </div>
             ))}
           </dl>
         </div>
         <TrafficChartFrame className="h-40" />
-      </div>
+      </StripedPanel>
       <div className="flex flex-col gap-3">
         <SectionHeading title={perMachine ? "By machine" : "By resource"} />
         <UsageTable perMachine={perMachine}>
@@ -332,7 +333,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             rows={rows}
             columns={[
               { bar: "w-40", second: perMachine ? undefined : "w-16" },
-              { className: "hidden lg:table-cell", bar: "w-full" },
+              { className: "hidden lg:table-cell", track: true },
               { className: "hidden text-right sm:table-cell", bar: "w-14" },
               { className: "hidden text-right sm:table-cell", bar: "w-14" },
               { className: "text-right", bar: "w-14" },
