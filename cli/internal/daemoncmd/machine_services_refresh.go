@@ -28,6 +28,10 @@ const (
 	machineServicesTimeout      = 10 * time.Second
 	machineServicesFirstRetry   = 2 * time.Second
 	machineServicesMaximumRetry = 30 * time.Second
+	// The machine-name service restarts with every update: until guardRestartGrace has passed that is no failure
+	// to show, and the retry stays short. Prior art: tailscale health.Warnable TimeToVisible.
+	guardRestartGrace = time.Minute
+	guardRestartRetry = 3 * time.Second
 )
 
 type serviceApplier interface {
@@ -53,6 +57,7 @@ func refreshMachineServices(ctx context.Context, steps *health.Registry, coordin
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	failures := 0
+	var guardDownSince time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -76,16 +81,31 @@ func refreshMachineServices(ctx context.Context, steps *health.Registry, coordin
 		cancel()
 		wait := machineServicesIdleRefresh
 		if err == nil {
-			failures = 0
+			failures, guardDownSince = 0, time.Time{}
 			steps.Set(localdaemon.StepMachineServices, health.Ready, "", 0)
 		} else if ctx.Err() == nil {
 			failures++
 			wait = backoff.Retry(failures, machineServicesFirstRetry, machineServicesMaximumRetry)
-			steps.Fail(localdaemon.StepMachineServices, reason, wait)
+			if !guardUnreachable(err) {
+				guardDownSince = time.Time{}
+			} else if guardDownSince.IsZero() {
+				guardDownSince = time.Now()
+			}
+			if !guardDownSince.IsZero() && time.Since(guardDownSince) < guardRestartGrace {
+				wait = min(wait, guardRestartRetry)
+			} else {
+				steps.Fail(localdaemon.StepMachineServices, reason, wait)
+			}
 			diagnosticlog.TryWarn("could not refresh the announced services; the next attempt follows", "error", err)
 		}
 		timer.Reset(wait)
 	}
+}
+
+// guardUnreachable is an apply that could not reach the machine-name service at all.
+func guardUnreachable(err error) bool {
+	var step interface{ LocalAccessStep() string }
+	return errors.As(err, &step) && step.LocalAccessStep() == "guard_connect"
 }
 
 func stopTimer(timer *time.Timer) {
