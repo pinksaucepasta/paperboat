@@ -581,7 +581,7 @@ func loadSelectedConfigStatus(c *command.Context, requested string) (api.ConfigS
 	if err != nil {
 		return api.ConfigSyncStatus{}, nil, friendlyCommandError(err)
 	}
-	items, err := selectConfigEnvironments(status.Environments, requested)
+	items, err := selectConfigEnvironments(status.Environments, bareMachineName(c.Context, client, requested))
 	return status, items, err
 }
 

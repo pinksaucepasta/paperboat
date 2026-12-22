@@ -58,9 +58,17 @@ func (s *Store) Forget(resourceID string) error {
 	return s.Revoke(resourceID)
 }
 
+// SaveWhile stops writing the policy file once running reports false. Stopping the runtime ends every preview's
+// carrier like an owner ending it does, and that revoke must not take the setting the next start restores.
+func (s *Store) SaveWhile(running func() bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running = running
+}
+
 // savePoliciesLocked writes the enabled policies; no file is kept when none is enabled.
 func (s *Store) savePoliciesLocked() error {
-	if s.policyPath == "" {
+	if s.policyPath == "" || (s.running != nil && !s.running()) {
 		return nil
 	}
 	file := policyFile{Schema: policyFileSchema, Policies: map[string]persistedPolicy{}}

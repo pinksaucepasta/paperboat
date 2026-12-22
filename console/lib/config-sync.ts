@@ -149,7 +149,7 @@ export function syncState(environment: ConfigEnvironment): {
       ok: false,
       label: `${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`,
       attention: true,
-      danger: true,
+      danger: false,
     }
   if (review) return { ok: false, label: "Waiting for approval", attention: true, danger: false }
   switch (environment.state) {

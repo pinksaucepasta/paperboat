@@ -42,7 +42,7 @@ func waitCommand() *cobra.Command {
 			defer cancel()
 			// Presence changes no longer wake every daemon of the account; while waiting, ask our own daemon.
 			go localwait.KeepInventoryFresh(waitCtx, client.RefreshInventory, localwait.InventoryRefreshEvery, localwait.InventoryRefreshMaximum)
-			result, err := waitForTarget(waitCtx, command, client, snapshot, args[0], condition)
+			result, err := waitForTarget(waitCtx, command, client, snapshot, bareMachineName(waitCtx, nil, args[0]), condition)
 			if err != nil {
 				return fmt.Errorf("wait for local Paperboat status: %w", err)
 			}

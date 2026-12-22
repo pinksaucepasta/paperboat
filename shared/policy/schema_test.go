@@ -29,6 +29,10 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		            {"src": ["user:bo@example.test"], "dst": ["machine:*"], "deny": ["files"]}], // comment
 		  "tests": [{"src": "user:ana@example.test", "dst": "machine:db1", "allow": ["exec"], "deny": ["files"]}],
 		  "config_sync": [{"dst": ["tag:db", "machine:*"], "repository": "https://git.example.test/c.git", "branch": "main"}]}`,
+		`{"tags": {"tag:db": ["machine:db1"]}, "rules": [{"src": ["*"], "dst": ["service:db1/nas", "service:web1/*", "service:*"], "allow": ["private_access"]},
+		            {"src": ["role:member"], "dst": ["machine:*"], "deny": ["publish_service"]},
+		            {"src": ["role:admin"], "dst": ["tag:db"], "allow": ["exit_node"]}],
+		  "tests": [{"src": "user:bo@example.test", "dst": "service:db1/nas", "allow": ["private_access:22"]}]}`,
 	}
 	invalid := []struct{ doc, code string }{
 		{`{"extra": 1}`, "unknown_field"},
@@ -39,6 +43,7 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["exec"], "extra": 1}]}`, "unknown_field"},
 		{`{"rules": [{"src": ["bob"], "dst": ["machine:*"], "allow": ["exec"]}]}`, "invalid_subject"},
 		{`{"rules": [{"src": ["*"], "dst": ["host:db1"], "allow": ["exec"]}]}`, "invalid_target"},
+		{`{"rules": [{"src": ["*"], "dst": ["service:db1"], "allow": ["private_access"]}]}`, "invalid_target"},
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["ssh"]}]}`, "unknown_action"},
 		{`{"rules": [{"src": [], "dst": ["machine:*"], "allow": ["exec"]}]}`, "empty"},
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["exec"], "ports": [22]}]}`, "ports_need_private_access"},

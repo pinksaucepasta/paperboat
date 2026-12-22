@@ -72,14 +72,57 @@ func TestMacMatchesIgnoresRetainedURLOnlyWhenProxyIsDisabled(t *testing.T) {
 	}
 }
 
-func TestLinuxRequiresExplicitGNOMESession(t *testing.T) {
+func TestLinuxRequiresADesktopSessionBus(t *testing.T) {
 	r := &scriptedRunner{}
 	a := NewLinuxAdapter(r, func(string) string { return "" })
+	a.isBus = func(string) bool { return false }
 	if _, err := a.Snapshot(context.Background()); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("err=%v", err)
 	}
+	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("install err=%v", err)
+	}
 	if len(r.calls) != 0 {
-		t.Fatal("mutated without supported session")
+		t.Fatal("ran gsettings without a session bus")
+	}
+}
+
+// hostd's worker has a fresh environment: the session bus is found at systemd's place for the user, and every
+// gsettings call runs on it.
+func TestLinuxFindsTheSessionBusAndWritesOnIt(t *testing.T) {
+	env := map[string]string{"XDG_RUNTIME_DIR": "/run/user/1000"}
+	r := &scriptedRunner{outputs: [][]byte{[]byte("HOME=/home/u\nXDG_CURRENT_DESKTOP=ubuntu:GNOME\n"), []byte("true\n"), nil, nil}}
+	a := NewLinuxAdapter(r, func(key string) string { return env[key] })
+	a.isBus = func(path string) bool { return path == "/run/user/1000/bus" }
+	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); err != nil {
+		t.Fatal(err)
+	}
+	bus := "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
+	want := []call{
+		{envCommand, []string{bus, "XDG_RUNTIME_DIR=/run/user/1000", systemctl, "--user", "show-environment"}},
+		{envCommand, []string{bus, gsettings, "writable", gnomeProxySchema, "mode"}},
+		{envCommand, []string{bus, gsettings, "set", gnomeProxySchema, "autoconfig-url", `"http://127.0.0.1:1/a.pac"`}},
+		{envCommand, []string{bus, gsettings, "set", gnomeProxySchema, "mode", "'auto'"}},
+	}
+	if !reflect.DeepEqual(r.calls, want) {
+		t.Fatalf("calls=%+v", r.calls)
+	}
+	// A lingering user has a bus but no desktop: nothing is written.
+	r = &scriptedRunner{outputs: [][]byte{[]byte("HOME=/home/u\n")}}
+	a.runner = r
+	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); !errors.Is(err, ErrUnsupported) || len(r.calls) != 1 {
+		t.Fatalf("no desktop: err=%v calls=%+v", err, r.calls)
+	}
+	// A bus the environment names wins; a session without the GNOME proxy setting is no desktop to configure.
+	env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/other-bus"
+	env["XDG_CURRENT_DESKTOP"] = "KDE"
+	r = &scriptedRunner{outputs: [][]byte{[]byte("false\n")}}
+	a.runner = r
+	if err := a.Install(context.Background(), nil, "http://127.0.0.1:1/a.pac"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("err=%v", err)
+	}
+	if len(r.calls) != 1 || r.calls[0].args[0] != "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/other-bus" {
+		t.Fatalf("calls=%+v", r.calls)
 	}
 }
 
@@ -87,9 +130,11 @@ type fakeRegistry struct {
 	interactive bool
 	value       RegistryValue
 	broadcasts  int
+	other       bool
 }
 
-func (r *fakeRegistry) InteractiveUser(context.Context) (bool, error)           { return r.interactive, nil }
+func (r *fakeRegistry) OtherProxy(context.Context) (bool, error)                { return r.other, nil }
+func (r *fakeRegistry) PersonalUser(context.Context) (bool, error)              { return r.interactive, nil }
 func (r *fakeRegistry) GetAutoConfigURL(context.Context) (RegistryValue, error) { return r.value, nil }
 func (r *fakeRegistry) SetAutoConfigURL(_ context.Context, v RegistryValue) error {
 	r.value = v
@@ -184,6 +229,10 @@ func (r *macMutationRunner) Run(_ context.Context, _ string, args ...string) ([]
 				delete(r.flip, s.Name)
 			}
 			return out, nil
+		case "-getwebproxy":
+			if s.Static {
+				return []byte("Enabled: Yes\nServer: proxy.example.test\nPort: 3128\nAuthenticated Proxy Enabled: 0\n"), nil
+			}
 		case "-setautoproxyurl":
 			if s.Name == "Ethernet" && args[2] == r.failURL {
 				if r.external {

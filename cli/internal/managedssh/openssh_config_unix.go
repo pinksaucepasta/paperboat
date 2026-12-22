@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/sys/unix"
 )
 
@@ -29,27 +30,32 @@ const (
 var ErrOpenSSHConfigConflict = errors.New("Paperboat OpenSSH configuration conflicts with existing state")
 
 type OpenSSHConfig struct {
-	AliasDomain       string
+	Endings           sshnames.Endings
 	Home              string
 	OwnerUID          uint32
 	ProxyCommand      string
 	KnownHostsCommand string
-	AgentSocket       string
-	IdentityFile      string
+	// LANKnownHostsCommand answers for published LAN hosts (see ownedOpenSSH).
+	LANKnownHostsCommand string
+	AgentSocket          string
+	IdentityFile         string
 	// CertificateCommand is the quoted pb executable the fragment's Match exec runs (see ownedOpenSSH).
 	CertificateCommand string
 	Targets            []OpenSSHAliasTarget
 }
 
-type OpenSSHConfigResult struct{ Changed bool }
+// OpenSSHConfigResult is what an install did: Endings are the ones installed, without those the user's own configuration routes (usableEndings).
+type OpenSSHConfigResult struct {
+	Changed bool
+	Endings sshnames.Endings
+}
 
 // ValidateInstalledOpenSSHConfig validates the daemon-installed fragment
 // without assuming the doctor command was invoked through the same executable
 // pathname. Updates and package layouts may expose the same installed binary at
 // more than one absolute path while OpenSSH intentionally retains one stable
 // daemon-managed entry point.
-func ValidateInstalledOpenSSHConfig(home string, ownerUID uint32, agentSocket, domain string) (resultErr error) {
-	config := OpenSSHConfig{AliasDomain: domain}
+func ValidateInstalledOpenSSHConfig(home string, ownerUID uint32, agentSocket string, endings sshnames.Endings) (resultErr error) {
 	defer func() { resultErr = managedSSHBoundary("command", resultErr) }()
 	directoryFD, closeDirectory, err := openExistingOpenSSHConfigDirectory(home, ownerUID)
 	if err != nil {
@@ -66,13 +72,14 @@ func ValidateInstalledOpenSSHConfig(home string, ownerUID uint32, agentSocket, d
 	}
 	record, recordSet, err := readOpenSSHRecord(directoryFD, ownerUID)
 	includeLine := "Include ~/.ssh/paperboat_config # " + openSSHIncludeMarker + "\n"
-	parsed, parsedOK := parseOwnedOpenSSH(owned, config.AliasDomain)
-	if err != nil || !mainSet || !ownedSet || !recordSet || record.Version != 1 || record.AliasSuffix != config.AliasDomain ||
+	endings = usableEndings(main, endings)
+	parsed, parsedOK := parseOwnedOpenSSH(owned, endings)
+	if err != nil || !mainSet || !ownedSet || !recordSet || record.Version != 1 || record.AliasSuffix != endings.Canonical() ||
 		!validRecordedInclude(record.IncludeChunk, includeLine) || !openSSHIncludeInPlace(main, record.IncludeChunk, includeLine) ||
 		!parsedOK || record.OwnedHash != hashOpenSSHBytes(owned) || !ownedOpenSSHIdentityMatches(parsed, agentSocket, ManagedIdentityPublicKeyPath(home)) {
 		return errors.Join(ErrOpenSSHConfigConflict, err)
 	}
-	installed := OpenSSHConfig{AliasDomain: domain, ProxyCommand: parsed.ProxyCommand, KnownHostsCommand: parsed.KnownHostsCommand}
+	installed := OpenSSHConfig{Endings: endings, ProxyCommand: parsed.ProxyCommand, KnownHostsCommand: parsed.KnownHostsCommand}
 	return findOpenSSHOptionConflict(main, installed)
 }
 
@@ -154,11 +161,12 @@ func InstallOpenSSHConfig(config OpenSSHConfig) (result OpenSSHConfigResult, res
 	if err := recoverOpenSSHTransaction(directoryFD, config.OwnerUID); err != nil {
 		return OpenSSHConfigResult{}, err
 	}
-	owned, err := renderOwnedOpenSSHConfig(config)
+	main, mainSet, err := readOpenSSHFileAt(directoryFD, "config", config.OwnerUID)
 	if err != nil {
 		return OpenSSHConfigResult{}, err
 	}
-	main, mainSet, err := readOpenSSHFileAt(directoryFD, "config", config.OwnerUID)
+	config.Endings = usableEndings(main, config.Endings)
+	owned, err := renderOwnedOpenSSHConfig(config)
 	if err != nil {
 		return OpenSSHConfigResult{}, err
 	}
@@ -195,9 +203,9 @@ func InstallOpenSSHConfig(config OpenSSHConfig) (result OpenSSHConfigResult, res
 	if recordSet {
 		originalMainExisted = record.MainExisted
 	}
-	nextRecord := &openSSHInstallRecord{Version: 1, MainExisted: originalMainExisted, IncludeChunk: includeChunk, AliasSuffix: config.AliasDomain, OwnedHash: hashOpenSSHBytes(owned)}
+	nextRecord := &openSSHInstallRecord{Version: 1, MainExisted: originalMainExisted, IncludeChunk: includeChunk, AliasSuffix: config.Endings.Canonical(), OwnedHash: hashOpenSSHBytes(owned)}
 	if bytes.Equal(main, nextMain) && bytes.Equal(existingOwned, owned) && recordSet && *record == *nextRecord {
-		return OpenSSHConfigResult{}, nil
+		return OpenSSHConfigResult{Endings: config.Endings}, nil
 	}
 	transaction := openSSHTransaction{
 		Version: 1, OriginalMain: encodeOpenSSHBytes(main), OriginalMainSet: mainSet,
@@ -209,7 +217,7 @@ func InstallOpenSSHConfig(config OpenSSHConfig) (result OpenSSHConfigResult, res
 	if err := applyOpenSSHTransaction(directoryFD, config.OwnerUID, transaction); err != nil {
 		return OpenSSHConfigResult{}, err
 	}
-	return OpenSSHConfigResult{Changed: true}, nil
+	return OpenSSHConfigResult{Changed: true, Endings: config.Endings}, nil
 }
 
 func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigResult, resultErr error) {
@@ -271,10 +279,10 @@ func UninstallOpenSSHConfig(home string, ownerUID uint32) (result OpenSSHConfigR
 }
 
 func renderOwnedOpenSSHConfig(config OpenSSHConfig) ([]byte, error) {
-	if ValidateAliasDomain(config.AliasDomain) != nil || !validOpenSSHCommand(config.ProxyCommand) || !validOpenSSHCommand(config.KnownHostsCommand) || !filepath.IsAbs(config.AgentSocket) || strings.ContainsAny(config.AgentSocket, "\r\n\x00\"") || !filepath.IsAbs(config.IdentityFile) || strings.ContainsAny(config.IdentityFile, "\r\n\x00\"") {
+	if ValidateAliasDomain(config.Endings.Canonical()) != nil || !validOpenSSHCommand(config.ProxyCommand) || !validOpenSSHCommand(config.LANKnownHostsCommand) || !validOpenSSHCommand(config.KnownHostsCommand) || !filepath.IsAbs(config.AgentSocket) || strings.ContainsAny(config.AgentSocket, "\r\n\x00\"") || !filepath.IsAbs(config.IdentityFile) || strings.ContainsAny(config.IdentityFile, "\r\n\x00\"") {
 		return nil, ErrOpenSSHConfigConflict
 	}
-	return formatOwnedOpenSSH(config.AliasDomain, ownedOpenSSH{Targets: config.Targets, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
+	return formatOwnedOpenSSH(config.Endings, ownedOpenSSH{LANKnownHostsCommand: config.LANKnownHostsCommand, Targets: config.Targets, ProxyCommand: config.ProxyCommand, KnownHostsCommand: config.KnownHostsCommand, Agent: config.AgentSocket, Identity: config.IdentityFile, CertificateCommand: config.CertificateCommand})
 }
 
 func validRecordedInclude(chunk, line string) bool {
@@ -287,7 +295,7 @@ func validOpenSSHCommand(value string) bool {
 
 func findOpenSSHOptionConflict(value []byte, config OpenSSHConfig) error {
 	matching, uncertain := false, false
-	probe := "paperboat-probe." + config.AliasDomain
+	probe := "paperboat-probe." + config.Endings.Canonical()
 	for index, line := range bytes.Split(value, []byte{'\n'}) {
 		trimmed := strings.TrimSpace(string(line))
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {

@@ -30,7 +30,8 @@ func machinesDialer(t *testing.T, secure bool) (func(context.Context, string, st
 	}
 	dials := &atomic.Int64{}
 	return func(ctx context.Context, network, _ string) (net.Conn, error) {
-		machine, ok := RouteMachine(ctx)
+		route, ok := MatchedRoute(ctx)
+		machine := route.MachineID
 		if !ok || machines[machine] == nil {
 			return nil, errors.New("dial without a matched route")
 		}

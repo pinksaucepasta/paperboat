@@ -32,6 +32,12 @@ const (
 	ActionRecord = "record"
 	// ActionRecordingView: the subject may replay recordings made on the target (Teams).
 	ActionRecordingView = "recording_view"
+	// ActionPublishService: publish services on the machine. Its managers may by default; a deny in the machine's
+	// home policy takes it away, and an allow rule cannot give it.
+	ActionPublishService = "publish_service"
+	// ActionExitNode: use the machine as an exit node. The owner of a personal machine may; others need an allow
+	// rule, and a deny rule cannot name it.
+	ActionExitNode = "exit_node"
 )
 
 // MachineCapabilities are the actions that are machine capabilities on the server
@@ -48,11 +54,19 @@ var ResourceActions = []string{ActionInspect, ActionReplay}
 // no role or owner guardrail implies them: recording and replay need an explicit rule.
 var RecordingActions = []string{ActionRecord, ActionRecordingView}
 
+// NetworkActions apply to machine targets and are not part of "*": publish_service is deny-only and exit_node
+// allow-only.
+var NetworkActions = []string{ActionPublishService, ActionExitNode}
+
+// ServiceActions apply to service targets: private_access reaches the service.
+var ServiceActions = []string{ActionPrivateAccess}
+
 // ENVActions apply to the env:team target.
 var ENVActions = []string{ActionENVRead, ActionENVWrite}
 
 // DefaultPrivatePorts are the ports private_access covers when a rule names no ports: the server's
-// automatic private access (80, 443 and 1024 and above; shared/machineservices.AutomaticPort).
+// automatic private access (80, 443 and 1024 and above; shared/machineservices.AutomaticPort). A rule on services
+// covers every port of the service's host or range when it names none.
 var DefaultPrivatePorts = []PortRange{{From: 80, To: 80}, {From: 443, To: 443}, {From: 1024, To: 65535}}
 
 // Document is one parsed policy file. Order of rules carries no meaning; it is kept so that
@@ -94,10 +108,10 @@ type ConfigSyncRule struct {
 // over an allow, so rule order never matters.
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name>, role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"group:platform\"], [\"user:ana@example.test\", \"role:admin\"]]"`
-	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name> or env:team; one rule names only machines and tags, only previews and tunnels, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
-	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record or recording_view." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
+	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, preview:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/*, service:* or env:team; one rule names only machines and tags, only previews and tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
+	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
-	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow covers 80, 443 and 1024-65535 and a deny every port." examples:"[[5432, \"8000-8100\"]]"`
+	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
 	Note  string      `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"Platform team runs CI\"]"`
 }
 
@@ -111,7 +125,7 @@ func (r Rule) Actions() ([]string, bool) {
 
 type Test struct {
 	Src   string   `json:"src" required:"true" ref:"user" doc:"The member to test, as user:<email>." examples:"[\"user:ana@example.test\"]"`
-	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|preview:.+|tunnel:.+|env:team)$" doc:"The one target to test: machine:<alias>, preview:<name>, tunnel:<name> or env:team." examples:"[\"machine:ci-1\"]"`
+	Dst   string   `json:"dst" required:"true" pattern:"^(machine:[^*]+|preview:.+|tunnel:.+|service:[^*]+/[^/*]+|env:team)$" doc:"The one target to test: machine:<alias>, preview:<name>, tunnel:<name>, service:<machine>/<name> or env:team." examples:"[\"machine:ci-1\"]"`
 	Allow []string `json:"allow,omitempty" doc:"The actions that must be allowed, each an action name or private_access:<port>; a test has allow, deny or both." examples:"[[\"exec\", \"private_access:5432\"]]"`
 	Deny  []string `json:"deny,omitempty" doc:"The actions that must be denied, each an action name or private_access:<port>." examples:"[[\"files\"]]"`
 }

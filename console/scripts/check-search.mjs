@@ -82,7 +82,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   await settled(page)
   pass("typing sends one request, once it pauses", requests.length === 1, requests.map(String).join(" "))
   pass("it names the workspace and the text", requests[0]?.searchParams.get("workspace") === "personal" && requests[0].searchParams.get("q") === "flow")
-  for (const title of ["Machines", "Phones", "Terminals", "Previews", "Tunnels", "Port names", "Domains", "Recordings", "Recipes", "API tokens"])
+  for (const title of ["Machines", "Phones", "Terminals", "Previews", "Tunnels", "Services", "Domains", "Recordings", "Recipes", "API tokens"])
     pass(`results: ${title}`, await shows(group(page, title)))
   await option(page, /^More tunnels/).click()
   pass("More shows the rest of one type", await shows(option(page, /^flow-tunnel-7/)))

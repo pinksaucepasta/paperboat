@@ -226,6 +226,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	browserRoutes := make(map[string]splitdns.BrowserRoute)
 	conflictedPorts, firstConflictedPort := 0, 0
 	machineNames := c.machineNamesLocked(peers)
+	servicePeers := peers // a machine with services and no ports of its own still serves them
 	peers, skippedMachines, skippedPorts := routableWithinLimits(peers)
 	var topLevel [][2]string // top-level name, numeric hostname of its port
 	for _, peer := range peers {
@@ -345,6 +346,18 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			c.wg.Add(1)
 			go c.serveRoute(route)
 		}
+	}
+	serviceConflicts, err := c.acquireServicesLocked(ctx, nameClient, servicePeers, machineNames, wanted, names)
+	if err != nil {
+		c.resetNameGenerationLocked(ctx)
+		return coordinatorOperationFailure("native_listener", err)
+	}
+	conflictedPorts += serviceConflicts
+	_, localCertificates := nameClient.(interface {
+		Certificate(context.Context, string) (machineguard.CertificateBundle, error)
+	})
+	if c.cfg.IssueCertificate != nil || localCertificates {
+		c.addServiceBrowserRoutesLocked(servicePeers, machineNames, browserRoutes, &aliasSet)
 	}
 	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
 	for _, named := range topLevel {
@@ -536,17 +549,17 @@ func (c *Coordinator) cutWithdrawnDrainingLocked(ctx context.Context, peers []*d
 		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || peer.GetAlias() == "" {
 			continue
 		}
-		if _, err := netip.ParseAddr(peer.GetAssignedIp()); err != nil {
-			continue
-		}
-		for _, port := range peer.GetExportedPorts() {
+		for _, port := range peer.GetExportedPorts() { // a machine without an address has none
 			authorized[peer.GetPeerId()+"\x00"+strconv.Itoa(int(port))] = true
+		}
+		for _, service := range peer.GetServices() {
+			authorized["service\x00"+peer.GetPeerId()+"\x00"+service.ID] = true
 		}
 	}
 	var cut []*guardedRoute
 	kept := c.draining[:0]
 	for _, route := range c.draining {
-		if route.idle() || !authorized[route.machineID+"\x00"+strconv.Itoa(route.port)] {
+		if route.idle() || !authorized[route.authorization()] {
 			cut = append(cut, route)
 		} else {
 			kept = append(kept, route)

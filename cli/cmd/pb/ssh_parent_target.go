@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // sshParentTargetEnv carries the target `pb ssh` resolved from the daemon's snapshot to the pb helpers its OpenSSH
@@ -36,20 +37,24 @@ func sshParentTargetEntry(host, domain string, machine api.UserMachine) string {
 	return sshParentTargetEnv + "=" + string(value)
 }
 
-// parentSSHTarget is the domain and machine pb ssh passed for host, as resolveSSHCommandTargetWarm builds a machine from
+// parentSSHTarget is the canonical ending and machine pb ssh passed for host, as resolveSSHCommandTargetWarm builds a machine from
 // the snapshot. ok is false without a parent value for exactly this host, or with one that is incomplete.
-func parentSSHTarget(host string) (domain string, machine api.UserMachine, ok bool) {
+func parentSSHTarget(host string) (names sshnames.Endings, machine api.UserMachine, ok bool) {
 	raw := os.Getenv(sshParentTargetEnv)
 	if raw == "" {
-		return "", api.UserMachine{}, false
+		return sshnames.Endings{}, api.UserMachine{}, false
 	}
 	var parent sshParentTarget
 	if json.Unmarshal([]byte(raw), &parent) != nil || !strings.EqualFold(parent.Host, host) {
-		return "", api.UserMachine{}, false
+		return sshnames.Endings{}, api.UserMachine{}, false
 	}
-	alias, err := managedssh.ParseAliasHost(host, parent.Domain)
+	names, err := sshnames.New(parent.Domain, []string{parent.Domain})
+	if err != nil {
+		return sshnames.Endings{}, api.UserMachine{}, false
+	}
+	alias, err := managedssh.ParseAliasHost(host, names)
 	if err != nil || !strings.EqualFold(alias, parent.Alias) || parent.MachineID == "" || parent.Generation < 1 || parent.SSHUser == "" || parent.SSHPort == 0 {
-		return "", api.UserMachine{}, false
+		return sshnames.Endings{}, api.UserMachine{}, false
 	}
-	return parent.Domain, api.UserMachine{ID: parent.MachineID, EnvironmentID: parent.EnvironmentID, WorkspaceRoot: parent.WorkspaceRoot, Alias: parent.Alias, Platform: parent.Platform, State: "ready", Online: true, InstallationGeneration: parent.Generation, SSHUser: parent.SSHUser, SSHPort: parent.SSHPort, SSHHostKeys: parent.SSHHostKeys}, true
+	return names, api.UserMachine{ID: parent.MachineID, EnvironmentID: parent.EnvironmentID, WorkspaceRoot: parent.WorkspaceRoot, Alias: parent.Alias, Platform: parent.Platform, State: "ready", Online: true, InstallationGeneration: parent.Generation, SSHUser: parent.SSHUser, SSHPort: parent.SSHPort, SSHHostKeys: parent.SSHHostKeys}, true
 }

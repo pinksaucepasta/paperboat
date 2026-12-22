@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -42,6 +43,11 @@ func CleanUserHome() error {
 	}
 	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, 0), managedssh.UninstallManagedCertificates(home, 0)); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
+	}
+	proxyCtx, cancelProxy := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelProxy()
+	if err := privateproxyconfig.Restore(proxyCtx, statedir.RuntimeDir()); err != nil {
+		result = errors.Join(result, fmt.Errorf("Windows proxy setting (turn off \"Use setup script\" in Windows Settings > Network & internet > Proxy): %w", err))
 	}
 	inbox.Settle([]string{filepath.Join(home, "Paperboat", "Inbox")}) // a non-empty Inbox stays: it holds received files
 	return result
@@ -90,7 +96,7 @@ func cleanLoginUserHome(ctx context.Context, install statedir.Install) error {
 		return err
 	}
 	if !strings.EqualFold(user.User.Sid.String(), install.SID) {
-		fmt.Fprintf(os.Stderr, "Left %s's profile as it is (SSH config include, shell hook, Inbox): run pb uninstall as that account to remove them.\n", install.LoginUser)
+		fmt.Fprintf(os.Stderr, "Left %s's profile as it is (SSH config include, shell hook, proxy setting, Inbox): run pb uninstall as that account to remove them.\n", install.LoginUser)
 		return nil
 	}
 	executable, err := os.Executable()

@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net/http"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 )
@@ -17,6 +18,10 @@ type NativePrivateGrantRequest struct {
 	ResourceID   string `json:"resource_id"`
 	RouteID      string `json:"route_id"`
 	Protocol     string `json:"protocol"`
+	// ServiceID names the published LAN service (machine_lan_service); TargetAddress is the "ip:port" inside a
+	// subnet service, or the "host:port" an exit node dials (machine_exit).
+	ServiceID     string `json:"service_id,omitempty"`
+	TargetAddress string `json:"target_address,omitempty"`
 }
 type NativePrivateGrant struct {
 	Target struct {
@@ -52,25 +57,23 @@ func (c *Client) IssueNativePrivateGrant(ctx context.Context, request NativePriv
 		return NativePrivateGrant{}, err
 	}
 	t := grant.Target
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, InstallationGeneration: t.InstallationGeneration, BootID: t.BootID, PolicyGeneration: t.PolicyGeneration, AnnouncementGeneration: t.AnnouncementGeneration, ResourceKind: t.ResourceKind, ResourceID: t.ResourceID, ResourceGeneration: t.ResourceGeneration, RouteID: t.RouteID, RouteGeneration: t.RouteGeneration, TargetGeneration: t.TargetGeneration, OwnerEndpointID: t.MachineID, Protocol: t.Protocol, TargetScheme: t.TargetScheme, TargetAddress: t.TargetAddress, ExpiresAt: grant.ExpiresAt}
-	if t.ResourceKind == "machine_service" {
-		binding.UserID = t.UserID
-		binding.CLIClientSessionID = t.CLIClientSessionID
-		binding.AccessSessionID = t.AccessSessionID
-	}
-	if grant.Credential == "" || len(grant.Credential) > 16<<10 || binding.Validate(serverclock.Now().UTC()) != nil || t.AccountID == "" || t.UserID == "" || t.EnvironmentID == "" || t.AccessSessionID == "" {
+	if grant.Credential == "" || len(grant.Credential) > 16<<10 || grant.binding().Validate(serverclock.Now().UTC()) != nil || t.AccountID == "" || t.UserID == "" || t.EnvironmentID == "" || t.AccessSessionID == "" {
 		return NativePrivateGrant{}, errors.New("unsafe native private grant")
 	}
 	return grant, nil
 }
 
 func (g NativePrivateGrant) Binding() ([]byte, error) {
+	return json.Marshal(g.binding())
+}
+
+func (g NativePrivateGrant) binding() nativeprivate.Binding {
 	t := g.Target
 	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, InstallationGeneration: t.InstallationGeneration, BootID: t.BootID, PolicyGeneration: t.PolicyGeneration, AnnouncementGeneration: t.AnnouncementGeneration, ResourceKind: t.ResourceKind, ResourceID: t.ResourceID, ResourceGeneration: t.ResourceGeneration, RouteID: t.RouteID, RouteGeneration: t.RouteGeneration, TargetGeneration: t.TargetGeneration, OwnerEndpointID: t.MachineID, Protocol: t.Protocol, TargetScheme: t.TargetScheme, TargetAddress: t.TargetAddress, ExpiresAt: g.ExpiresAt}
-	if t.ResourceKind == "machine_service" {
+	if nativeprivate.Fenced(t.ResourceKind) {
 		binding.UserID = t.UserID
 		binding.CLIClientSessionID = t.CLIClientSessionID
 		binding.AccessSessionID = t.AccessSessionID
 	}
-	return json.Marshal(binding)
+	return binding
 }

@@ -33,19 +33,20 @@ var errMachineServiceAuthorityInvalid = errors.New("machine service authority re
 type machineServiceGrants struct {
 	changed <-chan struct{} // machine events that can withdraw a grant; nil without events
 	mu      sync.Mutex
-	until   map[nativeprivate.Binding]time.Time // server clock
+	until   map[nativeprivate.Binding]nativePrivateAuthority // ExpiresAt: how long the answer is kept, server clock
 	pending map[nativeprivate.Binding]*machineServiceLookup
 	epoch   uint64
 }
 
 type machineServiceLookup struct {
-	done chan struct{}
-	err  error
+	done      chan struct{}
+	authority nativePrivateAuthority
+	err       error
 }
 
 // check runs the lookup to its own timeout so a caller that leaves does not fail the others that
 // joined it; each caller waits only as long as its ctx.
-func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.Binding, authorize func(context.Context) (time.Time, error)) error {
+func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.Binding, authorize func(context.Context) (nativePrivateAuthority, error)) (nativePrivateAuthority, error) {
 	key := binding
 	key.ExpiresAt = binding.ExpiresAt.UTC() // one location, no monotonic reading: equal bindings are one key
 	g.mu.Lock()
@@ -57,9 +58,9 @@ func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.
 		g.epoch++
 	default:
 	}
-	if serverclock.Until(g.until[key]) > 0 {
+	if known := g.until[key]; serverclock.Until(known.ExpiresAt) > 0 {
 		g.mu.Unlock()
-		return nil
+		return known, nil
 	}
 	lookup := g.pending[key]
 	if lookup == nil {
@@ -71,28 +72,28 @@ func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.
 		epoch, lookupCtx := g.epoch, context.WithoutCancel(ctx)
 		go func() {
 			defer safego.Report()
-			started, until, err := serverclock.Now(), time.Time{}, errMachineServiceAuthorityInvalid
-			defer func() { g.finish(key, lookup, epoch, started, until, err) }()
-			until, err = authorize(lookupCtx)
+			started, authority, err := serverclock.Now(), nativePrivateAuthority{}, errMachineServiceAuthorityInvalid
+			defer func() { g.finish(key, lookup, epoch, started, authority, err) }()
+			authority, err = authorize(lookupCtx)
 		}()
 	}
 	g.mu.Unlock()
 	select {
 	case <-lookup.done:
-		return lookup.err
+		return lookup.authority, lookup.err
 	case <-ctx.Done():
-		return ctx.Err()
+		return nativePrivateAuthority{}, ctx.Err()
 	}
 }
 
-func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machineServiceLookup, epoch uint64, started, until time.Time, err error) {
+func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machineServiceLookup, epoch uint64, started time.Time, authority nativePrivateAuthority, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	defer close(lookup.done) // after the grant is kept, so a caller that saw it finish reuses it
 	if g.pending[key] == lookup {
 		delete(g.pending, key)
 	}
-	lookup.err = err
+	lookup.authority, lookup.err = authority, err
 	if err != nil {
 		delete(g.until, key)
 		return
@@ -101,13 +102,13 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 		return // asked before a machine event: never kept, and a newer grant stays
 	}
 	for _, bound := range []time.Time{key.ExpiresAt, started.Add(machineServiceGrantFreshness)} {
-		if bound.Before(until) {
-			until = bound
+		if bound.Before(authority.ExpiresAt) {
+			authority.ExpiresAt = bound
 		}
 	}
 	if len(g.until) >= machineServiceGrantLimit {
-		for remembered, expires := range g.until {
-			if serverclock.Until(expires) <= 0 {
+		for remembered, known := range g.until {
+			if serverclock.Until(known.ExpiresAt) <= 0 {
 				delete(g.until, remembered)
 			}
 		}
@@ -116,7 +117,7 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 		}
 	}
 	if g.until == nil {
-		g.until = map[nativeprivate.Binding]time.Time{}
+		g.until = map[nativeprivate.Binding]nativePrivateAuthority{}
 	}
-	g.until[key] = until
+	g.until[key] = authority
 }

@@ -83,9 +83,16 @@ reporting success. These commands apply to the installed user's active config;
 check its path with `pb config path`. Applying an alternate `--config` file is
 rejected because the installed helper reads the active config. Use `pb config local-access show` to inspect the effective domain.
 
-Readable names for ports are set with `pb port name set <name> <port> --machine <m>`
-(or `--all-machines`, or `--top-level --machine <m>` for `<name>.<domain>`). They are
-stored on the server and work on every computer of everyone allowed the port.
+Readable names for ports are Services: `pb service publish <machine> <port> --name <name>`
+(add `--scope all-machines`, or `--scope top-level` for `<name>.<domain>`). They are stored
+on the server and work on every computer of everyone allowed the port; a new service is
+reachable only by its publisher until a policy rule allows others.
+
+The same command publishes a host on a machine's local network (`pb service publish <machine>
+<ip|host>`; it finds the common ports of the host, and `pb service ports add|remove <service> <port>...` changes them) or a whole network (`<cidr>`). `pb discover <machine>` lists what the
+machine sees and prints a ready publish command for each device; `pb wake <service>` sends a
+Wake-on-LAN packet; `pb service ls`, `rename` and `unpublish` manage them; `pb exit offer <machine>`
+offers a machine as an exit node for web browsing and apps that use the system proxy.
 
 ### Machine names and ports
 

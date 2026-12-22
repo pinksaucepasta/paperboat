@@ -8,13 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/limits"
-	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
@@ -220,6 +221,7 @@ const grantedPortsSQL = `WITH pair AS (
 ), authority AS (
  SELECT e.machine,e.port,NULL::text AS team_id FROM explicit e JOIN host h ON h.id=e.machine
  WHERE h.owner_team_id IS NULL AND h.user_id=$1 AND e.account_id=h.user_id AND e.access_mode='private' AND e.owner_team_id IS NULL
+  AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,NULL,e.machine,e.port) d WHERE d.kind='port')
  UNION ALL
  SELECT e.machine,e.port,b.team_id FROM explicit e JOIN host h ON h.id=e.machine
  JOIN paperboat.team_resource_bindings b ON b.resource_kind=e.kind AND b.resource_id=e.id AND b.owner_account=h.user_id AND b.active
@@ -228,11 +230,22 @@ const grantedPortsSQL = `WITH pair AS (
   AND g.active AND g.permission IN ('use','manage')
  WHERE (e.owner_team_id IS NULL OR e.owner_team_id=b.team_id)
   AND (e.owner_team_id=b.team_id OR (h.owner_team_id IS NULL AND e.access_mode='team') OR h.owner_team_id=b.team_id)
+  AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,b.team_id,e.machine,e.port) d WHERE d.kind='port')
  UNION ALL
  SELECT pair.machine,pair.port,NULL FROM pair JOIN host h ON h.id=pair.machine
  WHERE (pair.port IN (80,443) OR pair.port>=1024) AND h.owner_team_id IS NULL AND h.user_id=$1 AND h.personal_auto_enabled
+  AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,NULL,pair.machine,pair.port) d WHERE d.kind='port')
  UNION ALL
  SELECT pair.machine,pair.port,reach.team_id FROM pair JOIN reach ON reach.machine=pair.machine AND reach.ports@>pair.port
+ -- no deny on a service naming the port; asked only where a policy has one
+ WHERE NOT CASE WHEN (SELECT bool_or(deny AND target_kind IN ('service','machine_services','all_services')) FROM rule)
+  THEN EXISTS(SELECT 1 FROM paperboat.service_denies($1,reach.team_id,pair.machine,pair.port) d WHERE d.kind='port') ELSE false END
+ UNION ALL
+ -- a service: rule on a name for the port
+ SELECT pair.machine,pair.port,w.team_id FROM pair JOIN paperboat.machine_port_names n ON n.machine_id=pair.machine AND n.port=pair.port AND n.kind='port' AND n.scope='machine'
+ JOIN host h ON h.id=pair.machine
+ CROSS JOIN LATERAL (SELECT NULL::text AS team_id WHERE h.owner_team_id IS NULL AND h.user_id=$1 UNION ALL SELECT b.team_id FROM bound b WHERE b.machine=pair.machine) w
+ WHERE paperboat.service_reach_allowed($1,w.team_id,n.id,pair.port)
 )
 SELECT machine,port FROM authority WHERE NOT paperboat.machine_policy_denies_port($1,machine,'private_access',port)
  GROUP BY 1,2 HAVING bool_or(team_id IS NULL) OR count(DISTINCT team_id)=1`
@@ -570,6 +583,18 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 	if e != nil {
 		return nil, e
 	}
+	candidateIDs := make([]string, len(candidates))
+	for index, i := range candidates {
+		candidateIDs[index] = i.MachineID
+	}
+	lan, exits, e := viewerLAN(ctx, tx, actor, candidateIDs)
+	if e != nil {
+		return nil, e
+	}
+	blocked, e := blockedServices(ctx, tx, actor, candidateIDs)
+	if e != nil {
+		return nil, e
+	}
 	out := []wire.Item{}
 	for index, i := range candidates {
 		allowed := []wire.PublishedPort{}
@@ -583,8 +608,16 @@ SELECT m.id,m.alias,s.installation_generation,s.boot_id,m.machine_service_policy
 				allowed = append(allowed, p)
 			}
 		}
-		if len(allowed) > 0 {
+		i.LANServices, i.ExitNode, i.BlockedServices = lan[i.MachineID], exits[i.MachineID], blocked[i.MachineID]
+		if i.LANServices == nil {
+			i.LANServices = []wire.LANService{}
+		}
+		// A machine the viewer may reach nothing on is not listed: a name never grants anything.
+		if len(allowed) > 0 || len(i.LANServices) > 0 || i.ExitNode || len(i.BlockedServices) > 0 {
 			i.Services = allowed
+			if len(allowed) == 0 { // only a service is reached: the machine's restarts and policy changes are not the viewer's
+				i.BootID, i.PolicyGeneration, i.AnnouncementGeneration = "", 0, 0
+			}
 			out = append(out, i)
 		}
 	}

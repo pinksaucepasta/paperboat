@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -16,8 +17,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -48,8 +51,12 @@ type inventory struct {
 	mu        sync.RWMutex
 	byAddress map[netip.Addr]api.UserMachine
 	byAlias   map[string]api.UserMachine
+	machines  []api.UserMachine
 	services  []api.MachineServicesMachine     // the last listing, kept when a later one fails
 	routes    map[string]splitdns.BrowserRoute // the gateway's published services, as the laptop's
+	lan       []lanroute.Service               // published LAN hosts and subnets, as the laptop's route table
+	lanHosts  map[netip.Addr]lanHost           // the hosts that have an address (services.go)
+	lanNames  map[string]netip.Addr            // their names, with the domain
 	domain    string
 	loaded    time.Time
 	scope     uint64 // the workspace generation this listing belongs to
@@ -79,13 +86,29 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 		byAlias[alias] = m
 	}
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
-	routes := browserRoutes(byAlias, services, domain)
+	owner := map[string]string{}
+	for alias, m := range byAlias {
+		owner[alias] = m.ID
+	}
+	// A machine only a service is allowed on is no machine of this list: just the service answers, as on a computer.
+	serviceMachines := lanroute.ServiceMachines(machines, services)
+	owner = lanroute.NameServiceMachines(owner, ambiguous, serviceMachines)
+	named := maps.Clone(byAlias)
+	for _, m := range serviceMachines {
+		if alias := strings.ToLower(m.Alias); owner[alias] == m.ID {
+			named[alias] = m
+		}
+	}
+	routes := browserRoutes(named, services, domain)
+	lan := lanroute.FromSnapshot(services, owner, domain)
+	lanHosts, lanNames := servedHosts(slices.Concat(machines, serviceMachines), services, owner, domain)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if scope < i.scope {
 		return
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
+	i.machines, i.lan, i.lanHosts, i.lanNames = machines, lan, lanHosts, lanNames
 }
 
 // clear empties the machines, names and routes for a new generation (scope): until its listing arrives nothing
@@ -99,6 +122,7 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 		return
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
+	i.machines, i.lan, i.lanHosts, i.lanNames = nil, nil, nil, nil
 	if !keepDomain {
 		i.domain = ""
 	}
@@ -124,9 +148,12 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 		m := byAlias[alias]
 		service, found := listed[m.ID]
 		addr, addressed := deviceAddress(m.AssignedIP)
-		if !found || !addressed || !m.Online || m.State != "online" || !m.NetworkApproved ||
+		if !found || !m.Online || m.State != "online" || !m.NetworkApproved ||
 			service.InstallationGeneration != int64(m.InstallationGeneration) {
 			continue
+		}
+		if !addressed {
+			service.Services = nil // its ports are reached by its address; its services have their own
 		}
 		frontDesk := service.FrontDesk.Port
 		if frontDesk == 0 {
@@ -154,6 +181,14 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 					!exists && len(routes) < maxBrowserRoutes {
 					routes[host] = route
 				}
+			}
+		}
+		for _, lan := range service.LANServices {
+			label := strings.ToLower(lan.Name)
+			host := label + "." + alias + "." + domain
+			if _, exists := routes[host]; lan.Kind == wire.KindHost && !exists && len(routes) < maxBrowserRoutes && splitdns.ValidBrowserLabel(label) && !splitdns.NumericBrowserLabel(label) {
+				port := wire.DefaultWebPort(lan.Ports)
+				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port)}
 			}
 		}
 	}
@@ -241,12 +276,16 @@ func (c *Core) listMachines(arguments) (any, error) {
 		return nil, err
 	}
 	out := make([]map[string]any, 0, len(machines))
-	routes := c.inventory.browserRoutes()
+	routes, hosts := c.inventory.browserRoutes(), c.inventory.lanRows()
 	for _, m := range machines {
 		if m.State == "deleted" {
 			continue
 		}
-		out = append(out, machineRow(m, domain, routes))
+		row := machineRow(m, domain, routes)
+		if lan := hosts[m.ID]; len(lan) > 0 {
+			row["lanServices"] = lan
+		}
+		out = append(out, row)
 	}
 	result := map[string]any{"machines": out, "workspace": w.ID}
 	if domain != "" {
@@ -318,8 +357,8 @@ func machineServices(machineID, domain string, routes map[string]splitdns.Browse
 	byPort := map[int]map[string]any{}
 	for host, route := range routes {
 		_, label, err := splitdns.ParseBrowserHostname(host, domain)
-		if route.MachineID != machineID || err != nil || label == "" {
-			continue // the front desk (*.<machine>) is not a port of its own
+		if route.MachineID != machineID || err != nil || label == "" || route.ServiceID != "" {
+			continue // the front desk (*.<machine>) and LAN hosts are not ports of the machine
 		}
 		service, ok := byPort[route.Port]
 		if !ok {
@@ -370,6 +409,8 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 		c.report("machine_services", servicesErr)
 		services = c.inventory.lastServices() // a failed listing keeps the names that worked until now
 	}
+	// Only the selected workspace is on this device: another one's services could carry its names and addresses.
+	services = lanroute.InWorkspace(services, cmp.Or(client.Workspace(), "personal"))
 	domain := c.pinnedDomain()
 	if domain == "" {
 		if configuration, err := client.ClientConfiguration(ctx); err == nil {
@@ -377,6 +418,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 		}
 	}
 	c.inventory.set(scope, machines, services, domain)
+	c.exitChanged()
 	return machines, domain, servicesErr, nil
 }
 

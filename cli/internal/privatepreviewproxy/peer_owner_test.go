@@ -32,7 +32,7 @@ func fetchPAC(t *testing.T, proxy *AccessProxy) int {
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	response, err := client.Get(proxy.PACURL)
 	if err != nil {
-		t.Fatal(err)
+		return 0 // the connection was closed unanswered
 	}
 	_ = response.Body.Close()
 	return response.StatusCode
@@ -40,8 +40,8 @@ func fetchPAC(t *testing.T, proxy *AccessProxy) int {
 
 func TestProxyRefusesAConnectionFromAnotherUserAndCountsIt(t *testing.T) {
 	proxy := startPeerTestProxy(t, func(net.Conn) (uint32, error) { return 502, nil }, 501)
-	if code := fetchPAC(t, proxy); code != http.StatusForbidden {
-		t.Fatalf("another user's connection: status %d, want 403", code)
+	if code := fetchPAC(t, proxy); code != 0 {
+		t.Fatalf("another user's connection: status %d, want no answer", code)
 	}
 	if got := proxy.Refusals()[refusalOtherUser]; got != 1 {
 		t.Fatalf("other_user refusals = %d, want 1 (%v)", got, proxy.Refusals())
@@ -50,8 +50,8 @@ func TestProxyRefusesAConnectionFromAnotherUserAndCountsIt(t *testing.T) {
 
 func TestProxyRefusesAConnectionItCannotAttribute(t *testing.T) {
 	proxy := startPeerTestProxy(t, func(net.Conn) (uint32, error) { return 0, errors.New("no owner") }, 501)
-	if code := fetchPAC(t, proxy); code != http.StatusForbidden {
-		t.Fatalf("unattributed connection: status %d, want 403 (fail closed)", code)
+	if code := fetchPAC(t, proxy); code != 0 {
+		t.Fatalf("unattributed connection: status %d, want no answer (fail closed)", code)
 	}
 	if got := proxy.Refusals()[refusalLookupFailed]; got != 1 {
 		t.Fatalf("lookup_failed refusals = %v", proxy.Refusals())
@@ -217,5 +217,69 @@ func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
 	defer mu.Unlock()
 	if len(codes) != 2 || codes[0] != "private_access_peer_other_user" || codes[1] != "private_access_peer_lookup_failed" {
 		t.Fatalf("fault codes = %v", codes)
+	}
+}
+
+// Another user's silent connections take no slot of the owner's proxy.
+func TestProxyLimitCountsOnlyTheOwner(t *testing.T) {
+	var other atomic.Bool
+	other.Store(true)
+	gate := &peerGate{uid: 501, owner: func(net.Conn) (uint32, error) {
+		if other.Load() {
+			return 502, nil
+		}
+		return 501, nil
+	}}
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{gate: gate, MaximumConnections: 1, HeaderTimeout: time.Minute, Source: &accessTestSource{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	for range 3 {
+		conn, err := net.Dial("tcp", proxy.ProxyAddress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+	}
+	for deadline := time.Now().Add(5 * time.Second); proxy.Refusals()[refusalOtherUser] < 3; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("refusals = %v", proxy.Refusals())
+		}
+	}
+	other.Store(false)
+	if code := fetchPAC(t, proxy); code != http.StatusOK {
+		t.Fatalf("the owner behind another user's connections: status %d", code)
+	}
+}
+
+// Connections whose owner takes long to find do not hold up the owner's.
+func TestProxyLooksOwnersUpSideBySide(t *testing.T) {
+	stuck, first := make(chan struct{}), atomic.Bool{}
+	gate := &peerGate{uid: 501, owner: func(net.Conn) (uint32, error) {
+		if first.CompareAndSwap(false, true) {
+			<-stuck
+			return 0, errors.New("no owner")
+		}
+		return 501, nil
+	}}
+	proxy, err := StartAccessProxy(t.Context(), AccessProxyConfig{gate: gate, Source: &accessTestSource{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	defer close(stuck)
+	conn, err := net.Dial("tcp", proxy.ProxyAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for deadline := time.Now().Add(5 * time.Second); !first.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first connection was never looked up")
+		}
+	}
+	if code := fetchPAC(t, proxy); code != http.StatusOK {
+		t.Fatalf("status %d", code)
 	}
 }

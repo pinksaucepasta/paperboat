@@ -24,6 +24,18 @@ func (k claimKey) String() string {
 	return k.UID + "\x00" + k.Account + "\x00" + k.Machine
 }
 
+// ServiceClaimPrefix marks a claim key's Machine field as a published LAN service ("service:<id>"): its address is
+// in 127.100.128.0/17, a machine's in the machine block.
+const ServiceClaimPrefix = "service:"
+
+// admits reports whether address is one key may hold.
+func (k claimKey) admits(address netip.Addr) bool {
+	if strings.HasPrefix(k.Machine, ServiceClaimPrefix) {
+		return validServiceAddress(address)
+	}
+	return validClaimAddress(address)
+}
+
 func parseClaimKey(value string) (claimKey, bool) {
 	parts := strings.Split(value, "\x00")
 	if len(parts) != 3 || parts[0] == "" {
@@ -76,7 +88,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	if existing, ok := b.Claims[key.String()]; ok {
 		// A claim that took another address moves to the server's once that is free and nothing is bound at
 		// either (a daemon restart re-acquires every listener).
-		if _, held := b.holder(want); existing.IP != want && !held && validClaimAddress(preferred) && !b.isBound(existing.IP) && !b.isBound(want) {
+		if _, held := b.holder(want); existing.IP != want && !held && key.admits(preferred) && !b.isBound(existing.IP) && !b.isBound(want) {
 			existing.IP = want
 		}
 		existing.HeldUntil = time.Time{}
@@ -92,7 +104,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	if owned >= maxUserClaims || len(b.Claims) >= maxHostClaims {
 		return "", errClaimsExhausted
 	}
-	if _, held := b.holder(want); !held && validClaimAddress(preferred) {
+	if _, held := b.holder(want); !held && key.admits(preferred) {
 		b.Claims[key.String()] = claim{IP: want}
 		return want, nil
 	}
@@ -103,7 +115,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	for x := 0; x < 256; x++ {
 		for y := 1; y < 255; y++ {
 			candidate := netip.AddrFrom4([4]byte{127, 100, byte(x), byte(y)})
-			if validClaimAddress(candidate) && !used[candidate.String()] {
+			if key.admits(candidate) && !used[candidate.String()] {
 				b.Claims[key.String()] = claim{IP: candidate.String()}
 				return candidate.String(), nil
 			}
@@ -147,4 +159,8 @@ func (b *claimBook) expire(now time.Time) {
 
 func validClaimAddress(address netip.Addr) bool {
 	return machineloopback.MachineHost(address) && address.As4()[0] == 127 && address.As4()[1] == 100
+}
+
+func validServiceAddress(address netip.Addr) bool {
+	return machineloopback.ServiceHost(address) && address.As4()[0] == 127 && address.As4()[1] == 100
 }

@@ -30,7 +30,7 @@ func localAccessConfigCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "local-access",
 		Short: "Configure the local browser domain",
-		Long:  "Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Port names and a machine's front desk are stored on the server and set with `pb port name set` and `pb port front-desk`.",
+		Long:  "Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Service names and a machine's front desk are stored on the server and set with `pb service publish` and `pb port front-desk`.",
 	}
 	domain := localAccessDomainCommand()
 

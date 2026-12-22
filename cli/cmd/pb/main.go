@@ -526,6 +526,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	sshKnownHostsCommand := &cobra.Command{Use: "__ssh-known-hosts", Hidden: true, Args: commandArgs(cobra.NoArgs), RunE: actionSSHKnownHosts}
 	sshKnownHostsCommand.Flags().String("host", "", "")
 	sshKnownHostsCommand.Flags().String("port", "", "")
+	sshKnownHostsCommand.Flags().String("key", "", "")
 	root.AddCommand(sshKnownHostsCommand)
 	root.AddCommand(trayFeedCommand())
 
@@ -561,7 +562,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 	root.AddCommand(previewCobraCommandV1())
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
-	root.AddCommand(portCobraCommand())
+	root.AddCommand(portCobraCommand(), discoverCobraCommand(), wakeCobraCommand(), exitCobraCommand())
 	access := &cobra.Command{Use: "access", Short: "Open a private link or machine port on this computer", Args: commandArgs(cobra.NoArgs)}
 	access.AddCommand(accessTunnelCobraCommandV1())
 	access.AddCommand(accessMachineCobraCommandV1())
@@ -594,6 +595,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			}
 		}
 	}
+	service.AddCommand(serviceCommands()...)
 	root.AddCommand(service)
 	resolve := daemoncmd.ResolveCommand()
 	resolve.Args = commandArgs(resolve.Args)

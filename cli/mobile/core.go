@@ -83,6 +83,7 @@ type Core struct {
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
 	privateDNS string
+	exitState  string // the exit node's state last told to the app (exit.go)
 	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
 	// 0 for none) and its interface: when either moves, terminals reconnect (NetworkChanged). lastNetwork is the last
 	// non-zero handle: another one is another network, so the peer engines rebind even behind the same interface.
@@ -209,6 +210,10 @@ func (c *Core) methods() map[string]handler {
 		"reporting.set":         c.reportingSet,
 		"machines.list":         c.listMachines,
 		"machine.setDeviceType": c.setDeviceType,
+		"service.wake":          c.wakeService,
+		"exit.list":             c.exitList, // exit.go
+		"exit.set":              c.exitSet,
+		"vpn.routes":            c.vpnRoutes,
 		"workspaces.list":       c.workspacesList,
 		"workspace.set":         c.workspaceSet,
 		"app.foreground":        c.appForeground, // account_events.go

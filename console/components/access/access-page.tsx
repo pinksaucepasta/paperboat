@@ -2,10 +2,11 @@
 
 import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useApiQuery, useWorkspace } from "@/lib/api"
+import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyQuery } from "@/lib/policy"
 import { PolicyEditor } from "@/components/access/policy-editor"
 import { PolicyHistory } from "@/components/access/policy-history"
-import { useUrlFilter } from "@/components/list-toolbar"
+import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { PolicyTest } from "@/components/access/policy-test"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -27,12 +28,28 @@ export function AccessPage() {
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
   const tab: AccessTab = tabs.find((entry) => entry.id === wanted)?.id ?? "file"
+  // "Allow others" beside a service opens this page with its rule written, unsaved, until it is saved or discarded.
+  const [allow, allowDone] = useUrlRequest("allow")
   // The unsaved file lives here so Test can try it and switching tabs keeps it.
-  const [draft, setDraft] = useShellState<{ base: number; text: string } | null>("access/access-page.tsx:draft", null)
+  const [draft, setDraft] = useShellState<{ workspace: string; base: number; text: string; allow: string } | null>(
+    "access/access-page.tsx:draft",
+    null,
+  )
 
   if (policy.isError) return <PolicyUnavailable error={policy.error} />
   const data = policy.data
-  const text = data && draft && draft.base === data.version ? draft.text : data?.policy
+  const kept = data && draft?.workspace === workspace?.id && draft?.base === data.version ? draft : undefined
+  const edited = kept?.text ?? data?.policy
+  // A link opened after the edits began adds its rule to them; one they already began from is not added twice.
+  const proposed =
+    workspace && edited !== undefined && allow && kept?.allow !== allow && data?.can_edit === "all"
+      ? withAllowRule(edited, workspace.id, allow)
+      : undefined
+  const text = proposed ?? edited
+  const settle = () => {
+    setDraft(null)
+    allowDone()
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -55,8 +72,10 @@ export function AccessPage() {
             workspace={workspace.id}
             policy={data}
             text={text}
-            onChange={(next) => setDraft({ base: data.version, text: next })}
-            onSaved={() => setDraft(null)}
+            // Back to the saved file, the link is done with: following it again adds its rule again.
+            onChange={(next) => (next === data.policy ? settle() : setDraft({ workspace: workspace.id, base: data.version, text: next, allow }))}
+            added={text === proposed}
+            onSaved={settle}
           />
         ) : tab === "test" ? (
           <PolicyTest workspace={workspace.id} policy={data} draft={text !== data.policy ? text : undefined} />

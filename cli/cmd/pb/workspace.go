@@ -206,7 +206,9 @@ func workspaceIndependentCommand(command *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "login", "auth", "daemon", "doctor", "fresh", "install", "manual-install", "pair", "relay", "service", "setup", "uninstall", "update", "version":
+	case "service":
+		return !isServicesCommand(command) // the unit's commands are local; Services belong to the workspace
+	case "login", "auth", "daemon", "doctor", "fresh", "install", "manual-install", "pair", "relay", "setup", "uninstall", "update", "version":
 		return true
 	case "machine":
 		return len(parts) > 2 && parts[2] == "add"

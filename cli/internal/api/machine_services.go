@@ -44,4 +44,10 @@ type MachineServicesMachine struct {
 	PortNames     []PortName `json:"port_names"`
 	TopLevelNames []PortName `json:"top_level_names"`
 	FrontDesk     FrontDesk  `json:"front_desk"`
+	// LANServices are the machine's published LAN services the viewer may reach (CONTRACT §2), and ExitNode
+	// whether the machine offers itself as an exit node the viewer may use.
+	LANServices []LANService `json:"lan_services"`
+	ExitNode    bool         `json:"exit_node"`
+	// BlockedServices names the ones an access rule keeps the viewer from.
+	BlockedServices []string `json:"blocked_services"`
 }

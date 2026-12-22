@@ -2,7 +2,10 @@ package managedssh
 
 import (
 	"bytes"
+	"slices"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // OpenSSHFirstBlockOffset is where the first Host or Match block of an OpenSSH client configuration starts. OpenSSH
@@ -73,4 +76,30 @@ func removeOpenSSHInclude(main []byte, chunk, includeLine string) (next []byte, 
 		return nil, false
 	}
 	return []byte(string(main[:start]) + string(main[end:])), true
+}
+
+// usableEndings leaves out every ending but the canonical one that main already routes itself: a Host or Match block
+// naming it (`Host *.<ending>`, `Host nas.<ending>`) that sets where or how to connect. Those hosts are the user's own and
+// keep working as they did; the machines stay reachable under the other endings. Any other setting (User, Port, IdentityFile,
+// ForwardAgent) goes together with pb's. `Host *` names no ending: the conflict check handles it.
+func usableEndings(main []byte, endings sshnames.Endings) sshnames.Endings {
+	routing := []string{"hostname", "proxycommand", "proxyjump", "knownhostscommand"}
+	return endings.Without(func(ending string) bool {
+		named := false
+		for _, line := range bytes.Split(main, []byte{'\n'}) {
+			fields := strings.FieldsFunc(strings.ToLower(string(line)), func(r rune) bool { return strings.ContainsRune(" \t\r=,\"", r) })
+			if len(fields) == 0 {
+				continue
+			}
+			switch {
+			case fields[0] == "host" || fields[0] == "match":
+				named = slices.ContainsFunc(fields[1:], func(pattern string) bool {
+					return strings.HasSuffix(pattern, "."+ending) && pattern[0] != '!' || pattern != "*" && fields[0] == "host" && hostPatternsMatch([]string{pattern}, "paperboat-probe."+ending)
+				})
+			case named && slices.Contains(routing, fields[0]):
+				return true
+			}
+		}
+		return false
+	})
 }

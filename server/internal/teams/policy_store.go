@@ -108,7 +108,7 @@ func policyTx(ctx context.Context, tx *db.Tx, w Workspace) (storedPolicy, error)
 	if err != nil {
 		return p, err
 	}
-	return p, storeRowsTx(ctx, tx, p.id, compileStored(p.source, inv).Store())
+	return p, storeRowsTx(ctx, tx, p.id, compileStored(p.source, inv).Store(), inv)
 }
 
 // InitTeamPolicyTx gives a team just created (owner already a member) its version 1.
@@ -146,7 +146,8 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off).
 		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,
 		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c))
-		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID, policy.MachineCapabilities)
+		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID,
+			append(slices.Clone(policy.MachineCapabilities), policy.ActionPublishService))
 	} else {
 		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
@@ -160,6 +161,50 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 			return inv, err
 		}
 		inv.Machines = append(inv.Machines, m)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return inv, err
+	}
+	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
+	if w.TeamID != "" {
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY n.id`, w.TeamID)
+	} else {
+		rows, err = tx.Query(ctx, `SELECT n.id,n.name,n.machine_id,n.kind,coalesce(n.port,0),coalesce(n.target,''),n.created_by FROM live_user_machines m
+		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
+	}
+	if err != nil {
+		return inv, err
+	}
+	for rows.Next() {
+		var s policy.Service
+		if err = rows.Scan(&s.ID, &s.Name, &s.MachineID, &s.Kind, &s.Port, &s.Target, &s.Publisher); err != nil {
+			rows.Close()
+			return inv, err
+		}
+		inv.Services = append(inv.Services, s)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return inv, err
+	}
+	// Unpublished services a deny still names: the deny holds for their port or target (policy.Service.Gone).
+	col, key := w.column()
+	rows, err = tx.Query(ctx, `SELECT DISTINCT r.target_id,r.service_machine,r.service_kind,coalesce(r.service_port,0),coalesce(r.service_target,'') FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id
+	 WHERE w.`+col+`=$1 AND r.deny AND r.target_kind='service' AND r.service_machine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id=r.target_id) ORDER BY 1`, key)
+	if err != nil {
+		return inv, err
+	}
+	for rows.Next() {
+		s := policy.Service{Gone: true}
+		if err = rows.Scan(&s.ID, &s.MachineID, &s.Kind, &s.Port, &s.Target); err != nil {
+			rows.Close()
+			return inv, err
+		}
+		if slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool { return m.ID == s.MachineID }) {
+			inv.Services = append(inv.Services, s)
+		}
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil || w.TeamID == "" {
@@ -184,17 +229,26 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	return inv, rows.Err()
 }
 
-// storeRowsTx replaces the enforcement rows of a policy.
-func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored) error {
+// storeRowsTx replaces the enforcement rows of a policy. A service: rule also stores what the service was then.
+func storeRowsTx(ctx context.Context, tx *db.Tx, id int64, s policy.Stored, inv policy.Inventory) error {
+	services := map[string]policy.Service{}
+	for _, v := range inv.Services {
+		services[v.ID] = v
+	}
 	for _, table := range []string{"workspace_policy_rules", "workspace_policy_groups", "workspace_policy_tags"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE policy_id=$1`, id); err != nil {
 			return err
 		}
 	}
 	for _, r := range s.Rows {
+		var named policy.Service
+		if r.TargetKind == "service" {
+			named = services[r.TargetID]
+		}
 		for _, p := range r.Ports {
-			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'))`,
-				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target,service_port)
+			 VALUES($1,$2,$3,$4,$5,$6,$7,$8,int4range($9,$10,'[]'),nullif($11,''),nullif($12,''),nullif($13,''),nullif($14::int,0))`,
+				id, r.Rule, r.Deny, r.SubjectKind, r.SubjectID, r.TargetKind, r.TargetID, r.Action, p.From, p.To, named.MachineID, named.Kind, named.Target, named.Port); err != nil {
 				return err
 			}
 		}
@@ -347,7 +401,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if err != nil {
 		return cur, nil, err
 	}
-	if err = storeRowsTx(ctx, tx, cur.id, next.Store()); err != nil {
+	if err = storeRowsTx(ctx, tx, cur.id, next.Store(), inv); err != nil {
 		return cur, nil, err
 	}
 	if err = publishTagChangesTx(ctx, tx, cur.id, tagsBefore); err != nil {

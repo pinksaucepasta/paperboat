@@ -21,7 +21,8 @@ func startSIDPeerProxy(t *testing.T, owner func(net.Conn) (string, error), sid s
 	return proxy
 }
 
-// F23-01 W: the proxy serves the user that runs it and refuses another local user, or a connection it cannot attribute.
+// F23-01 W: the proxy serves the user that runs it and closes, without an answer, one of another
+// local user or one it cannot attribute.
 func TestWindowsProxyAdmitsOnlyTheOwningUser(t *testing.T) {
 	const owner, other = "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002"
 	for name, c := range map[string]struct {
@@ -31,8 +32,8 @@ func TestWindowsProxyAdmitsOnlyTheOwningUser(t *testing.T) {
 		reason string
 	}{
 		"owner":        {owner, nil, http.StatusOK, ""},
-		"other user":   {other, nil, http.StatusForbidden, refusalOtherUser},
-		"unattributed": {"", errors.New("no owner"), http.StatusForbidden, refusalLookupFailed},
+		"other user":   {other, nil, 0, refusalOtherUser},
+		"unattributed": {"", errors.New("no owner"), 0, refusalLookupFailed},
 	} {
 		proxy := startSIDPeerProxy(t, func(net.Conn) (string, error) { return c.sid, c.err }, owner)
 		if code := fetchPAC(t, proxy); code != c.status {

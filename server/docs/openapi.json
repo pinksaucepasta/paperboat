@@ -2727,6 +2727,7 @@
           "installer_base_url",
           "console_url",
           "local_access_base_domain",
+          "ssh_endings",
           "preview_base_domain",
           "tunnel_base_domain",
           "runtime_base_domain",
@@ -2786,6 +2787,15 @@
           "local_access_base_domain": {
             "type": "string",
             "format": "hostname"
+          },
+          "ssh_endings": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "description": "The endings a machine's SSH name works under (ssh user@<machine>.<ending>), all equivalent; show the first. For ssh only: browser addresses use local_access_base_domain, which is always one of them.",
+            "items": {
+              "type": "string"
+            }
           },
           "preview_base_domain": {
             "type": "string",
@@ -10883,6 +10893,24 @@
           },
           "front_desk": {
             "$ref": "#/components/schemas/MachineFrontDesk"
+          },
+          "blocked_services": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the machine's host and subnet services an access rule keeps the caller from."
+          },
+          "lan_services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LANService"
+            },
+            "description": "The machine's host and subnet services the viewer may reach; a name never grants anything."
+          },
+          "exit_node": {
+            "type": "boolean",
+            "description": "The machine is offered as an exit node and the viewer may use it."
           }
         },
         "required": [
@@ -10896,7 +10924,9 @@
           "services",
           "port_names",
           "top_level_names",
-          "front_desk"
+          "front_desk",
+          "lan_services",
+          "exit_node"
         ]
       },
       "MachineServiceNativeBinding": {
@@ -15666,7 +15696,8 @@
           "runtime_versions",
           "capabilities",
           "availability",
-          "runtime_diagnostics"
+          "runtime_diagnostics",
+          "exit_node_offered"
         ],
         "properties": {
           "ownership": {
@@ -15904,6 +15935,10 @@
           "recipe": {
             "type": "string",
             "description": "The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine."
+          },
+          "exit_node_offered": {
+            "type": "boolean",
+            "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
           }
         }
       },
@@ -16200,7 +16235,8 @@
             "enum": [
               "direct",
               "relay",
-              "edge"
+              "edge",
+              "unknown"
             ]
           },
           "hosting": {
@@ -16208,7 +16244,8 @@
             "enum": [
               "managed",
               "self_hosted",
-              "none"
+              "none",
+              "unknown"
             ]
           },
           "upload_bytes": {
@@ -17699,82 +17736,6 @@
         "required": [
           "port",
           "scheme"
-        ]
-      },
-      "PortNameRecord": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string",
-            "enum": [
-              "machine",
-              "all_machines",
-              "top_level"
-            ]
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 63
-          },
-          "port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
-          },
-          "machine_id": {
-            "type": "string"
-          },
-          "machine_alias": {
-            "type": "string"
-          },
-          "shadowed": {
-            "type": "boolean",
-            "description": "A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine."
-          }
-        },
-        "required": [
-          "id",
-          "scope",
-          "name",
-          "port",
-          "shadowed"
-        ]
-      },
-      "PortNameSet": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "scope": {
-            "type": "string",
-            "enum": [
-              "machine",
-              "all_machines",
-              "top_level"
-            ]
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 63,
-            "description": "One lowercase DNS label that is not a number."
-          },
-          "port": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 65535
-          },
-          "machine_id": {
-            "type": "string",
-            "description": "Required for machine and top_level; absent for all_machines."
-          }
-        },
-        "required": [
-          "scope",
-          "name",
-          "port"
         ]
       },
       "PolicyNames": {
@@ -22724,6 +22685,567 @@
               "type": "string"
             },
             "description": "Names of the machines that hold them; each must be online for the app to collect."
+          }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A name on a machine: one of its ports (kind port), a LAN host and ports reached through it (host) or a LAN range (subnet).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string",
+            "description": "Absent for an all-machines name."
+          },
+          "machine_alias": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "fqdn": {
+            "type": "string",
+            "description": "<name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for an all-machines name."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "port",
+              "host",
+              "subnet"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "machine",
+              "all_machines",
+              "top_level"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "kind port only."
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "host: an IP address or DNS name; subnet: a CIDR."
+          },
+          "ports": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+          },
+          "ports_checking": {
+            "type": "boolean",
+            "description": "The publishing machine is checking the host's common ports; open ones join ports."
+          },
+          "address": {
+            "type": "string",
+            "description": "host: the server's preferred client address (127.100.128.1-127.100.255.254), unique in the workspace."
+          },
+          "mac": {
+            "type": "string",
+            "description": "host: the MAC address discovery saw (Wake-on-LAN)."
+          },
+          "created_by": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "display_name"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shadowed": {
+            "type": "boolean",
+            "description": "A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine."
+          },
+          "can_manage": {
+            "type": "boolean"
+          },
+          "reachable_by_you": {
+            "type": "boolean",
+            "description": "Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others."
+          },
+          "host_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "subnet: how many of its hosts have an address (GET /v1/services/{service_id}/hosts); absent when none."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fqdn",
+          "kind",
+          "scope",
+          "ports_checking",
+          "created_by",
+          "created_at",
+          "shadowed",
+          "can_manage",
+          "reachable_by_you"
+        ]
+      },
+      "SubnetHost": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A host of a published subnet, reached at address in every app and over ssh as <ip>.<machine>.<domain>.",
+        "properties": {
+          "ip": {
+            "type": "string",
+            "description": "Its address on the publishing machine's network: information, never a way to connect."
+          },
+          "address": {
+            "type": "string",
+            "description": "Its client address (127.100.128.1-127.100.255.254), unique in the workspace."
+          },
+          "ports": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+          },
+          "name": {
+            "type": "string",
+            "description": "A hint from the last scan, for display only; absent when there is none."
+          },
+          "ports_checking": {
+            "type": "boolean",
+            "description": "The publishing machine is checking the host's common ports; open ones join ports."
+          }
+        },
+        "required": [
+          "ip",
+          "address",
+          "ports",
+          "ports_checking"
+        ]
+      },
+      "ServicePublish": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "machine_id": {
+            "type": "string",
+            "description": "Required except for an all-machines name."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "One lowercase DNS label that is not a number (letters, digits and -, at most 63)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "port",
+              "host",
+              "subnet"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "kind port only."
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 253,
+            "description": "host: an IP address or DNS name of two or more labels; subnet: a canonical CIDR, IPv4 /16-/32 or IPv6 /48-/128."
+          },
+          "ports": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "host and subnet: ports and ranges like 22,80,8000-8100; may be left out (a host's common ports are checked)."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "machine",
+              "all_machines",
+              "top_level"
+            ],
+            "description": "Default machine; host and subnet are machine scope only."
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ]
+      },
+      "ServiceChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "At least one field.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "One lowercase DNS label that is not a number (letters, digits and -, at most 63)."
+          },
+          "add_ports": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 11
+            },
+            "description": "Ports or ranges (\"5498\", \"8000-8100\") to add to a host or subnet service."
+          },
+          "remove_ports": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "maxLength": 11
+            },
+            "description": "Ports or ranges to remove."
+          }
+        }
+      },
+      "LANService": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "host",
+              "subnet"
+            ]
+          },
+          "target": {
+            "type": "string"
+          },
+          "ports": {
+            "type": "string",
+            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+          },
+          "address": {
+            "type": "string",
+            "description": "host: the server's preferred client address."
+          },
+          "hosts": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "$ref": "#/components/schemas/SubnetHost"
+            },
+            "description": "subnet: its hosts that have an address."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "target",
+          "ports"
+        ]
+      },
+      "MDNSService": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^_[a-z0-9-]{1,15}\\._(tcp|udp)$"
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        },
+        "required": [
+          "type",
+          "port"
+        ]
+      },
+      "LANNeighbor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ip": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "vendor": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "names": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 253
+            },
+            "description": "Name hints (mDNS, reverse lookups); never a publish target."
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "enum": [
+                "arp",
+                "mdns"
+              ]
+            }
+          },
+          "mdns_services": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/MDNSService"
+            }
+          },
+          "published_service_id": {
+            "type": "string",
+            "description": "Set by the server when a host service of the machine targets this address; ignored in reports."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "ip",
+          "names",
+          "sources",
+          "mdns_services",
+          "last_seen"
+        ]
+      },
+      "MachineDiscovery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "pending",
+              "done",
+              "failed"
+            ],
+            "description": "idle before the first scan; a scan the machine did not answer within 2 minutes reads failed."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "warm": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "$ref": "#/components/schemas/LANNeighbor"
+            },
+            "description": "Neighbours of the last finished scan, kept 24 hours."
+          }
+        },
+        "required": [
+          "state",
+          "warm",
+          "items"
+        ]
+      },
+      "ExitNode": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "offered"
+        ]
+      },
+      "RuntimeLANRequests": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "discovery": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "requested_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "warm": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "requested_at",
+                  "warm"
+                ]
+              }
+            ],
+            "description": "The pending discovery to run (answer with the same requested_at), or null."
+          },
+          "probes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "service_id": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "requested_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "service_id",
+                "target",
+                "requested_at"
+              ]
+            },
+            "description": "probe_host: host services whose target to check for a fixed short list of common TCP ports (one host, never a range). Listed until answered or 2 minutes."
+          },
+          "wakes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "service_id": {
+                  "type": "string"
+                },
+                "mac": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "service_id",
+                "mac",
+                "target"
+              ]
+            },
+            "description": "Wake-on-LAN packets to send; fetching hands them over."
+          }
+        },
+        "required": [
+          "discovery",
+          "probes",
+          "wakes"
+        ]
+      },
+      "RuntimeDiscoveryReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A discovery result (requested_at with items, or error), or a common-port check result (probe alone). Body at most 256 KiB.",
+        "properties": {
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "$ref": "#/components/schemas/LANNeighbor"
+            }
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "probe": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "service_id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "requested_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253,
+                "description": "The probed target, telling a subnet's hosts apart."
+              },
+              "open_ports": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              },
+              "error": {
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "service_id",
+              "requested_at",
+              "target",
+              "open_ports"
+            ]
           }
         }
       }
@@ -43627,6 +44149,35 @@
                         "expires_at": {
                           "type": "string",
                           "format": "date-time"
+                        },
+                        "denied": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Targets (IP address, DNS name or CIDR) a deny rule closes to this grant: the machine refuses an address it resolved that is one of them."
+                        },
+                        "service": {
+                          "type": "object",
+                          "description": "machine_lan_service only: what is published, which the machine checks the target against before it dials.",
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "host",
+                                "subnet"
+                              ]
+                            },
+                            "target": {
+                              "type": "string",
+                              "description": "An IP address, DNS name or CIDR."
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "target"
+                          ]
                         }
                       },
                       "required": [
@@ -43646,7 +44197,7 @@
           }
         },
         "summary": "Renew admitted machine-service stream authority",
-        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead.",
+        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead and, for machine_lan_service, the published service.",
         "requestBody": {
           "required": true,
           "content": {
@@ -54374,7 +54925,7 @@
       "get": {
         "operationId": "get_v1_usage",
         "summary": "Read workspace resource bandwidth history",
-        "description": "Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; unknown mode or hosting is excluded from breakdowns with a coverage note, while combined totals retain it.",
+        "description": "Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.",
         "security": [
           {
             "cookieSession": []
@@ -63353,162 +63904,6 @@
         }
       }
     },
-    "/v1/port-names": {
-      "get": {
-        "operationId": "get_v1_port_names",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "properties": {
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/PortNameRecord"
-                          }
-                        }
-                      },
-                      "required": [
-                        "items"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Exact resource access denied"
-          }
-        },
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "summary": "List port names",
-        "description": "Machine names of the workspace machines, its all-machines names and its top-level names. Names never grant access.",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ]
-      },
-      "post": {
-        "operationId": "post_v1_port_names",
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/PortNameRecord"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Exact resource access denied"
-          }
-        },
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "summary": "Set a port name",
-        "description": "Creates a name or moves it to another port. Machine names need machine management; all-machines and top-level names need a workspace owner or admin. 409 name_is_machine: a top-level name equal to a machine name.",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PortNameSet"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/port-names/{name_id}": {
-      "delete": {
-        "operationId": "delete_v1_port_names_name_id",
-        "responses": {
-          "204": {
-            "description": "Deleted"
-          },
-          "403": {
-            "description": "Exact resource access denied"
-          }
-        },
-        "parameters": [
-          {
-            "name": "name_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ],
-        "summary": "Remove a port name",
-        "description": "Same permission rule as setting it.",
-        "security": [
-          {
-            "bearerAccess": []
-          }
-        ]
-      }
-    },
     "/v1/machines/{machine_id}/front-desk": {
       "get": {
         "operationId": "get_v1_machines_machine_id_front_desk",
@@ -69356,6 +69751,924 @@
           },
           "404": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/runtime-lan-requests": {
+      "get": {
+        "operationId": "get_v1_runtime_lan_requests",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RuntimeLANRequests"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated"
+          }
+        },
+        "summary": "Read a machine's LAN requests",
+        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the empty body. The machine reads this when its lan_requests topic moves: a pending discovery, common-port checks of its host services, and wake requests (handed over once)."
+      }
+    },
+    "/v1/runtime-discoveries": {
+      "post": {
+        "operationId": "post_v1_runtime_discoveries",
+        "responses": {
+          "204": {
+            "description": "Recorded"
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "401": {
+            "description": "unauthenticated"
+          },
+          "409": {
+            "description": "not_requested: no pending request matches requested_at."
+          }
+        },
+        "summary": "Report a LAN scan or common-port check",
+        "description": "Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact body. A discovery result must carry the request's requested_at; a probe result adds the open ports to the host service and ends its check.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeDiscoveryReport"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services": {
+      "get": {
+        "operationId": "get_v1_services",
+        "responses": {
+          "200": {
+            "description": "Service page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Service"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Every service the filters select (the same on every page)."
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        },
+                        "next_cursor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Present when services follow this page; pass it as cursor."
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_inventory_query"
+          }
+        },
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "machine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only this machine's services."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes: matches the name, fqdn, target or machine alias."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            },
+            "description": "Not with cursor."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "description": "Keyset position from next_cursor (machine alias, name, scope order). Not with offset."
+          }
+        ],
+        "summary": "List services",
+        "description": "The selected workspace's services: its machines' port, host and subnet services, its all-machines names and its top-level names.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_v1_services",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Service"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid: a field breaks its rule; the message restates the rules."
+          },
+          "403": {
+            "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names). publish_denied: a policy rule with action publish_service denies it."
+          },
+          "409": {
+            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached."
+          },
+          "422": {
+            "description": "target_refused: loopback, link-local, cloud metadata, unspecified, multicast or broadcast addresses, and .local, .lan, localhost or single-label names. Syntax and blocked ranges only; reachability is not checked."
+          }
+        },
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Publish a service",
+        "description": "Publishes a port, host or subnet service on a machine (machine managers; workspace owners and admins for all-machines and top-level port names). Publishing the same name, kind and target again moves a port service or adds ports; another kind or target under a taken name is refused. A host service gets a client address and a common-port check by the publishing machine (ports_checking). Only the publisher can reach a new service until a policy rule allows others.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServicePublish"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services/{service_id}": {
+      "patch": {
+        "operationId": "patch_v1_services_service_id",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Service"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "400": {
+            "description": "invalid: a field breaks its rule; the message restates the rules."
+          },
+          "403": {
+            "description": "forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which."
+          },
+          "409": {
+            "description": "name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached."
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Rename a service or change its ports",
+        "description": "Same permission rule as publishing it. A rename keeps the address; add_ports and remove_ports apply to host and subnet services.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceChange"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_services_service_id",
+        "responses": {
+          "204": {
+            "description": "Unpublished"
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "404": {
+            "description": "not_found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Unpublish a service",
+        "description": "Same permission rule as publishing it.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ]
+      }
+    },
+    "/v1/services/{service_id}/hosts": {
+      "get": {
+        "operationId": "get_v1_services_service_id_hosts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/SubnetHost"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_inventory_query"
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "422": {
+            "description": "not_in_subnet: the service is not a subnet."
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes: matches the IP, address or name."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          }
+        ],
+        "summary": "List a subnet's hosts",
+        "description": "The hosts of a subnet service that have an address, in IP order: found by a scan, added, or used once. Whoever may reach the service, or manages its machine.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_v1_services_service_id_hosts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SubnetHost"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "409": {
+            "description": "limit_reached"
+          },
+          "422": {
+            "description": "not_in_subnet: the address is outside the published range, or the service is not a subnet; target_refused: loopback, link-local, cloud metadata, multicast or broadcast addresses."
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Give a subnet's host an address",
+        "description": "For a host a scan does not see. A host that has one is returned as it is; its common ports are then checked (ports_checking). Whoever may reach the service, or manages its machine.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ip": {
+                    "type": "string",
+                    "description": "An address inside the subnet."
+                  }
+                },
+                "required": [
+                  "ip"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services/{service_id}/wake": {
+      "post": {
+        "operationId": "post_v1_services_service_id_wake",
+        "responses": {
+          "202": {
+            "description": "Queued for the publishing machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "pending"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "409": {
+            "description": "no_mac: only a host service with a MAC address from discovery can be woken."
+          }
+        },
+        "parameters": [
+          {
+            "name": "service_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Wake a host service",
+        "description": "The publishing machine sends a Wake-on-LAN magic packet to the service's MAC. Whoever may reach the service, or manages its machine.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ]
+      }
+    },
+    "/v1/machines/{machine_id}/discover": {
+      "post": {
+        "operationId": "post_v1_machines_machine_id_discover",
+        "responses": {
+          "202": {
+            "description": "The machine was asked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "pending"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "state"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          },
+          "409": {
+            "description": "machine_offline"
+          },
+          "429": {
+            "description": "rate_limited: at most one scan per machine every 30 seconds (Retry-After)."
+          }
+        },
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Scan a machine's LAN",
+        "description": "Machine managers. The machine lists its ARP/neighbour table and mDNS answers (warm also pings its /24 first); never a port sweep. A new request replaces the pending one.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "warm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/machines/{machine_id}/discovered": {
+      "get": {
+        "operationId": "get_v1_machines_machine_id_discovered",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MachineDiscovery"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Read a machine's LAN scan",
+        "description": "Machine managers. idle before the first scan.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ]
+      }
+    },
+    "/v1/machines/{machine_id}/exit-node": {
+      "get": {
+        "operationId": "get_v1_machines_machine_id_exit_node",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ExitNode"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Read a machine's exit node offer",
+        "description": "Machine managers.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_v1_machines_machine_id_exit_node",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ExitNode"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "403": {
+            "description": "Exact resource access denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "summary": "Offer a machine as an exit node",
+        "description": "Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExitNode"
+              }
+            }
           }
         }
       }

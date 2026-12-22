@@ -28,26 +28,16 @@ type macState struct {
 type macService struct {
 	Name, URL string
 	Enabled   bool
+	// Static: a web, secure web or SOCKS proxy is on. Read only while the automatic proxy is off.
+	Static bool `json:",omitempty"`
 }
 
-// foreign reports an auto-proxy the user or their company enabled, even one with no URL. Paperboat never writes such a
+// foreign reports an auto-proxy the user or their company enabled, even one with no URL, or a fixed proxy, which macOS
+// would skip for a PAC. Paperboat never writes such a
 // service: replacing it sends the machine DIRECT, which a TLS-inspecting company firewall blocks, and an empty prior
 // URL could not be written back. Previews there go through that proxy.
 func (s macService) foreign() bool {
-	return s.Enabled && !httptransport.IsOwnPAC(s.URL)
-}
-
-// priorForeign maps each service name to whether Paperboat left it alone at install.
-func priorForeign(prior json.RawMessage) (map[string]bool, error) {
-	var state macState
-	if err := json.Unmarshal(prior, &state); err != nil {
-		return nil, err
-	}
-	skipped := make(map[string]bool, len(state.Services))
-	for _, s := range state.Services {
-		skipped[s.Name] = s.foreign()
-	}
-	return skipped, nil
+	return s.Static || s.Enabled && !httptransport.IsOwnPAC(s.URL)
 }
 
 func (a *MacOSAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessage, resultErr error) {
@@ -70,12 +60,65 @@ func (a *MacOSAdapter) Snapshot(ctx context.Context) (resultValue json.RawMessag
 		if err != nil {
 			return nil, err
 		}
+		if !service.Enabled {
+			for _, kind := range []string{"-getwebproxy", "-getsecurewebproxy", "-getsocksfirewallproxy"} {
+				fixed, err := a.runner.Run(ctx, networksetup, kind, name)
+				if err != nil {
+					return nil, err
+				}
+				if strings.Contains("\n"+string(fixed), "\nEnabled: Yes") {
+					service.Static = true
+					break
+				}
+			}
+		}
 		state.Services = append(state.Services, service)
 	}
 	if len(state.Services) == 0 {
 		return nil, fmt.Errorf("%w: no active macOS network services", ErrUnsupported)
 	}
 	return json.Marshal(state)
+}
+
+// Other reports whether the user's or company's proxy is on for every network service.
+func (a *MacOSAdapter) Other(raw json.RawMessage) (bool, error) {
+	var state macState
+	if err := json.Unmarshal(raw, &state); err != nil {
+		return false, err
+	}
+	for _, service := range state.Services {
+		if !service.foreign() {
+			return false, nil
+		}
+	}
+	return len(state.Services) > 0, nil
+}
+
+// managed pairs each service Paperboat manages (by the journal's snapshot) with its state now. A service that is gone
+// has nothing to undo, and one added later (a new adapter) was never set.
+func (a *MacOSAdapter) managed(ctx context.Context, prior json.RawMessage) ([][2]macService, error) {
+	var current, want macState
+	if err := json.Unmarshal(prior, &want); err != nil {
+		return nil, err
+	}
+	raw, err := a.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, &current); err != nil {
+		return nil, err
+	}
+	now := make(map[string]macService, len(current.Services))
+	for _, service := range current.Services {
+		now[service.Name] = service
+	}
+	var pairs [][2]macService
+	for _, before := range want.Services {
+		if service, present := now[before.Name]; present && !before.foreign() {
+			pairs = append(pairs, [2]macService{before, service})
+		}
+	}
+	return pairs, nil
 }
 
 func parseMacProxy(name, output string) (macService, error) {
@@ -148,47 +191,26 @@ func (a *MacOSAdapter) Owns(ctx context.Context, prior json.RawMessage, pac stri
 // ownsEvery reports whether every service Paperboat manages satisfies owned; services it left alone at install are
 // neither Paperboat's nor drift.
 func (a *MacOSAdapter) ownsEvery(ctx context.Context, prior json.RawMessage, owned func(macService) bool) (bool, error) {
-	skipped, err := priorForeign(prior)
+	pairs, err := a.managed(ctx, prior)
 	if err != nil {
 		return false, err
 	}
-	raw, err := a.Snapshot(ctx)
-	if err != nil {
-		return false, err
-	}
-	var state macState
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return false, err
-	}
-	for _, service := range state.Services {
-		if !skipped[service.Name] && !owned(service) {
+	for _, pair := range pairs {
+		if !owned(pair[1]) {
 			return false, nil
 		}
 	}
-	return len(state.Services) > 0, nil
+	return true, nil
 }
 
 func (a *MacOSAdapter) Matches(ctx context.Context, want json.RawMessage) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	got, err := a.Snapshot(ctx)
+	pairs, err := a.managed(ctx, want)
 	if err != nil {
 		return false, err
 	}
-	var gotState, wantState macState
-	if err := errors.Join(json.Unmarshal(got, &gotState), json.Unmarshal(want, &wantState)); err != nil {
-		return false, err
-	}
-	if len(gotState.Services) != len(wantState.Services) {
-		return false, nil
-	}
-	for index := range gotState.Services {
-		current, expected := gotState.Services[index], wantState.Services[index]
-		if current.Name != expected.Name {
-			return false, nil
-		}
-		if expected.foreign() {
-			continue
-		}
+	for _, pair := range pairs {
+		expected, current := pair[0], pair[1]
 		if current.Enabled != expected.Enabled {
 			return false, nil
 		}
@@ -203,18 +225,13 @@ func (a *MacOSAdapter) Matches(ctx context.Context, want json.RawMessage) (resul
 }
 func (a *MacOSAdapter) Restore(ctx context.Context, raw json.RawMessage) (resultErr error) {
 	defer protectProxyResult(&resultErr)
-	var state macState
-	if err := json.Unmarshal(raw, &state); err != nil {
+	pairs, err := a.managed(ctx, raw)
+	if err != nil {
 		return err
 	}
-	if len(state.Services) == 0 {
-		return errors.New("invalid macOS proxy snapshot")
-	}
 	var result error
-	for _, s := range state.Services {
-		if !s.foreign() {
-			result = errors.Join(result, a.restoreOne(ctx, s))
-		}
+	for _, pair := range pairs {
+		result = errors.Join(result, a.restoreOne(ctx, pair[0]))
 	}
 	return result
 }
@@ -239,25 +256,12 @@ func (a *MacOSAdapter) OwnsTransition(ctx context.Context, prior json.RawMessage
 
 func (a *MacOSAdapter) OwnsRestoration(ctx context.Context, prior json.RawMessage, pacURL, previousPACURL string) (resultValue bool, resultErr error) {
 	defer protectProxyResult(&resultErr)
-	raw, err := a.Snapshot(ctx)
+	pairs, err := a.managed(ctx, prior)
 	if err != nil {
 		return false, err
 	}
-	var current, want macState
-	if err := errors.Join(json.Unmarshal(raw, &current), json.Unmarshal(prior, &want)); err != nil {
-		return false, err
-	}
-	if len(current.Services) != len(want.Services) {
-		return false, nil
-	}
-	for i, s := range current.Services {
-		p := want.Services[i]
-		if s.Name != p.Name {
-			return false, nil
-		}
-		if p.foreign() {
-			continue
-		}
+	for _, pair := range pairs {
+		p, s := pair[0], pair[1]
 		ownedURL := s.URL == pacURL || (previousPACURL != "" && s.URL == previousPACURL)
 		priorURL := s.URL == p.URL || (p.URL == "" && ownedURL)
 		if s.Enabled == p.Enabled && priorURL {

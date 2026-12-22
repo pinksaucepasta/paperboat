@@ -1,0 +1,57 @@
+.nh
+.TH "PB-EXIT-USE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-exit-use - Send browser traffic through a machine
+
+
+.SH SYNOPSIS
+\fBpb exit use <machine> [flags]\fP
+
+
+.SH DESCRIPTION
+Send web browsing and apps that use the system proxy on this computer through <machine>\&. The machine
+must be offered as an exit node and the policy must allow you the action exit_node on it.
+Addresses on your own network, private ranges and Paperboat's own names never go through
+it. The choice is kept for this OS user until pb exit off or pb auth logout; the local proxy
+picks it up within a few seconds. A proxy setting you or your company already made is left in
+place, and web browsing then does not go through the machine.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for use
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb exit use homelab
+.EE
+
+
+.SH SEE ALSO
+\fBpb-exit(1)\fP

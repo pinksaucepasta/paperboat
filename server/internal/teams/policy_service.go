@@ -275,6 +275,9 @@ func (s *Service) RestorePolicy(ctx context.Context, account, ws string, r Polic
 			return policySave{}, err
 		}
 		inv, err := policyInventoryTx(ctx, tx, w)
+		if err == nil && policy.LosesDeny([]byte(source), inv) {
+			return policySave{}, &PolicyInvalidError{Errors: policy.Errors{{Path: "/rules", Code: "unknown_service", Message: "this version denies a service that is no longer published, and restoring it would drop that rule; publish the service and add the rule to the current file instead"}}}
+		}
 		return policySave{actor: account, source: external(source, inv), expected: r.ExpectedVersion, message: message, confirm: r.Confirm, kind: "restored"}, err
 	})
 }

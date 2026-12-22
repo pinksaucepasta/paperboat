@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,13 +38,13 @@ func TestSSHProxyTakesItsTargetFromPbSSHWithoutASnapshotRead(t *testing.T) {
 	t.Setenv(name, value)
 	reads := 0
 	ctx := &command.Context{Context: countingSnapshots(t, &reads)}
-	domain, alias, machine, target, client, err := sshProxyTarget(ctx, "box.machines.example.test")
+	names, alias, machine, target, client, err := sshProxyTarget(ctx, "box.machines.example.test")
 	if err != nil || reads != 0 || client != nil {
 		t.Fatalf("err=%v snapshot reads=%d client=%v, want the parent's target and no read", err, reads, client)
 	}
-	if domain != "machines.example.test" || alias != "box" || machine.ID != "machine_b" || !machine.Online || machine.State != "ready" || len(machine.SSHHostKeys) != 1 ||
+	if names.Canonical() != "machines.example.test" || alias != "box" || machine.ID != "machine_b" || !machine.Online || machine.State != "ready" || len(machine.SSHHostKeys) != 1 ||
 		target != (api.ManagedSSHTarget{MachineID: "machine_b", MachineGeneration: 3, OSUser: "deploy", Port: 2222}) {
-		t.Fatalf("domain=%q alias=%q machine=%+v target=%+v", domain, alias, machine, target)
+		t.Fatalf("domain=%q alias=%q machine=%+v target=%+v", names.Canonical(), alias, machine, target)
 	}
 	if _, _, _, _, _, err := sshProxyTarget(ctx, "other.machines.example.test"); err == nil || reads == 0 {
 		t.Fatalf("another host: err=%v reads=%d, want its own lookup", err, reads)
@@ -117,6 +119,38 @@ func TestSSHProxySharesPbSSHsConnectionDeadline(t *testing.T) {
 		t.Setenv(sshConnectDeadlineEnv, c.parent)
 		if got := sshConnectDeadline(now); !got.Equal(c.want) {
 			t.Errorf("%s: deadline %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// OpenSSH hands the proxy the name the user typed: every ending resolves to the one machine and canonical name.
+func TestSSHProxyResolvesEveryEndingToOneMachine(t *testing.T) {
+	machine := localapi.MachineStatus{ID: "machine_b", Alias: "box", Eligible: true, RuntimeState: "ready", Generation: 3, SSHUser: "deploy", SSHPort: 2222}
+	root := commandRuntimeTestRoot(t)
+	covR2SSHCertHome(t, nil)
+	configPath := filepath.Join(root, "config.json")
+	covR2SSHCertWriteConfig(t, root, configPath, "https://api.example.test", true, covR2SSHCertSession)
+	set := flag.NewFlagSet("test", flag.ContinueOnError)
+	set.String("config", configPath, "")
+	set.String("server", "", "")
+	ctx := command.NewContext(set, strings.NewReader(""))
+	ctx.Context = withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.warmSnapshot = func(context.Context) (localapi.Snapshot, error) {
+			return localapi.Snapshot{SSHDomain: managedToolTestDomain, SSHEndings: managedToolTestNames.All(), Machines: []localapi.MachineStatus{machine}}, nil
+		}
+	})
+	for _, host := range managedToolTestNames.Hosts("box") {
+		names, alias, got, target, _, err := sshProxyTarget(ctx, host)
+		if err != nil || names.Canonical() != managedToolTestDomain || alias != "box" || got.ID != "machine_b" || target.Port != 2222 {
+			t.Errorf("%s: names=%q alias=%q machine=%+v err=%v", host, names.All(), alias, got, err)
+		}
+		if named, ok := resolveWarmUserMachine(ctx.Context, host); !ok || named.ID != "machine_b" {
+			t.Errorf("a pb command does not take %s: %+v %v", host, named, ok)
+		}
+	}
+	for _, host := range []string{"box.evil.test", "box.box.test.evil.test"} {
+		if _, _, _, _, _, err := sshProxyTarget(ctx, host); !errors.Is(err, managedssh.ErrSSHAliasInvalid) {
+			t.Errorf("%s: err=%v", host, err)
 		}
 	}
 }

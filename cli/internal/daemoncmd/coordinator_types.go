@@ -6,9 +6,12 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
@@ -127,13 +130,20 @@ type guardedNameClient interface {
 }
 
 type CoordinatorConfig struct {
+	// ObserveServices sees every inventory and service list before it is applied: the LAN route table and the exit rule
+	// follow it at once, also when local names or listeners cannot be applied.
+	ObserveServices   func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string)
 	SocketAddress     string
 	NameClient        guardedNameClient
 	AccountID         string // the signed-in account this daemon serves; CLI requests must carry it
 	AccountLabel      string
 	ConnectNameClient func(context.Context) (guardedNameClient, error)
 	DialMachine       func(context.Context, string, int) (net.Conn, error)
-	ApprovePeer       func(context.Context, string, bool) error
+	// DialService opens a stream to a port of a published LAN host service through its machine (lanroute.OpenService).
+	DialService func(ctx context.Context, serviceID string, port uint16) (net.Conn, error)
+	// ServicesMoved learns which services are served at another address than the server's (lanroute.Router.SetMoved).
+	ServicesMoved func(map[string]string)
+	ApprovePeer   func(context.Context, string, bool) error
 	// ConsoleURL returns the console address from server discovery for the local access page; nil means none.
 	ConsoleURL       func(context.Context) string
 	ReconcileTimeout time.Duration
@@ -149,6 +159,7 @@ type guardedRoute struct {
 	address   netip.Addr // the local address the guard assigned to this machine for this user
 	machineID string
 	port      int
+	serviceID string // a published LAN service's listener (coordinator_services.go)
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -179,6 +190,14 @@ func (r *guardedRoute) isDraining() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.draining
+}
+
+// authorization is what a snapshot must still list for this route's forwards to keep running.
+func (r *guardedRoute) authorization() string {
+	if r.serviceID != "" {
+		return "service\x00" + r.machineID + "\x00" + r.serviceID
+	}
+	return r.machineID + "\x00" + strconv.Itoa(r.port)
 }
 
 func (r *guardedRoute) idle() bool {
@@ -233,7 +252,7 @@ type guardedWebRoute struct {
 
 // browserGatewayState is the running browser gateway's current routes, read by its certificate
 // and revocation callbacks; a route change swaps it without restarting the gateway. Dials take the machine of the
-// route the request matched (splitdns.RouteMachine), not this state.
+// route the request matched (splitdns.MatchedRoute), not this state.
 type browserGatewayState struct {
 	mu     sync.RWMutex
 	routes map[string]splitdns.BrowserRoute

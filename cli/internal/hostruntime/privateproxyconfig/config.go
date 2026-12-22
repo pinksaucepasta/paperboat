@@ -23,6 +23,9 @@ var (
 	ErrUnsupported  = errors.New("private proxy configuration is unsupported")
 	ErrConflict     = errors.New("proxy configuration is no longer owned by Paperboat")
 	ErrUntrustedPAC = errors.New("PAC URL is not a trusted Paperboat loopback URL")
+	// ErrOtherProxy: the user or their company already set a proxy or PAC. Paperboat never replaces it: browsers would
+	// go DIRECT past it, which a company firewall blocks, and the setting would be lost.
+	ErrOtherProxy = errors.New("another proxy setting is in use")
 )
 
 // Adapter snapshots and restores the exact platform-owned proxy fields.
@@ -30,6 +33,8 @@ var (
 type Adapter interface {
 	Name() string
 	Snapshot(context.Context) (json.RawMessage, error)
+	// Other reports that the snapshot is entirely another proxy setting, so there is nothing Paperboat may set.
+	Other(json.RawMessage) (bool, error)
 	// Install changes only fields the prior snapshot (the journal's) lets Paperboat manage.
 	Install(context.Context, json.RawMessage, string) error
 	// Owns and OwnsTransition get the install's prior snapshot: fields Paperboat left alone are not drift.
@@ -117,6 +122,11 @@ func (m *Manager) Install(ctx context.Context, pacURL string) (resultErr error) 
 	prior, err := m.adapter.Snapshot(ctx)
 	if err != nil {
 		return err
+	}
+	if other, err := m.adapter.Other(prior); err != nil {
+		return err
+	} else if other {
+		return ErrOtherProxy
 	}
 	j := journal{Version: 1, Adapter: m.adapter.Name(), PACURL: pacURL, Phase: "prepared", Prior: prior}
 	if err := m.write(j); err != nil {
@@ -462,6 +472,28 @@ func readProxyJournal(path string, expected os.FileInfo) (body []byte, resultErr
 func UnsupportedOnly(err error) bool {
 	return allProxyLeaves(err, func(leaf error) bool { return leaf == ErrUnsupported })
 }
+
+// NothingToSet proves that err only says there is no setting Paperboat could make now: no desktop, or another proxy.
+func NothingToSet(err error) bool {
+	return allProxyLeaves(err, func(leaf error) bool { return leaf == ErrUnsupported || leaf == ErrOtherProxy })
+}
+
+// Restore puts this user's setting back from the journal a stopped or crashed hostd left (uninstall). A setting changed
+// since then is the user's and stays.
+func Restore(ctx context.Context, stateRoot string) error {
+	if _, err := os.Lstat(JournalPath(stateRoot)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	manager, err := NewPlatformManager(stateRoot)
+	if err != nil {
+		return err
+	}
+	if err := manager.Remove(ctx); err != nil && !errors.Is(err, ErrConflict) {
+		return err
+	}
+	return nil
+}
+
 func proxyMissingOnly(err error) bool {
 	return allProxyLeaves(err, func(leaf error) bool {
 		if leaf == os.ErrNotExist {
@@ -505,4 +537,9 @@ func allProxyLeaves(err error, match func(error) bool) bool {
 		leaves++
 	}
 	return leaves > 0
+}
+
+// JournalPath is where NewPlatformManager keeps the journal under a runtime state root.
+func JournalPath(stateRoot string) string {
+	return filepath.Join(stateRoot, "private-access", "system-proxy.json")
 }

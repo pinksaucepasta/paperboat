@@ -294,6 +294,8 @@ func runMachineAction(command *cobra.Command, client *api.Client, machine *api.U
 		return runEnvironmentVariableScopeTUI(command, client, environmentVariableTarget{machineID: machine.ID, machineName: machine.Alias})
 	case "send":
 		return actionHomeSendToMachine(command, *machine)
+	case "publish":
+		return actionPublish(command, machine)
 	case "rename":
 		name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: "Rename " + machine.Alias, Initial: machine.Alias, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: func(value string) error {
 			if strings.TrimSpace(value) == "" {
@@ -333,6 +335,9 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	}
 	if machineSupportsEnvironmentInjection(machine) {
 		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
+	}
+	if machine.CanManage && machine.Online {
+		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
 	// One toggle row: selecting it switches to the other mode.
 	if machine.Availability.DesiredMode == "keep_awake" {

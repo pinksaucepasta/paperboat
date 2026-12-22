@@ -21,6 +21,7 @@ type hostDependencies struct {
 	isTerminal   func() bool // standard input is a terminal
 	euid         func() int
 	goos         string
+	localProxy   func(context.Context) (browser, socks5 string) // the system proxy setting and the local proxy's address
 }
 
 func defaultHostDependencies() hostDependencies {
@@ -32,6 +33,7 @@ func defaultHostDependencies() hostDependencies {
 		isTerminal:   func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
 		euid:         os.Geteuid,
 		goos:         runtime.GOOS,
+		localProxy:   readLocalProxy,
 	}
 }
 

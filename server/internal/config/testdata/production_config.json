@@ -58,6 +58,10 @@
   }
  },
  "local_access_base_domain": "local-example.test",
+ "ssh_endings": [
+  "box-example.test",
+  "exampleboat"
+ ],
  "runtime_base_domain": "runtime.example.test",
  "regional_domain": "",
  "regional_dns_zone_id": "",

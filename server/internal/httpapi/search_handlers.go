@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -119,22 +120,24 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.MachineServices != nil, "port_name", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.MachineServices.SearchPortNames(ctx, s.account, s.ws, s.q, s.limit+1)
-		return searchItems(list, func(n wire.PortNameRecord) searchItem {
-			item := searchItem{ID: n.ID, Name: n.Name, Detail: "Port " + strconv.Itoa(n.Port), MachineID: n.MachineID}
-			if n.MachineAlias != "" {
-				item.Detail += " on " + n.MachineAlias
+		page, err := opts.MachineServices.ListServices(ctx, s.account, s.ws, machineservices.ServiceQuery{Q: s.q, Limit: s.limit + 1})
+		out := []searchItem{}
+		for _, v := range page.Items {
+			item := searchItem{ID: v.ID, Name: v.Name, Detail: "Port " + strconv.Itoa(v.Port), MachineID: v.MachineID}
+			switch {
+			case v.Kind == wire.KindHost: // the address opens in every app
+				item.Detail, item.Address = v.Target, v.Address
+			case v.Kind == wire.KindSubnet:
+				item.Detail = "Subnet " + v.Target
+			case v.Scope != wire.ScopeAllMachines && opts.Config.LocalAccessBaseDomain != "": // a name of every machine has an address per machine
+				item.Address = v.FQDN
 			}
-			// A name of every machine has an address per machine, so none of its own.
-			switch domain := opts.Config.LocalAccessBaseDomain; {
-			case domain == "":
-			case n.Scope == wire.ScopeTopLevel:
-				item.Address = n.Name + "." + domain
-			case n.Scope == wire.ScopeMachine:
-				item.Address = n.Name + "." + n.MachineAlias + "." + domain
+			if v.MachineAlias != "" {
+				item.Detail += " on " + v.MachineAlias
 			}
-			return item
-		}), err
+			out = append(out, item)
+		}
+		return out, err
 	})
 	add(opts.Recordings != nil, "recording", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
 		list, err := opts.Recordings.List(ctx, s.account, s.ws.ID, recordings.Filter{Q: s.q, Limit: s.limit + 1, WithoutCommands: true})

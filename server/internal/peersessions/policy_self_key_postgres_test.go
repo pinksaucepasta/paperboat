@@ -28,11 +28,7 @@ func TestAccessSessionDropsOnlyItsOwnPairsDocumentsOnPostgres(t *testing.T) {
 	})
 	const machines = 299
 	seedMeshMachines(t, ctx, store, account, 0, machines-1)
-	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'t','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, cli, account)
-	exec(`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key)
-VALUES(sha256(convert_to($1,'UTF8')),$2,$1,'cli',1,1,decode(repeat('00',200),'hex'),sha256(convert_to('key'||$1,'UTF8')),now()-interval '1 minute',now()+interval '1 day','key',sha256(convert_to('key'||$1,'UTF8')))`, cli, account)
-	exec(`INSERT INTO paperboat.peer_network_identities(user_id,endpoint_id,role,machine_id,endpoint_generation,machine_generation,key_generation,wireguard_public_key,disco_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at)
-VALUES($2,$1,'cli',NULL,1,0,1,sha256(convert_to('key'||$1,'UTF8')),sha256(convert_to('disco'||$1,'UTF8')),sha256(convert_to($1,'UTF8')),('fd7a:115c:a1e0::'::inet + nextval('paperboat.peer_network_virtual_address_seq')),now(),now())`, cli, account)
+	seedMeshCLI(t, ctx, store, account, cli)
 	endpoints := []string{cli}
 	for i := range machines {
 		endpoints = append(endpoints, fmt.Sprintf("%s_m_%d", account, i))
@@ -163,4 +159,47 @@ VALUES($2,$1,'cli',NULL,1,0,1,sha256(convert_to('key'||$1,'UTF8')),sha256(conver
 			fill(left...)
 		}
 	}
+}
+
+// A machine's document names at most 256 sessions: one computer opening more than that does not push out another's.
+func TestOneComputersSessionsDoNotPushOutAnothersOnPostgres(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	store := openMeshTestStore(t, ctx)
+	account := fmt.Sprint("sb_", time.Now().UnixNano())
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, account); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, account)
+	})
+	seedMeshMachines(t, ctx, store, account, 0, 0)
+	host, busy, quiet := account+"_m_0", account+"_busy", account+"_quiet"
+	seedMeshCLI(t, ctx, store, account, busy)
+	seedMeshCLI(t, ctx, store, account, quiet)
+	open := func(cli string, count int, lifetime string) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,capabilities,operation_id,expires_at)
+ SELECT 'control_plane_signed',$1||'_'||n,$2,$3,$3||'_env_0',$1,'https://m.example.test',$1||'_t'||n,$1||'_f'||n,ARRAY['exec'],$1||'_op'||n,now()+$5::interval FROM generate_series(1,$4::int) n`, cli, host, account, count, lifetime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open(quiet, 1, "2 minutes")
+	open(busy, 300, "5 minutes")
+	service, err := NewNetworkService(store, meshTestSigner{}, "https://issuer.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := service.buildPolicy(ctx, NetworkConfigRequest{OperationID: "sb_config", UserID: account, EndpointID: host, Authority: AuthorityUntilRevoked}, nil, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range doc.peers {
+		for _, scope := range p.Scopes {
+			if scope.ResourceID == quiet+"_1" {
+				return
+			}
+		}
+	}
+	t.Fatal("the quiet computer's session is not in the machine's document")
 }

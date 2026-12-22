@@ -409,14 +409,19 @@ func createShareLink(command *cobra.Command, options shareOptions) (shareLink, e
 }
 
 func copyLink(command *cobra.Command, link string) {
-	if link == "" {
+	if link != "" {
+		copyNamed(command, "Link", link)
+	}
+}
+
+func copyText(command *cobra.Command, text string) { copyNamed(command, text, text) }
+
+func copyNamed(command *cobra.Command, name, text string) {
+	if homeDependenciesOf(command.Context()).copy(command.ErrOrStderr(), text) {
+		selector.SetNotice(name + " copied.")
 		return
 	}
-	if homeDependenciesOf(command.Context()).copy(command.ErrOrStderr(), link) {
-		selector.SetNotice("Link copied.")
-		return
-	}
-	selector.SetNotice("Link sent to your terminal's clipboard. If it did not arrive, select it above with Shift+drag.")
+	selector.SetNotice(name + " sent to your terminal's clipboard. If it did not arrive, select it above with Shift+drag.")
 }
 
 // runShareScreen opens the share screen for `pb preview` and `pb tunnel`.

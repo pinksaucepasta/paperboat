@@ -34,6 +34,9 @@ const waiting = new Map()
 ws.onmessage = (m) => {
   const d = JSON.parse(m.data)
   waiting.get(d.id)?.(d)
+  // The page names why it stopped its terminal worker, and nothing else does.
+  const said = d.method === "Runtime.consoleAPICalled" && String(d.params.args[0]?.value ?? "")
+  if (said && said.startsWith("paperboat terminal worker")) console.log("INFO", said)
 }
 const send = (method, params = {}, sessionId) =>
   new Promise((resolve, reject) => {
@@ -62,6 +65,7 @@ let terminal = ""
 try {
   const first = (await send("Target.getTargets")).targetInfos.find((t) => t.type === "page")
   const page = await attach(first.targetId)
+  await send("Runtime.enable", {}, page)
   const { cookies } = JSON.parse(readFileSync(STATE, "utf8"))
   await send("Network.setCookies", { cookies: cookies.map(({ name, value, domain, path, secure, httpOnly }) => ({ name, value, domain, path, secure, httpOnly })) }, page)
   await send("Page.navigate", { url: `${origin}/terminals/new?machine=${machine}&workspace=personal` }, page)

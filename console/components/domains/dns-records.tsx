@@ -73,8 +73,9 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
 /**
  * The DNS badge of a tunnel's or preview's own domain: its entry in the Domains list (the same name, or the entry it sits
  * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
+ * `hideHealthy`: the row already shows something that keeps the name from working, which healthy DNS would contradict.
  */
-export function BindingDns({ hostname }: { hostname: string }) {
+export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHealthy?: boolean }) {
   const workspace = useWorkspace()
   const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   if (!list.data) return null
@@ -82,6 +83,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
   const entry = list.data
     .filter((domain) => name === domain.hostname || name.endsWith(`.${domain.hostname}`))
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
+  if (hideHealthy && entry?.dns_health === "healthy") return null
   return (
     <Link
       href="/network/domains#domains"

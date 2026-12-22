@@ -34,5 +34,15 @@ func newPlatformPrivatePAC(string) (privatepreviewproxy.PACConfigurator, error) 
 		}
 		return err
 	}
-	return newGuardPAC(set, 0), nil
+	leave := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if client == nil {
+			return nil
+		}
+		err := client.Close()
+		client = nil
+		return err
+	}
+	return newGuardPAC(set, leave, 0), nil
 }

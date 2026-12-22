@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/term"
 )
 
@@ -181,7 +182,7 @@ func resolveTerminalTargetOrDefault(ctx context.Context, commandContext *command
 			return environmentTarget{}, err
 		}
 	}
-	machine, err := resolveUserMachineIn(machines, requested)
+	machine, err := resolveUserMachineIn(machines, bareMachineName(ctx, client, requested))
 	if err != nil {
 		return environmentTarget{}, err
 	}
@@ -258,6 +259,7 @@ func resolveEnvironmentTargetWithMachine(ctx context.Context, client *api.Client
 }
 
 func resolveUserMachine(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
+	requested = bareMachineName(ctx, client, requested)
 	// The server filters by a case-insensitive substring of name and ID, so a machine named or
 	// identified exactly by requested is always in this page; the account is not listed in full
 	// (audit A2: ~50 serial pages at 10,000 machines).
@@ -270,6 +272,25 @@ func resolveUserMachine(ctx context.Context, client *api.Client, requested strin
 		return resolveInOtherWorkspaces(ctx, client, requested, err)
 	}
 	return machine, nil
+}
+
+// bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name
+// ssh takes. Only a dotted value costs a lookup: the daemon's snapshot, else the server when client is set.
+func bareMachineName(ctx context.Context, client *api.Client, requested string) string {
+	if !strings.Contains(requested, ".") {
+		return requested
+	}
+	var names sshnames.Endings
+	if snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx); err == nil {
+		names = snapshot.SSHNames()
+	}
+	if names.Canonical() == "" && client != nil {
+		names, _ = managedSSHNames(ctx, client)
+	}
+	if name, ok := names.Cut(requested); ok {
+		return name
+	}
+	return requested
 }
 
 // resolveUserMachineIn finds the one machine a user named, by ID or by name, among machines already fetched.
@@ -348,7 +369,7 @@ func warmUserMachine(ctx context.Context, requested string, anyState bool) (api.
 		return api.UserMachine{}, false
 	}
 	candidates, _ := workspaceSnapshotMachines(ctx, snapshot.Machines)
-	status, err := localwait.ResolveMachine(candidates, requested)
+	status, err := localwait.ResolveMachine(candidates, bareMachineName(ctx, nil, requested))
 	// Only a machine the snapshot sees ready is taken from it. Presence in the snapshot can lag (a just-paired
 	// peer stays cached offline until the daemon's next refresh), so anything else is resolved on the server:
 	// a cached "offline" never refuses a command.

@@ -46,6 +46,8 @@ type DaemonConfig struct {
 	ProbePeer        func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (localapi.PeerProbeResult, error)
 	InspectorRequest func(context.Context, localapi.Peer, localapi.InspectorRequest) (localapi.InspectorResult, error)
 	RelayInventory   func(context.Context) (localapi.RelayInventory, error)
+	// LAN is the LAN route table the one PAC + proxy and ssh use (lanroute.Router). Optional.
+	LAN localapi.LANBroker
 	// WorkerOpenSSH counts the managed SSH connections the hostd worker bridges (reported with the open connections).
 	WorkerOpenSSH func(context.Context) (int, error)
 	// HostFileTransfers counts the incoming file transfers the host side serves; RecipeEnroll enrolls this machine
