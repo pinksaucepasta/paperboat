@@ -109,6 +109,8 @@ try {
       page.on("pageerror", (error) => seen.push(`pageerror ${error.message.slice(0, 200)}`))
       page.on("response", (response) => response.status() >= 400 && seen.push(`${response.status()} ${new URL(response.url()).pathname}`))
       await page.goto(`${origin}/network/domains`, { timeout: 120_000 })
+      // The row comes with the page, before React listens: a click counts only once it does.
+      await page.waitForFunction((name) => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === name && Object.keys(b).some((k) => k.startsWith("__reactProps"))), HOST, { timeout: 60_000 })
       const clicked = await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 }).then(() => "", (error) => error.message.split("\n")[0])
       const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 }).catch(() => null)
       const why = panel ? "" : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash((await page.locator("body").innerText().catch(() => "")).slice(0, 300))} | ${[...new Set(seen)].join(", ")}`

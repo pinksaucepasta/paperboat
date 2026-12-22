@@ -224,13 +224,16 @@ export async function startNetworkStub() {
             })),
         })
       if (path === "machines")
-        return ok(response, { items: [machine()], pagination: page(1), total: 1, next_cursor: "" })
+        {
+        const items = [machine(), { ...machine(), id: "m2", alias: "victus", name: "victus" }, { ...machine(), id: "m3", alias: "old-laptop", name: "old-laptop", online: false }]
+        return ok(response, { items, pagination: page(items.length), total: items.length, next_cursor: "" })
+      }
       if (path === "machines/m1") return ok(response, machine())
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
       if (path === "machines/m1/network-latency")
         return ok(response, {
           items: [
-            { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false },
+            { region: "fsn1", role: "edge", name: "Falkenstein", rtt_ms: 21, self_hosted: false, placement: "primary" },
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })

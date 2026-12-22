@@ -167,6 +167,8 @@ try {
     await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
     const page = await context.newPage()
     await page.goto(`${origin}/network/domains`, { timeout: 120_000 })
+    // The row comes with the page, before React listens: a click counts only once it does.
+    await page.waitForFunction((name) => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === name && Object.keys(b).some((k) => k.startsWith("__reactProps"))), HOST, { timeout: 60_000 })
     await page.getByRole("button", { name: HOST, exact: true }).click({ timeout: 60_000 })
     const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: 60_000 })
     const header = await panel.$eval("[data-dns-health]", (e) => e.getAttribute("data-dns-health"))

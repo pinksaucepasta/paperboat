@@ -35,7 +35,7 @@ const synth = (schema) => {
 }
 const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` }), ...over })
 
-const hosting = Object.fromEntries(["terminal_host", "file_receive"].map((name) => [name, { configured: true, observed: true }]))
+const hosting = { ...synth({ $ref: "#/components/schemas/MachineCapabilities" }), ...Object.fromEntries(["terminal_host", "file_receive"].map((name) => [name, { configured: true, observed: true }])) }
 const machines = [
   make("Machine", { id: "mach_0", alias: "apple", state: "online", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", permissions: ["terminal"], capabilities: hosting, tags: ["tag:prod"] }),
   make("Machine", { id: "mach_1", alias: "victus", permissions: ["terminal"], state: "online", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64", capabilities: hosting }),
@@ -45,8 +45,8 @@ const apps = [{ id: "app_1", label: "Pixel 6a", platform: "android", online: fal
 const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
 const fromSpec = (path) => {
   const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
-  const body = schema && synth(schema)
-  return body && "data" in body ? body.data : body
+  const envelope = schema?.$ref ? doc.components.schemas[schema.$ref.split("/").pop()] : schema
+  return envelope && synth(envelope.properties?.data ?? envelope)
 }
 // What the machine measured to the two regions it is connected to; europe is not in its workspace pair, so it was never probed.
 const latency = [

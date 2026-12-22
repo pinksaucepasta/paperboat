@@ -38,7 +38,7 @@ export function FrontDesk() {
       ) : desk.data ? (
         <Editor key={`${desk.data.port}-${desk.data.scheme}`} machine={machine} current={desk.data} />
       ) : (
-        <Skeleton className="my-1 h-8 w-48" />
+        <Skeleton className="h-8 w-48" />
       )}
     </div>
   )

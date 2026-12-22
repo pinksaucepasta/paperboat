@@ -149,7 +149,7 @@ export function MachineTable() {
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
-                rows={lastRows ?? Math.min(summary.data?.total ?? 12, cursorPageSize)}
+                rows={lastRows ?? Math.min(summary.data?.total ?? 3, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
