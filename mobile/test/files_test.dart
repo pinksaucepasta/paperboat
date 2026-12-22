@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/files_models.dart';
 import 'package:paperboat/core/models.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -127,6 +128,13 @@ void main() {
       expect(find.text('nas'), findsOneWidget);
       expect(find.text('Pixel'), findsOneWidget);
       expect(find.text('Closed · last seen 2 h ago'), findsOneWidget);
+      for (final (name, open) in [('Pixel', true), ('Tablet', false)]) {
+        final dot = find.descendant(
+          of: find.ancestor(of: find.text(name), matching: find.byType(Row)),
+          matching: find.byType(StatusDot),
+        );
+        expect(tester.widget<StatusDot>(dot.first).on, open, reason: name);
+      }
 
       await tester.tap(find.text('Tablet'));
       await settle(tester);

@@ -28,7 +28,6 @@ class PrivateDnsNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = Theme.of(context).colorScheme.onTertiaryContainer;
     return Semantics(
       liveRegion: true,
       container: true,
@@ -46,10 +45,6 @@ class PrivateDnsNotice extends StatelessWidget {
           tone: ReasonTone.warning,
           action: OutlinedButton(
             onPressed: () => _open(context),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: ink,
-              side: BorderSide(color: ink),
-            ),
             child: const Text('Open network settings'),
           ),
         ),
