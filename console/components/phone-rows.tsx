@@ -72,7 +72,7 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
           <td className="hidden text-muted-foreground md:table-cell">
             {phone.online ? "Connected" : phone.last_seen_at && <>Last seen <Time iso={phone.last_seen_at} relative /></>}
           </td>
-          <td className="hidden text-muted-foreground lg:table-cell">
+          <td className="hidden text-muted-foreground xl:table-cell">
             {phone.phone.waiting_files > 0 && `${waitingFiles(phone)} waiting`}
           </td>
           <td className="hidden whitespace-nowrap lg:table-cell">
