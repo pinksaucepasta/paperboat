@@ -30,6 +30,6 @@ pb account [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb account delete](pb_account_delete.md)	 - Show where to delete your Paperboat account
 

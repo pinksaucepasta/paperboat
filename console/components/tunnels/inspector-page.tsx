@@ -1,6 +1,6 @@
 "use client"
 
-import { CaretDownIcon, PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
+import { PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useEffect, useState } from "react"
 import { useApiQuery, useMachine } from "@/lib/api"
@@ -8,16 +8,9 @@ import { useInspectorChannel, type ChannelPhase } from "@/lib/inspector/channel"
 import { useCaptureFeed, type Capture } from "@/lib/inspector/feed"
 import { hostOf, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { CaptureDetail, CaptureRow, pathOf } from "@/components/tunnels/inspector-detail"
-import { ConfirmAction, SearchField, ViewToggle } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -26,8 +19,7 @@ import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-type StatusClass = "all" | "2xx" | "3xx" | "4xx" | "5xx"
-const METHODS = ["All", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 /** Previews → Inspect: a preview's captured requests, live (PLAN F17). */
 export function InspectorPage({ id }: { id: string }) {
@@ -39,11 +31,11 @@ export function InspectorPage({ id }: { id: string }) {
       <PageHeader>
         <CrumbLink href="/previews">Previews</CrumbLink>
         {preview ? (
-          <Crumb>{hostOf(preview.endpoint) || "Ended preview"}</Crumb>
+          <CrumbLink href={`/previews/${encodeURIComponent(id)}`}>{hostOf(preview.endpoint) || "Ended preview"}</CrumbLink>
         ) : (
           <Skeleton className="my-0.5 h-4 w-24" />
         )}
-        <Crumb>Inspect</Crumb>
+        <Crumb>Requests</Crumb>
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 md:px-8 md:py-8">
         {query.isError ? (
@@ -100,8 +92,8 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
   const [paused, setPaused] = useState(false)
   const feed = useCaptureFeed(channel, preview.id, paused)
   const [selected, setSelected] = useState("")
-  const [method, setMethod] = useShellState("tunnels/inspector-page.tsx:method", "All")
-  const [status, setStatus] = useShellState<StatusClass>("tunnels/inspector-page.tsx:status", "all")
+  const [method, setMethod] = useShellState<string>("tunnels/inspector-page.tsx:method")
+  const [status, setStatus] = useShellState<string>("tunnels/inspector-page.tsx:status")
   const [search, setSearch] = useShellState("tunnels/inspector-page.tsx:search", "")
   const text = useDeferredValue(search.trim().toLowerCase())
   const [clearing, setClearing] = useShellState("tunnels/inspector-page.tsx:clearing", false)
@@ -119,8 +111,8 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
 
   const shown = feed.records.filter(
     (record) =>
-      (method === "All" || record.method === method) &&
-      (status === "all" || String(record.response_status).startsWith(status[0])) &&
+      (!method || record.method === method) &&
+      (!status || String(record.response_status).startsWith(status[0])) &&
       (!text || pathOf(record.url).toLowerCase().includes(text)),
   )
   const current = feed.records.find((record) => record.id === selected)
@@ -140,23 +132,31 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
           {routing ? phases[channel.phase][1] : waiting}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchField value={search} onChange={setSearch} placeholder="Filter by path" />
-        <MethodFilter value={method} onChange={setMethod} />
-        <ViewToggle
-          value={status}
-          onChange={setStatus}
-          views={(["all", "2xx", "3xx", "4xx", "5xx"] as const).map((value) => ({
-            value,
-            label: value === "all" ? "All" : value,
-          }))}
-        />
-        <Button variant="outline" size="sm" onClick={() => setPaused(!paused)}>
-          {paused ? <PlayIcon /> : <PauseIcon />}
+      <ListToolbar
+        search={{ value: search, onChange: setSearch, placeholder: "Filter by path" }}
+        filters={[
+          {
+            key: "method",
+            label: "Method",
+            value: method,
+            options: Object.fromEntries(METHODS.map((name) => [name, name])),
+            onChange: setMethod,
+          },
+          {
+            key: "status",
+            label: "Status",
+            value: status,
+            options: { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx" },
+            onChange: setStatus,
+          },
+        ]}
+      >
+        <Button variant="outline" size="lg" onClick={() => setPaused(!paused)}>
+          {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
           {paused ? "Resume" : "Pause"}
         </Button>
         {channel.canReplay && (
-          <div className="ml-auto flex items-center gap-4 text-sm">
+          <div className="flex items-center gap-4 text-sm">
             <label className="flex items-center gap-2">
               <Switch checked={feed.capture === "on"} onCheckedChange={(on) => void policy(on, feed.bodies)} />
               Capture
@@ -172,13 +172,13 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
               />
               Bodies
             </label>
-            <Button variant="outline" size="sm" onClick={() => setClearing(true)}>
+            <Button variant="outline" size="lg" onClick={() => setClearing(true)}>
               <TrashIcon />
               Clear
             </Button>
           </div>
         )}
-      </div>
+      </ListToolbar>
       {feed.capture === "off" && feed.records.length === 0 ? (
         <State
           title="Capture is off"
@@ -190,7 +190,16 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
         />
       ) : feed.records.length === 0 ? (
         <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
-          No requests yet. Open {hostOf(preview.endpoint)} to see them here.
+          No requests yet. Open{" "}
+          <a
+            href={preview.endpoint}
+            target="_blank"
+            rel="noopener"
+            className="text-foreground underline underline-offset-4"
+          >
+            {hostOf(preview.endpoint)}
+          </a>{" "}
+          to see them here.
         </p>
       ) : (
         <Panes
@@ -212,26 +221,6 @@ function Inspector({ preview, onDenied }: { preview: Preview; onDenied: () => un
         mutation={{ mutationFn: feed.clear, onSuccess: () => setSelected("") }}
       />
     </section>
-  )
-}
-
-function MethodFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
-        {value === "All" ? "Method" : value}
-        <CaretDownIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
-          {METHODS.map((entry) => (
-            <DropdownMenuRadioItem key={entry} value={entry}>
-              {entry}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }
 

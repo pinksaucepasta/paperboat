@@ -19,6 +19,7 @@ import {
 } from "@/lib/identity"
 import { roleLabels, type Team } from "@/lib/teams"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { NativeSelect } from "@/components/native-select"
 import { Row, Section, SettingRow } from "@/components/section"
 import {
   AlertDialog,
@@ -31,6 +32,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -44,12 +46,7 @@ import { ErrorMessage } from "@/components/error-reference"
 export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string, string> }) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
-  if (identity.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={identity.error} />
-      </p>
-    )
+  if (identity.isError) return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
   const data = identity.data
   const needs = (what: string, addon: string) => (
     <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
@@ -233,9 +230,9 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
         onChange={(jit) => change.mutate({ jit })}
       />
       <Row label="Session length" htmlFor="sso-session">
-        <select
+        <NativeSelect
           id="sso-session"
-          className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
+          className="w-40 shrink-0"
           value={sso.session_seconds}
           disabled={!identity.can_manage || change.isPending}
           onChange={(event) => change.mutate({ session_seconds: Number(event.target.value) })}
@@ -245,7 +242,7 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
               {sessionLabel(seconds)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Row>
       {failed && (
         <p className="py-2 text-sm text-destructive">
@@ -314,17 +311,17 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
   const name = (account: string) => emails.get(account) ?? team.members.find((m) => m.account_id === account)?.display_name ?? account
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
-      <div className="flex items-center justify-between gap-6">
-        <div className="flex flex-col gap-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <div className="flex flex-1 basis-60 flex-col gap-0.5">
           <span>Exempt from SSO</span>
           <span className="text-xs text-muted-foreground">
             Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is down.
           </span>
         </div>
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
-          <select
+          <NativeSelect
             aria-label="Exempt a member"
-            className="h-8 max-w-56 rounded-md border border-input bg-transparent px-2 text-sm"
+            className="w-48 shrink-0"
             value=""
             disabled={change.isPending}
             onChange={(event) => event.target.value && change.mutate({ account: event.target.value, on: true })}
@@ -335,7 +332,7 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
                 {name(member.account_id)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </div>
       {exempt.map((account) => (
@@ -406,9 +403,9 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
           {directory.groups.length ? (
             directory.groups.map((group) => (
               <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
-                <select
+                <NativeSelect
                   id={`group-${group.id}`}
-                  className="h-8 rounded-md border border-input bg-transparent px-2 text-sm"
+                  className="w-40 shrink-0"
                   value={group.role}
                   disabled={!identity.can_manage || change.isPending}
                   onChange={(event) =>
@@ -421,7 +418,7 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
                       {roleLabels[role]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </Row>
             ))
           ) : (

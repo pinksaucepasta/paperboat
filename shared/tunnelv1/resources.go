@@ -38,6 +38,8 @@ type Tunnel struct {
 	// Billing page that lifts the Free gate, set only with signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
+	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 }
 
 // EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.

@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb config local-access domain set <domain> [flags]
 ```
 
+### Examples
+
+```
+  pb config local-access domain set boats.example.com
+```
+
 ### Options
 
 ```

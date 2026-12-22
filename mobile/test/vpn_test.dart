@@ -34,7 +34,7 @@ void main() {
     );
     expect(core.calls, isNot(contains('vpn.start')));
 
-    await tester.tap(find.text('Connect'));
+    await tester.tap(find.text('Turn on'));
     await settle(tester);
     expect(core.calls, contains('vpn.start'));
     expect(find.text('Turning on'), findsOneWidget);
@@ -63,7 +63,7 @@ void main() {
     );
     await settle(tester);
     expect(notice, findsOneWidget);
-    expect(find.textContaining('load slowly or fail'), findsOneWidget);
+    expect(find.textContaining('Machine names won’t open'), findsOneWidget);
     // The same rounded warning card as the other notices, inset from the screen's edges, not a full-width block.
     final card = find.ancestor(of: notice, matching: find.byType(Card));
     expect(

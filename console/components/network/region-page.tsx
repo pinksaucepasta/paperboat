@@ -23,7 +23,7 @@ import { AddMachineToRegionDialog, type Role } from "@/components/network/add-ma
 import { MachineTable } from "@/components/network/machine-table"
 import { RegionNameDialog, RemoveRegionAction } from "@/components/network/region-dialogs"
 import { ListPager } from "@/components/list-pager"
-import { SearchField } from "@/components/list-toolbar"
+import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/machine-status"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
@@ -62,12 +62,12 @@ export function RegionPage({ id }: { id?: string }) {
   const [dialog, setDialog] = useShellState<Dialog | undefined>("network/region-page.tsx:dialog")
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) && id !== undefined })
   const installations = useApiQuery({
-    ...installationsQuery(scope, q, pages.page),
+    ...installationsQuery(scope, q, pages.page, id),
     enabled: Boolean(workspace) && id !== undefined,
     // Live progress while a machine updates.
     refetchInterval: (query) => (query.state.data?.items.some(updating) ? 5000 : 10_000),
   })
-  const nodes = groupNodes(installations.data?.items ?? []).filter((node) => node.region === id)
+  const nodes = groupNodes(installations.data?.items ?? [])
   // A machine still pairing can name a region the list does not have yet.
   const region: Region | undefined =
     regions.data?.find((item) => item.id === id) ??
@@ -80,7 +80,7 @@ export function RegionPage({ id }: { id?: string }) {
   return (
     <>
       <PageHeader>
-        <CrumbLink href="/network">Network</CrumbLink>
+        <CrumbLink href="/network/regions">Regions</CrumbLink>
         {region ? <Crumb>{region.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
@@ -92,7 +92,7 @@ export function RegionPage({ id }: { id?: string }) {
           <div className="flex flex-wrap items-start gap-x-4 gap-y-3" data-region={id}>
             <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-1">
-                <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">
+                <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
                   {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
                 </h1>
                 {region && (
@@ -124,10 +124,10 @@ export function RegionPage({ id }: { id?: string }) {
                 )}
               </div>
             </div>
-            {(q || (installations.data?.total ?? 0) > cursorPageSize) && (
-              <SearchField value={search} onChange={setSearch} placeholder="Search machines" />
-            )}
           </div>
+        )}
+        {(q || (installations.data?.total ?? 0) > cursorPageSize) && (
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }} />
         )}
         {installations.isError && !regions.isError && (
           <LoadError what="your machines" error={installations.error} retry={() => installations.refetch()} />
@@ -188,7 +188,7 @@ export function RegionPage({ id }: { id?: string }) {
           region={region}
           open
           onOpenChange={(open) => !open && setDialog(undefined)}
-          onRemoved={() => router.replace("/network")}
+          onRemoved={() => router.replace("/network/regions")}
         />
       )}
     </>

@@ -1,6 +1,5 @@
 "use client"
 
-import { InfoIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { billingQuery, fairUse, formatSpeed } from "@/lib/billing"
 import { useApiQuery, useWorkspace } from "@/lib/api"
@@ -10,7 +9,7 @@ import { AllowanceBar, AllowanceLegend, useHostedSplit } from "@/components/usag
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { InfoTip } from "@/components/info-tip"
 
 type Fair = NonNullable<ReturnType<typeof fairUse>>
 
@@ -65,22 +64,10 @@ export function FairUse() {
               <span className="text-muted-foreground" data-fair-use-state>{`left of ${formatBytes(fair.amount)}`}</span>
             </>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <span
-                  className="inline-flex text-muted-foreground hover:text-foreground"
-                  aria-label="About hosted traffic"
-                />
-              }
-            >
-              <InfoIcon className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent className="flex max-w-80 flex-col items-start gap-1 py-2">
-              <span className="font-medium">What counts</span>
-              <span className="opacity-80">{explanation(fair)}</span>
-            </TooltipContent>
-          </Tooltip>
+          <InfoTip label="About hosted traffic">
+            <span className="font-medium">What counts</span>
+            <span className="text-muted-foreground">{explanation(fair)}</span>
+          </InfoTip>
         </span>
         {!fair.ownEdges && (
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">

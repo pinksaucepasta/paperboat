@@ -2,19 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models.dart';
 import '../../state/app_models.dart';
-import '../../state/errors.dart';
-import '../../state/machines_model.dart';
-import '../../theme/space.dart';
-import '../../widgets/copy.dart';
-import '../../widgets/device_icon.dart';
-import '../../widgets/sheets.dart';
-import '../../widgets/tap_row.dart';
 import '../format.dart';
-import '../machine_row.dart';
-import 'machine_order.dart';
-
-String _filesWord(List<LocalFile> files) =>
-    files.length == 1 ? files.first.name : '${files.length} files';
+import '../machine_actions.dart';
+import '../machine_picker.dart';
 
 /// One line that says why [m] cannot take files and what to do about it.
 String filesReason(Machine m, Workspace? workspace) {
@@ -24,116 +14,27 @@ String filesReason(Machine m, Workspace? workspace) {
       : '${text.title}. ${text.fix}';
 }
 
-/// Asks which machine gets [files], then starts the transfer. Machines that cannot take files are listed too,
-/// greyed, each with why and what to do.
-Future<void> chooseMachineAndSend(BuildContext context, List<LocalFile> files) {
-  final models = AppScope.of(context);
-  return showListSheet<void>(
+/// Asks which machine gets [files], then starts the transfer.
+Future<void> chooseMachineAndSend(
+  BuildContext context,
+  List<LocalFile> files,
+) => showMachinePicker(
+  context,
+  title:
+      'Send ${files.length == 1 ? files.first.name : countOf(files.length, 'files')} to',
+  files: true,
+  onChosen: (machine) => startSending(context, machine, files),
+);
+
+/// Whose Inbox the Files page shows: this device's or a machine's.
+Future<void> chooseInbox(BuildContext context) {
+  final files = AppScope.of(context).files;
+  return showMachinePicker(
     context,
-    title: 'Send ${_filesWord(files)} to',
-    builder: (sheet, controller) => _ChooseMachine(
-      files: files,
-      controller: controller,
-      onChosen: (machine) async {
-        Navigator.of(sheet).pop();
-        try {
-          await models.files.send(machine, files);
-          if (context.mounted) {
-            showMessage(context, 'Sending to ${machine.alias}');
-          }
-        } catch (e) {
-          if (context.mounted) showMessage(context, errorText(e));
-        }
-      },
-    ),
+    title: 'Show the Inbox of',
+    files: true,
+    selected: files.scope ?? '',
+    onThisDevice: () => files.chooseScope(null),
+    onChosen: (machine) => files.chooseScope(machine.id),
   );
-}
-
-class _ChooseMachine extends StatefulWidget {
-  const _ChooseMachine({
-    required this.files,
-    required this.controller,
-    required this.onChosen,
-  });
-
-  final List<LocalFile> files;
-  final ScrollController controller;
-  final void Function(Machine machine) onChosen;
-
-  @override
-  State<_ChooseMachine> createState() => _ChooseMachineState();
-}
-
-class _ChooseMachineState extends State<_ChooseMachine> {
-  final _order = MachineOrder();
-
-  @override
-  Widget build(BuildContext context) {
-    // The list follows the machines: it is asked again right after a switch of workspace, while they load.
-    return ListenableBuilder(
-      listenable: AppScope.of(context).machines,
-      builder: _build,
-    );
-  }
-
-  Widget _build(BuildContext context, Widget? _) {
-    final models = AppScope.of(context);
-    final text = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-    final all = models.machines.machines;
-    final loading = models.machines.state == LoadState.loading;
-    final machines = _order.of(all);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (machines.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(Space.x4),
-            child: Text(
-              loading ? 'Loading machines…' : 'No machines yet. Add one first.',
-              style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          )
-        else
-          Expanded(
-            child: ListView(
-              controller: widget.controller,
-              children: [
-                for (final m in machines)
-                  TapRow(
-                    minHeight: 64,
-                    onTap: m.filesReady ? () => widget.onChosen(m) : null,
-                    child: Row(
-                      children: [
-                        DeviceIcon(m.deviceType, color: cs.onSurfaceVariant),
-                        const SizedBox(width: Space.x3),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              MachineName(m),
-                              if (!m.filesReady)
-                                Text(
-                                  filesReason(
-                                    m,
-                                    AppScope.of(context).workspace.current,
-                                  ),
-                                  // The problem, in full strength: it is the one thing to read on a row you cannot pick.
-                                  style: text.bodySmall?.copyWith(
-                                    color: cs.onSurface,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        const SizedBox(height: Space.x4),
-      ],
-    );
-  }
 }

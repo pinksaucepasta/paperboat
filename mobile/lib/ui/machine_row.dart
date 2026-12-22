@@ -43,8 +43,9 @@ class MachineName extends StatelessWidget {
   }
 }
 
-/// A machine: tap opens its terminal at once (ConnectBot, Termius); the ⋮ menu or a long press holds the rest
-/// (Tailscale). The leading tile says a terminal is ready; a line under the name says why one is not.
+/// A machine: a tap opens its page, the terminal button its terminal at once (Termius, ConnectBot), and the ⋮ menu or a
+/// long press the rest (Tailscale). One line under the name says the one thing worth knowing: why it cannot be used, when
+/// it was last seen, or its address.
 class MachineRow extends StatefulWidget {
   const MachineRow({
     super.key,
@@ -68,104 +69,106 @@ class MachineRow extends StatefulWidget {
 class _MachineRowState extends State<MachineRow> {
   final _menu = GlobalKey<PopupMenuButtonState<MachineAction>>();
 
+  /// The line under the name and its colour; null for a plain address.
+  (String, Color?)? _note(Machine m, ColorScheme cs) {
+    if (!m.online || m.state == 'pending' || m.state == 'revoked') {
+      return (machineStatus(m, DateTime.now()), null);
+    }
+    final why = blockedWord(m.terminalWhy);
+    return why == null ? null : (why, cs.warning);
+  }
+
   @override
   Widget build(BuildContext context) {
     final machine = widget.machine;
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
-    final ready = machine.terminalReady;
     final name = machine.dnsName ?? machine.address;
-    final why = machine.online ? blockedWord(machine.terminalWhy) : null;
-    final mono = AppText.mono(size: 13).copyWith(color: cs.onSurfaceVariant);
-    return Semantics(
-      hint: ready ? 'Opens terminal' : 'Opens details',
-      child: TapRow(
-        onTap: widget.onTap,
-        onLongPress: () => _menu.currentState?.showButtonMenu(),
-        minHeight: 72,
-        child: Row(
-          children: [
-            // One look for every machine, whatever its state: the icon is its device type, and whether it is
-            // online is the dot after its name.
-            CircleAvatar(
-              backgroundColor: cs.surfaceContainerHighest,
-              foregroundColor: cs.onSurfaceVariant,
-              child: DeviceIcon(machine.deviceType),
+    final note = _note(machine, cs);
+    return TapRow(
+      onTap: widget.onTap,
+      onLongPress: () => _menu.currentState?.showButtonMenu(),
+      minHeight: 64,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (machine.terminalReady)
+            IconButton(
+              tooltip: 'Open terminal on ${machine.alias}',
+              onPressed: () => widget.onAction(MachineAction.terminal),
+              icon: const Icon(Icons.terminal),
             ),
-            const SizedBox(width: Space.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MachineName(machine),
-                  if (machine.dnsName != null)
-                    Text(
-                      machine.dnsName!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono,
-                    ),
-                  if (machine.address != null)
-                    Text(
-                      machine.address!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono,
-                    ),
-                  // A machine waiting for approval or revoked is not "offline": the dot cannot say so.
-                  if (machine.state == 'pending' || machine.state == 'revoked')
-                    Text(machineStatus(machine, DateTime.now()), style: muted),
-                  if (widget.openTerminals > 0)
-                    Text(
-                      widget.openTerminals == 1
-                          ? '1 terminal open'
-                          : '${widget.openTerminals} terminals open',
-                      style: text.bodyMedium?.copyWith(color: cs.primary),
-                    )
-                  else if (why != null)
-                    Text(why, style: muted?.copyWith(color: cs.warning))
-                  else if (machine.shared)
-                    Text('Shared with you', style: muted),
-                ],
+          PopupMenuButton<MachineAction>(
+            key: _menu,
+            tooltip: 'Actions for ${machine.alias}',
+            icon: const Icon(Icons.more_vert),
+            onSelected: widget.onAction,
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: MachineAction.terminal,
+                child: Text('Open terminal'),
               ),
-            ),
-            PopupMenuButton<MachineAction>(
-              key: _menu,
-              tooltip: 'Actions for ${machine.alias}',
-              icon: const Icon(Icons.more_vert),
-              onSelected: widget.onAction,
-              itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: MachineAction.browser,
+                child: Text('Open in browser'),
+              ),
+              const PopupMenuItem(
+                value: MachineAction.files,
+                child: Text('Send files'),
+              ),
+              const PopupMenuItem(
+                value: MachineAction.details,
+                child: Text('Details'),
+              ),
+              if (machine.canManage)
                 const PopupMenuItem(
-                  value: MachineAction.terminal,
-                  child: Text('Open terminal'),
+                  value: MachineAction.changeIcon,
+                  child: Text('Change icon'),
                 ),
+              if (name != null)
                 const PopupMenuItem(
-                  value: MachineAction.browser,
-                  child: Text('Open in browser'),
+                  value: MachineAction.copyName,
+                  child: Text('Copy name'),
                 ),
-                const PopupMenuItem(
-                  value: MachineAction.files,
-                  child: Text('Send files'),
-                ),
-                const PopupMenuItem(
-                  value: MachineAction.details,
-                  child: Text('Details'),
-                ),
-                if (machine.canManage)
-                  const PopupMenuItem(
-                    value: MachineAction.changeIcon,
-                    child: Text('Change icon'),
+            ],
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          // One look for every machine, whatever its state: the icon is its device type, and whether it is
+          // online is the dot after its name.
+          CircleAvatar(
+            backgroundColor: cs.surfaceContainerHighest,
+            foregroundColor: cs.onSurfaceVariant,
+            child: DeviceIcon(machine.deviceType),
+          ),
+          const SizedBox(width: Space.x3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MachineName(machine),
+                if (note != null)
+                  Text(note.$1, style: muted?.copyWith(color: note.$2))
+                else if (name != null)
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.mono(size: 13)
+                        .copyWith(color: cs.onSurfaceVariant),
                   ),
-                if (name != null)
-                  const PopupMenuItem(
-                    value: MachineAction.copyName,
-                    child: Text('Copy name'),
+                if (widget.openTerminals > 0)
+                  Text(
+                    '${countOf(widget.openTerminals, 'terminals')} open',
+                    style: text.bodyMedium?.copyWith(color: cs.primary),
                   ),
               ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

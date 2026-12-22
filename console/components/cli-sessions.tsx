@@ -60,11 +60,11 @@ export function CliSessions() {
   const total = query.data?.pagination.total ?? 0
   return (
     <Section
-      title="Signed-in devices"
+      title="Where you’re signed in"
       action={
         total > 0 && (
           <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
-            Sign out all other devices
+            Sign out everywhere else
           </Button>
         )
       }
@@ -81,7 +81,7 @@ export function CliSessions() {
         </form>
       </div>
       {query.isError ? (
-        <LoadError what="signed-in devices" error={query.error} retry={() => query.refetch()} />
+        <LoadError what="your sign-ins" error={query.error} retry={() => query.refetch()} />
       ) : !query.data ? (
         Array.from({ length: 2 }, (_, index) => (
           <div key={index} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider">
@@ -122,7 +122,7 @@ export function CliSessions() {
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setEnding(null)}
-          title={ending === "others" ? "Sign out all other devices?" : `Sign out ${ending.label}?`}
+          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.label}?`}
           description={
             ending === "others"
               ? "Every computer and phone listed here has to sign in again. Paired machines and this browser stay signed in."

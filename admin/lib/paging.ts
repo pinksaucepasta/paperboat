@@ -16,7 +16,7 @@ type Page = { total?: number; total_capped?: boolean; next_after?: string; next_
  */
 export type CursorList<T> = UseQueryResult<T, ApiError> & { page: number; hasNext: boolean; go: (page: number) => void }
 
-export function useCursorList<T extends Page>(path: string, filters: Record<string, string>, cursorParam: "after" | "cursor" | "offset" = "after", refetchMs?: number): CursorList<T> {
+export function useCursorList<T extends Page>(path: string, filters: Record<string, string>, cursorParam: "after" | "cursor" | "offset" = "after", refetchMs?: number | ((data: T | undefined) => number)): CursorList<T> {
   const query = useMemo(() => {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)

@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/spf13/cobra"
@@ -16,6 +18,19 @@ func tunnelAddress(tunnel api.Tunnel) string {
 		return "-"
 	}
 	return tunnel.StableEndpoint
+}
+
+func writeTunnelTable(writer io.Writer, items []api.Tunnel) error {
+	if len(items) == 0 {
+		_, err := io.WriteString(writer, "No tunnels. Make one with pb tunnel create web 3000.\n")
+		return err
+	}
+	table := tabwriter.NewWriter(writer, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(table, "NAME\tLINK\tACCESS\tSTATE\tID")
+	for _, item := range items {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState, item.ID)
+	}
+	return table.Flush()
 }
 
 func tunnelListCommand() *cobra.Command {
@@ -44,10 +59,8 @@ func tunnelListCommand() *cobra.Command {
 		if jsonOut, _ := command.Flags().GetBool("json"); jsonOut {
 			return tunnelOutput(command, out, "")
 		}
-		for _, v := range out.Items {
-			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s\n", v.ID, v.Name, tunnelAddress(v), v.AccessMode, v.DesiredState); err != nil {
-				return err
-			}
+		if err := writeTunnelTable(command.OutOrStdout(), out.Items); err != nil {
+			return err
 		}
 		writePageTotal(command.ErrOrStderr(), len(out.Items), out.Total, "tunnels")
 		return writeInventoryContinuation(command, nil, out.NextCursor, limit)
@@ -76,7 +89,10 @@ func tunnelShowCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("%s\t%s\t%s\t%s\t%s", out.ID, out.Name, tunnelAddress(out), out.AccessMode, out.DesiredState))
+		if jsonOutputRequested(command) {
+			return tunnelOutput(command, out, "")
+		}
+		return writeTunnelTable(command.OutOrStdout(), []api.Tunnel{out})
 	})
 	tunnelJSONFlag(command)
 	return command

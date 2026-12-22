@@ -8,6 +8,7 @@ import { bucketMessage, removeTeamBucket, saveTeamBucket, teamBucketQuery, type 
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Row, Section, SettingRow } from "@/components/section"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -35,12 +36,7 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
         </Link>
       </p>
     )
-  if (bucket.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        {<ErrorMessage error={bucket.error} message={bucketMessage(bucket.error)} />}
-      </p>
-    )
+  if (bucket.isError) return <LoadError what="the bucket" error={bucket.error} retry={() => bucket.refetch()} />
   return (
     <div className="flex flex-col gap-10" data-team-storage>
       <Section
@@ -135,7 +131,7 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
       onClose()
     },
   })
-  const field = (name: keyof typeof draft, label: string, props: React.ComponentProps<typeof Input> = {}) => (
+  const field = (name: keyof typeof draft, label: React.ReactNode, props: React.ComponentProps<typeof Input> = {}) => (
     <Field className="gap-1.5">
       <FieldLabel htmlFor={`bucket-${name}`}>{label}</FieldLabel>
       <Input
@@ -170,22 +166,23 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
             {field("region", "Region", { required: true })}
             {field("bucket", "Bucket", { required: true })}
           </div>
-          {field("prefix", "Folder (optional)")}
+          {field("prefix", <>Folder <span className="font-normal text-muted-foreground">Optional</span></>)}
           {field("access_key_id", "Access key ID", { required: true })}
           {field(
             "secret_access_key",
-            bucket ? "Secret access key (leave empty to keep the current one)" : "Secret access key",
+            "Secret access key",
             {
+              placeholder: bucket ? "Unchanged" : undefined,
               type: "password",
               required: !bucket,
             },
           )}
-          <SettingRow label="Address the bucket in the URL path" htmlFor="bucket-path-style">
+          <SettingRow label="Path-style addresses" description="For providers that need the bucket in the path, such as MinIO." htmlFor="bucket-path-style">
             <Switch id="bucket-path-style" checked={pathStyle} onCheckedChange={setPathStyle} />
           </SettingRow>
-          <p className="text-xs text-muted-foreground">The key needs permission to put, get and delete objects.</p>
           <p className="text-xs text-muted-foreground">
-            Browser replay needs the bucket’s CORS to allow GET from {window.location.origin}.
+            The key must be able to put, get and delete objects. To replay in the browser, allow GET from{" "}
+            {window.location.origin} in the bucket’s CORS rules.
           </p>
           {save.isError && (
             <p className="text-sm text-destructive">

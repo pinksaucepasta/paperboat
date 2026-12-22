@@ -550,7 +550,7 @@ class Launch(unittest.TestCase):
             def wait(self, timeout=None):
                 return 1
         with mock.patch.object(runner.subprocess, 'Popen', lambda *a, **k: Process()), \
-                mock.patch('e2e.fixtures.netblock.recover', lambda *a: []), mock.patch('e2e.fixtures.blacksmith.sweep', lambda *a: []), \
+                mock.patch('e2e.fixtures.netblock.recover', lambda *a: []), \
                 mock.patch('e2e.fixtures.macsudo.sweep', lambda *a: None):
             records = runner.launch_group(directory, 'run', plan.Group('g', P.LINUX, 1, tuple(tests)), {}, lambda text: None)
         self.assertEqual([(r['id'], r['verdict']) for r in records],

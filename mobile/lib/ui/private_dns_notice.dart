@@ -7,7 +7,7 @@ import '../theme/space.dart';
 import '../widgets/copy.dart';
 import '../widgets/reason_card.dart';
 
-/// Across the top of the app while Android's Private DNS is set to a host (strict mode). Android then sends every
+/// At the top of Home while Android's Private DNS is set to a host (strict mode). Android then sends every
 /// lookup of every app to that host over TLS, Paperboat's own included: when the host is slow, blocks our names or the
 /// network blocks its port, the app loads slowly or fails, and the VPN's machine names cannot resolve at all. The
 /// person fixes it in Android's settings, so the notice says where. Tailscale does not detect this; it is the one
@@ -28,6 +28,7 @@ class PrivateDnsNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onTertiaryContainer;
     return Semantics(
       liveRegion: true,
       container: true,
@@ -40,24 +41,16 @@ class PrivateDnsNotice extends StatelessWidget {
           icon: Icons.dns_outlined,
           title: 'Private DNS is set to $host',
           fix:
-              'Android sends every lookup, Paperboat’s too, to that server, '
-              'so the app can load slowly or fail and machine names won’t '
-              'resolve. Set Private DNS to Automatic or Off (Settings, '
-              'Network & internet, Private DNS).',
+              'Machine names won’t open and Paperboat can be slow. In Android’s '
+              'network settings, set Private DNS to Automatic or Off.',
           tone: ReasonTone.warning,
-          action: Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => _open(context),
-              style: TextButton.styleFrom(
-                padding:
-                    EdgeInsets.zero, // its label lines up with the text above
-                foregroundColor: Theme.of(context)
-                    .colorScheme
-                    .onTertiaryContainer,
-              ),
-              child: const Text('Open network settings'),
+          action: OutlinedButton(
+            onPressed: () => _open(context),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: ink,
+              side: BorderSide(color: ink),
             ),
+            child: const Text('Open network settings'),
           ),
         ),
       ),

@@ -5,7 +5,8 @@ importScripts("/environment-vault/wasm_exec.js")
 
 const ready = (async () => {
   const go = new Go()
-  const response = await fetch("/environment-vault/environment-vault.wasm", { cache: "no-store" })
+  // Asked for again every time, downloaded (2.5 MB) only when it changed.
+  const response = await fetch("/environment-vault/environment-vault.wasm", { cache: "no-cache" })
   if (!response.ok) throw new Error("ENV cryptography is unavailable.")
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject)
   void go.run(instance)

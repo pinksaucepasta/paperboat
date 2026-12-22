@@ -2,7 +2,7 @@
 .TH "PB-ENV-SET" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-set - Set one environment variable through a hidden prompt or bounded stdin
+pb-env-set - Set a variable; the value is typed hidden or read from stdin or a file
 
 
 .SH SYNOPSIS
@@ -10,13 +10,7 @@ pb-env-set - Set one environment variable through a hidden prompt or bounded std
 
 
 .SH DESCRIPTION
-Set one environment variable through a hidden prompt or bounded stdin
-
-.PP
-Set one exact ENV name using a hidden interactive prompt, a bounded stdin stream, or --value-file. Use --team in its matching workspace for Team values, or --machine for your device override in the active workspace; the value is never part of the command output. Global values and device overrides sync automatically to authorized devices.
-
-.PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Set a variable for all your machines, one machine (--machine) or your team (--team). Setting a name again replaces its value. New terminals and commands get the change.
 
 .PP
 JSON output is supported with --json.
@@ -28,27 +22,27 @@ JSON output is supported with --json.
 
 .PP
 \fB--json\fP[=false]
-	print redacted JSON metadata
+	print the result as JSON, never the value
 
 .PP
 \fB--machine\fP=""
-	Private device override in the active workspace; omitted uses your global values
+	one of your machines only
 
 .PP
-\fB--team\fP=""
-	team scope; cannot be combined with --machine
+\fB--team\fP[=false]
+	everyone in the active team workspace
 
 .PP
 \fB--value-file\fP=""
-	read the raw value from an absolute file path
+	read the value from a file (absolute path), exactly as it is
 
 .PP
 \fB--value-stdin\fP[=false]
-	read the raw value from non-interactive stdin
+	read the value from stdin, exactly as sent
 
 .PP
 \fB--vault\fP=""
-	set the value in this named vault (pb env vault list) instead of your ENV
+	a vault that recipes read (pb env vault list)
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -66,6 +60,13 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb env set API_URL --value-file api-url.txt
+  pb env set API_URL
+.EE
 
 
 .SH SEE ALSO

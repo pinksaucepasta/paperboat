@@ -1,12 +1,20 @@
 "use client"
 
-import { DownloadSimpleIcon, XIcon } from "@phosphor-icons/react"
+import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { teamQuery } from "@/lib/teams"
-import { activityQuery, flowsQuery, exportHref, rangeWindow, readLogFilters, switchView, writeLogFilters } from "@/lib/logs"
+import {
+  activityQuery,
+  flowsQuery,
+  exportHref,
+  rangeWindow,
+  readLogFilters,
+  switchView,
+  writeLogFilters,
+} from "@/lib/logs"
 import {
   activityAreas,
   defaultLogFilters,
@@ -21,13 +29,14 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { AuditStreams } from "@/components/logs/audit-streams"
 import { ActivityLog } from "@/components/logs/activity-log"
 import { NetworkLog } from "@/components/logs/network-log"
-import { SearchField, UrlScope, useListScope, useUrlState, ViewToggle } from "@/components/list-toolbar"
+import type { ListFilter } from "@/components/filters"
+import { InfoTip } from "@/components/info-tip"
+import { ListToolbar, UrlScope, useListScope, useUrlState } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { Choice } from "@/components/choice"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Skeleton } from "@/components/ui/skeleton"
 
 /** The machine page's Logs tab: the same place with its machine fixed. */
 export function MachineLogs() {
@@ -122,70 +131,67 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
       setFilters(next)
     },
   }
-  const activity = useInfiniteQuery({ ...activityQuery(place.scope), enabled: Boolean(workspace) && view === "activity" })
+  const activity = useInfiniteQuery({
+    ...activityQuery(place.scope),
+    enabled: Boolean(workspace) && view === "activity",
+  })
   const flows = useInfiniteQuery({ ...flowsQuery(place.scope), enabled: Boolean(workspace) && view === "network" })
   // A plan without flow logs has nothing to export (the Network view shows the upgrade instead).
   const noFlowPlan = view === "network" && flows.error instanceof ApiError && flows.error.code === "plan_required"
   const retention = (view === "network" ? flows : activity).data?.pages[0]?.retention_days
   const set = (patch: Partial<LogFilters>) => setFilters({ ...filters, view, ...patch })
 
-  const views = (Object.keys(logViews) as LogView[])
-    .filter((value) => value !== "streaming" || streaming)
-    .map((value) => ({ value, label: logViews[value] }))
+  const tabs = (Object.keys(logViews) as LogView[])
+    .filter((id) => id !== "streaming" || streaming)
+    .map((id) => ({ id, title: logViews[id] }))
+  const chips = useLogFilters({ filters, set, memberNames: team ? memberNames : undefined, view, retention })
 
   return (
-    <section className="flex flex-col gap-3" data-logs-view={view}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <ViewToggle value={view} onChange={(next) => setFilters(switchView(filters, next))} views={views} />
-        {view === "activity" && (
-          <SearchField value={filters.q} onChange={(q) => set({ q })} placeholder="Search activity" />
+    <section className="flex flex-col gap-6" data-logs-view={view}>
+      <PageTabs label="Logs" tabs={tabs} value={view} onChange={(next) => setFilters(switchView(filters, next))} />
+      <div {...tabPanelProps(view)} className="flex flex-col gap-3">
+        {view !== "streaming" && !noFlowPlan && (
+          <ListToolbar
+            search={
+              view === "activity"
+                ? { value: filters.q, onChange: (q) => set({ q }), placeholder: "Search activity" }
+                : undefined
+            }
+            filters={chips}
+          >
+            {auditor && (
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<Button variant="outline" size="lg" />}>
+                  <DownloadSimpleIcon data-icon="inline-start" />
+                  Export
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-max">
+                  <DropdownMenuItem render={<a href={exportHref(place.scope, "csv")} download />}>
+                    CSV (spreadsheets)
+                  </DropdownMenuItem>
+                  <DropdownMenuItem render={<a href={exportHref(place.scope, "json")} download />}>
+                    JSON
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </ListToolbar>
         )}
-        {view !== "streaming" && (
-          <FilterBar
-            filters={filters}
-            set={set}
-            memberNames={team ? memberNames : undefined}
-            view={view}
-            retention={retention}
-          />
-        )}
-        {auditor && view !== "streaming" && !noFlowPlan && (
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" className="ml-auto" />}>
-              <DownloadSimpleIcon data-icon="inline-start" />
-              Export
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem render={<a href={exportHref(place.scope, "csv")} download />}>
-                CSV (spreadsheets)
-              </DropdownMenuItem>
-              <DropdownMenuItem render={<a href={exportHref(place.scope, "json")} download />}>JSON</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {view === "activity" && <ActivityLog place={place} query={activity} />}
+        {view === "network" && <NetworkLog place={place} query={flows} />}
+        {view === "streaming" && workspace && (
+          <AuditStreams team={workspace.id} canConfigure={workspace.role !== "auditor"} />
         )}
       </div>
-      {view === "activity" && filters.action && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          Events like <span className="font-mono text-code text-foreground">{filters.action}</span>
-          <Button variant="ghost" size="icon-xs" aria-label="Show all events" onClick={() => set({ action: "" })}>
-            <XIcon />
-          </Button>
-        </p>
-      )}
-      {view !== "streaming" && (
-        <RetentionLine days={retention} team={team} pending={(view === "network" ? flows : activity).isPending} />
-      )}
-      {view === "activity" && <ActivityLog place={place} query={activity} />}
-      {view === "network" && <NetworkLog place={place} query={flows} />}
-      {view === "streaming" && workspace && (
-        <AuditStreams team={workspace.id} canConfigure={workspace.role !== "auditor"} />
-      )}
     </section>
   )
 }
 
-/** Member, time range and result (shared by both logs), plus the view's own area or protocol. */
-function FilterBar({
+const without = (options: Record<string, string>, key: string) =>
+  Object.fromEntries(Object.entries(options).filter(([value]) => value !== key))
+
+/** Area or protocol (the view's own), then member, time and result, which both logs share. */
+function useLogFilters({
   filters,
   set,
   memberNames,
@@ -199,90 +205,78 @@ function FilterBar({
   /** Undefined in a personal workspace, where everything is yours. */
   memberNames?: ReadonlyMap<string, string | undefined>
   view: LogView
-}) {
+}): ListFilter[] {
   const time = useTimeFormat()
   // The viewer's zone is known only once hydrated; until then the fields stay empty.
   const local = (iso: string) => (iso && time.now ? toLocalInput(iso) : "")
-  const earliest = retention && time.now ? toLocalInput(new Date(time.now - retention * 86_400_000).toISOString()) : undefined
-  return (
-    <>
-      {view === "activity" ? (
-        <Choice
-          name="logs-area"
-          label={activityAreas[filters.area]}
-          value={filters.area}
-          options={Object.entries(activityAreas).map(([value, label]) => ({ value, label }))}
-          onChange={(area) => set({ area: area as LogFilters["area"] })}
-        />
-      ) : (
-        <Choice
-          name="logs-protocol"
-          label={protocols[filters.protocol]}
-          value={filters.protocol}
-          options={Object.entries(protocols).map(([value, label]) => ({ value, label }))}
-          onChange={(protocol) => set({ protocol: protocol as LogFilters["protocol"] })}
-        />
-      )}
-      {memberNames && (
-        <Choice
-          name="logs-member"
-          label={filters.member ? (memberNames.get(filters.member) ?? "One member") : "Everyone"}
-          value={filters.member}
-          options={[
-            { value: "", label: "Everyone" },
-            ...[...memberNames].map(([value, label]) => ({ value, label: label ?? value })),
-          ]}
-          onChange={(member) => set({ member })}
-        />
-      )}
-      <Choice
-        name="logs-range"
-        label={logRanges[filters.range]}
-        value={filters.range}
-        options={Object.entries(logRanges).map(([value, label]) => ({ value, label }))}
-        onChange={(range) => {
-          // A custom range starts as the last 24 hours, to edit from.
-          const custom = range === "custom" && time.now
-          set({
-            range: range as LogFilters["range"],
-            since: custom ? new Date(time.now - 86_400_000).toISOString() : "",
-            until: "",
-          })
-        }}
-      />
-      {filters.range === "custom" && (
-        <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <Input
-            type="datetime-local"
-            aria-label="From"
-            className="h-8 w-auto"
-            min={earliest}
-            value={local(filters.since)}
-            onChange={(event) => set({ since: fromLocalInput(event.target.value) })}
-          />
-          to
-          <Input
-            type="datetime-local"
-            aria-label="Until"
-            className="h-8 w-auto"
-            min={earliest}
-            value={local(filters.until)}
-            onChange={(event) => set({ until: fromLocalInput(event.target.value) })}
-          />
-        </span>
-      )}
-      <Choice
-        name="logs-result"
-        label={filters.denied ? "Only denied" : "All results"}
-        value={filters.denied ? "denied" : "all"}
-        options={[
-          { value: "all", label: "All results" },
-          { value: "denied", label: "Only denied" },
-        ]}
-        onChange={(result) => set({ denied: result === "denied" })}
-      />
-    </>
+  const earliest =
+    retention && time.now ? toLocalInput(new Date(time.now - retention * 86_400_000).toISOString()) : undefined
+  const date = (label: string, key: "since" | "until") => (
+    <Input
+      type="datetime-local"
+      aria-label={label}
+      className="h-8 w-auto"
+      min={earliest}
+      value={local(filters[key])}
+      onChange={(event) => set({ [key]: fromLocalInput(event.target.value) })}
+    />
   )
+  return [
+    view === "activity"
+      ? {
+          key: "area",
+          label: "Area",
+          value: filters.area === "all" ? undefined : filters.area,
+          options: without(activityAreas, "all"),
+          onChange: (area) => set({ area: (area ?? "all") as LogFilters["area"] }),
+        }
+      : {
+          key: "protocol",
+          label: "Protocol",
+          value: filters.protocol === "all" ? undefined : filters.protocol,
+          options: without(protocols, "all"),
+          onChange: (protocol) => set({ protocol: (protocol ?? "all") as LogFilters["protocol"] }),
+        },
+    {
+      key: "member",
+      label: "Member",
+      value: filters.member,
+      valueLabel: "One member",
+      options: Object.fromEntries([...(memberNames ?? [])].map(([id, name]) => [id, name ?? id])),
+      onChange: (member) => set({ member: member ?? "" }),
+    },
+    {
+      key: "range",
+      label: "Time",
+      value: filters.range === "all" ? undefined : filters.range,
+      options: without(logRanges, "all"),
+      onChange: (range) => {
+        // A custom range starts as the last 24 hours, to edit from.
+        const custom = range === "custom" && time.now
+        set({
+          range: (range ?? "all") as LogFilters["range"],
+          since: custom ? new Date(time.now - 86_400_000).toISOString() : "",
+          until: "",
+        })
+      },
+      extra: filters.range === "custom" && (
+        <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+          {date("From", "since")}
+          to
+          {date("Until", "until")}
+        </span>
+      ),
+    },
+    {
+      key: "result",
+      label: "Result",
+      value: filters.denied ? "denied" : undefined,
+      options: { denied: "Denied" },
+      onChange: (result) => set({ denied: result === "denied" }),
+    },
+    // Set from an event's details ("Show events like this"); the chip only removes it.
+    { key: "action", label: "Event", value: filters.action, options: {}, onChange: () => set({ action: "" }) },
+  ]
 }
 
 /** "2026-12-09T14:05" in the viewer's zone, as a datetime-local input shows it. */
@@ -293,16 +287,21 @@ function toLocalInput(iso: string) {
 
 const fromLocalInput = (value: string) => (value ? new Date(value).toISOString() : "")
 
-/** "Kept for N days on Pro." over a log; streaming keeps a team's longer. */
-function RetentionLine({ days, team, pending }: { days?: number; team: boolean; pending: boolean }) {
+/** What the log's Time column says behind its ⓘ: how long the plan keeps it, and how fresh connections are. */
+export function LogsInfo({ days, live }: { days?: number; live?: string }) {
   const workspace = useWorkspace()
   const { data: billing } = useApiQuery(billingQuery(workspace))
-  if (pending) return <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
-  if (!days) return null
+  const team = workspace?.kind === "team"
   const plan = billing?.product?.name ?? (team ? "Team" : "Free")
+  if (!days) return null
   return (
-    <p className="text-sm text-muted-foreground" data-logs-retention={days}>
-      Kept for {days} days on {plan}.{team && " Stream to S3 or HTTPS to keep longer."}
-    </p>
+    <span data-logs-retention={days} className="inline-flex">
+      <InfoTip label="About these logs">
+        {live && <span>{live}</span>}
+        <span>
+          Kept for {days} days on {plan}.{team && " Stream to S3 or HTTPS to keep longer."}
+        </span>
+      </InfoTip>
+    </span>
   )
 }

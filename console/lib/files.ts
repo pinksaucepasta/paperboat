@@ -11,12 +11,8 @@ import { resourceId, type OperationOrResource } from "@/lib/tunnels"
  * Files: each machine's Paperboat Inbox (Downloads/Paperboat Inbox on the machine), where files
  * sent from the console, dropped into a terminal, sent with `pb send` or approved from a teammate
  * land. Paperboat keeps no file names, sizes or contents: the machine answers every call live
- * through the server, so an offline machine's Inbox is unavailable until it is back. Downloading
- * and deleting stay off (`inboxLive`) until the server and daemons that serve them are deployed.
+ * through the server, so an offline machine's Inbox is unavailable until it is back.
  */
-
-/** Which Inbox endpoints the deployed server answers. Flip one when its deploy is logged. */
-export const inboxLive = { content: true, remove: true, send: false, share: true } as const
 
 /** `GET /v1/machines/{id}/inbox`: the machine's Inbox right now, newest first (`total`; the list holds the newest 200). */
 export type InboxListing = Data<"/v1/machines/{machine_id}/inbox">
@@ -125,9 +121,23 @@ const post = <T>(path: string, body?: unknown) =>
 export const deleteInboxFile = (machineId: string, fileId: string) =>
   apiAction(filePath(machineId, fileId), { method: "DELETE" })
 
-/** Copies a file from one machine's Inbox to another's, machine to machine (what `pb send` does). */
-export const sendToMachine = (machineId: string, fileId: string, destinationId: string) =>
-  post(`${filePath(machineId, fileId)}/send`, { destination_machine_id: destinationId })
+/** Sends an Inbox file to one of the account's phones: the machine keeps a copy until the phone collects it. */
+export const sendInboxFileToApp = (machineId: string, fileId: string, appId: string, workspace: string) =>
+  post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
+    `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
+    { app_id: appId },
+  )
+
+/** An Inbox file read into this browser, to send on to another machine. */
+export async function readInboxFile(machine: { id: string; alias: string }, file: InboxFile, signal: AbortSignal): Promise<File> {
+  const failed = `${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`
+  const response = await fetch(downloadUrl(machine.id, file.id), { signal }).catch(() => {
+    throw new Error(signal.aborted ? "Canceled." : failed)
+  })
+  const blob = response.ok ? await response.blob().catch(() => undefined) : undefined
+  if (!blob || blob.size !== file.size) throw new Error(signal.aborted ? "Canceled." : failed)
+  return new File([blob], file.name)
+}
 
 /** Serves an Inbox file at a preview link, as Share a file does, without uploading it again. */
 export const shareInboxFile = async (

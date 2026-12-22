@@ -118,6 +118,11 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if out["active_total"] != float64(1) || out["ended_total"] != float64(0) {
 		t.Fatalf("totals %v %v", out["active_total"], out["ended_total"])
 	}
+	for q, want := range map[string]int{"CI": 1, "owner": 0} {
+		if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?q="+q, secret, ""); status != http.StatusOK || len(out["api_tokens"].([]any)) != want || out["active_total"] != float64(want) {
+			t.Fatalf("q=%s = %d %v, want %d", q, status, out, want)
+		}
+	}
 	if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?state=ended", secret, ""); status != http.StatusOK || len(out["api_tokens"].([]any)) != 0 {
 		t.Fatalf("ended list = %d %v", status, out)
 	}

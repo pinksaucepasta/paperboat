@@ -257,7 +257,8 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope) ([
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT `+recipeColumns+` FROM recipes r JOIN users u ON u.id=r.account_id
-		 WHERE r.revoked_at IS NULL AND coalesce(r.team_id,'')=$1 AND (r.team_id IS NOT NULL OR r.account_id=$2) ORDER BY r.name LIMIT 500`, ws.TeamID, actor)
+		 WHERE r.revoked_at IS NULL AND coalesce(r.team_id,'')=$1 AND (r.team_id IS NOT NULL OR r.account_id=$2)
+		 AND ($3='' OR position(lower($3) in lower(r.name))>0) ORDER BY r.name LIMIT 500`, ws.TeamID, actor, workspace.InventoryFiltersFromContext(ctx).Q)
 		if err != nil {
 			return err
 		}

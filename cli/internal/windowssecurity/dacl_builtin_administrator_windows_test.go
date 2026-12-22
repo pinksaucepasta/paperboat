@@ -25,7 +25,7 @@ func TestAProtectedDACLNamingTheBuiltInAdministratorMatchesWhoeverChecks(t *test
 		t.Skipf("%s has no account domain to name its built-in Administrator", sid)
 	}
 	// The ACL grants only SYSTEM and Administrators full access (as the service state files do), so opening the file
-	// needs an elevated token. A runner that tests as a standard or UAC-filtered user (Blacksmith Windows: RID 1004,
+	// needs an elevated token. A runner that tests as a standard or UAC-filtered user (a CI image seen with RID 1004,
 	// Administrators deny-only) cannot open it; real users never open these files unelevated either.
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skipf("%s runs unelevated: Administrators is deny-only, so the protected file cannot be opened", sid)

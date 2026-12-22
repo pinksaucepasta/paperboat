@@ -75,6 +75,13 @@ func TestViewFactsNavigationGatePostgres(t *testing.T) {
 	pro := mk("pro", true, "public", "http")
 	private := mk("priv", false, "private", "http")
 	noHTTP := mk("nohttp", false, "public", "")
+	team := "team-ea-" + suffix
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owners[0])
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'tunnel',$2,$3,true)`, team, free, owners[0])
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, team)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
+	})
 	repository, err := NewRepository(store)
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +94,9 @@ func TestViewFactsNavigationGatePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := tunnels[i] == free
+		if attached := facts.AttachedTeams[free]; want != (len(attached) == 1 && attached[0] == team) {
+			t.Fatalf("owner of %s: attached teams = %v, want %s only for %s", tunnels[i], facts.AttachedTeams, team, free)
+		}
 		if facts.NavigationGated[tunnels[i]] != want || len(facts.NavigationGated) != map[bool]int{true: 1}[want] || len(facts.AddressChanges) != 0 {
 			t.Fatalf("owner of %s: gated = %v changes = %v, want gated only %s", tunnels[i], facts.NavigationGated, facts.AddressChanges, free)
 		}

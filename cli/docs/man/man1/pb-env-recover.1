@@ -2,7 +2,7 @@
 .TH "PB-ENV-RECOVER" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-recover - Recover vault access and replace the password and recovery code
+pb-env-recover - Forgot the password: use the recovery code to set a new one
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-recover - Recover vault access and replace the password and recovery code
 
 
 .SH DESCRIPTION
-Recover vault access and replace the password and recovery code
+Forgot the password: use the recovery code to set a new one
 
 .PP
-Use the recovery code to regain vault access and replace the password and recovery code. Store the newly generated code in a new owner-only file.
+Asks for the recovery code you saved, then for a new password. The old code stops working; the new one is saved in the file you name with --recovery-file.
 
 .PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 JSON output is supported with --json.
@@ -32,11 +32,11 @@ JSON output is supported with --json.
 
 .PP
 \fB--password-file\fP=""
-	read the raw master password from an absolute owner-only file
+	read the raw environment password from an absolute owner-only file
 
 .PP
 \fB--password-stdin\fP[=false]
-	read the raw master password from non-interactive stdin
+	read the raw environment password from non-interactive stdin
 
 .PP
 \fB--recovery-file\fP=""

@@ -34,7 +34,7 @@ pb config status-bar [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb config status-bar preview](pb_config_status-bar_preview.md)	 - Preview the configured status bar
 * [pb config status-bar reset](pb_config_status-bar_reset.md)	 - Restore status-bar defaults
 * [pb config status-bar set](pb_config_status-bar_set.md)	 - Set a status-bar preference

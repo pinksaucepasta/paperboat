@@ -68,10 +68,6 @@ type workspaceAdmission struct {
 }
 
 func recordNodeTx(ctx context.Context, tx *db.Tx, node string, bindings []Binding, indexes []int, policy QuotaChecker, errs []error) error {
-	issued := bindings[indexes[0]].IssuedAt
-	if _, err := tx.Exec(ctx, `DELETE FROM usage_accounting_authorities WHERE edge_node_id=$1 AND retain_until<=$2`, node, issued); err != nil {
-		return err
-	}
 	// Customer-owned transport is observed but never consumes Paperboat's bandwidth allowance. Classification comes from
 	// the registry, not the caller; globally operated installations remain billable hosted nodes.
 	var customerOwned bool

@@ -2,7 +2,7 @@
 
 import { CopyIcon, EyeIcon, InfoIcon, MagnifyingGlassIcon, StopIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue } from "react"
 import { toast } from "sonner"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { cursorPageSize } from "@/lib/cursor-pages"
@@ -10,7 +10,8 @@ import {
   tunnelKeys,
   hostOf,
   originLabel,
-  previewCountsQuery,
+  previewTotalQuery,
+  previewQuery,
   previewsPageQuery,
   stopPreview,
   type Preview,
@@ -20,7 +21,8 @@ import { ListPager } from "@/components/list-pager"
 import { formatRelative } from "@/lib/format"
 import { useNow } from "@/lib/use-now"
 import { NewPreviewButton, NewPreviewDialog } from "@/components/tunnels/new-preview"
-import { ConfirmAction, SearchField, useListScope, ViewToggle } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { StatusDot } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -33,6 +35,7 @@ import { useLastCount } from "@/lib/last-count"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { useViewTotals } from "@/lib/use-view-totals"
 
 type View = "live" | "ended"
 
@@ -107,19 +110,28 @@ export function PreviewList({ machine: tabMachine }: { machine?: Machine }) {
 
 function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; onNew: () => void }) {
   const workspace = useWorkspace()
-  const { scope, machine, aliasOf } = useListScope(tabMachine)
+  const { scope, machine } = useListScope(tabMachine)
+  const aliasOf = useMachineAlias()
   const now = useNow(30_000)
   const [view, setView] = useShellState<View>("tunnels/preview-list.tsx:view", "live")
   const [search, setSearch] = useShellState("tunnels/preview-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const ws = workspace?.id ?? ""
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
-  const counts = useApiQuery({ ...previewCountsQuery(ws, scope ?? undefined), enabled: Boolean(workspace) })
   const query = useApiQuery({
     ...previewsPageQuery({ workspace: ws, ended: view === "ended", q, page: pages.page, machine: scope ?? undefined }),
     enabled: Boolean(workspace),
   })
   const shown = query.data?.items ?? []
+  const [live, over] = useViewTotals(
+    [previewTotalQuery(ws, false, scope ?? undefined), previewTotalQuery(ws, true, scope ?? undefined)],
+    view === "live" ? 0 : 1,
+    query,
+    { searching: q !== "", enabled: Boolean(workspace) },
+  )
+  // A total that failed to load shows no number, rather than one that never arrives.
+  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
+  const total = live === undefined || over === undefined ? undefined : live + over
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(`previews:${workspaceId}:${scope ?? ""}:${view}`, query.data ? shown.length : undefined)
@@ -127,7 +139,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   // Whether there were no previews last time: then the page loads as its empty state, not as a table.
   const lastEmpty = useLastCount(
     `previews-empty:${workspaceId}:${scope ?? ""}`,
-    counts.data ? Number(counts.data.live + counts.data.ended === 0) : undefined,
+    total === undefined ? undefined : Number(total === 0),
   )
   const empty = (
     <Empty className="py-16">
@@ -145,85 +157,82 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
       </EmptyContent>
     </Empty>
   )
-  if ((counts.data ? counts.data.live + counts.data.ended === 0 : lastEmpty === 1) && !q) return empty
-  const remembered = lastEmpty === undefined && counts.isPending && !q
+  if ((total === undefined ? lastEmpty === 1 : total === 0) && !q) return empty
+  const remembered = lastEmpty === undefined && total === undefined && !q
 
   const list = (
-    <section className="flex flex-col gap-3">
-      {/* On a phone the search takes its own line, so the toggle and buttons keep their size. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full sm:w-auto sm:max-w-sm sm:flex-1">
-          <SearchField value={search} onChange={setSearch} placeholder="Search previews" />
-        </div>
-        <ViewToggle
-          value={view}
-          onChange={setView}
-          views={[
-            { value: "live", label: "Live", count: counts.data?.live },
-            { value: "ended", label: "Ended", count: counts.data?.ended },
-          ]}
-        />
-        <div className="ml-auto flex gap-2">
+    <section className="flex flex-col gap-6">
+      <PageTabs
+        label="Previews"
+        value={view}
+        onChange={setView}
+        tabs={[
+          { id: "live", title: "Live", ...counted(live) },
+          { id: "ended", title: "Ended", ...counted(over) },
+        ]}
+      />
+      <div {...tabPanelProps(view)} className="flex flex-col gap-3">
+        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}>
           <NewPreviewButton machine={machine} onOpen={onNew} />
-        </div>
-      </div>
-
-      <div>
-        <table className="w-full table-fixed text-sm">
-          <colgroup>
-            <col />
-            {!scope && <col className="hidden w-[14%] md:table-column" />}
-            <col className="hidden w-[18%] lg:table-column" />
-            <col className="hidden w-[14%] sm:table-column" />
-            {view === "live" && <col className="hidden w-[18%] md:table-column" />}
-            <col className="w-12" />
-          </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Address</th>
-              {!scope && <th className="hidden md:table-cell">Machine</th>}
-              <th className="hidden lg:table-cell">Forwards to</th>
-              <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
-              {view === "live" && <th className="hidden md:table-cell">Status</th>}
-              <th className="w-12" aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {query.isPending ? (
-              <TableRowsSkeleton
-                rows={
-                  lastRows ?? Math.min((view === "live" ? counts.data?.live : counts.data?.ended) ?? 12, cursorPageSize)
-                }
-                columns={[
-                  { bar: "w-56" },
-                  !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                  { className: "hidden lg:table-cell", bar: "w-32" },
-                  { className: "hidden sm:table-cell", bar: "w-20" },
-                  view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
-                  { empty: true },
-                ]}
-              />
-            ) : (
-              shown.map((preview) => (
-                <Row
-                  key={preview.id}
-                  preview={preview}
-                  now={now}
-                  machineName={scope ? undefined : (aliasOf(preview.owner_machine_id) ?? "")}
+        </ListToolbar>
+        <div>
+          <table className="w-full table-fixed text-sm">
+            <colgroup>
+              <col />
+              {!scope && <col className="hidden w-[14%] md:table-column" />}
+              {view === "live" && <col className="hidden w-[18%] lg:table-column" />}
+              <col className="hidden w-[14%] sm:table-column" />
+              {view === "live" && <col className="hidden w-[18%] md:table-column" />}
+              <col className="w-12" />
+            </colgroup>
+            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                <th>{view === "live" ? "Address" : "Preview"}</th>
+                {!scope && <th className="hidden md:table-cell">Machine</th>}
+                {view === "live" && <th className="hidden lg:table-cell">Forwards to</th>}
+                <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
+                {view === "live" && <th className="hidden md:table-cell">Status</th>}
+                <th className="w-12" aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-divider border-b border-divider">
+              {query.isPending ? (
+                <TableRowsSkeleton
+                  rows={
+                    lastRows ??
+                    Math.min((view === "live" ? live : over) ?? 12, cursorPageSize)
+                  }
+                  columns={[
+                    { bar: "w-56", second: "w-48 sm:hidden" },
+                    !scope && { className: "hidden md:table-cell", bar: "w-20" },
+                    view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
+                    { className: "hidden sm:table-cell", bar: "w-20" },
+                    view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
+                    { empty: true },
+                  ]}
                 />
-              ))
-            )}
-          </tbody>
-        </table>
-        {query.data && (
-          <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
-        )}
-        {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
-        {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            {q ? `No previews match “${q}”` : view === "live" ? "Nothing is live." : "No ended previews"}
-          </p>
-        )}
+              ) : (
+                shown.map((preview) => (
+                  <Row
+                    key={preview.id}
+                    preview={preview}
+                    now={now}
+                    machineName={scope ? undefined : (aliasOf(preview.owner_machine_id) ?? "")}
+                  />
+                ))
+              )}
+            </tbody>
+          </table>
+          {query.data && (
+            <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
+          )}
+          {query.isError && <LoadError what="previews" error={query.error} retry={() => query.refetch()} />}
+          {(query.isSuccess ? shown.length === 0 : query.isPending && lastRows === 0) && (
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              {q ? `No previews match “${q}”` : view === "live" ? "No live previews" : "No ended previews"}
+            </p>
+          )}
+        </div>
       </div>
     </section>
   )
@@ -236,10 +245,42 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
   )
 }
 
-function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
+/** Confirms and stops a preview, from its row or its page. */
+export function StopPreview({
+  preview,
+  open,
+  onOpenChange,
+}: {
+  preview: Preview
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
-  const [stopping, setStopping] = useState(false)
+  return (
+    <ConfirmAction
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Stop this preview?"
+      description={`${hostOf(preview.endpoint)} stops working right away. The app on the machine keeps running.`}
+      action="Stop preview"
+      pending="Stopping…"
+      mutation={{
+        mutationFn: () => stopPreview(preview.id),
+        onSuccess: async () => {
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") }),
+            queryClient.invalidateQueries({ queryKey: previewQuery(preview.id).queryKey }),
+          ])
+          toast.success("Preview stopped")
+        },
+      }}
+    />
+  )
+}
+
+function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: React.ReactNode }) {
+  const [stopping, setStopping] = useShellState(`tunnels/preview-list.tsx:stopping:${preview.id}`, false)
   const live = !ended(preview, now)
   const host = hostOf(preview.endpoint)
 
@@ -260,7 +301,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
         },
         {
           kind: "item",
-          label: "Inspect",
+          label: "See requests",
           icon: MagnifyingGlassIcon,
           href: `/previews/${encodeURIComponent(preview.id)}/inspect`,
         },
@@ -285,8 +326,10 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
               {host}
             </a>
           ) : (
-            // An ended preview's address no longer answers; the server sends none for a lease that ended.
-            <span className="truncate-x font-mono text-code text-muted-foreground trim-cap">{host || "Ended"}</span>
+            // The server sends no address for a lease that ended: what it forwarded to names it.
+            <span className="truncate-x font-mono text-code text-muted-foreground trim-cap">
+              {host || originLabel(preview.target)}
+            </span>
           )}
           {preview.access_mode === "private" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
@@ -294,11 +337,18 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
             </Badge>
           )}
         </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 flex items-center gap-1.5 truncate text-xs text-muted-foreground sm:hidden">
+          {live ? <PreviewStatus preview={preview} /> : formatRelative(endedAt(preview), now)}
+          {live && <span>· {endsLabel(preview, now)}</span>}
+        </div>
       </td>
       {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}
-      <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
-        {originLabel(preview.target)}
-      </td>
+      {live && (
+        <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+          {originLabel(preview.target)}
+        </td>
+      )}
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {live ? endsLabel(preview, now) : formatRelative(endedAt(preview), now)}
       </td>
@@ -318,21 +368,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
       entries={entries}
       row={row}
       dialogs={
-        <ConfirmAction
-          open={stopping}
-          onOpenChange={setStopping}
-          title="Stop this preview?"
-          description={`${host} stops working right away. The app on the machine keeps running.`}
-          action="Stop preview"
-          pending="Stopping…"
-          mutation={{
-            mutationFn: () => stopPreview(preview.id),
-            onSuccess: async () => {
-              await queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") })
-              toast.success("Preview stopped")
-            },
-          }}
-        />
+        <StopPreview preview={preview} open={stopping} onOpenChange={setStopping} />
       }
     />
   )

@@ -1,6 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import {
@@ -117,7 +118,7 @@ export function ChooseTeamDefault({
               </div>
             ))
           ) : (
-            <p className="py-3 text-sm text-muted-foreground">Connect a repository under Config first.</p>
+            <p className="py-3 text-sm text-muted-foreground"><Link href="/config" className="text-foreground underline underline-offset-4">Connect a repository</Link> first, then choose it here.</p>
           )}
           {repositories.data && (
             <ListPager

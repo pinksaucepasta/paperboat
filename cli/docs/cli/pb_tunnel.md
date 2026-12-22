@@ -1,12 +1,13 @@
 ## pb tunnel
 
-Manage durable tunnels or start an ephemeral tunnel
+Share a port on an address that stays the same
 
 ### Synopsis
 
 Manage durable tunnels, or start a temporary preview. A durable tunnel keeps its address,
 routes, domains and access rules across sessions and restarts; manage it with create, list,
-show, route, domain, policy, pause, resume and delete. pb tunnel with no subcommand prints help.
+show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
+with no subcommand opens the share screen: the apps on this computer and every link.
 
 With --ephemeral and a target (a port, URL or path) the command behaves exactly like pb preview:
 a temporary preview with its own lifecycle. pb tunnel stop stops only previews; a durable tunnel
@@ -21,7 +22,7 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
 ### Examples
 
 ```
-  pb tunnel create web --port 8080
+  pb tunnel create web 8080
   pb tunnel list
   pb tunnel --ephemeral 3000 --private
   pb tunnel stop preview_abc123
@@ -53,7 +54,7 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb tunnel address](pb_tunnel_address.md)	 - Change a durable tunnel's public address
 * [pb tunnel create](pb_tunnel_create.md)	 - Create a durable tunnel
 * [pb tunnel delete](pb_tunnel_delete.md)	 - Delete endpoints and routes while preserving user DNS records

@@ -120,7 +120,7 @@ func (m confirmModel) render() string {
 		// including compact mode. Keep all text available through scrolling.
 		lines = append(lines, "", styles.help.Render(m.description.View()))
 	}
-	lines = append(lines, "", promptLine("  Confirm", width), "", styles.help.Render(promptLine(promptConfirmFooter(m, width), width)))
+	lines = append(lines, "", styles.help.Render(promptLine(promptConfirmFooter(m, width), width)))
 	if m.description.TotalLineCount() > m.description.Height() {
 		lines = append(lines, styles.help.Render(promptLine(selector.Footer(width, selector.Move(m.options.Context, "scroll"), selector.Hint("PgUp/PgDn", "page", "pgup", "pgdown")), width)))
 	}

@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb team bucket set <team> [flags]
 ```
 
+### Examples
+
+```
+  pb team bucket set acme --endpoint https://s3.example.com --region eu-1 --bucket acme-files --access-key-id KEYID
+```
+
 ### Options
 
 ```

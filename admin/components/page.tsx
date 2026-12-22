@@ -1,6 +1,9 @@
 import Link from "next/link"
+import { CommandSearch } from "@/components/command-search"
+import { InfoTip } from "@/components/info-tip"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { cn } from "@/lib/utils"
 
 /**
  * The bar at the top of every page (a breadcrumb, as in the console) and the page's one content column. Section pages
@@ -9,12 +12,10 @@ import { SidebarTrigger } from "@/components/ui/sidebar"
 export function Page({
   title,
   parent,
-  actions,
   children,
 }: {
   title: React.ReactNode
   parent?: { href: string; title: string }
-  actions?: React.ReactNode
   children: React.ReactNode
 }) {
   return (
@@ -41,7 +42,7 @@ export function Page({
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-        {actions}
+        <CommandSearch />
       </header>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-4 py-6 md:px-8 md:py-8">{children}</main>
     </>
@@ -58,12 +59,15 @@ export function ObjectTitle({ children, detail }: { children: React.ReactNode; d
   )
 }
 
-/** A titled part of a page; `action` sits at the right of the heading. */
-export function Panel({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+/** A titled part of a page; `info` explains it, `action` sits at the right of the heading. */
+export function Panel({ title, info, children, action }: { title: string; info?: React.ReactNode; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex min-w-0 flex-col gap-3">
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{title}</h2>
+        <div className="flex items-center gap-1">
+          <h2 className="text-sm font-medium">{title}</h2>
+          {info && <InfoTip label={`About ${title.toLowerCase()}`}>{info}</InfoTip>}
+        </div>
         {action}
       </div>
       {children}
@@ -85,12 +89,26 @@ export function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
   )
 }
 
-/** A figure panel, like the console's usage stats. */
-export function Stat({ label, value, note }: { label: string; value: React.ReactNode; note?: React.ReactNode }) {
+/** A figure panel, like the console's usage stats; with `href` it opens the list behind the figure. */
+export function Stat({ label, value, note, info, href }: { label: string; value: React.ReactNode; note?: React.ReactNode; info?: React.ReactNode; href?: string }) {
   return (
-    <div className="surface-pattern flex flex-col gap-2 p-5" data-stat={label}>
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <span className="font-heading text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
+    <div className={cn("surface-pattern relative flex min-w-0 flex-col gap-2 p-4 md:p-5", href && "hover:ring-1 hover:ring-ring/30")} data-stat={label}>
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+        {href ? (
+          // The stretched ::after makes the whole panel the link, while its name stays the label.
+          <Link href={href} className="rounded-sm outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50">
+            {label}
+          </Link>
+        ) : (
+          label
+        )}
+        {info && (
+          <span className="relative z-10 inline-flex">
+            <InfoTip label={`About ${label.toLowerCase()}`}>{info}</InfoTip>
+          </span>
+        )}
+      </span>
+      <span className="font-heading text-2xl font-semibold tracking-tight break-words tabular-nums">{value}</span>
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
     </div>
   )

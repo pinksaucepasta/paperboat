@@ -56,7 +56,7 @@ export const openDomainPanel = async (context, cfg) => {
   const page = await context.newPage()
   const seen = []
   page.on("pageerror", (error) => seen.push(`pageerror ${error.message.slice(0, 200)}`))
-  await page.goto(`${cfg.origin}/network`, { timeout: 120_000 })
+  await page.goto(`${cfg.origin}/network/domains`, { timeout: 120_000 })
   const clicked = await page.getByRole("button", { name: cfg.domain, exact: true }).click({ timeout: 60_000 }).then(() => "", (error) => error.message.split("\n")[0])
   const panel = await page.waitForSelector('[data-slot="sheet-content"]', { timeout: clicked ? 1_000 : 60_000 }).catch(() => null)
   const why = panel ? "" : `${clicked || "clicked, no panel"} at ${page.url()}: ${squash((await page.locator("body").innerText().catch(() => "")).slice(0, 200))} ${seen.join(", ")}`

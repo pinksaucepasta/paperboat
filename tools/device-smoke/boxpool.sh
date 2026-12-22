@@ -3,7 +3,7 @@
 # (az-box-<host>-<i>) that the E2E harness claims and uses exactly like a real host (ssh user runner, sudo -n, systemd as
 # PID 1, sshd, iptables/nft/tc, docker). Rows that need a real machine (plan.ROWS `real`: reboot, placed hosts) never get one.
 #
-#   boxpool.sh up [K]       claim a pool host (a Blacksmith VM when none is free), start K boxes on it (default: from its CPUs and RAM)
+#   boxpool.sh up [K]       claim a free CircleCI host (circlepool.sh start), start K boxes on it (default: from its CPUs and RAM)
 #   boxpool.sh reap         end every box host whose boxes are all free and hand the host back (run after the cells ended)
 #   boxpool.sh list         box hosts and their boxes
 #   boxpool.sh box HOST NAME     one box NAME on HOST, a pool host the caller holds (a packed E2E cell's own machine)
@@ -115,7 +115,7 @@ up() {
   local want=${1:-} host short k i name port purpose
   configure
   purpose="boxpool: boxes for the E2E $(date +%H%M)"
-  host=$(runner take --blacksmith linux "$purpose" | tail -n1) || die 'no pool host'
+  host=$(runner take --min 30 circlepool 60 "$purpose" | tail -n1) || die 'no free circlepool host (circlepool.sh start 1)'
   [[ $host =~ ^[a-z]+pool-[0-9]+$ ]] || die "the runner tool named no host: $host"
   # from here on every way out hands the host back
   trap 'runner free "$host" >/dev/null 2>&1 || true' ERR

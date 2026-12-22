@@ -1,53 +1,38 @@
 "use client"
 
-import { useState } from "react"
-import { HostHealth } from "@/components/infra/host-health"
-import { Keys } from "@/components/infra/keys"
 import { ManagedNodes } from "@/components/infra/managed-nodes"
 import { RegionsTab } from "@/components/infra/regions"
-import { ControlOperations, FailedMail, Health, Publications } from "@/components/infra/runtime"
+import { Health } from "@/components/infra/runtime"
 import { SelfhostTab } from "@/components/infra/selfhost"
 import { ServerNodesTab } from "@/components/infra/server-nodes"
 import { Page } from "@/components/page"
-import { Tabs } from "@/components/tabs"
+import { Tabbed } from "@/components/page-tabs"
+import { useTab } from "@/lib/url-state"
 
-type View = "health" | "selfhost" | "managed" | "regions" | "servers" | "relays" | "tunnels" | "publications" | "operations" | "keys"
-
-export default function InfrastructurePage() {
-  const [view, setView] = useState<View>("health")
+export default function NodesPage() {
+  const [view, setView] = useTab(["managed", "selfhost", "servers", "regions", "relays", "tunnels"])
   return (
-    <Page title="Servers">
-      <Tabs
+    <Page title="Nodes">
+      <Tabbed
+        label="Nodes"
         value={view}
         onChange={setView}
-        options={[
-          ["health", "Hosts & canary"],
-          ["selfhost", "Self-hosted"],
+        tabs={[
           ["managed", "Managed nodes"],
-          ["regions", "Regions"],
+          ["selfhost", "Self-hosted"],
           ["servers", "Server nodes"],
+          ["regions", "Regions"],
           ["relays", "Relay health"],
           ["tunnels", "Tunnels"],
-          ["publications", "Hostnames"],
-          ["operations", "Operations"],
-          ["keys", "Keys"],
         ]}
-      />
-      {view === "health" && <HostHealth />}
-      {view === "selfhost" && <SelfhostTab />}
-      {view === "managed" && <ManagedNodes />}
-      {view === "regions" && <RegionsTab />}
-      {view === "servers" && <ServerNodesTab />}
-      {view === "relays" && <Health kind="relay" />}
-      {view === "tunnels" && <Health kind="tunnel" />}
-      {view === "publications" && <Publications />}
-      {view === "operations" && (
-        <>
-          <ControlOperations />
-          <FailedMail />
-        </>
-      )}
-      {view === "keys" && <Keys />}
+      >
+        {view === "managed" && <ManagedNodes />}
+        {view === "selfhost" && <SelfhostTab />}
+        {view === "servers" && <ServerNodesTab />}
+        {view === "regions" && <RegionsTab />}
+        {view === "relays" && <Health kind="relay" />}
+        {view === "tunnels" && <Health kind="tunnel" />}
+      </Tabbed>
     </Page>
   )
 }

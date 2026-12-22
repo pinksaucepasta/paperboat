@@ -8,8 +8,8 @@ Give one member a permission on one resource, or revoke it with --active=false. 
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
 preview or tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
 not imply replay. Team membership alone grants none of them.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -20,16 +20,16 @@ pb team grant <team> <account> <env|preview|tunnel> <resource> <permission> [fla
 ### Examples
 
 ```
-  pb team grant acme ana env vault1 read --generation 9
-  pb team grant acme ana preview blog manage --generation 9
-  pb team grant acme ana preview blog manage --active=false --generation 10
+  pb team grant acme ana@example.test env vault1 read
+  pb team grant acme ana@example.test preview blog manage
+  pb team grant acme ana@example.test preview blog manage --active=false
 ```
 
 ### Options
 
 ```
       --active            grant permission; set false to revoke (default true)
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for grant
       --json              print canonical JSON
 ```
@@ -45,5 +45,5 @@ pb team grant <team> <account> <env|preview|tunnel> <resource> <permission> [fla
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

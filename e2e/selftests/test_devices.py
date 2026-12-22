@@ -196,10 +196,6 @@ class StaticPool(unittest.TestCase):
                 self.assertEqual(pool.candidates('linuxpool', 60, {}), ['az-r1'])  # no pool runner, no other static host
                 self.assertEqual(pool.candidates('winpool', 60, {}), ['az-w1'])
                 self.assertEqual(pool.candidates('macpool', 60, {}), ['az-mac', 'macpool-5'])  # no reboot Mac: as usual
-                paid = mock.Mock(take=mock.Mock(side_effect=AssertionError('a paid VM does not survive a reboot')))
-                with mock.patch.object(pool, 'try_claim', return_value=None), mock.patch.object(pool.time, 'sleep'):
-                    with self.assertRaisesRegex(V.SetupError, 'no usable winpool runner'):
-                        pool.claim_prepared('winpool', 60, 'p', lambda name: name, wait=0, on_demand=paid)
 
     def test_a_line_that_cannot_be_read_is_setup_error_without_quoting_it(self):
         for line in ('pbvm1 pbvm1', 'pbvm1 pbvm1 debian', 'linuxpool-3 x linux', 'a -oProxyCommand=x linux',

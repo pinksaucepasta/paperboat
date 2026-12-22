@@ -1,17 +1,22 @@
 ## pb env vault create
 
-Create a named ENV vault
+Create a vault
 
 ### Synopsis
 
-Create a named vault in the active workspace. Its key is made on this computer and
-wrapped with your ENV keys (and the team's, in a team workspace), so unlock them first
-with pb env unlock. Names use lowercase letters, digits and -, up to 63 characters.
+Create a vault in the active workspace. Its key is made on this computer, so unlock your
+variables first with pb env unlock. Names use lowercase letters, digits and -, up to 63 characters.
 
 JSON output is supported with --json.
 
 ```
 pb env vault create <vault> [flags]
+```
+
+### Examples
+
+```
+  pb env vault create staging
 ```
 
 ### Options
@@ -32,5 +37,5 @@ pb env vault create <vault> [flags]
 
 ### SEE ALSO
 
-* [pb env vault](pb_env_vault.md)	 - Create, list and delete named ENV vaults that recipes read
+* [pb env vault](pb_env_vault.md)	 - Manage vaults: sets of variables for machines made from a recipe
 

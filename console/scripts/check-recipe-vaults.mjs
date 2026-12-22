@@ -29,13 +29,13 @@ const api = async (path, init) => {
 const name = `check-${Math.random().toString(36).slice(2, 8)}`
 const vault = `v-${name}`
 const recipes = "workspaces/personal/recipes"
-const body = (extra = "") => `tags = ["check"]\nmax_machines = 2\n\n[env]\nvaults = ["${vault}"]\n${extra}`
+const body = (extra = "") => `{\n  "tags": ["check"],\n  "max_machines": 2,\n  "env": { "vaults": ["${vault}"] }\n}\n${extra}`
 
 try {
   await page.goto(`${origin}/recipes`, { waitUntil: "networkidle", timeout: 120000 })
   await page.getByRole("link", { name: "New recipe" }).first().click()
   await page.locator("#recipe-name").fill(name)
-  await page.locator("#recipe-file").fill(body())
+  await page.locator("#recipe-file:visible").fill(body())
   await page.getByRole("button", { name: "Create recipe" }).click()
   const offer = page.getByRole("button", { name: `Create vault ${vault}` })
   await offer.waitFor({ timeout: 30000 })
@@ -52,7 +52,7 @@ try {
   log(true, "unlocking says so")
 
   await offer.click()
-  const token = page.locator("[data-recipe-token]")
+  const token = page.locator("[data-secret]")
   await token.waitFor({ timeout: 60000 })
   log(/^pbr_[a-z2-7]{10}_[a-z2-7]{52}$/.test((await token.textContent()).trim()), "the vault is made, the recipe is created and its token shown once")
   const made = await api(`workspaces/personal/env-vaults/${vault}`)
@@ -63,7 +63,7 @@ try {
 
   await page.getByRole("button", { name: "I saved it" }).click()
   await page.getByRole("link", { name: "Edit", exact: true }).first().click()
-  await page.locator("#recipe-file").fill(body("# edited in the console\n"))
+  await page.locator("#recipe-file:visible").fill(body("// edited in the console\n"))
   await page.getByRole("button", { name: "Save changes" }).click()
   await page.waitForURL((url) => url.pathname === `/recipes/${name}`, { timeout: 60000 })
   const edited = (await api(`${recipes}/${name}`)).data.recipe
@@ -74,7 +74,7 @@ try {
   const code = (await dialog.locator("label span.font-mono").textContent({ timeout: 30000 })).trim()
   await dialog.locator("input").fill(code)
   await dialog.getByRole("button", { name: "Rotate token" }).click()
-  await dialog.locator("[data-recipe-token]").waitFor({ timeout: 60000 })
+  await dialog.locator("[data-secret]").waitFor({ timeout: 60000 })
   const text = await dialog.innerText()
   log(!/vault keys were not wrapped/.test(text), "rotating wraps the vault to the new token's key", /not wrapped/.test(text) ? text.slice(0, 200) : "")
   const rotated = (await api(`${recipes}/${name}`)).data.recipe

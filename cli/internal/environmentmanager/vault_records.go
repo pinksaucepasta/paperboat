@@ -129,17 +129,29 @@ func (v PasswordVault) ensureRecordAnchor(ctx context.Context, local *config.Pas
 }
 
 func (v PasswordVault) SetScopeVariable(ctx context.Context, kind, owner, machine, name string, value []byte) error {
-	return v.mutateScopeRecord(ctx, kind, owner, machine, name, value, false)
-}
-func (v PasswordVault) RemoveScopeVariable(ctx context.Context, kind, owner, machine, name string) error {
-	return v.mutateScopeRecord(ctx, kind, owner, machine, name, nil, true)
+	return v.SetScopeVariables(ctx, kind, owner, machine, map[string][]byte{name: value})
 }
 
-func (v PasswordVault) mutateScopeRecord(ctx context.Context, kind, owner, machine, name string, value []byte, deleted bool) error {
+// SetScopeVariables sets every name in one write: all of them or none.
+func (v PasswordVault) SetScopeVariables(ctx context.Context, kind, owner, machine string, values map[string][]byte) error {
+	if len(values) == 0 {
+		return env.ErrInvalid
+	}
+	return v.mutateScopeRecords(ctx, kind, owner, machine, values, false)
+}
+func (v PasswordVault) RemoveScopeVariable(ctx context.Context, kind, owner, machine, name string) error {
+	return v.mutateScopeRecords(ctx, kind, owner, machine, map[string][]byte{name: nil}, true)
+}
+
+func (v PasswordVault) mutateScopeRecords(ctx context.Context, kind, owner, machine string, values map[string][]byte, deleted bool) error {
 	return v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
 		records, ok := v.Client.(VaultRecordClient)
 		if !ok {
 			return env.ErrInvalid
+		}
+		// Before anything is written: the server takes no more in one write.
+		if len(values) > env.MaximumVariables {
+			return &api.APIError{Status: 409, Code: "record_capacity_exceeded"}
 		}
 		anchor, err := v.ensureRecordAnchor(ctx, local, keys, c, kind, owner, machine)
 		if err != nil {
@@ -150,44 +162,62 @@ func (v PasswordVault) mutateScopeRecord(ctx context.Context, kind, owner, machi
 			return err
 		}
 		defer clear(key)
-		id, err := env.VaultRecordIdentifier(key, name)
-		if err != nil {
-			return err
+		names := make([]string, 0, len(values))
+		for name := range values {
+			names = append(names, name)
 		}
+		sort.Strings(names)
 		if v.WindowsNames && !deleted {
-			if err := v.refuseWindowsNameCollision(ctx, keys, anchor, name); err != nil {
+			if err := v.refuseWindowsNameCollision(ctx, keys, anchor, names); err != nil {
 				return err
 			}
 		}
-		coordinate := recordCoordinate(anchor)
-		previous, err := records.GetVaultRecord(ctx, coordinate, id)
-		if !vaultAPIResourceAbsentOnly(err) && err != nil {
-			return err
-		}
-		var revision uint64
-		if err == nil {
-			old, err := previous.Decode()
-			if err != nil || old.Claims.Issuer != v.Issuer || old.Claims.KeyEpoch != anchor.Claims.KeyEpoch || old.Claims.RecordID != id || old.Claims.WorkspaceID != coordinate.WorkspaceID || old.Claims.OwnerKind != coordinate.OwnerKind || old.Claims.OwnerID != coordinate.OwnerID || old.Claims.MachineID != coordinate.MachineID {
-				return ErrIntegrity
+		mutations := make([]api.VaultRecordMutation, 0, len(names))
+		for _, name := range names {
+			mutation, err := v.sealRecordMutation(ctx, local, keys, records, anchor, key, name, values[name], deleted)
+			if err != nil {
+				return err
 			}
-			revision = old.Claims.Revision
-			if deleted && old.Claims.Deleted {
-				return ErrVariableNotConfigured
-			}
-		} else if deleted {
-			return ErrVariableNotConfigured
-		}
-		claims := env.VaultRecordClaims{Issuer: v.Issuer, WorkspaceID: coordinate.WorkspaceID, OwnerKind: kind, OwnerID: owner, MachineID: machine, KeyEpoch: anchor.Claims.KeyEpoch, RecordID: id, Revision: revision + 1, Deleted: deleted, WriterAccount: v.AccountID, WriterVaultGeneration: local.Head.Generation}
-		record, err := env.SealVaultRecord(ctx, claims, key, keys.WriterSeed, name, value)
-		if err != nil {
-			return err
+			mutations = append(mutations, mutation)
 		}
 		op, err := newVaultOperationID()
 		if err != nil {
 			return err
 		}
-		return v.stageOperation(ctx, local, "records-put", kind, owner, machine, api.VaultRecordsPut{OperationID: op, Records: []api.VaultRecordMutation{{ExpectedRevision: revision, Envelope: vaultEncoded(record.Raw)}}})
+		return v.stageOperation(ctx, local, "records-put", kind, owner, machine, api.VaultRecordsPut{OperationID: op, Records: mutations})
 	})
+}
+
+// sealRecordMutation seals one name's next revision against the server's current one.
+func (v PasswordVault) sealRecordMutation(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, records VaultRecordClient, anchor env.VaultScope, key []byte, name string, value []byte, deleted bool) (api.VaultRecordMutation, error) {
+	id, err := env.VaultRecordIdentifier(key, name)
+	if err != nil {
+		return api.VaultRecordMutation{}, err
+	}
+	coordinate := recordCoordinate(anchor)
+	previous, err := records.GetVaultRecord(ctx, coordinate, id)
+	if !vaultAPIResourceAbsentOnly(err) && err != nil {
+		return api.VaultRecordMutation{}, err
+	}
+	var revision uint64
+	if err == nil {
+		old, err := previous.Decode()
+		if err != nil || old.Claims.Issuer != v.Issuer || old.Claims.KeyEpoch != anchor.Claims.KeyEpoch || old.Claims.RecordID != id || old.Claims.WorkspaceID != coordinate.WorkspaceID || old.Claims.OwnerKind != coordinate.OwnerKind || old.Claims.OwnerID != coordinate.OwnerID || old.Claims.MachineID != coordinate.MachineID {
+			return api.VaultRecordMutation{}, ErrIntegrity
+		}
+		revision = old.Claims.Revision
+		if deleted && old.Claims.Deleted {
+			return api.VaultRecordMutation{}, ErrVariableNotConfigured
+		}
+	} else if deleted {
+		return api.VaultRecordMutation{}, ErrVariableNotConfigured
+	}
+	claims := env.VaultRecordClaims{Issuer: v.Issuer, WorkspaceID: coordinate.WorkspaceID, OwnerKind: coordinate.OwnerKind, OwnerID: coordinate.OwnerID, MachineID: coordinate.MachineID, KeyEpoch: anchor.Claims.KeyEpoch, RecordID: id, Revision: revision + 1, Deleted: deleted, WriterAccount: v.AccountID, WriterVaultGeneration: local.Head.Generation}
+	record, err := env.SealVaultRecord(ctx, claims, key, keys.WriterSeed, name, value)
+	if err != nil {
+		return api.VaultRecordMutation{}, err
+	}
+	return api.VaultRecordMutation{ExpectedRevision: revision, Envelope: vaultEncoded(record.Raw)}, nil
 }
 
 func (v PasswordVault) publishRecordsOperation(ctx context.Context, local *config.PasswordVaultRecord) error {
@@ -237,19 +267,25 @@ func (v PasswordVault) publishRecordsOperation(ctx context.Context, local *confi
 	return nil
 }
 
-// refuseWindowsNameCollision reads the scope's current names and refuses name
-// when another one differs from it only by case. Setting an existing name
-// again is a normal update.
-func (v PasswordVault) refuseWindowsNameCollision(ctx context.Context, keys *env.VaultKeys, anchor env.VaultScope, name string) error {
+// refuseWindowsNameCollision refuses names when one differs only by case from
+// another of them or from a name the scope already has. Setting an existing
+// name again is a normal update.
+func (v PasswordVault) refuseWindowsNameCollision(ctx context.Context, keys *env.VaultKeys, anchor env.VaultScope, names []string) error {
 	values, _, err := v.readScopeRecords(ctx, keys, anchor)
 	if err != nil {
 		return err
 	}
 	defer clearVaultValues(values)
+	byFold := make(map[string]string, len(values)+len(names))
 	for existing := range values {
-		if existing != name && strings.EqualFold(existing, name) {
+		byFold[strings.ToUpper(existing)] = existing
+	}
+	for _, name := range names {
+		fold := strings.ToUpper(name)
+		if existing, ok := byFold[fold]; ok && existing != name {
 			return &NameCaseConflict{Name: name, Existing: existing}
 		}
+		byFold[fold] = name
 	}
 	return nil
 }

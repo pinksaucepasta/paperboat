@@ -1,6 +1,14 @@
 "use client"
 
-import { queryOptions, useQuery, type QueryKey, type UseQueryOptions, type UseQueryResult } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+  type UseQueryOptions,
+  type UseQueryResult,
+} from "@tanstack/react-query"
 import { hashKey } from "@tanstack/react-query"
 import { createContext, useContext } from "react"
 import type { components, paths } from "@/lib/api-schema"
@@ -355,9 +363,8 @@ export const machinesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machines(workspace),
     queryFn: async ({ signal }) => (await fetchAllPages(machinePage, { workspace }, signal))!,
-    // Presence changes show within 3 s while the page is visible; hidden tabs never poll
-    // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".
-    refetchInterval: MACHINE_PRESENCE_POLL_MS,
+    // Every machine of the workspace: read for names, so not at the rate presence is (useMachines(true) asks for that).
+    refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   })
 
@@ -540,25 +547,35 @@ export function useWorkspace(): Workspace | undefined {
   return data?.find((workspace) => workspace.id === id) ?? data?.find((workspace) => workspace.kind === "personal")
 }
 
-/** The workspace's machines in use (machinesQuery). */
-export function useMachines() {
+/**
+ * The workspace's machines in use, all of them: for a list to choose from. `live` while that list is on screen and says
+ * which are online. A page about one machine uses `useMachine`.
+ */
+export function useMachines(live = false) {
   const workspace = useWorkspace()
   return useApiQuery({
     ...machinesQuery(workspace?.id ?? ""),
+    ...(live && { refetchInterval: MACHINE_PRESENCE_POLL_MS }),
     enabled: Boolean(workspace),
     select: (page: MachinePage) => page.items,
   })
 }
 
-/** One machine: from the loaded page when it is there, otherwise fetched on its own. */
+/** The machines any list has loaded into this browser, in one workspace or all of them. */
+export function loadedMachines(client: QueryClient, workspace?: string): Machine[] {
+  const lists = client.getQueriesData<{ items?: Machine[] }>({ queryKey: ["machines", ...(workspace ? [workspace] : [])] })
+  const machines = lists.flatMap(([, page]) => page?.items ?? []).filter((item) => item.alias !== undefined)
+  return [...new Map(machines.map((machine) => [machine.id, machine])).values()]
+}
+
+/** One machine, shown at once when any list in this browser already has it. */
 export function useMachine(id: string | null | undefined) {
-  const machines = useMachines()
-  const listed = id ? machines.data?.find((machine) => machine.id === id) : undefined
-  const single = useApiQuery({ ...machineQuery(id ?? ""), enabled: Boolean(id) && machines.isSuccess && !listed })
-  // The machine page's server read seeds this machine alone; show it until the list has it.
-  if (id && !listed && single.data) return single
-  if (!id || listed || machines.isPending || machines.isError) return { ...machines, data: listed }
-  return single
+  const client = useQueryClient()
+  return useApiQuery({
+    ...machineQuery(id ?? ""),
+    enabled: Boolean(id),
+    placeholderData: () => loadedMachines(client).find((machine) => machine.id === id),
+  })
 }
 
 /** A team as `GET /v1/teams/{team_id}` returns it. */

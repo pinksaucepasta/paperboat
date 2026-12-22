@@ -26,7 +26,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
-        <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{machine.alias}</h1>
+        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{machine.alias}</h1>
         <MachineDot machine={machine} className="ml-1.5" />
         {machine.can_manage && (
           <Button
@@ -34,7 +34,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
             size="icon-sm"
             aria-label="Edit name"
             onClick={() => setEditing(true)}
-            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100"
+            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
           >
             <PencilSimpleIcon className="size-4" />
           </Button>
@@ -75,7 +75,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           onChange={(event) => edit.setName(event.target.value)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
-          className={`${inPlace} w-auto py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
           autoComplete="off"
           spellCheck={false}
         />

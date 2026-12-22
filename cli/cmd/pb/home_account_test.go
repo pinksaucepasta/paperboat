@@ -1,22 +1,31 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 )
 
 func TestDoctorSummaryCountsProblems(t *testing.T) {
-	for _, c := range []struct {
-		items []selector.Item
-		want  string
-	}{
-		{[]selector.Item{{ID: "setup"}, {ID: "backend", Description: "authenticated"}}, "All good"},
-		{[]selector.Item{{ID: "recovery-0"}, {ID: "backend", Description: "authenticated"}}, "1 problem · listed first"},
-		{[]selector.Item{{ID: "recovery-0"}, {ID: "backend", Description: "unavailable  ·  offline"}}, "2 problems · listed first"},
+	for want, problems := range map[string][]selector.Item{"Everything works": nil, "1 problem": {{}}, "2 problems": {{}, {}}} {
+		if got := doctorSummary(problems); got != want {
+			t.Errorf("doctorSummary(%d problems) = %q, want %q", len(problems), got, want)
+		}
+	}
+}
+
+// Enter on a problem runs the command its text names; one that needs a value filled in is only shown.
+func TestRecoveryCommand(t *testing.T) {
+	for text, want := range map[string][]string{
+		"Run pb doctor --repair: the host process that runs config sync keeps failing": {"doctor", "--repair"},
+		"Run pb setup":                        {"setup"},
+		"Run pb pair to renew host authority": {"pair"},
+		"Sign in: pb auth login":              {"auth", "login"},
+		"Run pb inbox set <absolute-path> with a private writable directory": nil,
 	} {
-		if got := doctorSummary(c.items); got != c.want {
-			t.Errorf("doctorSummary(%v) = %q, want %q", c.items, got, c.want)
+		if got := recoveryCommand(text); !slices.Equal(got, want) {
+			t.Errorf("recoveryCommand(%q) = %v, want %v", text, got, want)
 		}
 	}
 }

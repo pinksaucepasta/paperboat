@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
+import 'settings_test.dart' show reveal;
 
 Future<void> openBrowserHttps(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Account and settings'));
   await settle(tester);
+  await reveal(tester, find.text('Browser HTTPS'));
   await tester.tap(find.text('Browser HTTPS'));
   await settle(tester);
 }
@@ -18,6 +20,7 @@ void main() {
     await pumpApp(tester, FakeCore());
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
+    await reveal(tester, find.text('Browser HTTPS'));
     expect(find.text('Browser HTTPS'), findsOneWidget);
     expect(find.text('Certificate not installed'), findsOneWidget);
   });
@@ -26,6 +29,7 @@ void main() {
     await pumpApp(tester, FakeCore()..caInstalled = true);
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
+    await reveal(tester, find.text('Browser HTTPS'));
     expect(find.text('Certificate installed'), findsOneWidget);
   });
 
@@ -35,6 +39,7 @@ void main() {
     await pumpApp(tester, FakeCore()..caInstalled = null);
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
+    await reveal(tester, find.text('Browser HTTPS'));
     expect(find.text('Set up so Chrome trusts machine names'), findsOneWidget);
   });
 
@@ -76,7 +81,7 @@ void main() {
     await tester.tap(find.text('Open settings'));
     await settle(tester);
     expect(core.calls, contains('settings.openSecurity'));
-    expect(find.text('Choose CA certificate'), findsOneWidget);
+    expect(find.textContaining('choose CA certificate'), findsOneWidget);
     expect(
       find.textContaining(
         'Not “VPN & app user certificate” and not “Wi-Fi certificate”',
@@ -85,8 +90,10 @@ void main() {
     );
     expect(find.textContaining('More security settings'), findsOneWidget);
     expect(find.textContaining('Install a certificate'), findsWidgets);
-    await tester.scrollUntilVisible(find.text('Tap Install anyway'), 200);
-    expect(find.text('Tap Install anyway'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Tap Install anyway and pick the file'),
+      200,
+    );
     expect(
       find.textContaining('only sign Paperboat’s own local names'),
       findsOneWidget,
@@ -94,7 +101,10 @@ void main() {
 
     await tester.scrollUntilVisible(find.text('AB:CD:EF'), 200);
     expect(find.text('AB:CD:EF'), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining('Private DNS'), 300);
+    await tester.scrollUntilVisible(find.text('Good to know'), 200);
+    await tester.ensureVisible(find.text('Good to know'));
+    await tester.tap(find.text('Good to know'));
+    await settle(tester);
     expect(
       find.textContaining('Chrome trusts the certificate'),
       findsOneWidget,

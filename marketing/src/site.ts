@@ -69,16 +69,8 @@ if (!releaseTag) throw new Error(`${sourceUrl}/releases/latest names no release 
 type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/deploy/install.sh"
 export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
 
-/**
- * A file schema (policy, recipe or config-sync) at the Latest release tag, the same as `pb <name> schema`
- * prints. GitHub's file view, not the release asset: GitHub serves assets as a download.
- */
-const schemaPaths = {
-  policy: "shared/policy/schema.json",
-  recipe: "shared/recipe/schema.json",
-  "config-sync": "cli/internal/hostruntime/configsync/schema.json",
-}
-export const schemaUrl = (name: keyof typeof schemaPaths) => `${sourceUrl}/blob/${releaseTag}/${schemaPaths[name]}`
+/** A file's JSON Schema on the server, the same as `pb <name> schema` prints: public, so an agent can read it. */
+export const schemaUrl = (name: "policy" | "recipe" | "config-sync") => `${apiUrl}/v1/schemas/${name}`
 
 /** Links that leave the site open in a new tab; the console stays in this one. */
 export const linkTarget = (href: string) =>

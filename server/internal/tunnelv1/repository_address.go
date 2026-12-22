@@ -372,8 +372,10 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 //
 // NavigationGated is the public tunnels with an HTTP route whose browser page loads must sign in on the Free plan
 // (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
+//
+// AttachedTeams is the teams the owner attached each tunnel to.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
@@ -390,7 +392,11 @@ UNION ALL
 SELECT t.id,'gated','','',NULL::timestamptz FROM paperboat.tunnels t
 WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
- AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)`, accountID, tunnelIDs)
+ AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)
+UNION ALL
+SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz FROM paperboat.team_resource_bindings b
+JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
+WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -404,6 +410,10 @@ WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
 		}
 		if change.State == "gated" {
 			facts.NavigationGated[id] = true
+			continue
+		}
+		if change.State == "attached" {
+			facts.AttachedTeams[id] = append(facts.AttachedTeams[id], change.Hostname)
 			continue
 		}
 		if at != nil {

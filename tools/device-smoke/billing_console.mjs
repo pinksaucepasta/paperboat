@@ -164,7 +164,7 @@ async function main(argv) {
     for (const [step, ok, detail] of rows) add(step, ok, detail)
     const shown = await page.locator("[data-fair-use]:visible").count()
     add("the usage page shows one allowance card", shown === 1, `${shown} visible`)
-    await page.getByRole("button", { name: "7 days" }).or(page.getByRole("radio", { name: "7 days" })).or(page.getByRole("tab", { name: "7 days" })).first().click({ timeout: 15000 }).catch(() => {})
+    await page.locator('[data-filter="period"][data-filter-value="7d"]').first().waitFor({ timeout: 15000 })
     await page.waitForTimeout(6000)
     const script = readFileSync(fileURLToPath(new URL("../../console/scripts/check-usage-paths.js", import.meta.url)), "utf8")
     const found = await page.evaluate(script)

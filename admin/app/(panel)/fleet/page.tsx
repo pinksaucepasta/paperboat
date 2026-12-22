@@ -1,18 +1,31 @@
 "use client"
 
-import { useState } from "react"
 import { FleetOffline, FleetRollouts, FleetVersions } from "@/components/fleet"
 import { Page } from "@/components/page"
-import { Tabs } from "@/components/tabs"
-
-type View = "versions" | "rollouts" | "offline"
+import { ClientFloor, ReleaseAuthority } from "@/components/releases"
+import { Tabbed } from "@/components/page-tabs"
+import { useOperator } from "@/lib/api"
+import { fleetTabs } from "@/lib/sections"
+import { useTab } from "@/lib/url-state"
 
 export default function FleetPage() {
-  const [view, setView] = useState<View>("versions")
+  const tabs = fleetTabs(useOperator()?.role)
+  const [view, setView] = useTab(tabs.map(([v]) => v))
   return (
     <Page title="Fleet">
-      <Tabs value={view} onChange={setView} options={[["versions", "Versions"], ["rollouts", "Rollouts"], ["offline", "Offline"]]} />
-      {view === "versions" ? <FleetVersions /> : view === "rollouts" ? <FleetRollouts /> : <FleetOffline />}
+      <Tabbed label="Fleet" value={view} onChange={setView} tabs={tabs}>
+        {view === "versions" && <FleetVersions />}
+        {view === "rollouts" && <FleetRollouts />}
+        {view === "offline" && <FleetOffline />}
+        {view === "floor" && (
+          <div className="flex flex-col gap-8">
+            <ClientFloor />
+            <ClientFloor component="edge" />
+            <ClientFloor component="relay" />
+          </div>
+        )}
+        {view === "authority" && <ReleaseAuthority />}
+      </Tabbed>
     </Page>
   )
 }
