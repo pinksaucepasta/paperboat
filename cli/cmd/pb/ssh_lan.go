@@ -60,7 +60,7 @@ func lanSSHOpenError(setupCtx, parent context.Context, host string, port uint16,
 	}
 	// It already names the reason, the port and the host.
 	if refusal := (*lanroute.Refusal)(nil); errors.As(err, &refusal) {
-		return refusal
+		return usageError{err: refusal, publicMessage: refusal.Message, refusal: true}
 	}
 	return explainSSHDial(host, err)
 }

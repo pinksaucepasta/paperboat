@@ -137,6 +137,7 @@ type Router struct {
 	subnets map[string][]subnet // by <machine>.<domain>, most specific range first
 	ranges  map[string]subnet   // subnet services by ID
 	exit    ExitRule
+	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
 	moved   map[string]string
 }
 
@@ -178,6 +179,14 @@ func (r *Router) SetServices(services []Service) {
 	}
 	r.mu.Lock()
 	r.byHost, r.byID, r.subnets, r.ranges = byHost, byID, subnets, ranges
+	r.mu.Unlock()
+}
+
+// SetOffline names the machines that are not online, by <machine>.<domain>: the snapshot leaves their services out, and
+// a name below one is refused as offline instead of as not published.
+func (r *Router) SetOffline(machines map[string]string) {
+	r.mu.Lock()
+	r.offline = machines
 	r.mu.Unlock()
 }
 
@@ -232,6 +241,11 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 				if n.prefix.Contains(addr) {
 					return n.service.target(addr.String(), port), n.service.Machine, nil
 				}
+			}
+		}
+		for machine, alias := range r.offline {
+			if strings.HasSuffix(name, "."+machine) {
+				return Target{}, "", &Refusal{Err: ErrOffline, Message: alias + " is offline, so what it publishes cannot be reached. Bring it back online, then retry."}
 			}
 		}
 	} else {

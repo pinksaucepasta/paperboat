@@ -1,6 +1,8 @@
 package daemoncmd
 
 import (
+	"strings"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
@@ -19,5 +21,12 @@ func feedLANRoutes(stateRoot string, lan *lanroute.Router) func([]api.UserMachin
 	return func(machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, domain string) {
 		rule.Observe(machines, services, domain)
 		lan.SetServices(lanroute.FromSnapshot(services, names.Owner, domain))
+		offline := map[string]string{}
+		for _, machine := range machines {
+			if alias := strings.ToLower(machine.Alias); domain != "" && !machine.Online && names.Owner[alias] == machine.ID {
+				offline[alias+"."+domain] = machine.Alias
+			}
+		}
+		lan.SetOffline(offline)
 	}
 }

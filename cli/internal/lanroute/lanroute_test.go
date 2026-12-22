@@ -77,6 +77,18 @@ func TestResolveTakesPublishedNamesAndNeverABareAddress(t *testing.T) {
 	}
 }
 
+// The snapshot leaves out what an offline machine publishes; its names say offline, other names still say not published.
+func TestResolveSaysAnOfflineMachineIsOffline(t *testing.T) {
+	r := testRouter()
+	r.SetExit(testExit{})
+	r.SetOffline(map[string]string{"attic.example.test": "Attic"})
+	for host, want := range map[string]error{"nas.attic.example.test": ErrOffline, "192.168.1.50.attic.example.test": ErrOffline, "nas.home.example.test": nil} {
+		if _, err := r.Resolve(host, 22); !errors.Is(err, want) {
+			t.Errorf("%s = %v, want %v", host, err, want)
+		}
+	}
+}
+
 func TestResolveFallsThroughToExitOnlyWhereTheRuleSays(t *testing.T) {
 	r := testRouter()
 	if _, err := r.Resolve("example.org", 443); !errors.Is(err, ErrNotRouted) {

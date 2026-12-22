@@ -81,6 +81,12 @@ func TestLANSSHProxyExplainsEveryRefusal(t *testing.T) {
 			t.Errorf("%v: got %v, want %q", c.err, err, c.want)
 		}
 	}
+	// pb prints a refusal as it is, without "could not finish the command" around it.
+	refusal := &lanroute.Refusal{Err: lanroute.ErrNotRouted, Message: "nas.home is not a published service."}
+	var plain usageError
+	if err := lanSSHOpenError(t.Context(), t.Context(), "nas.home", 22, refusal); !errors.As(err, &plain) || !plain.refusal || err.Error() != refusal.Message {
+		t.Errorf("refusal = %#v, want its own words", err)
+	}
 	command, _ := lanTestCommand(t.Context(), "")
 	for _, port := range []string{"0", "x", "70000", ""} {
 		if err := lanSSHProxy(command, func(context.Context, string, uint16) (net.Conn, error) { t.Fatal("opened"); return nil, nil }, "10.20.3.4", port); err == nil {
