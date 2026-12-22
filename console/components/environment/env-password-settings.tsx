@@ -75,13 +75,14 @@ function Locked() {
   return (
     <>
       <EnvGate title="Unlock your variables to change the password or the recovery code.">{null}</EnvGate>
-      {vault.data && (
+      {/* Most accounts have a password, so it holds its place while that is read. */}
+      {(vault.isPending || vault.data) && (
         <Section title="Password">
           <SettingRow
             label="Lost the password and the recovery code?"
             description="Starting over deletes your variables and your team keys."
           >
-            <Button variant="outline" onClick={() => setResetting(true)}>
+            <Button variant="outline" disabled={!vault.data} onClick={() => setResetting(true)}>
               Start over…
             </Button>
           </SettingRow>

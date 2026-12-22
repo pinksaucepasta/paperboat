@@ -35,7 +35,7 @@ try {
   await page.goto(`${origin}/recipes`, { waitUntil: "networkidle", timeout: 120000 })
   await page.getByRole("link", { name: "New recipe" }).first().click()
   await page.locator("#recipe-name").fill(name)
-  await page.locator("#recipe-file").fill(body())
+  await page.locator("#recipe-file:visible").fill(body())
   await page.getByRole("button", { name: "Create recipe" }).click()
   const offer = page.getByRole("button", { name: `Create vault ${vault}` })
   await offer.waitFor({ timeout: 30000 })
@@ -63,7 +63,7 @@ try {
 
   await page.getByRole("button", { name: "I saved it" }).click()
   await page.getByRole("link", { name: "Edit", exact: true }).first().click()
-  await page.locator("#recipe-file").fill(body("// edited in the console\n"))
+  await page.locator("#recipe-file:visible").fill(body("// edited in the console\n"))
   await page.getByRole("button", { name: "Save changes" }).click()
   await page.waitForURL((url) => url.pathname === `/recipes/${name}`, { timeout: 60000 })
   const edited = (await api(`${recipes}/${name}`)).data.recipe

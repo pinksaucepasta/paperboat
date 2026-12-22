@@ -157,7 +157,7 @@ try {
   /** Picks an entry of a member's row menu in the team access table. */
   const memberAction = async (id, action) => {
     await owner.member(id).getByRole("button", { name: /^Actions for / }).click()
-    await owner.page.getByRole("menuitem", { name: action }).click()
+    await owner.page.getByRole("menuitem", { name: action, exact: true }).click()
   }
   // PASSWORDS_FILE (mode 600, never printed) keeps the two passwords so a rerun on the same accounts unlocks instead of setting up.
   const file = process.env.PASSWORDS_FILE
