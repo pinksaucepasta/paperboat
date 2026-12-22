@@ -9,21 +9,23 @@ var tunnelHelpTexts = map[string]helpText{
 	"pb tunnel": {
 		Long: `Manage durable tunnels, or start a temporary preview. A durable tunnel keeps its address,
 routes, domains and access rules across sessions and restarts; manage it with create, list,
-show, route, domain, policy, pause, resume and delete. pb tunnel with no subcommand prints help.
+show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
+with no subcommand opens the share screen: the apps on this computer and every link.
 
 With --ephemeral and a target (a port, URL or path) the command behaves exactly like pb preview:
 a temporary preview with its own lifecycle. pb tunnel stop stops only previews; a durable tunnel
 is paused or deleted.`,
 		Example: `
-  pb tunnel create web --port 8080
+  pb tunnel create web 8080
   pb tunnel list
   pb tunnel --ephemeral 3000 --private
   pb tunnel stop preview_abc123`},
 	"pb tunnel create": {
 		Long: `Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
-not starting with punctuation, and its origin with --port (a local TCP port) or --from (an
-origin URL: http, https, h2c, tcp or unix).
+not starting with punctuation, then what it serves: a local port, or an origin URL (http,
+https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
+up; without anything, a terminal opens the share screen.
 
 Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
 a custom hostname after creation. By default the tunnel never expires; --duration sets a
@@ -31,12 +33,12 @@ lifetime, and pb tunnel extend moves it later.
 
 ` + waitNote,
 		Example: `
-  pb tunnel create web --port 8080
-  pb tunnel create api --from http://127.0.0.1:9000 --private
-  pb tunnel create docs --port 3000 --domain docs.example.com --wait
-  pb tunnel create temp --port 8080 --duration 24h`},
+  pb tunnel create web 8080
+  pb tunnel create api http://127.0.0.1:9000 --private
+  pb tunnel create docs 3000 --domain docs.example.com --wait
+  pb tunnel create temp 8080 --duration 24h`},
 	"pb tunnel list": {
-		Long: `List durable tunnels you can see: ID, name, address, access mode and state. Filter with --q
+		Long: `List durable tunnels you can see: name, link, access, state and ID. Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
 --cursor and --limit (1-200, default 100). With --ephemeral the list shows temporary previews
 instead, and --all adds ones that ended in the last 30 days.`,
@@ -292,14 +294,18 @@ and waits up to 15 minutes for its DNS and certificate.
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. Use a tunnel (pb tunnel) for something permanent.`,
+restarts. Use a tunnel (pb tunnel) for something permanent.
+
+In a terminal, pb preview without a target opens the share screen: it lists the apps listening
+on this computer, and Enter makes a private link and copies it.`,
 		Example: `
+  pb preview
   pb preview 3000
   pb preview https://127.0.0.1:8443 --private --ttl 2h
   pb preview 3000 --host-header myapp.test
   pb preview 3000 --background --json`},
 	"pb preview list": {
-		Long: `List previews: ID, access, target and state. Only active previews are shown by default;
+		Long: `List previews: link, access, app, state, when it ends and ID. Only active previews are shown by default;
 --all adds previews that ended in the last 30 days, and --state picks one state. Filter with
 --q and --owner; page with --cursor and --limit (1-200, default 100). Use a preview's ID with
 status, inspect, replay, stop or delete.`,

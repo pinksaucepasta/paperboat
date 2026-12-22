@@ -7,8 +7,8 @@ Change a team member's role
 Change one member's role: admin, billing, auditor or member. Admins may only change
 billing admins, auditors and members; appointing admins is an owner's job. The role changes who
 manages the team, not the resource grants the member already has.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -19,13 +19,13 @@ pb team role <team> <account> <admin|billing|auditor|member> [flags]
 ### Examples
 
 ```
-  pb team role acme ana auditor --generation 8
+  pb team role acme ana@example.test auditor
 ```
 
 ### Options
 
 ```
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for role
       --json              print canonical JSON
 ```
@@ -41,5 +41,5 @@ pb team role <team> <account> <admin|billing|auditor|member> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

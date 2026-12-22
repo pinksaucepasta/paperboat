@@ -1,28 +1,15 @@
 ## pb
 
-Open Paperboat or connect to an environment terminal
+Your machines, terminals, links and files
 
 ### Synopsis
 
-Paperboat provides remote terminals, managed SSH and file transfers, previews,
-tunnels, environment configuration, team management, and local runtime controls.
+Run pb alone in a terminal to see your machines and running sessions, share a port and send files.
+In scripts, use the commands below with --json: they never open a menu or ask a question.
 
-Run pb without arguments in a terminal to open the interactive home screen.
-Run pb new to open a fresh terminal on this enrolled device in the current directory.
-Use explicit subcommands in scripts; pb COMMAND --help describes each operation.
-Use pb COMMAND --help --json for machine-readable command discovery.
-
-The --json flag selects machine-readable output and suppresses interactive menus.
-Raw terminal and native transfer commands reject unsupported JSON output before
-execution. Streaming commands may emit multiple JSON records; consult their help.
-
-Local preferences can define shortcuts, command defaults and TUI appearance.
-Run pb config customize to edit them, or use --no-customization to bypass them.
-Explicit flags override saved defaults. Built-in command names remain reserved.
-Numeric invocations such as pb 3000 select the configured preview or tunnel action.
-
-Run pb doctor for diagnostics. Check command output for partial changes and
-recovery instructions before retrying an operation that may have created resources.
+pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
+Shortcuts and command defaults come from your settings (pb config customize); flags you type always win and
+--no-customization ignores them.
 
 ```
 pb [environment] [new] [flags]
@@ -31,16 +18,13 @@ pb [environment] [new] [flags]
 ### Examples
 
 ```
-  pb
-  pb new
-  pb auth login
-  pb environments
-  pb connect Studio
-  pb ssh Studio
-  pb preview 3000
-  pb tunnel create demo --port 3000
-  pb config customize
-  pb --no-customization environments --json
+  pb                            open home
+  pb ls                         your machines and whether they are online
+  pb connect studio             a terminal on studio
+  pb 3000                       a link to port 3000 on this computer
+  pb send photo.jpg --to studio
+  pb exec studio -- uptime
+  pb doctor                     what is wrong and how to fix it
 ```
 
 ### Options
@@ -63,27 +47,28 @@ pb [environment] [new] [flags]
 
 ### SEE ALSO
 
-* [pb access](pb_access.md)	 - Open authenticated private access
+* [pb access](pb_access.md)	 - Open a private link or machine port on this computer
 * [pb account](pb_account.md)	 - Manage your Paperboat account
 * [pb api-token](pb_api-token.md)	 - Create, list and revoke workspace API tokens
 * [pb approve](pb_approve.md)	 - Approve a peer machine for local access
-* [pb auth](pb_auth.md)	 - Manage Paperboat sign-in
+* [pb auth](pb_auth.md)	 - Sign in, sign out and switch accounts
 * [pb bugreport](pb_bugreport.md)	 - Upload a redacted diagnostic bundle and print its support reference
 * [pb completion](pb_completion.md)	 - Generate the autocompletion script for the specified shell
-* [pb config](pb_config.md)	 - Inspect the local CLI config
-* [pb connect](pb_connect.md)	 - Create and attach to an environment terminal session
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
+* [pb connect](pb_connect.md)	 - Open a terminal on a machine
 * [pb daemon](pb_daemon.md)	 - Paperboat endpoint daemon
-* [pb doctor](pb_doctor.md)	 - Check Paperboat connectivity and readiness
+* [pb doctor](pb_doctor.md)	 - Find out what is wrong and repair it
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
 * [pb edge](pb_edge.md)	 - Inspect the regions tunnels and previews are served from
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 * [pb environments](pb_environments.md)	 - List enrolled machines available to this account
-* [pb exec](pb_exec.md)	 - Execute an exact command on a machine
-* [pb inbox](pb_inbox.md)	 - Manage the Paperboat Inbox
+* [pb exec](pb_exec.md)	 - Run one command on a machine
+* [pb inbox](pb_inbox.md)	 - See files sent to you and answer requests
 * [pb install](pb_install.md)	 - Install this executable and its local service
 * [pb login](pb_login.md)	 - Add this computer to your account, or sign in again, through browser approval
-* [pb logout](pb_logout.md)	 - Revoke and remove the active client session
-* [pb machine](pb_machine.md)	 - Manage machines
+* [pb logout](pb_logout.md)	 - Sign out on this computer
+* [pb ls](pb_ls.md)	 - List your machines (short for pb machine list)
+* [pb machine](pb_machine.md)	 - List, add, rename and remove machines
 * [pb new](pb_new.md)	 - Open a fresh terminal on this device in the current directory
 * [pb pair](pb_pair.md)	 - Pair this machine from a recipe token or a one-shot enrollment token
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
@@ -92,23 +77,23 @@ pb [environment] [new] [flags]
 * [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
 * [pb recipe](pb_recipe.md)	 - Create and manage recipes that pair and set up machines
 * [pb recordings](pb_recordings.md)	 - List and replay terminal recordings
-* [pb relay](pb_relay.md)	 - Inspect hosted and self-hosted relays
+* [pb relay](pb_relay.md)	 - List the relays your connections may use
 * [pb reset](pb_reset.md)	 - Remove the current Paperboat setup before fresh enrollment
 * [pb resolve](pb_resolve.md)	 - Resolve a peer machine's loopback address and forwarded ports
 * [pb rsync](pb_rsync.md)	 - Run rsync with Paperboat machine resolution
 * [pb scp](pb_scp.md)	 - Run scp with Paperboat machine resolution
 * [pb send](pb_send.md)	 - Send files or folders to a machine's Paperboat Inbox
 * [pb service](pb_service.md)	 - Take this machine online or offline, or show the Paperboat service's state
-* [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 * [pb set](pb_set.md)	 - Change which account uses Paperboat on this computer (administrator)
 * [pb setup](pb_setup.md)	 - Set up this machine for Paperboat
 * [pb sftp](pb_sftp.md)	 - Run sftp with Paperboat machine resolution
 * [pb ssh](pb_ssh.md)	 - Connect to a machine with OpenSSH
-* [pb status](pb_status.md)	 - Show local Paperboat machine status
+* [pb status](pb_status.md)	 - Show whether this computer or a machine is online
 * [pb switch](pb_switch.md)	 - Switch the active Personal or team workspace
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb trust](pb_trust.md)	 - Set up browser HTTPS for local services (shows the certificate prompt again)
-* [pb tunnel](pb_tunnel.md)	 - Manage durable tunnels or start an ephemeral tunnel
+* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 * [pb uninstall](pb_uninstall.md)	 - Completely remove Paperboat from this machine
 * [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
 * [pb version](pb_version.md)	 - Print the pb version

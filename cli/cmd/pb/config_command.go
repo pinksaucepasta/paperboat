@@ -14,7 +14,7 @@ import (
 
 // configCobraCommand declares `pb config` with its built-in and feature subcommands.
 func configCobraCommand() *cobra.Command {
-	group := &cobra.Command{Use: "config", Short: "Inspect the local CLI config", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	group := &cobra.Command{Use: "config", Short: "Change settings, shortcuts and config sync", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return command.Help()
 		}

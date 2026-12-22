@@ -57,6 +57,19 @@ func promptLine(value string, width int) string {
 	return ansi.Truncate(selector.SanitizeText(value), width, tail)
 }
 
+// promptText wraps a sentence instead of cutting it: it says what to type or what is wrong.
+func promptText(style lipgloss.Style, value string, width int) []string {
+	value = selector.SanitizeText(value)
+	if value == "" {
+		return nil
+	}
+	lines := strings.Split(ansi.Wrap(value, max(1, width), ""), "\n")
+	for index, line := range lines {
+		lines[index] = style.Render(line)
+	}
+	return lines
+}
+
 func promptInputWidth(width int) int {
 	width = promptWidth(width)
 	// textinput.View adds the "> " prompt and the cursor cell to its width.

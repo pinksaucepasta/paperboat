@@ -19,6 +19,9 @@ The preview runs while the command runs; Ctrl+C stops it. --background hands it 
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
 restarts. Use a tunnel (pb tunnel) for something permanent.
 
+In a terminal, pb preview without a target opens the share screen: it lists the apps listening
+on this computer, and Enter makes a private link and copies it.
+
 JSON output is supported with --json.
 
 ```
@@ -28,6 +31,7 @@ pb preview <port|url|path> [flags]
 ### Examples
 
 ```
+  pb preview
   pb preview 3000
   pb preview https://127.0.0.1:8443 --private --ttl 2h
   pb preview 3000 --host-header myapp.test
@@ -59,7 +63,7 @@ pb preview <port|url|path> [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb preview delete](pb_preview_delete.md)	 - Delete a temporary preview
 * [pb preview inspect](pb_preview_inspect.md)	 - Show daemon-local HTTP captures
 * [pb preview ip-rules](pb_preview_ip-rules.md)	 - Show or set which client addresses may open this preview

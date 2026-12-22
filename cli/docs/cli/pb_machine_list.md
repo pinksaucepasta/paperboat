@@ -4,8 +4,8 @@ List enrolled machines
 
 ### Synopsis
 
-List enrolled machines, one per line: name, ownership (personal or team:<team>), state, your
-permissions on it, its tags and its ID. Filter with --tag (repeat it to require several tags),
+List enrolled machines, one per line: name, state, operating system, owner (personal or
+team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
 more exist.
 
@@ -49,5 +49,5 @@ pb machine list [flags]
 
 ### SEE ALSO
 
-* [pb machine](pb_machine.md)	 - Manage machines
+* [pb machine](pb_machine.md)	 - List, add, rename and remove machines
 

@@ -6,13 +6,14 @@ pb-send - Send files or folders to a machine's Paperboat Inbox
 
 
 .SH SYNOPSIS
-\fBpb send <path>\&... --to <machine> [flags]\fP
+\fBpb send [path...] [--to <machine>] [flags]\fP
 
 
 .SH DESCRIPTION
 Send files or folders to a machine's Paperboat Inbox. Name the machine with --to. Without
 --to the command uses the saved default (pb send destination set) or, inside a terminal
-session, that session's destination; it refuses to guess when more than one machine fits.
+session, that session's destination. When neither is set, a terminal asks which machine; a script
+must name it. In a terminal, pb send without a path opens a file picker.
 
 .PP
 A link named on the command line sends what it points to. A folder arrives as a folder of the
@@ -77,6 +78,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
+  pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
   pb send notes.txt

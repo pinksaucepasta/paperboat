@@ -4,7 +4,7 @@ List temporary previews
 
 ### Synopsis
 
-List previews: ID, access, target and state. Only active previews are shown by default;
+List previews: link, access, app, state, when it ends and ID. Only active previews are shown by default;
 --all adds previews that ended in the last 30 days, and --state picks one state. Filter with
 --q and --owner; page with --cursor and --limit (1-200, default 100). Use a preview's ID with
 status, inspect, replay, stop or delete.

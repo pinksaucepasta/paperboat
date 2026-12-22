@@ -6,8 +6,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 
 | Command | Description |
 | --- | --- |
-| [pb](pb.md) | Open Paperboat or connect to an environment terminal |
-| [pb access](pb_access.md) | Open authenticated private access |
+| [pb](pb.md) | Your machines, terminals, links and files |
+| [pb access](pb_access.md) | Open a private link or machine port on this computer |
 | [pb access machine](pb_access_machine.md) | Forward a local port to an authorized machine service |
 | [pb access tunnel](pb_access_tunnel.md) | Open private TCP access to a private tunnel route |
 | [pb account](pb_account.md) | Manage your Paperboat account |
@@ -17,9 +17,9 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb api-token list](pb_api-token_list.md) | List API tokens |
 | [pb api-token revoke](pb_api-token_revoke.md) | Revoke an API token |
 | [pb approve](pb_approve.md) | Approve a peer machine for local access |
-| [pb auth](pb_auth.md) | Manage Paperboat sign-in |
+| [pb auth](pb_auth.md) | Sign in, sign out and switch accounts |
 | [pb auth login](pb_auth_login.md) | Add this computer to your account, or sign in again, through browser approval |
-| [pb auth logout](pb_auth_logout.md) | Revoke and remove the active client session |
+| [pb auth logout](pb_auth_logout.md) | Sign out on this computer |
 | [pb auth status](pb_auth_status.md) | Show the active Paperboat account |
 | [pb auth switch](pb_auth_switch.md) | Switch the active Personal or team workspace |
 | [pb bugreport](pb_bugreport.md) | Upload a redacted diagnostic bundle and print its support reference |
@@ -28,7 +28,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb completion fish](pb_completion_fish.md) | Generate the autocompletion script for fish |
 | [pb completion powershell](pb_completion_powershell.md) | Generate the autocompletion script for powershell |
 | [pb completion zsh](pb_completion_zsh.md) | Generate the autocompletion script for zsh |
-| [pb config](pb_config.md) | Inspect the local CLI config |
+| [pb config](pb_config.md) | Change settings, shortcuts and config sync |
 | [pb config approve](pb_config_approve.md) | Approve the currently reviewed pull revision |
 | [pb config conflict](pb_config_conflict.md) | Inspect and resolve configuration conflicts |
 | [pb config conflict list](pb_config_conflict_list.md) | List current path conflicts |
@@ -73,11 +73,11 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config team-default-unadopt](pb_config_team-default-unadopt.md) | Stop inheriting a team configuration default |
 | [pb config unassign](pb_config_unassign.md) | Remove a config repository assignment |
 | [pb config unset](pb_config_unset.md) | Remove a local configuration value |
-| [pb connect](pb_connect.md) | Create and attach to an environment terminal session |
+| [pb connect](pb_connect.md) | Open a terminal on a machine |
 | [pb daemon](pb_daemon.md) | Paperboat endpoint daemon |
 | [pb daemon run](pb_daemon_run.md) | Run Paperboat daemon under service supervision |
 | [pb daemon start](pb_daemon_start.md) | Start Paperboat in the background and return once it runs with the recipe ENV |
-| [pb doctor](pb_doctor.md) | Check Paperboat connectivity and readiness |
+| [pb doctor](pb_doctor.md) | Find out what is wrong and repair it |
 | [pb domain](pb_domain.md) | Add your own domains to the workspace |
 | [pb domain add](pb_domain_add.md) | Add a domain and show its DNS records |
 | [pb domain list](pb_domain_list.md) | List the workspace's domains |
@@ -86,7 +86,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb domain verify](pb_domain_verify.md) | Check a domain's DNS now and wait until it is verified |
 | [pb edge](pb_edge.md) | Inspect the regions tunnels and previews are served from |
 | [pb edge list](pb_edge_list.md) | List the regions tunnels and previews are served from |
-| [pb env](pb_env.md) | Manage automatic global ENV and device overrides |
+| [pb env](pb_env.md) | Set encrypted environment variables for your machines |
 | [pb env grants](pb_env_grants.md) | Reconcile encrypted ENV team grants |
 | [pb env grants sync](pb_env_grants_sync.md) | Accept pending team grants into this account's encrypted vault |
 | [pb env hook](pb_env_hook.md) | Load ENV in plain ssh and VS Code shells through a shell startup hook |
@@ -121,8 +121,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env vault delete](pb_env_vault_delete.md) | Delete a named ENV vault and its values |
 | [pb env vault list](pb_env_vault_list.md) | List the workspace's named ENV vaults |
 | [pb environments](pb_environments.md) | List enrolled machines available to this account |
-| [pb exec](pb_exec.md) | Execute an exact command on a machine |
-| [pb inbox](pb_inbox.md) | Manage the Paperboat Inbox |
+| [pb exec](pb_exec.md) | Run one command on a machine |
+| [pb inbox](pb_inbox.md) | See files sent to you and answer requests |
 | [pb inbox approve](pb_inbox_approve.md) | Approve an exact team file request |
 | [pb inbox decline](pb_inbox_decline.md) | Decline an exact team file request |
 | [pb inbox path](pb_inbox_path.md) | Show this machine's Inbox directory |
@@ -132,8 +132,9 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb inbox set](pb_inbox_set.md) | Set this machine's Inbox directory |
 | [pb install](pb_install.md) | Install this executable and its local service |
 | [pb login](pb_login.md) | Add this computer to your account, or sign in again, through browser approval |
-| [pb logout](pb_logout.md) | Revoke and remove the active client session |
-| [pb machine](pb_machine.md) | Manage machines |
+| [pb logout](pb_logout.md) | Sign out on this computer |
+| [pb ls](pb_ls.md) | List your machines (short for pb machine list) |
+| [pb machine](pb_machine.md) | List, add, rename and remove machines |
 | [pb machine add](pb_machine_add.md) | Print Linux/macOS and Windows machine enrollment commands |
 | [pb machine availability](pb_machine_availability.md) | Set machine sleep availability |
 | [pb machine list](pb_machine_list.md) | List enrolled machines |
@@ -183,7 +184,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb recordings play](pb_recordings_play.md) | Replay a recording in this terminal |
 | [pb recordings start](pb_recordings_start.md) | Start recording the terminal session you are attached to |
 | [pb recordings stop](pb_recordings_stop.md) | Stop the recording of the terminal session you are attached to |
-| [pb relay](pb_relay.md) | Inspect hosted and self-hosted relays |
+| [pb relay](pb_relay.md) | List the relays your connections may use |
 | [pb relay list](pb_relay_list.md) | List Paperboat relay regions and self-hosted relays |
 | [pb reset](pb_reset.md) | Remove the current Paperboat setup before fresh enrollment |
 | [pb resolve](pb_resolve.md) | Resolve a peer machine's loopback address and forwarded ports |
@@ -201,7 +202,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb service start](pb_service_start.md) | Bring this machine online (undoes pb service stop) |
 | [pb service status](pb_service_status.md) | Show whether Paperboat is running and online on this machine |
 | [pb service stop](pb_service_stop.md) | Take this machine offline until pb service start; the service keeps running |
-| [pb session](pb_session.md) | Manage environment terminal sessions |
+| [pb session](pb_session.md) | List, reopen, share and close terminal sessions |
 | [pb session attach](pb_session_attach.md) | Choose and attach to a durable terminal session |
 | [pb session close](pb_session_close.md) | Close one or all terminal sessions |
 | [pb session delete](pb_session_delete.md) | Delete a closed terminal session record |
@@ -219,9 +220,9 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb ssh](pb_ssh.md) | Connect to a machine with OpenSSH |
 | [pb ssh doctor](pb_ssh_doctor.md) | Check SSH integration for a machine |
 | [pb ssh trust-host](pb_ssh_trust-host.md) | Approve a changed SSH host identity |
-| [pb status](pb_status.md) | Show local Paperboat machine status |
+| [pb status](pb_status.md) | Show whether this computer or a machine is online |
 | [pb switch](pb_switch.md) | Switch the active Personal or team workspace |
-| [pb team](pb_team.md) | Manage teams and explicit resource permissions |
+| [pb team](pb_team.md) | Manage teams, members and permissions |
 | [pb team accept](pb_team_accept.md) | Accept an invitation bound to this account |
 | [pb team activity](pb_team_activity.md) | Search the team audit log (owners, admins, auditors) |
 | [pb team activity export](pb_team_activity_export.md) | Export the team audit log as CSV or JSON |
@@ -234,7 +235,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team create](pb_team_create.md) | Create a team by paying for its seats |
 | [pb team decline](pb_team_decline.md) | Decline an invitation bound to this account |
 | [pb team delete](pb_team_delete.md) | Delete a team |
-| [pb team get](pb_team_get.md) | Show one team and its current generation |
+| [pb team get](pb_team_get.md) | Show one team: members, machines and permissions |
 | [pb team grant](pb_team_grant.md) | Set or revoke an explicit resource permission |
 | [pb team invitation](pb_team_invitation.md) | Show an invitation you may receive or administer |
 | [pb team invitations](pb_team_invitations.md) | Discover pending invitations received by you or administered for a team |
@@ -265,7 +266,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team sso status](pb_team_sso_status.md) | Show SSO connection, verified domains, Require SSO and exemptions |
 | [pb team transfer](pb_team_transfer.md) | Transfer team ownership |
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
-| [pb tunnel](pb_tunnel.md) | Manage durable tunnels or start an ephemeral tunnel |
+| [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
 | [pb tunnel address](pb_tunnel_address.md) | Change a durable tunnel's public address |
 | [pb tunnel create](pb_tunnel_create.md) | Create a durable tunnel |
 | [pb tunnel delete](pb_tunnel_delete.md) | Delete endpoints and routes while preserving user DNS records |

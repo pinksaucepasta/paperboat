@@ -39,8 +39,15 @@ func parseSSHMachineOperand(value string, domain func() string) (target, usernam
 
 func actionSSH(command *cobra.Command, args []string) error {
 	dash := command.ArgsLenAtDash()
+	if len(args) == 0 && dash < 0 && !jsonOutputRequested(command) && hostDependenciesOf(command.Context()).isTerminal() {
+		name, err := chooseTerminalMachine(command, "Connect with SSH")
+		if err != nil {
+			return err
+		}
+		return actionSSH(command, []string{name})
+	}
 	if len(args) == 0 || dash > 1 || dash < 0 && len(args) != 1 {
-		return invocationError(errors.New("SSH requires [user@]<machine> [-- <OpenSSH arguments...>]"))
+		return invocationError(errors.New("name the machine: pb ssh [user@]<machine> [-- <OpenSSH arguments...>] (`pb ls` lists them)"))
 	}
 	ctx := actionContext(command, args)
 	// Every stage up to the opened stream shares one deadline, the proxy OpenSSH starts included (sshConnectBudget).

@@ -32,7 +32,7 @@ pb service [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb service restart](pb_service_restart.md)	 - Restart Paperboat's connection and terminals host on this machine
 * [pb service start](pb_service_start.md)	 - Bring this machine online (undoes pb service stop)
 * [pb service status](pb_service_status.md)	 - Show whether Paperboat is running and online on this machine

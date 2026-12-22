@@ -45,5 +45,5 @@ pb tunnel logs <tunnel> [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Manage durable tunnels or start an ephemeral tunnel
+* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 

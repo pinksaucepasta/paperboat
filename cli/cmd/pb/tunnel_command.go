@@ -8,7 +8,7 @@ import (
 )
 
 func tunnelCobraCommandV1() *cobra.Command {
-	root := &cobra.Command{Use: "tunnel [--ephemeral] [<port|url|path>]", Short: "Manage durable tunnels or start an ephemeral tunnel", Args: func(command *cobra.Command, args []string) error {
+	root := &cobra.Command{Use: "tunnel [--ephemeral] [<port|url|path>]", Short: "Share a port on an address that stays the same", Args: func(command *cobra.Command, args []string) error {
 		ephemeral, _ := command.Flags().GetBool("ephemeral")
 		if ephemeral {
 			return previewTargetArgs(command, args)
@@ -21,7 +21,7 @@ func tunnelCobraCommandV1() *cobra.Command {
 				return invocationError(errors.New("tunnel --json requires a subcommand or --ephemeral target"))
 			}
 			if previewDependenciesOf(command).isTerminal(command) {
-				return actionHomeTunnelList(command)
+				return runShareScreen(command)
 			}
 			return command.Help()
 		}

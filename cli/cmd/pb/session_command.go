@@ -18,7 +18,7 @@ import (
 
 // sessionCobraCommand declares `pb session` and its subcommands.
 func sessionCobraCommand() *cobra.Command {
-	group := &cobra.Command{Use: "session", Short: "Manage environment terminal sessions", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	group := &cobra.Command{Use: "session", Short: "List, reopen, share and close terminal sessions", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		if term.IsTerminal(int(os.Stdin.Fd())) {
 			return actionHomeSessions(command)
 		}

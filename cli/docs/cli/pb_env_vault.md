@@ -33,7 +33,7 @@ pb env vault [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 * [pb env vault create](pb_env_vault_create.md)	 - Create a named ENV vault
 * [pb env vault delete](pb_env_vault_delete.md)	 - Delete a named ENV vault and its values
 * [pb env vault list](pb_env_vault_list.md)	 - List the workspace's named ENV vaults

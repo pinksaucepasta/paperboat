@@ -34,5 +34,5 @@ pb env resume [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set encrypted environment variables for your machines
 

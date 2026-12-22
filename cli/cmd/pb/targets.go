@@ -54,7 +54,7 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 		if !machine.Capabilities.TerminalHost.Configured || !machine.Capabilities.TerminalHost.Observed || machine.PolicyOff("terminal") {
 			continue
 		}
-		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine " + machineStatusSearch(machine)})
+		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine"})
 	}
 	selected, err := selector.Choose(selector.Options{Context: ctx, Title: title, Subtitle: "Terminal-capable machines", Items: items, Empty: "no terminal-capable machines are available; run `pb setup` or `pb machine add`", Stdin: os.Stdin, Output: os.Stderr})
 	return selected.ID, err
@@ -501,29 +501,11 @@ func validateSessionName(name string) error {
 // status, attempt ownership and support references intact.
 func friendlyCommandError(err error) error { return err }
 
-func refreshSessionIdentification(ctx context.Context, client *api.Client, sessions []machineSession) ([]machineSession, error) {
-	targets := make(map[string]environmentTarget)
-	for _, entry := range sessions {
-		targets[entry.target.id] = entry.target
-	}
-	var fresh []machineSession
-	for _, target := range targets {
-		listed, err := listTerminalSessionsForTarget(ctx, client, target)
-		if err != nil {
-			return nil, err
-		}
-		for _, entry := range listed {
-			fresh = append(fresh, machineSession{target: target, session: entry})
-		}
-	}
-	return fresh, nil
-}
-
 func machineSessionIdentificationItem(ctx context.Context, entry machineSession, favorites favoriteSet) selector.Item {
-	attached := "no attachments"
-	if entry.session.AttachedCount != nil {
-		attached = fmt.Sprintf("%d attached", *entry.session.AttachedCount)
+	state := entry.session.State
+	if count := entry.session.AttachedCount; count != nil && *count > 0 { // nil: the machine was not asked
+		state += fmt.Sprintf(" · %d attached", *count)
 	}
-	details := preferenceDetails(ctx, "sessions", map[string]string{"machine": entry.target.name, "state": entry.session.State + " · " + attached + " · last active " + relativeTime(entry.session.LastActiveAt), "id": entry.session.ID})
+	details := preferenceDetails(ctx, "sessions", map[string]string{"machine": entry.target.name, "state": state + " · " + relativeTime(entry.session.LastActiveAt), "id": entry.session.ID})
 	return selector.Item{ID: entry.target.id + ":" + entry.session.ID, Title: entry.session.Name, Description: sessionIdentificationDetails(entry.session, details), Search: entry.target.name + " " + sessionIdentificationSearch(entry.session) + " favorite starred", Favorite: favorites.IsFavorite("session", machineSessionFavoriteID(entry))}
 }

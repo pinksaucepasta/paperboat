@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 func inventoryFilterFlags(command *cobra.Command) {
@@ -52,19 +53,20 @@ func commandInventoryFilters(ctx *command.Context) url.Values {
 	return nil
 }
 
+// homeDoctorDetail is one check in full, with what to do when it is not right.
 func homeDoctorDetail(choice selector.Item) string {
-	recovery := "Run pb doctor --json for the full diagnostic report."
+	next := ""
 	switch choice.ID {
 	case "setup", "identity", "credential":
-		recovery += " If this machine is not enrolled or its identity is unavailable, run pb setup and complete dashboard enrollment."
+		next = "If this is not right, run pb setup to add this computer again."
 	case "inbox":
-		recovery += " Check that the displayed inbox directory exists and this account can access it."
+		next = "Received files are saved here. Choose another folder with pb inbox set FOLDER."
 	case "runtime", "workloads":
-		recovery += " Inspect the reported worker state and use the machine setup/repair flow when a required service is stopped."
+		next = "If it is not ready, choose Repair this computer in Diagnostics, or run pb doctor --repair."
 	case "auth":
-		recovery += " Run pb auth status; use Account → Sign in if your session has expired."
+		next = "Sign in again or switch account in Settings, Account."
 	case "backend":
-		recovery += " Check Configuration → Paperboat server and network access, then retry Diagnostics."
+		next = "Check this computer's network. The server address is in Settings, Advanced."
 	}
-	return choice.Description + "\n\n" + recovery
+	return strings.TrimSpace(choice.Description+"\n\n"+next) + "\n\nEverything pb checks: pb doctor"
 }

@@ -30,7 +30,7 @@ pb config local-access [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb config local-access domain](pb_config_local-access_domain.md)	 - Set the local browser domain
 * [pb config local-access show](pb_config_local-access_show.md)	 - Show the local browser domain
 

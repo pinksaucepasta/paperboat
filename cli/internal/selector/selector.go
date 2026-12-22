@@ -4,30 +4,18 @@ package selector
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
-	"github.com/junegunn/fzf/src/algo"
-	"github.com/junegunn/fzf/src/util"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 )
-
-func init() {
-	algo.Init("path")
-}
 
 var ErrCanceled = errors.New("selection canceled")
 var ErrInterrupted = errors.New("selection interrupted")
@@ -47,6 +35,7 @@ func BeginScreen(output io.Writer) func() {
 	}
 	if persistentScreen.Add(1) == 1 {
 		backgroundAsked.Store(false)
+		lastSelected.Clear()
 		writeScreen(output, enterAlternateScreen)
 	}
 	var once sync.Once
@@ -125,218 +114,41 @@ func NewView(ctx context.Context, content string) tea.View {
 
 func ScreenActive() bool { return persistentScreen.Load() > 0 }
 
-type Item struct {
-	ID          string
-	Title       string
-	Description string
-	Search      string
-	Action      bool
-	Favorite    bool
+// Key is one extra key of a menu: what it returns as Result.Action, and how the footer and the
+// key list name it.
+type Key struct {
+	Key, Action, Desc string
 }
 
 type Options struct {
-	Context        context.Context
-	Refresh        func(context.Context) ([]Item, error)
-	Header         string
-	Title          string
-	Subtitle       string
-	Items          []Item
-	Empty          string
-	Stdin          *os.File
-	Output         io.Writer
-	Initial        string
-	Footer         string
-	Actions        map[string]string
-	RequireFilter  bool
-	HeaderActions  map[int]string
-	InputSelection func(string) (Item, bool)
+	Context context.Context
+	// Refresh reloads the rows every RefreshEvery (5 s when zero); with RefreshNow also right away.
+	Refresh       func(context.Context) ([]Item, error)
+	RefreshEvery  time.Duration
+	RefreshNow    bool
+	Header        string
+	Title         string
+	Subtitle      string
+	Items         []Item
+	Empty         string
+	Stdin         *os.File
+	Output        io.Writer
+	Initial       string // text already in the filter
+	Selected      string // ID of the row to start on
+	Select        string // what Enter does, for the footer: "open"
+	Back          string // what Esc does, for the footer: "quit"
+	Keys          []Key
+	HeaderActions map[int]string
+	// Typed returns rows for the typed text itself (a port, a path); they are listed before the matches.
+	Typed func(string) []Item
+	// Cycle changes a Cycles row by delta and returns the menu's new rows.
+	Cycle func(id string, delta int) []Item
 }
 
 type Result struct {
 	Item   Item
 	Action string
 }
-
-type rankedMatch struct {
-	index, class, score, start, length int
-}
-
-type Model struct {
-	items         []Item
-	primary       []string
-	searchable    []string
-	searchChars   []util.Chars
-	matches       []rankedMatch
-	workerMatches [][]rankedMatch
-	workerSlabs   []*util.Slab
-	visible       []int
-	filter        []rune
-	selected      int
-	offset        int
-	rows          int
-	requireFilter bool
-}
-
-// NewModel sanitizes the items once; rendering and filtering then use them as they are.
-func NewModel(items []Item, rows int) *Model {
-	m := &Model{rows: max(1, rows)}
-	m.SetItems(items)
-	return m
-}
-
-// SetItems replaces the rows (sanitizing each once) and re-applies the filter. The
-// per-row search buffers and the fzf slabs are reused, so a refresh allocates only
-// for rows that are new.
-func (m *Model) SetItems(items []Item) {
-	m.items = slices.Grow(m.items[:0], len(items))
-	m.primary, m.searchable = m.primary[:0], m.searchable[:0]
-	m.searchChars = m.searchChars[:0]
-	for _, item := range items {
-		item.Title, item.Description, item.Search = SanitizeText(item.Title), SanitizeText(item.Description), SanitizeText(item.Search)
-		search := strings.ToLower(strings.TrimSpace(strings.Join([]string{item.Title, item.Search, item.Description}, " ")))
-		m.items = append(m.items, item)
-		m.primary = append(m.primary, strings.ToLower(item.Title))
-		m.searchable = append(m.searchable, search)
-		m.searchChars = append(m.searchChars, util.ToChars([]byte(search)))
-	}
-	m.applyFilter()
-}
-
-const maxFilterWorkers = 8
-
-func (m *Model) applyFilter() {
-	query := strings.ToLower(string(m.filter))
-	m.visible = m.visible[:0]
-	if m.requireFilter && query == "" {
-		m.selected, m.offset = 0, 0
-		return
-	}
-	if query == "" {
-		for index := range m.items {
-			m.visible = append(m.visible, index)
-		}
-	} else {
-		pattern := []rune(query)
-		m.matches = m.matches[:0]
-		workerCount := min(max(1, runtime.GOMAXPROCS(0)), maxFilterWorkers, max(1, len(m.items)))
-		for len(m.workerSlabs) < workerCount { // allocated on the first search, then kept
-			m.workerSlabs = append(m.workerSlabs, util.MakeSlab(100*1024, 2048))
-			m.workerMatches = append(m.workerMatches, nil)
-		}
-		var workers sync.WaitGroup
-		for workerIndex := range workerCount {
-			workers.Add(1)
-			go func(workerIndex int) {
-				defer workers.Done()
-				matches := m.workerMatches[workerIndex][:0]
-				for index := workerIndex; index < len(m.searchChars); index += workerCount {
-					result, _ := algo.FuzzyMatchV2(false, false, true, &m.searchChars[index], pattern, false, m.workerSlabs[workerIndex])
-					if result.Start >= 0 {
-						matches = append(matches, rankedMatch{index: index, class: matchClass(m.primary[index], query), score: result.Score, start: result.Start, length: len(m.searchable[index])})
-					}
-				}
-				m.workerMatches[workerIndex] = matches
-			}(workerIndex)
-		}
-		workers.Wait()
-		for _, matches := range m.workerMatches[:workerCount] {
-			m.matches = append(m.matches, matches...)
-		}
-		slices.SortFunc(m.matches, func(a, b rankedMatch) int {
-			if a.class != b.class {
-				return a.class - b.class
-			}
-			if a.score != b.score {
-				return b.score - a.score
-			}
-			if a.length != b.length {
-				return a.length - b.length
-			}
-			if a.start != b.start {
-				return a.start - b.start
-			}
-			return a.index - b.index
-		})
-		for _, match := range m.matches {
-			m.visible = append(m.visible, match.index)
-		}
-	}
-	if m.selected >= len(m.visible) {
-		m.selected = max(0, len(m.visible)-1)
-	}
-	m.ensureVisible()
-}
-
-func matchClass(primary, query string) int {
-	normalized := strings.ReplaceAll(primary, "\\", "/")
-	base := normalized
-	if separator := strings.LastIndexByte(normalized, '/'); separator >= 0 {
-		base = normalized[separator+1:]
-	}
-	if strings.HasPrefix(base, query) {
-		return 0
-	}
-	if strings.Contains(base, query) {
-		return 1
-	}
-	if strings.Contains(normalized, query) {
-		return 2
-	}
-	return 3
-}
-
-func (m *Model) ensureVisible() {
-	if m.selected < m.offset {
-		m.offset = m.selected
-	}
-	if m.selected >= m.offset+m.rows {
-		m.offset = m.selected - m.rows + 1
-	}
-	if m.offset < 0 {
-		m.offset = 0
-	}
-}
-
-func (m *Model) Move(delta int) {
-	if len(m.visible) == 0 {
-		return
-	}
-	m.selected = (m.selected + delta + len(m.visible)) % len(m.visible)
-	m.ensureVisible()
-}
-
-func (m *Model) Type(r rune) {
-	if r == 0 || unicode.IsControl(r) {
-		return
-	}
-	m.filter = append(m.filter, r)
-	m.selected, m.offset = 0, 0
-	m.applyFilter()
-}
-
-func (m *Model) Backspace() {
-	if len(m.filter) == 0 {
-		return
-	}
-	m.filter = m.filter[:len(m.filter)-1]
-	m.selected, m.offset = 0, 0
-	m.applyFilter()
-}
-
-func (m *Model) SetFilter(value string) {
-	m.filter = []rune(value)
-	m.selected, m.offset = 0, 0
-	m.applyFilter()
-}
-
-func (m *Model) Selected() (Item, bool) {
-	if len(m.visible) == 0 {
-		return Item{}, false
-	}
-	return m.items[m.visible[m.selected]], true
-}
-
-func (m *Model) Filter() string { return string(m.filter) }
 
 func Choose(options Options) (selected Item, err error) {
 	result, err := ChooseWithAction(options)
@@ -354,7 +166,6 @@ func ChooseWithAction(options Options) (selection Result, err error) {
 	options.Title = SanitizeText(options.Title)
 	options.Subtitle = SanitizeText(options.Subtitle)
 	options.Empty = SanitizeText(options.Empty)
-	options.Footer = SanitizeText(options.Footer)
 	options.Initial = SanitizeText(options.Initial)
 	if options.Output == nil {
 		options.Output = os.Stderr
@@ -367,18 +178,8 @@ func ChooseWithAction(options Options) (selection Result, err error) {
 			err = selectorFailure{cause: errors.Join(err, outputErr)}
 		}
 	}()
-	if options.Empty == "" {
-		options.Empty = "No choices are available."
-	}
-	input := textinput.New()
-	input.Prompt = ""
-	input.Placeholder = "type to filter"
-	input.SetValue(options.Initial)
-	input.Focus()
-	model := chooserModel{options: options, choices: NewModel(options.Items, 8), input: input, width: 80, height: 24}
-	model.choices.requireFilter = options.RequireFilter
+	model := newChooser(options)
 	model.notice = takeNotice()
-	model.choices.SetFilter(options.Initial)
 	refreshParent := options.Context
 	if refreshParent == nil {
 		refreshParent = context.Background()
@@ -400,8 +201,10 @@ func ChooseWithAction(options Options) (selection Result, err error) {
 		return Result{}, ErrInterrupted
 	}
 	if result.canceled || !result.confirmed {
+		rememberSelection(options.Title, "")
 		return Result{}, ErrCanceled
 	}
+	rememberSelection(options.Title, result.selected.ID)
 	return Result{Item: result.selected, Action: result.action}, nil
 }
 
@@ -494,7 +297,35 @@ func Loading(ctx context.Context, title, detail string, input *os.File, output i
 	workerDone := make(chan struct{})
 	var workerErr error
 	go func() { defer close(workerDone); workerErr = loadingWork(workCtx, work) }()
-	model := loadingModel{spin: spinner.New(spinner.WithSpinner(tuiSpinner()), spinner.WithStyle(stylesForContext(ctx).accent)), ctx: ctx, title: title, detail: detail, width: 80, height: 24, cancel: cancel, work: func(context.Context) error { <-workerDone; return workerErr }}
+	// Work that is done at once shows no loading screen, so quick steps do not flash.
+	if !finishesWithin(workerDone, loadingGrace) {
+		return runLoading(ctx, title, detail, input, output, workCtx, cancel, workerDone, &workerErr)
+	}
+	if ctx.Err() != nil {
+		return programFailure(ctx, errors.Join(ctx.Err(), workerErr))
+	}
+	if workerErr != nil {
+		return selectorFailure{cause: workerErr}
+	}
+	return nil
+}
+
+// loadingGrace is how long work runs before its loading screen appears.
+const loadingGrace = 120 * time.Millisecond
+
+func finishesWithin(done <-chan struct{}, limit time.Duration) bool {
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func runLoading(ctx context.Context, title, detail string, input *os.File, output io.Writer, workCtx context.Context, cancel context.CancelFunc, workerDone <-chan struct{}, workerErr *error) error {
+	model := loadingModel{spin: spinner.New(spinner.WithSpinner(tuiSpinner()), spinner.WithStyle(stylesForContext(ctx).accent)), ctx: ctx, title: title, detail: detail, width: 80, height: 24, cancel: cancel, work: func(context.Context) error { <-workerDone; return *workerErr }}
 	programOptions := ProgramOptions(input, output)
 	if ScreenActive() {
 		writeScreen(output, model.render()+"\x1b[H")
@@ -503,443 +334,21 @@ func Loading(ctx context.Context, title, detail string, input *os.File, output i
 	cancel()
 	<-workerDone
 	if runErr != nil {
-		return programFailure(ctx, errors.Join(runErr, workerErr))
+		return programFailure(ctx, errors.Join(runErr, *workerErr))
 	}
 	if ctx.Err() != nil {
-		return programFailure(ctx, errors.Join(ctx.Err(), workerErr))
+		return programFailure(ctx, errors.Join(ctx.Err(), *workerErr))
 	}
 	result := final.(loadingModel)
 	if result.interrupted {
 		cause := context.Cause(workCtx)
-		if workerErr == nil || (cancellationOnly(workerErr, context.Canceled, false) && cancellationOnly(cause, context.Canceled, false)) {
+		if *workerErr == nil || (cancellationOnly(*workerErr, context.Canceled, false) && cancellationOnly(cause, context.Canceled, false)) {
 			return ErrCanceled
 		}
-		return selectorFailure{cause: errors.Join(ErrCanceled, workerErr, cause)}
+		return selectorFailure{cause: errors.Join(ErrCanceled, *workerErr, cause)}
 	}
 	if result.err != nil {
 		return selectorFailure{cause: result.err}
 	}
 	return nil
-}
-
-type chooserModel struct {
-	options       Options
-	choices       *Model
-	input         textinput.Model
-	width         int
-	height        int
-	selected      Item
-	confirmed     bool
-	action        string
-	canceled      bool
-	interrupted   bool
-	refreshFailed bool
-	lastClickRow  int // 1-based visible row of the last click, 0 for none
-	lastClickAt   time.Time
-	filterSeq     int  // latest scheduled debounced filter
-	filterPending bool // the input changed but the filter has not run yet
-	notice        string
-}
-
-// Lists longer than debounceAbove filter 50 ms after the last keystroke; shorter ones
-// filter on every keystroke (well under a frame).
-const (
-	debounceAbove  = 500
-	filterDebounce = 50 * time.Millisecond
-)
-
-type filterDebounced struct{ seq int }
-
-// flushFilter runs a pending debounced filter before anything acts on the list.
-func (m *chooserModel) flushFilter() {
-	if m.filterPending {
-		m.choices.SetFilter(m.input.Value())
-		m.filterPending = false
-	}
-}
-
-const doubleClickWindow = 500 * time.Millisecond
-
-type chooserCanceled struct{}
-
-type choicesRefreshTick struct{}
-type choicesRefreshed struct {
-	items []Item
-	err   error
-}
-
-func (m chooserModel) refreshTick() tea.Cmd {
-	if m.options.Refresh == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		timer := time.NewTimer(5 * time.Second)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			return choicesRefreshTick{}
-		case <-m.options.Context.Done():
-			return nil
-		}
-	}
-}
-
-func (m chooserModel) Init() tea.Cmd {
-	var cancellation tea.Cmd
-	if m.options.Context != nil {
-		cancellation = func() tea.Msg { <-m.options.Context.Done(); return chooserCanceled{} }
-	}
-	var fade tea.Cmd
-	if m.notice != "" {
-		fade = tea.Tick(noticeLifetime, func(time.Time) tea.Msg { return noticeExpired{} })
-	}
-	return tea.Batch(RequestBackground(), textinput.Blink, m.refreshTick(), cancellation, fade)
-}
-
-func (m chooserModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
-	switch message.(type) {
-	case tea.PasteMsg, tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseWheelMsg:
-		if m.tooSmall() {
-			return m, nil
-		}
-	}
-	switch message := message.(type) {
-	case chooserCanceled:
-		return m, tea.Quit
-	case noticeExpired:
-		m.notice = ""
-		return m, nil
-	case filterDebounced:
-		if message.seq == m.filterSeq {
-			m.flushFilter()
-		}
-		return m, nil
-	case choicesRefreshTick:
-		if m.options.Refresh == nil {
-			return m, nil
-		}
-		return m, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(m.options.Context, 4*time.Second)
-			defer cancel()
-			var items []Item
-			err := loadingWork(ctx, func(ctx context.Context) error {
-				var refreshErr error
-				items, refreshErr = m.options.Refresh(ctx)
-				return refreshErr
-			})
-			return choicesRefreshed{items: items, err: err}
-		}
-	case choicesRefreshed:
-		if message.err == nil {
-			m.refreshFailed = false
-			selected, _ := m.choices.Selected()
-			m.choices.SetItems(message.items)
-			m.choices.selected, m.choices.offset = 0, 0
-			for position, index := range m.choices.visible {
-				if m.choices.items[index].ID == selected.ID {
-					m.choices.selected = position
-					break
-				}
-			}
-			m.choices.ensureVisible()
-			m.options.Subtitle = strings.TrimSuffix(m.options.Subtitle, " · refresh failed; showing last observation")
-		} else {
-			if !m.refreshFailed {
-				observeFailure(m.options.Context, message.err)
-				m.refreshFailed = true
-			}
-			if !strings.HasSuffix(m.options.Subtitle, " · refresh failed; showing last observation") {
-				m.options.Subtitle += " · refresh failed; showing last observation"
-			}
-		}
-		return m, m.refreshTick()
-	case tea.BackgroundColorMsg:
-		ObserveBackground(message)
-	case tea.WindowSizeMsg:
-		if message.Width <= 0 || message.Height <= 0 {
-			break // the terminal reports no size (some ptys): keep the last known one
-		}
-		m.width, m.height = viewWidth(message.Width), viewHeight(message.Height)
-		m.input.SetWidth(filterInputWidth(m.width, m.options.RequireFilter))
-		bodyLines := headerLineCount(m.options.Header) + 3 // title, blank, and the "↓ N more" line
-		if m.options.Subtitle != "" {
-			bodyLines++
-		}
-		m.choices.rows = max(1, (m.height-2-bodyLines)/itemRowHeight(m.options.Context))
-		m.choices.ensureVisible()
-	case tea.KeyPressMsg:
-		key := message.String()
-		m.notice = ""
-		// Ctrl+C remains an unconditional interrupt even when a caller or a
-		// preference maps another action to the same key.
-		if key == "ctrl+c" {
-			m.interrupted = true
-			return m, tea.Quit
-		}
-		if KeyMatches(m.options.Context, "back", key) {
-			m.canceled = true
-			return m, tea.Quit
-		}
-		if m.tooSmall() {
-			return m, nil // never select or type into a menu that cannot be read
-		}
-		if KeyMatches(m.options.Context, "select", key) {
-			m.flushFilter()
-			if item, ok := m.choices.Selected(); ok {
-				m.selected, m.confirmed = item, true
-				return m, tea.Quit
-			}
-		}
-		if action, ok := m.options.Actions[key]; ok {
-			m.flushFilter()
-			m.action = action
-			m.selected, _ = m.choices.Selected()
-			m.confirmed = true
-			return m, tea.Quit
-		}
-		if KeyMatches(m.options.Context, "up", key) {
-			m.flushFilter()
-			m.choices.Move(-1)
-			return m, nil
-		}
-		if KeyMatches(m.options.Context, "down", key) {
-			m.flushFilter()
-			m.choices.Move(1)
-			return m, nil
-		}
-		return m.typed(message)
-	case tea.PasteMsg:
-		return m.typed(message)
-	case tea.MouseClickMsg:
-		if message.Button == tea.MouseLeft {
-			if action, ok := m.options.HeaderActions[message.Y]; ok {
-				m.action, m.confirmed = action, true
-				return m, tea.Quit
-			}
-			index, ok := m.itemAtRow(message.Y)
-			if !ok {
-				break
-			}
-			// A click moves the selection; only a second click on the same row
-			// confirms, so a stray click never opens or runs anything.
-			doubleClick := m.lastClickRow == index+1 && time.Since(m.lastClickAt) <= doubleClickWindow
-			m.choices.selected = index
-			m.lastClickRow, m.lastClickAt = index+1, time.Now()
-			if item, selected := m.choices.Selected(); selected && doubleClick {
-				m.selected, m.confirmed = item, true
-				return m, tea.Quit
-			}
-		}
-	case tea.MouseMotionMsg:
-		if index, ok := m.itemAtRow(message.Y); ok {
-			m.choices.selected = index
-			m.choices.ensureVisible()
-		}
-	case tea.MouseWheelMsg:
-		switch message.Button {
-		case tea.MouseWheelUp:
-			m.choices.Move(-1)
-		case tea.MouseWheelDown:
-			m.choices.Move(1)
-		}
-	}
-	return m, nil
-}
-
-// typed feeds typed or pasted text to the filter input.
-func (m chooserModel) typed(message tea.Msg) (tea.Model, tea.Cmd) {
-	var command tea.Cmd
-	m.input, command = m.input.Update(message)
-	value := SanitizeText(m.input.Value())
-	if value != m.input.Value() {
-		m.input.SetValue(value)
-	}
-	if len(m.choices.items) > debounceAbove {
-		m.filterSeq++
-		m.filterPending = true
-		seq := m.filterSeq
-		command = tea.Batch(command, tea.Tick(filterDebounce, func(time.Time) tea.Msg { return filterDebounced{seq} }))
-	} else {
-		m.choices.SetFilter(value)
-	}
-	if m.options.InputSelection != nil {
-		if selected, ok := m.options.InputSelection(value); ok {
-			m.selected, m.confirmed = selected, true
-			return m, tea.Quit
-		}
-	}
-	return m, command
-}
-
-func (m chooserModel) itemAtRow(row int) (int, bool) {
-	first := headerLineCount(m.options.Header) + 2
-	if m.options.Subtitle != "" {
-		first++
-	}
-	if row < first {
-		return 0, false
-	}
-	rowHeight := itemRowHeight(m.options.Context)
-	index := m.choices.offset + (row-first)/rowHeight
-	end := min(len(m.choices.visible), m.choices.offset+m.choices.rows)
-	return index, index >= m.choices.offset && index < end
-}
-
-func (m chooserModel) View() tea.View { return NewView(m.options.Context, m.render()) }
-
-func (m chooserModel) render() string {
-	lineWidth := viewWidth(m.width)
-	height := viewHeight(m.height)
-	styles := stylesForContext(m.options.Context)
-	if m.tooSmall() {
-		return styles.help.Render(truncateLine("Enlarge terminal to use this menu; Esc goes back", lineWidth))
-	}
-	body := make([]string, 0, height)
-	header := m.options.Header // sanitized once by ChooseWithAction
-	if header != "" {
-		for _, line := range strings.Split(header, "\n") {
-			body = append(body, truncateLine(line, lineWidth))
-		}
-		body = append(body, "")
-	}
-	body = append(body, styles.title.Render(truncateLine(m.options.Title, lineWidth)))
-	if subtitle := m.options.Subtitle; subtitle != "" {
-		body = append(body, styles.subtitle.Render(truncateLine(subtitle, lineWidth)))
-	}
-	end := min(len(m.choices.visible), m.choices.offset+m.choices.rows)
-	compact := isCompact(m.options.Context)
-	bar, up, down := "|", "^", "v" // the selection marker and scroll hints, ASCII off UTF-8
-	if UTF8Locale(os.Getenv) {
-		bar, up, down = "│", "↑", "↓"
-	}
-	if m.choices.offset > 0 {
-		body = append(body, styles.subtitle.Render(fmt.Sprintf(" %s %d more", up, m.choices.offset)))
-	} else {
-		body = append(body, "")
-	}
-	for visibleIndex := m.choices.offset; visibleIndex < end; visibleIndex++ {
-		item := m.choices.items[m.choices.visible[visibleIndex]]
-		// A left bar plus accent text marks the selection (NO_COLOR keeps the bar and bold).
-		gutter, active := "   ", visibleIndex == m.choices.selected
-		if active {
-			gutter = " " + styles.bar.Render(bar) + " "
-		}
-		name := truncateLine(item.Title, max(1, lineWidth-5))
-		detail := styles.subtitle.Render(truncateLine(item.Description, max(1, lineWidth-3)))
-		switch {
-		case active:
-			name = styles.selected.Render(name)
-			detail = styles.selectedDetail.Render(truncateLine(item.Description, max(1, lineWidth-3)))
-		case item.Action:
-			name = styles.action.Render(name)
-		case item.Favorite:
-			name = styles.favorite.Render(name)
-		}
-		if item.Favorite {
-			name += " " + styles.favoriteMarker.Render("◆")
-		}
-		body = append(body, gutter+name)
-		if !compact {
-			// One indicator per item (beside the title) and a blank line between items.
-			if item.Description != "" {
-				body = append(body, "   "+detail, "")
-			} else {
-				body = append(body, "", "")
-			}
-		}
-	}
-	if hidden := len(m.choices.visible) - end; hidden > 0 {
-		body = append(body, styles.subtitle.Render(fmt.Sprintf(" %s %d more", down, hidden)))
-	}
-	if len(m.choices.visible) == 0 {
-		if m.choices.requireFilter && m.choices.Filter() == "" {
-			body = append(body, styles.subtitle.Render(truncateLine("  Start typing a filename or path to search.", lineWidth)), "")
-		} else {
-			empty := "No matches"
-			if len(m.choices.items) == 0 {
-				empty = m.options.Empty
-			}
-			body = append(body, styles.subtitle.Render(truncateLine("  "+empty, lineWidth)), "")
-		}
-	}
-	footer := m.options.Footer
-	if footer == "" {
-		ctx := m.options.Context
-		footer = Footer(lineWidth, Move(ctx, "move"), Binding(ctx, "select", "select"), Hint("type", "filter", "type"), Binding(ctx, "back", "back"), Binding(ctx, "interrupt", "interrupt"))
-	}
-	filterLabel := "Filter"
-	if m.choices.requireFilter {
-		filterLabel = "Search files"
-	}
-	filterLine := filterLabel + "  " + m.input.View()
-	filterLine = truncateLine(filterLine, max(1, lineWidth-2))
-	filterLine += strings.Repeat(" ", max(0, lineWidth-2-ansi.StringWidth(filterLine)))
-	filter := filterLine
-	if lineWidth >= 3 {
-		filter = styles.filter.Render(filterLine)
-	}
-	bodyLimit := max(0, height-2)
-	if len(body) > bodyLimit {
-		body = body[:bodyLimit]
-	}
-	for len(body) < bodyLimit {
-		body = append(body, "")
-	}
-	footerLine := styles.help.Render(truncateLine(footer, lineWidth))
-	if m.notice != "" {
-		footerLine = styles.accent.Bold(true).Render(truncateLine(m.notice, lineWidth))
-	}
-	lines := append(body, filter, footerLine)
-	if len(lines) > height {
-		lines = lines[:height]
-	}
-	return strings.Join(lines, "\n")
-}
-
-func viewWidth(width int) int {
-	return max(1, width)
-}
-
-func viewHeight(height int) int {
-	return max(1, height)
-}
-
-// minWidth and minHeight are the smallest terminal a menu can be read and used in.
-const (
-	minWidth  = 40
-	minHeight = 5
-)
-
-func (m chooserModel) tooSmall() bool { return m.width < minWidth || m.height < minHeight }
-
-func truncateLine(value string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	tail := "..."
-	if width <= len(tail) {
-		tail = "" // an ellipsis must never be wider than the screen
-	}
-	return ansi.Truncate(value, width, tail)
-}
-
-func filterInputWidth(width int, requireFilter bool) int {
-	label := "Filter"
-	if requireFilter {
-		label = "Search files"
-	}
-	return max(1, width-2-ansi.StringWidth(label+"  ")-3) // textinput adds "> " and the cursor
-}
-
-func headerLineCount(header string) int {
-	if header == "" {
-		return 0
-	}
-	return strings.Count(header, "\n") + 2
-}
-
-// RenderFrame draws one menu frame without a terminal, so packages that build menus can
-// pin them in golden tests.
-func RenderFrame(options Options, width, height int) string {
-	return chooserModel{options: options, choices: NewModel(options.Items, len(options.Items)), width: width, height: height}.render()
 }

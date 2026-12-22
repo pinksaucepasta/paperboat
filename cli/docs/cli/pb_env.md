@@ -1,6 +1,6 @@
 ## pb env
 
-Manage automatic global ENV and device overrides
+Set encrypted environment variables for your machines
 
 ### Synopsis
 
@@ -37,7 +37,7 @@ pb env [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb env grants](pb_env_grants.md)	 - Reconcile encrypted ENV team grants
 * [pb env hook](pb_env_hook.md)	 - Load ENV in plain ssh and VS Code shells through a shell startup hook
 * [pb env host](pb_env_host.md)	 - Inspect automatic workspace ENV delivery
