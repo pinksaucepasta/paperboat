@@ -152,7 +152,6 @@ function SettingsChoices({ settings }: { settings: Settings }) {
   return (
     <>
       <AudienceChoice name="share-audience" value={settings.access} gated={gated} onChange={settings.setAccess} team={team} />
-      <span aria-hidden>·</span>
       <Choice
         name="share-lifetime"
         label={lifetimes.find((entry) => entry.hours === settings.hours)!.label}
@@ -195,8 +194,8 @@ function InboxBody({
   const opens = opensInBrowser({ name: source.file.name, type: "" })
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-        <span>From {source.machine.alias} ·</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <span>From {source.machine.alias}</span>
         <SettingsChoices settings={settings} />
       </div>
       <p className="text-xs text-muted-foreground">
@@ -310,16 +309,17 @@ function UploadBody({
   return (
     <>
       {/* The defaults, each changeable in place; dropping is the only required step. */}
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-        <span>Hosted on</span>
-        <Choice
-          name="share-destination"
-          label={destination?.label ?? (machines.isPending ? "…" : (source.machine?.alias ?? "no machine"))}
-          value={destination ? destinationValue(destination) : ""}
-          options={destinations.map((entry) => ({ value: destinationValue(entry), label: entry.label }))}
-          onChange={setChosen}
-        />
-        <span aria-hidden>·</span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span>Hosted on</span>
+          <Choice
+            name="share-destination"
+            label={destination?.label ?? (machines.isPending ? "…" : (source.machine?.alias ?? "no machine"))}
+            value={destination ? destinationValue(destination) : ""}
+            options={destinations.map((entry) => ({ value: destinationValue(entry), label: entry.label }))}
+            onChange={setChosen}
+          />
+        </span>
         <SettingsChoices settings={settings} />
       </div>
       <button
