@@ -399,6 +399,7 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
   })
   const addable = inRange(q, service.target) && hosts.isSuccess && !hosts.isPlaceholderData && !items.some((host) => host.ip === q)
   const none = hosts.data?.total === 0 && !q
+  const loading = <ListSkeleton rows={Math.min(service.host_count || 3, 12)} detail="w-40" />
   return (
     <>
       <PanelSection title="Hosts">
@@ -411,9 +412,9 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
           placeholder="Search, or type an IP to add it"
         />
         {hosts.isPending ? (
-          <ListSkeleton rows={Math.min(service.host_count || 3, 12)} detail="w-40" />
+          loading
         ) : hosts.isError ? (
-          <LoadError what="hosts" error={hosts.error} retry={() => hosts.refetch()} />
+          <LoadError what="hosts" error={hosts.error} retry={() => hosts.refetch()} instead={loading} />
         ) : (
           <>
             {(items.length > 0 || addable) && (

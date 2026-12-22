@@ -209,8 +209,9 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
   const products = useApiQuery(billingProductsQuery(workspace))
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const terms = usePurchaseTerms()
-  if (products.isPending) return <Skeleton className="h-24 w-full" />
-  if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} />
+  const loading = <Skeleton className="h-24 w-full" />
+  if (products.isPending) return loading
+  if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
   const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
   if (!products.data.length) return null
   return (

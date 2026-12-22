@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { machineUrl, parseMachineTab, shownTabs } from "@/lib/machine-tab"
 
-const none = { total: 0, isError: false }
-
 describe("machine page tabs", () => {
   test("?tab= picks the recipe or services tab; anything else is Machines", () => {
     expect(["recipes", "services", "direct", "other", "", null, undefined].map(parseMachineTab)).toEqual([
@@ -17,15 +15,14 @@ describe("machine page tabs", () => {
   })
 
   test("the recipe tab stays hidden for an account that never used recipes; Services always shows", () => {
-    expect(shownTabs("direct", false, none)).toEqual(["direct", "services"])
-    expect(shownTabs("direct", false, { total: undefined, isError: false })).toEqual(["direct", "services"])
+    expect(shownTabs("direct", false, 0)).toEqual(["direct", "services"])
+    expect(shownTabs("direct", false, undefined)).toEqual(["direct", "services"])
   })
 
-  test("it shows once it has a row, is selected, failed to load, or a search or filter is on", () => {
-    expect(shownTabs("direct", false, { total: 1, isError: false })).toEqual(["direct", "recipes", "services"])
-    expect(shownTabs("recipes", false, none)).toEqual(["direct", "recipes", "services"])
-    expect(shownTabs("direct", false, { total: undefined, isError: true })).toEqual(["direct", "recipes", "services"])
-    expect(shownTabs("direct", true, none)).toEqual(["direct", "recipes", "services"])
+  test("it shows once it has a row, is selected, or a search or filter is on", () => {
+    expect(shownTabs("direct", false, 1)).toEqual(["direct", "recipes", "services"])
+    expect(shownTabs("recipes", false, 0)).toEqual(["direct", "recipes", "services"])
+    expect(shownTabs("direct", true, 0)).toEqual(["direct", "recipes", "services"])
   })
 
   test("a search and page in the address belong to the machines, or on the Services tab to the services", () => {
