@@ -69,7 +69,7 @@ ROWS = {
     'G-06': own('Windows installer + pb setup on a fresh host; uninstalled at its cleanup'),
     'G-07': own('stock containers without systemd: restarts the container, kill -9 of the daemon, foreign-owned inbox', box='it is the container row already; its containers can share hosts (density) instead of one host each'),
     'G-08': own('pairs fresh machines with one-shot tokens and asserts the account lists exactly one machine', box='pb pair with a token in a container: the row has a container branch (hostname, foreground daemon)'),
-    'G-09': last('presence', 10, 'stops the observed machine (pb service stop, Windows OS stop); it is started again at the row\'s end'),
+    'G-09': last('presence', 10, 'stops the observed machine (pb daemon stop, Windows OS stop); it is started again at the row\'s end'),
     'G-10': shared('presence', 'console terminal on a paired machine; sessions it opens are its own', box="terminal sessions over the daemon's websocket; no service manager involved"),
     'G-11': shared('presence', 'pb new/detach/attach on a paired machine; the session it leaves is its own', box='pb new/detach/attach is the daemon and a pty'),
     'G-12': shared('pair', 'takes the target offline for the offline-error step; brings it back at the row\'s end', box="exec output, exit code, stdin; the offline error is the server's presence, a stopped foreground daemon is as offline"),

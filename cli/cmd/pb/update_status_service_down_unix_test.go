@@ -33,7 +33,7 @@ func TestUpdateStatusNamesTheServiceThatIsNotAnswering(t *testing.T) {
 	}
 	failure := classifyCommandFailure(err)
 	message := commandFailureMessage(err, failure)
-	if failure.kind != commandRejected || !strings.Contains(message, "service is not running") || !strings.Contains(message, "`"+adminclient.StartCommand()+"`") {
+	if failure.kind != commandRejected || !strings.Contains(message, "service is not running") || !strings.Contains(message, "`"+adminclient.StartCommand+"`") {
 		t.Fatalf("kind=%v message=%q", failure.kind, message)
 	}
 	if result := classifyCLIJSONError(err); !strings.Contains(result.Message, "service is not running") {

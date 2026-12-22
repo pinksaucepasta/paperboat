@@ -43,7 +43,7 @@ BOUNDED = ("perl -e 'my $s = shift; my $p = fork; if (!$p) { exec @ARGV; exit 12
 
 def refused_commands(name):
     """What a second account may try: reading, signing in, setting up, the service, installing and removing."""
-    return (('status',), ('login', '--no-browser'), ('setup', '--name', name), ('service', 'stop'), ('install',),
+    return (('status',), ('login', '--no-browser'), ('setup', '--name', name), ('daemon', 'stop'), ('install',),
             ('uninstall', '--yes'))
 
 

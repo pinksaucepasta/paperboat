@@ -57,7 +57,7 @@ type runtimeObservationService struct {
 	servicesWatch time.Duration
 	cancel        context.CancelFunc
 	done          chan struct{}
-	// ownerStopped reports that the machine is going away, not being replaced: `pb service stop` (hostd's
+	// ownerStopped reports that the machine is going away, not being replaced: `pb daemon stop` (hostd's
 	// owner-stopped flag) or hostd itself stopping (OS shutdown, uninstall, a service stop: hostd's goodbye
 	// marker). The final observation is then the offline goodbye, so peers and the console see Offline at once
 	// instead of after the server's offline cutoff. A handover to a new generation writes neither.
@@ -260,7 +260,7 @@ func (s *runtimeObservationService) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		waitErr = ctx.Err()
 	}
-	// The last observation (the goodbye of `pb service stop`) is sent even when the caller's context ended: it is
+	// The last observation (the goodbye of `pb daemon stop`) is sent even when the caller's context ended: it is
 	// bounded by the service's own timeout, and a machine that never says goodbye shows online until the server's
 	// OfflineAfter (60 s).
 	final, stop := context.WithTimeout(context.WithoutCancel(ctx), s.timeout)

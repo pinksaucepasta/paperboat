@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 // accountServer answers the team lookup: the workspaces, each one's machines and each one's Team Inbox requests (two
@@ -80,5 +81,23 @@ func TestTeamLookupGivesTheMenuBarAppItsAccount(t *testing.T) {
 	}
 	if teamB.ID != "team-b" || len(teamB.Machines) != 0 || teamB.Inbox != 0 {
 		t.Errorf("team-b %+v", teamB)
+	}
+}
+
+// Signed in with a scoped API token the server refuses the Team Inbox: the menu bar app still gets its workspaces and machines.
+func TestAccountWithoutAnInboxForAScopedToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"outside_token_scope","message":"This API token's scope does not cover this request."}}`))
+	}))
+	t.Cleanup(server.Close)
+	lookup := &teamSharedMachines{own: []api.UserMachine{{ID: "machine_own", Alias: "laptop"}}, workspaces: []clientapi.Workspace{{ID: "personal", Name: "Personal", Kind: "personal"}}}
+	account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	})
+	if err != nil || account == nil || account.Workspaces[0].Machines["machine_own"] != "laptop" || account.Workspaces[0].Inbox != 0 {
+		t.Fatalf("account %+v: %v", account, err)
 	}
 }

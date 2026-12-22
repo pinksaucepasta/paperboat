@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { parsePolicy, savedBy, setDefaultAccess, type Policy } from "@/lib/policy"
+import { parsePolicy, reachableMachines, reachableTargets, savedBy, setDefaultAccess, type Policy } from "@/lib/policy"
 
 const base = { workspace: "w", version: 1, policy: "{}", digest: "", updated_at: "", message: "", can_edit: "all", names: {} }
 
@@ -12,6 +12,17 @@ test("a policy the server saved itself (no updated_by) has no author instead of 
   expect(savedBy({ ...base, updated_by: "user:a@b.c", updated_with_recipe: "ci" } as unknown as Policy)).toBe(
     " by a@b.c with recipe ci",
   )
+})
+
+test("what a member can reach is one row per target, and the machines among them name a token's scope", () => {
+  const row = (target: string, action: string, ports?: string) => ({ subject: "user:a@b.c", target, action, ports, reason: "rule" as const })
+  const access = [row("machine:db", "exec"), row("machine:db", "exec"), row("machine:db", "private_access", "80,443"), row("service:nas/files", "private_access"), row("env:team", "env_read")]
+  expect(reachableTargets(access)).toEqual([
+    { target: "db", actions: [{ action: "exec", ports: undefined }, { action: "private_access", ports: "80,443" }] },
+    { target: "service nas/files", actions: [{ action: "private_access", ports: undefined }] },
+    { target: "Team ENV", actions: [{ action: "env_read", ports: undefined }] },
+  ])
+  expect(reachableMachines(access)).toEqual(["db"])
 })
 
 describe("setDefaultAccess", () => {

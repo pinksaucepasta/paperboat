@@ -22,7 +22,7 @@ def run(t):
     with t.setup('the browser engines'):
         session.prepare(*ENGINES)
     machine = t.machine(account, 'host')
-    # the sabotage switches the whole machine off: it must not depend on what `pb service stop` leaves running
+    # the sabotage switches the whole machine off: it must not depend on what `pb daemon stop` leaves running
     broken = t.broken('machine-offline')
     for engine in ENGINES:
         args = {'machineId': machine.machine_id, 'windows': machine.is_windows, 'tag': f'{t.tag}{engine[0]}'}

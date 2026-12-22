@@ -4,7 +4,8 @@ import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
-import { notOnServer, PolicyError, policyQuery } from "@/lib/policy"
+import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
+import { MyAccess } from "@/components/access/my-access"
 import { PolicyEditor } from "@/components/access/policy-editor"
 import { PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
@@ -38,6 +39,7 @@ export function AccessPage() {
     null,
   )
 
+  if (workspace && policyHidden(policy.error)) return <MyAccess workspace={workspace.id} />
   if (policy.isError) return <PolicyUnavailable error={policy.error} />
   const data = policy.data
   const kept = data && draft?.workspace === workspace?.id && draft?.base === data.version ? draft : undefined

@@ -19,8 +19,8 @@ var (
 
 // AdminDoStarting sends request to paperboatd as adminDo does. When paperboatd does not answer because its unit was
 // stopped (systemctl stop, launchctl bootout, Stop-Service), it first starts the installed unit as install does and
-// asks again, so pb service start and pb doctor --repair never dead-end on a stopped service (P-14). Starting needs
-// root on Linux and macOS: `sudo pb service start` runs (it stays root; a sudo'd pb doctor becomes the login user
+// asks again, so pb daemon start and pb doctor --repair never dead-end on a stopped service (P-14). Starting needs
+// root on Linux and macOS: `sudo pb daemon start` runs (it stays root; a sudo'd pb doctor becomes the login user
 // again), or that exact command is printed. Without a service manager (a container) nothing is started.
 func AdminDoStarting(ctx context.Context, request adminapi.Request) (adminapi.Response, error) {
 	response, err := adminDo(ctx, request)
@@ -29,7 +29,7 @@ func AdminDoStarting(ctx context.Context, request adminapi.Request) (adminapi.Re
 	}
 	switch startErr := startStoppedUnit(ctx); {
 	case errors.Is(startErr, hostinstall.ErrNotPrivileged):
-		if err := runElevated(ctx, []string{"service", "start"}); err != nil {
+		if err := runElevated(ctx, []string{"daemon", "start"}); err != nil {
 			return response, err
 		}
 	case errors.Is(startErr, hostinstall.ErrNotInstalled):

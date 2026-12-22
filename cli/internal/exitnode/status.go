@@ -73,7 +73,7 @@ func (s Status) OnThisComputer(browser, socks5 string) Status {
 	case browserNoDesktop:
 		s.Line = "Web browsing does not go through " + s.Machine + " by itself: Paperboat found no desktop session whose proxy it can set (GNOME, Ubuntu and similar desktops)."
 	default:
-		s.Line = "Web browsing does not go through " + s.Machine + " yet: the system proxy is not set. If this lasts longer than a minute, run `pb service restart`."
+		s.Line = "Web browsing does not go through " + s.Machine + " yet: the system proxy is not set. If this lasts longer than a minute, run `pb daemon restart`."
 	}
 	if browser != browserPaperboat && s.State == Offline {
 		s.Line += " " + s.Machine + " is offline."

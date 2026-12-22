@@ -2,10 +2,12 @@ package exitnode
 
 import (
 	"net/netip"
+	"slices"
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 // Rule is the exit node as the daemon's LAN route table sees it (lanroute.ExitRule), set once at start. It
@@ -22,6 +24,7 @@ type Rule struct {
 	observed bool
 	allowed  map[string]bool
 	online   map[string]bool
+	nodes    []localapi.ExitNode
 	domain   string
 	known    Selection // the last selection read
 	on, read bool
@@ -37,16 +40,32 @@ func NewRule(path string, local func() ([]netip.Prefix, bool), report func(Statu
 }
 
 // Observe takes what the latest reconcile saw: machine presence, the viewer snapshot's exit_node flags and the
-// local access domain (names under it are Paperboat's own and never go through the exit).
-func (r *Rule) Observe(machines []api.UserMachine, services []api.MachineServicesMachine, domain string) {
+// local access domain (names under it are Paperboat's own and never go through the exit). changed is whether other
+// machines may be used now than before (or under other names).
+func (r *Rule) Observe(machines []api.UserMachine, services []api.MachineServicesMachine, domain string) (changed bool) {
 	online := make(map[string]bool, len(machines))
 	for _, machine := range machines {
 		online[machine.ID] = machine.Online
 	}
+	var nodes []localapi.ExitNode
+	for _, item := range services {
+		if item.ExitNode {
+			nodes = append(nodes, localapi.ExitNode{ID: item.MachineID, Name: item.Alias, Online: online[item.MachineID]})
+		}
+	}
 	r.mu.Lock()
-	r.observed, r.online, r.domain, r.allowed = true, online, domain, offered(services)
+	changed = !slices.EqualFunc(r.nodes, nodes, func(a, b localapi.ExitNode) bool { return a.ID == b.ID && a.Name == b.Name })
+	r.observed, r.online, r.domain, r.allowed, r.nodes = true, online, domain, offered(services), nodes
 	r.mu.Unlock()
 	r.current()
+	return changed
+}
+
+// Nodes are the machines this account may use as exit node, as last observed, for the menu bar app.
+func (r *Rule) Nodes() []localapi.ExitNode {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.nodes)
 }
 
 func offered(services []api.MachineServicesMachine) map[string]bool {

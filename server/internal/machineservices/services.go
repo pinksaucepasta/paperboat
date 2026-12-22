@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -71,20 +72,22 @@ const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,name,po
 // workspace's ($1 actor, $2 team), optionally of one machine ($5) and matching $6 in the name, fqdn ($11 the domain),
 // target or machine alias, ordered by
 // machine alias, name and scope, then id; $7/$8 are the previous page's last key and id, $3 the limit, $9 the offset.
-// A team member who may not use a machine at all sees only the services of it that they reach (seen: the machines they
-// may use, as the machine list decides): a rule on one service tells them nothing of the machine's other ones.
-// total counts every match; $10 is how long a host's common-port check may run (probeAnswerWait, seconds).
+// Owners, admins and a machine's managers (seen) see every service; another member sees the ones they reach,
+// and an all-machines or top-level name when they reach its port on a machine of the workspace.
+// A scoped API token ($13) sees the services its scope covers. total counts every match; $10 is how long a host's common-port check may run (probeAnswerWait, seconds).
 const serviceSelect = `WITH ws AS (` + workspaceMachines + `),
 seen AS MATERIALIZED (SELECT id FROM ws WHERE $4='' AND EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=ws.id)
- AND ($2='' OR paperboat.machine_management_allowed($1,ws.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap
-  WHERE paperboat.team_machine_capability_allowed($1,$2,ws.id,cap)))),
+ AND ($2='' OR $12 OR paperboat.machine_management_allowed($1,ws.id))),
 base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.name||' '||n.scope AS k
  FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id
  WHERE CASE WHEN $4<>'' THEN n.id=$4 ELSE (n.scope='machine' AND n.machine_id IN (SELECT id FROM ws)
   OR n.scope<>'machine' AND CASE WHEN $2='' THEN n.owner_account_id=$1 ELSE n.owner_team_id=$2 END)
-  AND (n.machine_id IS NULL OR n.machine_id IN (SELECT id FROM seen) OR CASE WHEN n.kind='port' THEN EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,n.machine_id,n.port))
+  AND ($2='' OR $12 OR n.machine_id IN (SELECT id FROM seen)
+   OR CASE WHEN n.machine_id IS NULL THEN EXISTS(SELECT 1 FROM ws WHERE EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,ws.id,n.port)))
+   WHEN n.kind='port' THEN EXISTS(SELECT 1 FROM paperboat.machine_service_authorities($1,n.machine_id,n.port))
    ELSE paperboat.viewer_reaches_service($1,n.id) END) AND ($5='' OR n.machine_id=$5)
-  AND ($6='' OR strpos(n.name||'.'||coalesce(m.alias,'')||'.'||$11||' '||coalesce(n.target,'')||' '||coalesce(m.alias,''),lower($6))>0) END),
+  AND ($6='' OR strpos(n.name||'.'||coalesce(m.alias,'')||'.'||$11||' '||coalesce(n.target,'')||' '||coalesce(m.alias,''),lower($6))>0) END
+  AND ($13::text IS NULL OR paperboat.api_token_scope_sees_item($13,'service',n.id))),
 counted AS (SELECT base.*,count(*) OVER () AS total FROM base)
 SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.port,0),coalesce(c.target,''),coalesce(c.ports,''),
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
@@ -177,7 +180,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	if e != nil {
 		return nil, 0, e
 	}
-	rows, e := tx.QueryContext(ctx, serviceSelect, actor, scope.TeamID, limit, id, q.MachineID, q.Q, q.After, q.AfterKey, max(q.Offset, 0), seconds(probeAnswerWait), s.LocalAccessBaseDomain)
+	rows, e := tx.QueryContext(ctx, serviceSelect, actor, scope.TeamID, limit, id, q.MachineID, q.Q, q.After, q.AfterKey, max(q.Offset, 0), seconds(probeAnswerWait), s.LocalAccessBaseDomain, admin, auth.ScopedToken(ctx))
 	if e != nil {
 		return nil, 0, e
 	}

@@ -12,6 +12,12 @@ Workspace: Personal  >
 This Machine: apple  <copy-machine>
 Machines (0 online)  >
     No machines in this workspace  (disabled)
+Exit Node: None  >
+    [x] None  <exit-node:>
+    ----
+    [ ] hermes  <exit-node:m_hermes>
+    [ ] studio  <exit-node:m_studio>
+    [ ] win-box (offline)  (disabled)
 ----
 Settings  >
     [x] Open at Login  <open-at-login>

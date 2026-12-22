@@ -73,6 +73,8 @@ func trayFailureTitle(id string) string {
 		return "Couldn't sign out"
 	case tray.ActionWorkspace:
 		return "Couldn't switch workspace"
+	case tray.ActionExitNode:
+		return "Couldn't change the exit node"
 	case tray.ActionTrust:
 		return "Browser HTTPS isn't set up"
 	case tray.ActionReport:
@@ -119,6 +121,18 @@ func (f *trayFeed) act(ctx context.Context, id, target string) error {
 		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
 		defer cancel()
 		if _, err := f.deps.pb(runCtx, "switch", "--", target); err != nil {
+			return err
+		}
+		f.askRefresh()
+		return nil
+	case tray.ActionExitNode:
+		runCtx, cancel := context.WithTimeout(ctx, trayActionTimeout)
+		defer cancel()
+		args := []string{"exit", "off"}
+		if target != "" {
+			args = []string{"exit", "use", "--", target}
+		}
+		if _, err := f.deps.pb(runCtx, args...); err != nil {
 			return err
 		}
 		f.askRefresh()

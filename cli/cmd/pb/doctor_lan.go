@@ -26,7 +26,7 @@ func doctorLANCheck(routes lanroute.Routes, routesErr error, browser privateprox
 	if routesErr != nil {
 		check.Status = doctorpkg.StatusUnavailable
 		check.Summary = "The exit node could not be read from the local Paperboat service."
-		check.Recovery = "Start it with `pb service start`, then run pb doctor again."
+		check.Recovery = "Start it with `pb daemon start`, then run pb doctor again."
 		return check
 	}
 	if routes.Exit == "" {
@@ -37,7 +37,7 @@ func doctorLANCheck(routes lanroute.Routes, routesErr error, browser privateprox
 	switch {
 	case browserErr != nil:
 		check.Summary = "An exit node is selected, but the system proxy setting could not be read."
-		check.Recovery = "Run `pb service restart`; Paperboat restores or sets it when it starts."
+		check.Recovery = "Run `pb daemon restart`; Paperboat restores or sets it when it starts."
 	case browser == privateproxyconfig.BrowserPaperboat:
 		check.Status = doctorpkg.StatusPass
 		check.Summary = "Web browsing is set to go through your exit node."
@@ -49,7 +49,7 @@ func doctorLANCheck(routes lanroute.Routes, routesErr error, browser privateprox
 		check.Recovery = "Log in to a GNOME-family desktop session; Paperboat sets the proxy there within a minute."
 	default:
 		check.Summary = "Web browsing does not go through your exit node yet: the system proxy is not set."
-		check.Recovery = "Paperboat sets it within a minute. If it does not, run `pb service restart`."
+		check.Recovery = "Paperboat sets it within a minute. If it does not, run `pb daemon restart`."
 	}
 	return check
 }

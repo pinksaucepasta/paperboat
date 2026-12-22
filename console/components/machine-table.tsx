@@ -18,6 +18,7 @@ import {
 } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
+import { reachLabel } from "@/lib/machine-reach"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { appListQuery } from "@/lib/app-list"
@@ -289,17 +290,25 @@ function MachineRow({
             <MachineAddressStack machine={machine} />
           </td>
           <td className="hidden lg:table-cell">
-            <Running counts={running} />
+            {machine.reach ? (
+              <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
+            ) : (
+              <Running counts={running} />
+            )}
           </td>
           <td className="hidden whitespace-nowrap lg:table-cell">
-            <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
-              {machineVersion(machine)}
-              <MachineUpdate machine={machine} />
-            </span>
-            <div className="text-xs text-muted-foreground">
-              {formatPlatform(machine.platform)}{" "}
-              <span className="text-muted-foreground/70">{machine.architecture}</span>
-            </div>
+            {!machine.reach && (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
+                  {machineVersion(machine)}
+                  <MachineUpdate machine={machine} />
+                </span>
+                <div className="text-xs text-muted-foreground">
+                  {formatPlatform(machine.platform)}{" "}
+                  <span className="text-muted-foreground/70">{machine.architecture}</span>
+                </div>
+              </>
+            )}
           </td>
           <td className="text-right">{actions}</td>
         </tr>
