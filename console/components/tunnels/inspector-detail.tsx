@@ -21,7 +21,10 @@ export type Replay = (id: string, edit?: ReplayEdit) => Promise<unknown>
 const span = (from: string, to: string) => {
   const ms = Date.parse(to) - Date.parse(from)
   if (!Number.isFinite(ms) || ms < 0) return "—"
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`
+  if (ms < 1000) return `${ms} ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(2)} s`
+  const seconds = Math.round(ms / 1000)
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
 export const durationMs = (record: Capture) => Date.parse(record.finished_at) - Date.parse(record.started_at)

@@ -223,6 +223,7 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     pass(`${at}: the size filter`, /assets/.test(await rows.first().innerText()))
     await shot("filtered")
     await page.getByRole("button", { name: "Remove Response size filter" }).click()
+    if (!phone) pass(`${at}: a long duration stays on one line`, /15m 0s/.test(await row("/events").innerText()) && (await row("/events").boundingBox()).height <= 34)
     await row("/events").click()
     pass(`${at}: a stream that went on says so`, /still running/.test(await detail.innerText()) && !/keeps at most/.test(await detail.innerText()))
     await shot("stream-cut")
