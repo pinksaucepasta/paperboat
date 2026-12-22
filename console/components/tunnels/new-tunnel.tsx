@@ -161,7 +161,13 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
             {!udp && (
               <div className="text-sm">
-                <AudienceChoice name="new-tunnel" value={access} gated={gated} onChange={setAccess} team={defaultAccess === "team"} />
+                <AudienceChoice
+                  name="new-tunnel"
+                  value={access}
+                  gated={gated}
+                  onChange={setAccess}
+                  team={defaultAccess === "team"}
+                />
               </div>
             )}
             {isLimitReached(create.error) ? (
@@ -169,7 +175,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             ) : (
               create.isError && (
                 <p className="text-sm text-destructive">
-                  <ErrorMessage error={create.error} />
+                  {needsConfirmation(create.error) ? create.error.message : <ErrorMessage error={create.error} />}
                 </p>
               )
             )}
@@ -259,7 +265,9 @@ function Connecting({
       endpoint={tunnel.stable_endpoint}
       who={whoCanOpen(tunnel)}
       waiting={
-        tunnel.summary_code === "origin_unreachable" ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.` : undefined
+        tunnel.summary_code === "origin_unreachable"
+          ? `Nothing answers on port ${port} on ${machineName} yet. Start your app and reload.`
+          : undefined
       }
       onDone={onDone}
     />
