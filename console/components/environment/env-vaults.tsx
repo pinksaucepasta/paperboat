@@ -204,7 +204,7 @@ export function VaultPage({ name }: { name?: string }) {
         ) : (
           <>
             <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">
+              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
                 {name ?? <Skeleton className="my-1 h-6 w-40" />}
               </h1>
               <div className="text-sm text-muted-foreground">

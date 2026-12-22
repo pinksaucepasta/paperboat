@@ -12,7 +12,7 @@ import { EnvGate } from "@/components/environment/env-gate"
 import { usePlaceLabel, useTeamVariables } from "@/components/environment/env-place"
 import { EnvTable, type Row } from "@/components/environment/env-table"
 import { ErrorMessage } from "@/components/error-reference"
-import { SearchField, useListScope } from "@/components/list-toolbar"
+import { ListToolbar, useListScope } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -110,16 +110,13 @@ function VariableList({
         </Empty>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-0 flex-1 basis-60">
-              <SearchField value={search} onChange={setSearch} placeholder="Search variables" />
-            </div>
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search variables" }}>
             <Button variant="ghost" size="lg" className="text-muted-foreground" onClick={lockVault}>
               <LockSimpleIcon data-icon="inline-start" />
               Lock
             </Button>
             {actions}
-          </div>
+          </ListToolbar>
           <EnvTable
             rows={list.data && shown}
             label={label}

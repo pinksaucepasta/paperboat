@@ -3,7 +3,6 @@
 import { KeyIcon, PlusIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useState } from "react"
 import { useWorkspace } from "@/lib/api"
 import { actionLabels, apiTokensQuery, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
@@ -41,7 +40,7 @@ export function ApiTokens() {
   const q = useDebounced(search.trim(), 200)
   const active = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "active", q))
   const ended = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "ended", q, state === "ended"))
-  const [revoking, setRevoking] = useState<APIToken | null>(null)
+  const [revoking, setRevoking] = useShellState<APIToken | null>("access/api-tokens.tsx:revoking", null)
   const counts = active.data?.pages[0]
   const create = (
     <Button size="lg" render={<Link href={`${sections.apiTokens.href}/new`} />}>

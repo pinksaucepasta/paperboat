@@ -2,7 +2,7 @@
 
 import { CopyIcon, EyeIcon, InfoIcon, MagnifyingGlassIcon, StopIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue } from "react"
 import { toast } from "sonner"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { cursorPageSize } from "@/lib/cursor-pages"
@@ -279,8 +279,8 @@ export function StopPreview({
   )
 }
 
-function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
-  const [stopping, setStopping] = useState(false)
+function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: React.ReactNode }) {
+  const [stopping, setStopping] = useShellState(`tunnels/preview-list.tsx:stopping:${preview.id}`, false)
   const live = !ended(preview, now)
   const host = hostOf(preview.endpoint)
 

@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useEffect, useRef } from "react"
 import { formatCount } from "@/lib/billing"
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -37,6 +38,14 @@ export function PageTabs<Id extends string>({
   value: Id | undefined
   onChange?: (id: Id) => void
 }) {
+  // On a phone the open tab can start outside the sideways-scrolling row: bring it into view.
+  const bar = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
+    if (!bar.current || !open) return
+    const row = bar.current.getBoundingClientRect()
+    if (open.left < row.left || open.right > row.right) bar.current.scrollLeft += open.right - row.right + row.width / 4
+  }, [value])
   const className = (id: Id) =>
     cn(
       "flex shrink-0 items-center gap-1.5 rounded-t-sm border-b-2 border-transparent px-2.5 pb-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset",
@@ -48,7 +57,7 @@ export function PageTabs<Id extends string>({
       {tab.mark}
       {"count" in tab &&
         (tab.count === undefined ? (
-          <Skeleton className="h-2.5 w-3" />
+          <Skeleton className="h-2.5 w-[1ch]" />
         ) : (
           <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
         ))}
@@ -60,7 +69,7 @@ export function PageTabs<Id extends string>({
   return (
     <div className="border-b border-divider">
       {onChange ? (
-        <div role="tablist" aria-label={label} className={row}>
+        <div ref={bar as React.RefObject<HTMLDivElement | null>} role="tablist" aria-label={label} className={row}>
           {tabs.map((tab, index) => (
             <button
               key={tab.id}
@@ -87,7 +96,7 @@ export function PageTabs<Id extends string>({
           ))}
         </div>
       ) : (
-        <nav aria-label={label} className={row}>
+        <nav ref={bar} aria-label={label} className={row}>
           {tabs.map((tab) =>
             tab.href === undefined ? (
               <span key={tab.id} className={className(tab.id)}>

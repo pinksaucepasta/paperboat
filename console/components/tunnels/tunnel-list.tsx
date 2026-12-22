@@ -139,7 +139,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   )
 }
 
-function Row({ tunnel, machineName }: { tunnel: Tunnel; machineName?: string }) {
+function Row({ tunnel, machineName }: { tunnel: Tunnel; machineName?: React.ReactNode }) {
   const { entries, dialogs } = useTunnelActions(tunnel)
   return (
     <RowMenus
