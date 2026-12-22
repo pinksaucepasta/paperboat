@@ -1299,6 +1299,27 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 	see("chosen", "[icon exit] Paperboat: Connected, exit node exit-box", "[ ] None", "[x] exit-box")
 	f.observeSnapshot(nodes(false))
 	see("its machine went offline", "[icon exit-blocked]", "Web browsing is blocked: exit node exit-box is offline", "[x] exit-box (offline)  (disabled)")
+	lost := 0
+	told := func(step string, want int) {
+		t.Helper()
+		lost += want
+		notes := out.notifications(t)
+		if len(notes) != lost || want == 1 && (notes[lost-1].Title != "Exit node unavailable" || !strings.HasPrefix(notes[lost-1].Body, "Web browsing is blocked: ")) {
+			t.Fatalf("%s: notifications %+v, want %d", step, notes, lost)
+		}
+	}
+	told("went offline", 1)
+	f.observeSnapshot(nodes(false))
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"}) // the daemon restarted and has not read the account
+	f.observeSnapshot(nodes(false))
+	f.readLocal(ctx)
+	told("still offline", 0)
+	f.observeSnapshot(nodes(true))
+	told("back", 0)
+	f.observeSnapshot(snapshot)
+	told("no longer offered", 1)
+	f.observeSnapshot(nodes(false))
+	told("offered again, but offline", 0)
 	f.do(ctx, tray.ActionExitNode+":")
 	see("None", "[icon connected]", "[x] None  <exit-node:>")
 	if _, selected, err := exitnode.Load(exitnode.Path(state)); selected || err != nil {
@@ -1307,7 +1328,9 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 
 	server.set(false, true, true) // withdrawn since the menu was drawn: pb's refusal is shown, nothing is saved
 	f.do(ctx, tray.ActionExitNode+":mch_exit1")
-	if note := oneNotification(t, out); note.Title != "Couldn't change the exit node" || !strings.Contains(note.Body, "not an exit node you may use") {
+	if notes := out.notifications(t); len(notes) != lost+1 {
+		t.Fatalf("notifications %+v", notes)
+	} else if note := notes[lost]; note.Title != "Couldn't change the exit node" || !strings.Contains(note.Body, "not an exit node you may use") {
 		t.Fatalf("notification %+v", note)
 	}
 	see("refused", "[icon connected]")
@@ -1316,6 +1339,28 @@ func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	see("a choice nobody can read is not None", "[icon exit-blocked]", "the exit node choice can't be read")
+}
+
+// An exit node found offline when the app starts, or one whose traffic this computer's browsers do not use, is no news.
+func TestTrayFeedExitNodeOfflineFromTheStartIsNoNews(t *testing.T) {
+	for _, browser := range []string{"paperboat", "other"} {
+		f, fake, out := readyFeed(t)
+		fake.exitNode = func(context.Context) tray.Exit {
+			return tray.Exit{Selection: exitnode.Selection{MachineID: "mch_exit1", Alias: "exit-box"}, Selected: true, Browser: browser}
+		}
+		snapshot := accountSnapshot(0, map[string]string{})
+		node := localapi.ExitNode{ID: "mch_exit1", Name: "exit-box", Online: browser != "paperboat"}
+		snapshot.Account.ExitNodes = []localapi.ExitNode{node}
+		f.observeSnapshot(snapshot)
+		f.readLocal(t.Context())
+		account := *snapshot.Account
+		account.ExitNodes = []localapi.ExitNode{{ID: node.ID, Name: node.Name}}
+		snapshot.Account = &account
+		f.observeSnapshot(snapshot)
+		if notes := out.notifications(t); len(notes) != 0 {
+			t.Errorf("%s: notifications %+v", browser, notes)
+		}
+	}
 }
 
 func TestTrayFeedActionsAreSingleFlight(t *testing.T) {
