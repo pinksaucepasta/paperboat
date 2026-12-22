@@ -101,7 +101,9 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 			account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
 		}
 		var unavailable *api.WorkspaceAccessError
-		if err != nil && !errors.As(err, &unavailable) { // a team left since the lookup has no Inbox
+		var refused *api.APIError
+		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
+		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) {
 			return nil, fmt.Errorf("count Team Inbox requests of %q: %w", account.Workspaces[index].ID, err)
 		}
 	}
