@@ -118,10 +118,6 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err != nil || account.Username == "" {
 		return errors.New("could not resolve enrolled Windows user")
 	}
-	sid, err := currentBootstrapSID()
-	if err != nil {
-		return err
-	}
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {
 		return runtimeFailure("could not resolve enrolled Windows home", err)
@@ -292,7 +288,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if !shouldInstallBootstrapRuntime(material) {
 		return errors.New("enrollment does not contain a managed runtime identity")
 	}
-	if err := prepareBootstrapListener(*stateRoot, &material, &resume, sid); err != nil {
+	if err := checkpointBootstrapMaterial(*stateRoot, material, &resume); err != nil {
 		return err
 	}
 	_, err = prepareWindowsBootstrapRuntime(ctx, material.ReuseIdentity, resume.RuntimeEnrolled, func(ctx context.Context) error {

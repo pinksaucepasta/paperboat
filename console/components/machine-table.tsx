@@ -18,6 +18,7 @@ import {
 } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
+import { reachLabel } from "@/lib/machine-reach"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { appListQuery } from "@/lib/app-list"
@@ -73,8 +74,8 @@ export function MachineTable() {
   const list = machines
   const recipeTab = tab === "recipes"
   // Phones and TVs signed in with the app are devices too: rows of the Devices list, after the machines. They belong
-  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
-  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
+  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out, but for the one that asks for phones.
+  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.every(([key, value]) => key === "os" && value === "phone"))
   const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
   const appRows = !recipeTab && lastPage ? (apps?.items ?? []) : []
   // The Services tab has a search of its own, so its count is always of every service.
@@ -169,7 +170,7 @@ export function MachineTable() {
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
-                rows={lastRows ?? Math.min(summary.data?.total ?? 3, cursorPageSize)}
+                rows={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
@@ -289,17 +290,25 @@ function MachineRow({
             <MachineAddressStack machine={machine} />
           </td>
           <td className="hidden lg:table-cell">
-            <Running counts={running} />
+            {machine.reach ? (
+              <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
+            ) : (
+              <Running counts={running} />
+            )}
           </td>
           <td className="hidden whitespace-nowrap lg:table-cell">
-            <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
-              {machineVersion(machine)}
-              <MachineUpdate machine={machine} />
-            </span>
-            <div className="text-xs text-muted-foreground">
-              {formatPlatform(machine.platform)}{" "}
-              <span className="text-muted-foreground/70">{machine.architecture}</span>
-            </div>
+            {!machine.reach && (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
+                  {machineVersion(machine)}
+                  <MachineUpdate machine={machine} />
+                </span>
+                <div className="text-xs text-muted-foreground">
+                  {formatPlatform(machine.platform)}{" "}
+                  <span className="text-muted-foreground/70">{machine.architecture}</span>
+                </div>
+              </>
+            )}
           </td>
           <td className="text-right">{actions}</td>
         </tr>

@@ -74,8 +74,8 @@ def _pfctl_text(device, *args):
 
 
 def _restart_service(device):
-    # While the guard refuses to start, `pb service restart` may not answer cleanly; the waits judge.
-    device.pb('service', 'restart', timeout=180)
+    # While the guard refuses to start, `pb daemon restart` may not answer cleanly; the waits judge.
+    device.pb('daemon', 'restart', timeout=180)
 
 
 def _guard_failure(device):
@@ -99,7 +99,7 @@ def _load_crafted(t, device, original, kind):
         asserts=['pb install places pb and reports the build under test',
                  'pb login keeps the sign-in in files only its owner can read (the daemon has no login keychain), without blocking on a prompt',
                  'pb setup names the computer after its shortened host name (no domain part)',
-                 'the paperboatd launchd job is loaded with a running process', 'pb service status says running',
+                 'the paperboatd launchd job is loaded with a running process', 'pb daemon status says running',
                  'pb doctor is healthy with every check passing', 'the account sees the machine Online',
                  'one pb per computer (F23-01): the operator and root use it; a second OS user without administrator rights '
                  'is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',

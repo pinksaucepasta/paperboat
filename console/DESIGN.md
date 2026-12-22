@@ -46,13 +46,14 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   focus. No gradients on controls. The one gradient is the sidebar's brand bar (the logo
   gradient, with the boat animation on page load; `.brand-bar` in globals.css).
 - Panels are filled (`surface` utility), not outlined. Lines inside lists use `border-divider`.
-- A stat card answers one question: a label (a link when a page has the details), one figure, one quiet line at the
-  bottom. Cards side by side share the figure's line and the bottom line. Breakdowns go to the page behind the label.
+- Stat cards are dense, useful and calm: the figure with what explains it (counts, split, dates), filled top to bottom with
+  no empty middle, and low (about 156 px), so the list below starts high. On a phone two small cards share a row. A count
+  filters the list it counts; a label links to the page with the rest.
 - Traffic is one chart everywhere (`components/usage/traffic.tsx`): bars whose height is the total, stacked in shades of
-  the brand blue (`--path-direct/relay/edge`), a legend without numbers, exact values on hover, touch or arrow keys.
-- Edge tiles use `surface-pattern` (stat cards and the Usage page are plain `surface`): the same fill with faint
+  the brand blue (`--path-direct/relay/edge`), a legend with each path's total, exact values on hover, touch or arrow keys.
+- Large display panels (stat cards, Usage's traffic, edge tiles) use `surface-pattern`: the same fill with faint
   diagonal stripes drifting slowly (`--surface-pattern`, ΔL* 1.0 per theme, still under reduced
-  motion). Controls, inputs and panels holding
+  motion); `StripedPanel` when something in it reaches past its edge. Controls, inputs and panels holding
   forms or lists stay plain `surface`.
 - Numbers are tabular everywhere (global rule).
 - A command people copy is a `CommandBlock` (in `add-machine-dialog.tsx`), never inline body text.

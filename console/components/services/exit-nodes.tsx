@@ -65,6 +65,9 @@ export function ExitNode({ machine, loading = false }: { machine: Machine; loadi
             <CommandBlock command={`pb exit use ${machine.alias}${team ? ` --workspace ${workspace.id}` : ""}`} />
             <p className="mt-1.5">To go back to your own network</p>
             <CommandBlock command="pb exit off" />
+            <p className="mt-1.5 text-muted-foreground">
+              Or choose {machine.alias} or None under Exit Node in the Paperboat menu bar or tray app.
+            </p>
           </div>
           <div className="flex flex-col gap-0.5">
             <p>On your phone</p>

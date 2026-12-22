@@ -642,6 +642,12 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if err != nil {
 		return nil, err
 	}
+	scoped := false
+	if self.Role == peernetwork.RoleCLI {
+		if scoped, mesh, err = scopedTokenPeers(ctx, tx, self.EndpointID, mesh); err != nil {
+			return nil, err
+		}
+	}
 	for _, binding := range mesh {
 		p := byPeer[binding.EndpointID]
 		if p == nil {
@@ -705,7 +711,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if err = tx.Commit(); err != nil { // no connection is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
-	if untilRevoked && self.Role == peernetwork.RoleCLI {
+	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
+	// session does not learn of the hosts at all.
+	if untilRevoked && self.Role == peernetwork.RoleCLI && !scoped {
 		hosts, err := s.teamHosts(ctx, self.AccountID, basis.entitlement, now)
 		if err != nil {
 			return nil, err
@@ -762,6 +770,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	}
 	if end := basis.entitlement; !end.IsZero() && end.Before(validUntil) {
 		validUntil = end
+	}
+	if end := now.Add(meshMaxAge); scoped && end.Before(validUntil) {
+		validUntil = end // the services a scope names change with no policy notification
 	}
 	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: policyKeys(self, peers), signals: signals}, nil
 }
@@ -880,6 +891,38 @@ func personalNetworkPeers(ctx context.Context, tx *sql.Tx, self networkBinding, 
 		}
 	}
 	return peers, nil
+}
+
+// scopedTokenPeers is mesh as the session of a scoped API token may know it: the machines of the token's workspace that
+// its scope covers something on, and the one it signed in on. Any other session (scoped false) knows all of them. Peers
+// of an open access session are not in question: each was opened under the scope.
+func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []networkBinding) (scoped bool, _ []networkBinding, _ error) {
+	ids := make([]string, len(mesh))
+	for i, binding := range mesh {
+		ids[i] = binding.MachineID
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT coalesce(m.id,'') FROM paperboat.cli_client_sessions c
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ LEFT JOIN paperboat.user_machines m ON m.id=ANY($2::text[]) AND (m.id=c.user_machine_id
+  OR (t.team_id IS NULL OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))
+   AND paperboat.api_token_scope_sees(t.id,m.id,NULL))
+ WHERE c.id=$1`, session, ids)
+	if err != nil {
+		return false, nil, err
+	}
+	defer rows.Close()
+	covered := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return false, nil, err
+		}
+		scoped, covered[id] = true, true
+	}
+	if err := rows.Err(); err != nil || !scoped {
+		return false, mesh, err
+	}
+	return true, slices.DeleteFunc(mesh, func(b networkBinding) bool { return !covered[b.MachineID] }), nil
 }
 
 // relayGrants signs one grant per eligible relay node, each for every peer: relay traffic is never refused

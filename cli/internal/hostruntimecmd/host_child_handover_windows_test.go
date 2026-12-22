@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/Microsoft/go-winio"
+
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
 // L15: a Windows hostd generation records its random handover pipe and token for the next host child, which reads
@@ -114,9 +116,18 @@ const windowsGenerationHelperEnv = "PAPERBOAT_TEST_HOSTD_OLD_GENERATION"
 // the loopback port itself cannot be shared between two accepting processes on Windows, so it moves: connections dialed
 // in the milliseconds between are refused and retried by their clients, as across Tailscale's Windows service restart.
 func TestWindowsHostdUpdateKeepsConnectionsAndServesNewOnes(t *testing.T) {
+	t.Setenv(hostruntime.ListenAddressEnv, "") // hostd sets it
 	root := windowsGenerationRoot(t)
 	address := freeLoopbackAddress(t)
 	exited := startOldWindowsGeneration(t, root, address)
+	// The running worker's own record, next to hostd's state directory.
+	recorded := filepath.Join(filepath.Dir(root), "runtime")
+	if err := os.MkdirAll(recorded, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(recorded, "worker-local.json"), []byte(`{"listen_address":"`+address+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	established := dialGeneration(t, address, "old")
 	dialer := startGenerationDialer(address)
@@ -133,7 +144,7 @@ func TestWindowsHostdUpdateKeepsConnectionsAndServesNewOnes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- runHostdWith(ctx, io.Discard, windowsGenerationConfig(root, nil), echoHostFactory(address), echoBindingWorkerFactory("new", address))
+		done <- runHostdWith(ctx, io.Discard, windowsGenerationConfig(root, nil), takeoverHostFactory(), echoBindingWorkerFactory("new"))
 	}()
 	waitDialer("new")
 	// The old generation drains: its established connection still works after the commit.
@@ -210,7 +221,7 @@ func TestWindowsHostdHandoverHelperOldGeneration(t *testing.T) {
 	retire := make(chan struct{})
 	close(retire)
 	address := os.Getenv("PAPERBOAT_TEST_HOSTD_ADDRESS")
-	if err := runHostdWith(context.Background(), os.Stdout, windowsGenerationConfig(root, retire), echoHostFactory(address), echoBindingWorkerFactory("old", address)); err != nil {
+	if err := runHostdWith(context.Background(), os.Stdout, windowsGenerationConfig(root, retire), echoHostFactory(address), echoBindingWorkerFactory("old")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -241,8 +252,10 @@ type echoBindingWorker struct {
 	address string
 }
 
-func echoBindingWorkerFactory(name, address string) hostdWorkerFactory {
+// It binds the address hostd puts in the worker's environment.
+func echoBindingWorkerFactory(name string) hostdWorkerFactory {
 	return func(context.Context, workerStartRequest) (workerProcess, error) {
+		address := os.Getenv(hostruntime.ListenAddressEnv)
 		return &echoBindingWorker{echoWorker: &echoWorker{name: name, conns: map[net.Conn]bool{}}, address: address}, nil
 	}
 }

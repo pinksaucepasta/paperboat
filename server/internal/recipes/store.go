@@ -248,7 +248,8 @@ func mapInsertError(err error) error {
 	return err
 }
 
-// List returns the workspace's live recipes, by name. Every member may read them.
+// List returns the workspace's live recipes, by name. A recipe names machines, tags and access, so a team member who may
+// not read the policy gets only those they created.
 // shortcut: no paging; a workspace keeps few recipes. Add a cursor if lists pass a few hundred.
 func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope) ([]Recipe, error) {
 	var out []Recipe
@@ -256,9 +257,13 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope) ([
 		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
 			return err
 		}
+		all, err := teams.ReadsPolicyTx(ctx, tx, actor, ws.TeamID)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT `+recipeColumns+` FROM recipes r JOIN users u ON u.id=r.account_id
-		 WHERE r.revoked_at IS NULL AND coalesce(r.team_id,'')=$1 AND (r.team_id IS NOT NULL OR r.account_id=$2)
-		 AND ($3='' OR position(lower($3) in lower(r.name))>0) ORDER BY r.name LIMIT 500`, ws.TeamID, actor, workspace.InventoryFiltersFromContext(ctx).Q)
+		 WHERE r.revoked_at IS NULL AND coalesce(r.team_id,'')=$1 AND (r.account_id=$2 OR r.team_id IS NOT NULL AND $4)
+		 AND ($3='' OR position(lower($3) in lower(r.name))>0) ORDER BY r.name LIMIT 500`, ws.TeamID, actor, workspace.InventoryFiltersFromContext(ctx).Q, all)
 		if err != nil {
 			return err
 		}
@@ -282,6 +287,13 @@ func (s *Service) Get(ctx context.Context, actor string, ws workspace.Scope, nam
 		var err error
 		if out, err = byNameTx(ctx, tx, ws, actor, name, false); err != nil {
 			return err
+		}
+		if ws.TeamID != "" && out.AccountID != actor {
+			if all, err := teams.ReadsPolicyTx(ctx, tx, actor, ws.TeamID); err != nil {
+				return err
+			} else if !all {
+				return ErrNotFound
+			}
 		}
 		machines, err = machinesTx(ctx, tx, out.ID)
 		return err

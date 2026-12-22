@@ -40,7 +40,7 @@ func TestCovAdminAPIRunElevatedMapsSuccessfulRerunToNil(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	args := []string{"service", "start"}
+	args := []string{"daemon", "start"}
 	if err := RunElevated(ctx, args); err != nil {
 		t.Fatalf("a re-run that exits 0 must map to nil, got %v", err)
 	}
@@ -48,8 +48,8 @@ func TestCovAdminAPIRunElevatedMapsSuccessfulRerunToNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(ran)); !strings.HasPrefix(got, "-- /") || !strings.HasSuffix(got, " service start") {
-		t.Fatalf("sudo ran %q, want -- <absolute pb> service start", got)
+	if got := strings.TrimSpace(string(ran)); !strings.HasPrefix(got, "-- /") || !strings.HasSuffix(got, " daemon start") {
+		t.Fatalf("sudo ran %q, want -- <absolute pb> daemon start", got)
 	}
 
 	covAdminAPIWriteFakeSudo(t, dir, argv, 3)

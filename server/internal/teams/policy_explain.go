@@ -4,20 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 // ExplainPolicy answers "may src do action on dst, and why", "who may do action on dst" or
-// "what may src do", on the saved policy or on a draft. Members may ask only about themselves.
+// "what may src do" (src: the caller when nothing is given), on the saved policy or on a draft. Members who may not read
+// the policy ask only about themselves and about who reaches a machine they shared, on the saved policy, and get no rule
+// numbers; what they cannot reach answers like what does not exist.
 func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r PolicyExplainRequest) (PolicyExplanation, error) {
 	var out PolicyExplanation
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out = PolicyExplanation{}
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
@@ -25,6 +29,22 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		inv, err := policyInventoryTx(ctx, tx, sc.w)
 		if err != nil {
 			return err
+		}
+		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
+			r.Src = userLabel(inv, account) // no question at all: what may I do
+		}
+		reader := sc.readsPolicy()
+		ownMachine := r.Src == "" && r.Recipe == "" && r.APIToken == "" && r.Action != "" && slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool {
+			return m.PersonalOwner == account && strings.EqualFold(r.Dst, "machine:"+inv.MachineName(m.ID))
+		})
+		if !reader {
+			// Before any name is looked up: every other question is refused the same way.
+			if r.Policy != nil {
+				return ErrPolicyReadForbidden
+			}
+			if self := userLabel(inv, account); !ownMachine && !strings.EqualFold(r.Src, self) && (r.Src != "" || r.Recipe == "") {
+				return ErrPolicyExplainForbidden
+			}
 		}
 		source := ""
 		if r.Policy != nil {
@@ -51,8 +71,6 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		if compileFailed(errs) {
 			return &PolicyInvalidError{Errors: errs}
 		}
-		// Explaining anyone's access is an audit right (owners, admins, auditors); members explain themselves.
-		admin := Allowed(sc.actor.Role, PermissionAuditRead)
 		var src string
 		if r.Src != "" {
 			id, ok := c.User(r.Src)
@@ -61,14 +79,18 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			src = id
 		}
-		if !admin && src != account {
+		if !reader && !ownMachine && src != account {
 			return ErrPolicyExplainForbidden
 		}
 		var target policy.Target
 		if r.Dst != "" {
-			t, ok := c.Target(r.Dst)
+			names, unknown := c, " is not in this workspace"
+			if !reader {
+				names, unknown = c.SeenBy(account), " is not in this workspace, or you cannot reach it"
+			}
+			t, ok := names.Target(r.Dst)
 			if !ok {
-				return &PolicyInvalidError{Errors: policy.Errors{{Path: "/dst", Code: "unknown_target", Message: r.Dst + " is not in this workspace"}}}
+				return &PolicyInvalidError{Errors: policy.Errors{{Path: "/dst", Code: "unknown_target", Message: r.Dst + unknown}}}
 			}
 			target = t
 		}
@@ -113,6 +135,16 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			out.WhatCan = limitRows(c.WhatCan(src), s.policy.ExplainMaxRows)
 		default:
 			return &PolicyInvalidError{Errors: policy.Errors{{Code: "required", Message: "give src, dst and action; or dst and action; or src"}}}
+		}
+		if !reader {
+			if out.Decision != nil {
+				out.Decision.Rules = nil
+			}
+			for _, list := range [][]policy.Access{out.WhatCan, out.WhoCan} {
+				for i := range list {
+					list[i].Rules = nil
+				}
+			}
 		}
 		return nil
 	})
@@ -169,6 +201,9 @@ func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit 
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
+		}
+		if !sc.readsPolicy() {
+			return ErrPolicyReadForbidden
 		}
 		p, err := policyTx(ctx, tx, sc.w)
 		if err != nil {
@@ -250,8 +285,8 @@ func recipeReachTx(ctx context.Context, tx *db.Tx, sc policyScope, r *PolicyExpl
 	var id, creator, email string
 	var canonical []byte
 	err := tx.QueryRow(ctx, `SELECT r.id, r.account_id, u.primary_email, r.canonical FROM recipes r JOIN users u ON u.id=r.account_id
-	 WHERE r.name=$1 AND r.revoked_at IS NULL AND coalesce(r.team_id,'')=$2 AND (r.team_id IS NOT NULL OR r.account_id=$3)`,
-		r.Recipe, sc.w.TeamID, sc.actor.AccountID).Scan(&id, &creator, &email, &canonical)
+	 WHERE r.name=$1 AND r.revoked_at IS NULL AND coalesce(r.team_id,'')=$2 AND (r.account_id=$3 OR r.team_id IS NOT NULL AND $4)`,
+		r.Recipe, sc.w.TeamID, sc.actor.AccountID, sc.readsPolicy()).Scan(&id, &creator, &email, &canonical)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", &PolicyInvalidError{Errors: policy.Errors{{Path: "/recipe", Code: "unknown_recipe", Message: "this workspace has no recipe named " + r.Recipe}}}
 	}

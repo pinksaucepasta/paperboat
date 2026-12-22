@@ -31,7 +31,7 @@ TRANSFER_SECONDS = 60
 MIN_FILE_SIZE, MAX_FILE_SIZE = 32 << 20, 400 << 20
 # The interruption starts at the first progress event (`pb send --json` writes one to stderr every 5 s).
 PROGRESS_SECONDS = 120
-SETTLE_SECONDS = 6  # a restart is detached (`sleep 1; pb service restart`): it has ended a few seconds after the call
+SETTLE_SECONDS = 6  # a restart is detached (`sleep 1; pb daemon restart`): it has ended a few seconds after the call
 SEND_TIMEOUT = 600
 DROP_SECONDS = 15
 RULE = ['OUTPUT', '-m', 'owner', '--uid-owner', str(os.getuid()), '!', '-o', 'lo', '-j', 'DROP']
@@ -220,7 +220,7 @@ def main():
 
         def interrupt():
             """(issued, drop inserted, drop removed) on the interrupted host's clock; a restart has no drop."""
-            command = '(sleep 1; /usr/local/bin/pb service restart) >/dev/null 2>&1 &'
+            command = '(sleep 1; /usr/local/bin/pb daemon restart) >/dev/null 2>&1 &'
             if args.interrupt == 'receiver':  # the same command reads the receiver's clock before it restarts
                 argv = (windows_target.ps_argv(CLOCK[1] + '\n' + windows_target.restart_service_detached_script(
                             windows_target.target_pb(binary, args.target))) if windows
@@ -228,7 +228,7 @@ def main():
                 return clock_seconds(run(binary, 'exec', args.target, '--', *argv)[0].decode(), windows), None, None
             issued = clock_seconds(on_source(CLOCK), source_windows)
             if args.interrupt == 'sender' and source_windows:
-                binary.run_remote(['service', 'restart'], timeout=120)
+                binary.run_remote(['daemon', 'restart'], timeout=120)
             elif args.interrupt == 'sender':
                 subprocess.run(['sh', '-c', command], timeout=30, check=True)
             else:

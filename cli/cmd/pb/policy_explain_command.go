@@ -14,19 +14,17 @@ import (
 func policyExplainCommand() *cobra.Command {
 	command := &cobra.Command{Use: "explain", Short: "Explain who can do what under the policy", Long: `Explain an access decision. With --src, --dst and --action, print whether it
 is allowed, the reason and the rules that decided it. With --dst and --action
-only, list who can do it; with --src only, list what that user can do. --file
-explains a draft instead of the saved policy and --api-token narrows the answer
-to one of your API tokens. Members can explain their own access; owners and
-admins anyone's.`, Example: "  pb policy explain --src user:ana@example.test --dst machine:db --action private_access --port 5432\n  pb policy explain --dst machine:db --action exec\n  pb policy explain --src user:ana@example.test --file draft.jsonc", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+only, list who can do it; with --src only, list what that user can do; with
+nothing, list what you can do. --file explains a draft instead of the saved
+policy and --api-token narrows the answer to one of your API tokens. Members
+can explain their own access under the saved policy, without rule numbers;
+owners, admins and auditors anyone's.`, Example: "  pb policy explain\n  pb policy explain --src user:ana@example.test --dst machine:db --action private_access --port 5432\n  pb policy explain --dst machine:db --action exec\n  pb policy explain --src user:ana@example.test --file draft.jsonc", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		var request api.PolicyExplainRequest
 		request.Src, _ = command.Flags().GetString("src")
 		request.Dst, _ = command.Flags().GetString("dst")
 		request.Action, _ = command.Flags().GetString("action")
 		request.Port, _ = command.Flags().GetInt("port")
 		request.APIToken, _ = command.Flags().GetString("api-token")
-		if request.Src == "" && request.Dst == "" {
-			return localArgumentError("give --src, or --dst with --action")
-		}
 		if request.Dst != "" && request.Action == "" {
 			return localArgumentError("--dst needs --action")
 		}

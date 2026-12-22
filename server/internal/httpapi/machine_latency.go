@@ -30,7 +30,7 @@ func machineLatencyList(machines machineLookup, latency machineLatencyService) h
 			return
 		}
 		machine, err := machines.Get(r.Context(), p.User.ID, r.PathValue("machine_id"))
-		if errors.Is(err, usermachines.ErrNotFound) {
+		if errors.Is(err, usermachines.ErrNotFound) || err == nil && machine.Reach != nil {
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 			return
 		}

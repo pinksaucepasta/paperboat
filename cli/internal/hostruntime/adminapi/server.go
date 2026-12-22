@@ -307,7 +307,7 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 		}
 		return Response{OK: true, Result: out.result, file: out.file}
 	case <-opCtx.Done():
-		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time; it may still be working, so check pb service status before you retry"}
+		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time; it may still be working, so check pb daemon status before you retry"}
 	}
 }
 

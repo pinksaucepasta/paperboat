@@ -276,8 +276,8 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		ambiguous[alias] = true
 	}
 	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, lanroute.InWorkspace(services, names.Workspace)))
-	if c.cfg.ObserveServices != nil {
-		c.cfg.ObserveServices(machines, services, names, c.localDomain())
+	if c.cfg.ObserveServices != nil && c.cfg.ObserveServices(machines, services, names, c.localDomain()) {
+		c.wakeInventory()
 	}
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
@@ -469,10 +469,7 @@ func (c *Coordinator) reconcileSnapshotLocked(ctx context.Context, peers []*daem
 	err := c.applySnapshotLocked(ctx, peers, revision)
 	c.reconcileErr = err
 	if c.PendingLocalAccessStep() != before { // pb doctor reads the inventory snapshot: refresh it now
-		select {
-		case c.accessChanged <- struct{}{}:
-		default:
-		}
+		c.wakeInventory()
 	}
 	if err == nil {
 		c.reportMu.Lock()
@@ -788,8 +785,15 @@ func (c *Coordinator) Stop() error {
 func (c *Coordinator) Errors() <-chan error { return c.errors }
 
 // LocalAccessChanged wakes the machine inventory when the pending local access step changes (a retry bound the
-// browser gateway again), so pb doctor stops naming a step that has cleared.
+// browser gateway again), so pb doctor stops naming a step that has cleared, or the usable exit nodes do.
 func (c *Coordinator) LocalAccessChanged() <-chan struct{} { return c.accessChanged }
+
+func (c *Coordinator) wakeInventory() {
+	select {
+	case c.accessChanged <- struct{}{}:
+	default:
+	}
+}
 
 // ServicesNudge wakes the machine-services refresh early (a browser request for a just-started service).
 func (c *Coordinator) ServicesNudge() <-chan struct{} { return c.servicesNudge }

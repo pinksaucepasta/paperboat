@@ -81,6 +81,7 @@ const machine = (id, alias, platform, online, over = {}) =>
     state: online ? "online" : "offline",
     seat_state: "active",
     architecture: "arm64",
+    runtime_versions: { paperboatd: "0.9.0" },
     can_manage: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "preview", "config", "access"],
@@ -131,6 +132,7 @@ const endedPreviews = Array.from({ length: 6 }, (_, i) =>
   preview(`e${i}`, `ended-reef-${i}`, { state: "stopped", endpoint_state: "ended", endpoint: "", user_deadline: ago((i + 1) * 9 * hour), lease_deadline: ago((i + 1) * 9 * hour), last_renewed_at: ago((i + 1) * 9 * hour) }),
 )
 
+const phone = { id: "app_p1", label: "Pixel 9", platform: "android", online: true, capabilities: ["file_receive"], waiting_files: 0, app_version: "0.9.0", last_seen_at: new Date().toISOString() }
 const tunnel = (id, name, over = {}) =>
   named("Tunnel", {
     id: `tunnel_${id}`,
@@ -453,6 +455,8 @@ function answer(path, url, scenario, wrote) {
       const [wanted, on] = [url.searchParams.get("state"), url.searchParams.get("platform")]
       return paged(own.filter((row) => (!q || row.alias.includes(q)) && (!wanted || row.state === wanted) && (!on || row.platform === (on === "macos" ? "darwin" : on))), url)
     }
+    case "machines/running-counts":
+      return { items: own.slice(0, 200).map((row) => ({ machine_id: row.id, terminals: row.online ? 1 : 0, tunnels: 0, previews: 0 })) }
     case "machines/overview":
       return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
     case "machines/summary": {
@@ -462,7 +466,7 @@ function answer(path, url, scenario, wrote) {
       return { total, by_state: { online, offline: total - online, pending: 0 }, by_platform: many ? { linux: 3000, macos: 96, windows: 1000 } : { linux: on("linux"), macos: on("darwin"), windows: on("windows") } }
     }
     case "apps":
-      return { total: 0, items: [] }
+      return scenario === "rows" ? { total: 1, items: [phone] } : { total: 0, items: [] }
     case "previews": {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))

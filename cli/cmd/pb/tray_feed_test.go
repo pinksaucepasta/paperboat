@@ -25,6 +25,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
@@ -126,6 +127,7 @@ type feedFake struct {
 	starting     bool
 	updateState  string // JSON of the update state; "" makes the read fail
 	trustPending bool
+	exitNode     func(context.Context) tray.Exit
 	// override answers an admin request itself (handled true) or leaves it to the defaults.
 	override    func(adminapi.Request) (handled bool, response adminapi.Response, err error)
 	requests    []adminapi.Request
@@ -265,6 +267,12 @@ func (f *feedFake) deps() trayFeedDeps {
 			snapshots, failures := make(chan localapi.Snapshot), make(chan error)
 			go func() { <-ctx.Done(); close(snapshots); close(failures) }() // a stream that stays quiet until the feed ends
 			return snapshots, failures
+		},
+		exitNode: func(ctx context.Context) tray.Exit {
+			if f.exitNode == nil {
+				return tray.Exit{}
+			}
+			return f.exitNode(ctx)
 		},
 		prefPath: func() (string, error) {
 			if f.prefPath == "" {
@@ -1249,6 +1257,65 @@ func TestWorkspaceTrayMachinesKeepsTheServersMachinesUnderTheServersNames(t *tes
 	if got := workspaceTrayMachines(machines, nil); len(got) != 0 {
 		t.Fatalf("with no server list every machine is hidden, got %+v", got)
 	}
+}
+
+// Exit Node runs the real pb exit use and off, and the menu reads the file they write: one selection, one code path.
+func TestTrayFeedExitNodeUsesAndLeavesThroughPbExit(t *testing.T) {
+	server, serverURL := newExitFake(t)
+	server.set(true, true, true)
+	state := t.TempDir()
+	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.localProxy = func(context.Context) (string, string) { return "paperboat", "" }
+		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: state}, nil }
+	})
+	f, fake, out := readyFeed(t)
+	fake.exitNode = trayExitNode
+	fake.pbFn = func(args []string) ([]byte, error) {
+		if code, _, stderr := runExitCLI(t, serverURL, state, args...); code != 0 {
+			return nil, errors.New(lastLine(stderr))
+		}
+		return nil, nil
+	}
+	snapshot := accountSnapshot(0, map[string]string{})
+	nodes := func(online bool) localapi.Snapshot {
+		account := *snapshot.Account
+		account.ExitNodes = []localapi.ExitNode{{ID: "mch_exit1", Name: "exit-box", Online: online}}
+		next := snapshot
+		next.Account = &account
+		return next
+	}
+	see := func(step string, want ...string) {
+		t.Helper()
+		f.readLocal(ctx)
+		for _, text := range want {
+			if menu := out.menuText(t); !strings.Contains(menu, text) {
+				t.Fatalf("%s: menu lacks %q:\n%s", step, text, menu)
+			}
+		}
+	}
+	f.observeSnapshot(nodes(true))
+	see("nothing chosen", "[icon connected]", "Exit Node: None", "[x] None  <exit-node:>", "[ ] exit-box  <exit-node:mch_exit1>")
+	f.do(ctx, tray.ActionExitNode+":mch_exit1")
+	see("chosen", "[icon exit] Paperboat: Connected, exit node exit-box", "[ ] None", "[x] exit-box")
+	f.observeSnapshot(nodes(false))
+	see("its machine went offline", "[icon exit-blocked]", "Web browsing is blocked: exit node exit-box is offline", "[x] exit-box (offline)  (disabled)")
+	f.do(ctx, tray.ActionExitNode+":")
+	see("None", "[icon connected]", "[x] None  <exit-node:>")
+	if _, selected, err := exitnode.Load(exitnode.Path(state)); selected || err != nil {
+		t.Fatalf("still selected: %v %v", selected, err)
+	}
+
+	server.set(false, true, true) // withdrawn since the menu was drawn: pb's refusal is shown, nothing is saved
+	f.do(ctx, tray.ActionExitNode+":mch_exit1")
+	if note := oneNotification(t, out); note.Title != "Couldn't change the exit node" || !strings.Contains(note.Body, "not an exit node you may use") {
+		t.Fatalf("notification %+v", note)
+	}
+	see("refused", "[icon connected]")
+
+	if err := os.WriteFile(exitnode.Path(state), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	see("a choice nobody can read is not None", "[icon exit-blocked]", "the exit node choice can't be read")
 }
 
 func TestTrayFeedActionsAreSingleFlight(t *testing.T) {

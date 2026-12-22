@@ -3761,6 +3761,7 @@ lowercase
 ls
 lstat
 m_hermes
+m_nas
 m_pi
 m_studio
 m_win
@@ -4292,6 +4293,7 @@ network_waiting
 networkadaptation
 networkmonitor
 networkrecovery
+networks
 never
 never_seen
 new
@@ -5228,6 +5230,8 @@ policy_generation
 policy_id
 policy_invalid
 policy_limit
+policy_read_forbidden
+policy_refuses
 policy_revision
 policy_unavailable
 policy_version
@@ -7089,7 +7093,6 @@ splitdns
 spool
 sql
 sqlstate
-src
 src_account_id
 ssh
 ssh-port
@@ -7821,6 +7824,7 @@ traybin
 treats
 tree
 triage
+tries
 trip
 true
 truncated
@@ -8151,6 +8155,7 @@ use_files
 use_target_local_owner
 used
 used_by
+used_by_others
 user
 user-machine
 user_action

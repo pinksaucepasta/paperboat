@@ -140,9 +140,8 @@ tunnels and previews only.
 ## Bandwidth card
 
 The Machines page's card shows the total Paperboat carried for the workspace's machines in a period (the billing period by
-default) and when it flowed, from `GET /v1/usage`. Everything else is on the Usage page, which opens on the same period
-(`?period=`): upload and download, the Direct / Relay / Edge amounts, and the Combined / Managed / Self-hosted menu
-(`?hosting=`, by the `hosting` of each path; direct traffic uses no relay or edge, so it counts only for Combined). Both use
+default), up and down, by path and when it flowed, from `GET /v1/usage`. The Usage page opens on the same period
+(`?period=`) and adds the tables and the Combined / Managed / Self-hosted menu (`?hosting=`, by the `hosting` of each path; direct traffic uses no relay or edge, so it counts only for Combined). Both use
 `useTraffic` and `TrafficChart` (`components/usage/traffic.tsx`). `trafficBreakdown` (`lib/api.ts`) shows what the paths leave
 of the total as "Other", so the parts never add up to less without saying so. These are measurements, not a bill.
 

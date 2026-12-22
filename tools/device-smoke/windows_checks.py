@@ -458,7 +458,7 @@ def run_check(check, argv, args, device):
         if '{machine_id}' in argv:
             replacements['{machine_id}'] = json.loads((device.runtime_dir() / 'machine-registration.json').read_text())['machine_id']
         if '{restart_client}' in argv:
-            command = "powershell -NoProfile -NonInteractive -Command \"& '%s' service restart\"" % device.pb_exe
+            command = "powershell -NoProfile -NonInteractive -Command \"& '%s' daemon restart\"" % device.pb_exe
             replacements['{restart_client}'] = shlex.join(device.ssh_prefix(device.target, command))
             environment = device.ssh_environment() or environment  # the password (never printed) for sshpass -e
             environment['PB_SMOKE_WINDOWS_PB'] = device.pb_exe
