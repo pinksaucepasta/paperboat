@@ -38601,7 +38601,7 @@
     },
     "/v1/endpoints/{endpoint_id}/certificates/{generation}": {
       "put": {
-        "summary": "Register an account-root-signed endpoint certificate",
+        "summary": "Register an endpoint certificate",
         "operationId": "put_v1_endpoint_certificate",
         "security": [
           {
