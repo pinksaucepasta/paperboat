@@ -329,6 +329,7 @@ func changeMCPAgents(command *cobra.Command, ids []string, name string, want *mc
 	if err != nil {
 		return mcpInstallRefusal("pb could not find your home folder (%v).", err)
 	}
+	//paperboat:allow-source-policy raw-user-path owner=mcp-install reason=other-agents-settings-files
 	settings, err := os.UserConfigDir()
 	if err != nil {
 		return mcpInstallRefusal("pb could not find your settings folder (%v).", err)
@@ -422,6 +423,7 @@ func mcpReplaceFile(path string, old, next []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	//paperboat:allow-source-policy atomic-replacement owner=mcp-install reason=synced-temp-same-directory-unchanged-check
 	temp, err := os.CreateTemp(filepath.Dir(path), ".pb-mcp-*")
 	if err != nil {
 		return err
@@ -445,9 +447,11 @@ func mcpReplaceFile(path string, old, next []byte) error {
 		return errors.New("another program changed it just now; try again")
 	}
 	for attempt := 0; ; attempt++ {
+		//paperboat:allow-source-policy atomic-replacement owner=mcp-install reason=synced-temp-same-directory-unchanged-check
 		if err = os.Rename(temp.Name(), path); err == nil || attempt == 5 || runtime.GOOS != "windows" {
 			return err
 		}
+		//paperboat:allow-source-policy sleep owner=mcp-install reason=bounded-windows-sharing-retry
 		time.Sleep(100 * time.Millisecond) // Windows refuses while another program reads the file
 	}
 }
