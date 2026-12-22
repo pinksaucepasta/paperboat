@@ -101,47 +101,49 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           },
         ]}
       />
-      <table className="w-full table-fixed text-sm" data-recordings>
-        <colgroup>
-          <col />
-          {!scope && <col className="hidden w-[15%] md:table-column" />}
-          <col className="hidden w-[18%] lg:table-column" />
-          <col className="hidden w-36 sm:table-column" />
-          <col className="hidden w-24 md:table-column" />
-          <col className="hidden w-24 lg:table-column" />
-        </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            <th>Recording</th>
-            {!scope && <th className="hidden md:table-cell">Machine</th>}
-            <th className="hidden lg:table-cell">Person</th>
-            <th className="hidden sm:table-cell">Started</th>
-            <th className="hidden md:table-cell">Duration</th>
-            <th className="hidden text-right lg:table-cell">Size</th>
-          </tr>
-        </thead>
-        {query.isPending ? (
-          <tbody>
-            <TableRowsSkeleton
-              rows={8}
-              columns={[
-                { bar: "w-40", second: "w-24" },
-                !scope && { className: "hidden md:table-cell", bar: "w-24" },
-                { className: "hidden lg:table-cell", bar: "w-32" },
-                { className: "hidden sm:table-cell", bar: "w-28" },
-                { className: "hidden md:table-cell", bar: "w-14" },
-                { className: "hidden lg:table-cell", bar: "w-12" },
-              ]}
-            />
-          </tbody>
-        ) : (
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {rows.map((recording) => (
-              <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} emails={personal ? undefined : emails} />
-            ))}
-          </tbody>
-        )}
-      </table>
+      {!(query.isError && !query.data) && (
+        <table className="w-full table-fixed text-sm" data-recordings>
+          <colgroup>
+            <col />
+            {!scope && <col className="hidden w-[15%] md:table-column" />}
+            <col className="hidden w-[18%] lg:table-column" />
+            <col className="hidden w-36 sm:table-column" />
+            <col className="hidden w-24 md:table-column" />
+            <col className="hidden w-24 lg:table-column" />
+          </colgroup>
+          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+              <th>Recording</th>
+              {!scope && <th className="hidden md:table-cell">Machine</th>}
+              <th className="hidden lg:table-cell">Person</th>
+              <th className="hidden sm:table-cell">Started</th>
+              <th className="hidden md:table-cell">Duration</th>
+              <th className="hidden text-right lg:table-cell">Size</th>
+            </tr>
+          </thead>
+          {query.isPending ? (
+            <tbody>
+              <TableRowsSkeleton
+                rows={8}
+                columns={[
+                  { bar: "w-40", second: "w-24" },
+                  !scope && { className: "hidden md:table-cell", bar: "w-24" },
+                  { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden sm:table-cell", bar: "w-28" },
+                  { className: "hidden md:table-cell", bar: "w-14" },
+                  { className: "hidden lg:table-cell", bar: "w-12" },
+                ]}
+              />
+            </tbody>
+          ) : (
+            <tbody className="divide-y divide-divider border-b border-divider">
+              {rows.map((recording) => (
+                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} emails={personal ? undefined : emails} />
+              ))}
+            </tbody>
+          )}
+        </table>
+      )}
       {query.isSuccess && query.data.total === 0 && (
         <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>
           No {kind && recordingKinds[kind].toLowerCase()} recordings here.

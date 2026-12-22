@@ -204,54 +204,56 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <SendFilesButton machine={machine} />
           </ListToolbar>
 
-          <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col className="w-10" />
-              <col />
-              <col className="hidden w-[10%] sm:table-column" />
-              <col className="hidden w-[16%] sm:table-column" />
-              <col className="w-12" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>
-                  <Checkbox
-                    aria-label="Select all"
-                    checked={allSelected}
-                    disabled={!rows.length}
-                    onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
+          {!(inbox.isError && !inbox.data) && (
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col className="w-10" />
+                <col />
+                <col className="hidden w-[10%] sm:table-column" />
+                <col className="hidden w-[16%] sm:table-column" />
+                <col className="w-12" />
+              </colgroup>
+              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                  <th>
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allSelected}
+                      disabled={!rows.length}
+                      onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
+                    />
+                  </th>
+                  <th>Name</th>
+                  <th className="hidden text-right sm:table-cell">Size</th>
+                  <th className="hidden sm:table-cell">Received</th>
+                  <th className="w-12" aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-divider border-b border-divider">
+                {loading && !rows.length ? (
+                  <TableRowsSkeleton
+                    rows={lastRows}
+                    columns={[
+                      { bar: "w-4" },
+                      { bar: "w-48" },
+                      { className: "hidden text-right sm:table-cell", bar: "w-12" },
+                      { className: "hidden sm:table-cell", bar: "w-24" },
+                      { empty: true },
+                    ]}
                   />
-                </th>
-                <th>Name</th>
-                <th className="hidden text-right sm:table-cell">Size</th>
-                <th className="hidden sm:table-cell">Received</th>
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {loading && !rows.length ? (
-                <TableRowsSkeleton
-                  rows={lastRows}
-                  columns={[
-                    { bar: "w-4" },
-                    { bar: "w-48" },
-                    { className: "hidden text-right sm:table-cell", bar: "w-12" },
-                    { className: "hidden sm:table-cell", bar: "w-24" },
-                    { empty: true },
-                  ]}
-                />
-              ) : (
-                shown.map((row) => (
-                  <FileRow
-                    key={rowKey(row)}
-                    row={row}
-                    selected={selected.has(rowKey(row))}
-                    onSelect={(on) => toggle([rowKey(row)], on)}
-                  />
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  shown.map((row) => (
+                    <FileRow
+                      key={rowKey(row)}
+                      row={row}
+                      selected={selected.has(rowKey(row))}
+                      onSelect={(on) => toggle([rowKey(row)], on)}
+                    />
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
           <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
             <p className="py-12 text-center text-sm text-muted-foreground">No files match “{search.trim()}”</p>

@@ -10,7 +10,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query"
 import { hashKey } from "@tanstack/react-query"
-import { createContext, useContext } from "react"
+import { createContext, useContext, useState } from "react"
 import type { components, paths } from "@/lib/api-schema"
 import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
@@ -237,6 +237,9 @@ export const ServerQueries = createContext<ReadonlySet<string>>(new Set())
  * loading, exactly as the server rendered; otherwise a response that lands before React
  * hydrates a boundary would make the client markup differ from the server's. Data the server
  * prefetched is the exception: both sides render it, so it shows from the first paint.
+ *
+ * A read that failed with nothing to show stays failed while it is tried again. react-query reports "pending" for
+ * each new try, so a polled list would swap its error for placeholders every few seconds.
  */
 export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, TQueryKey extends QueryKey = QueryKey>(
   options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>,
@@ -244,7 +247,12 @@ export function useApiQuery<TQueryFnData, TError = Error, TData = TQueryFnData, 
   const hydrated = useHydrated()
   const fromServer = useContext(ServerQueries).has(hashKey(options.queryKey))
   const query = useQuery(options)
-  if (hydrated || fromServer) return query
+  const [failure, setFailure] = useState<TError | null>(null)
+  if (query.error && query.error !== failure) setFailure(query.error)
+  if (hydrated || fromServer) {
+    if (!failure || query.data !== undefined || !query.isPending || !query.errorUpdateCount) return query
+    return { ...query, error: failure, status: "error", isPending: false, isError: true } as unknown as UseQueryResult<TData, TError>
+  }
   return {
     ...query,
     data: undefined,

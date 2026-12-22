@@ -86,10 +86,10 @@ function Request({ code }: { code: string }) {
     },
   })
 
+  if (request.isError) return <Failure error={request.error} />
   if (request.isPending || workspaces.isPending) {
     return <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
   }
-  if (request.isError) return <Failure error={request.error} />
 
   const data = request.data
   const names = new Map((workspaces.data ?? []).map((workspace) => [workspace.id, workspace.name]))

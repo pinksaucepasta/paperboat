@@ -195,77 +195,79 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         </ListToolbar>
         <div>
           {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
-          <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col />
-              {!scope && <col className="hidden w-[16%] md:table-column" />}
-              {running && <col className="hidden w-[22%] lg:table-column" />}
-              <col className="hidden w-[24%] lg:table-column" />
-              <col className="hidden w-[14%] sm:table-column" />
-              <col className="w-12" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Terminal</th>
-                {!scope && <th className="hidden md:table-cell">Machine</th>}
-                {running && <th className="hidden lg:table-cell">Running</th>}
-                <th className="hidden lg:table-cell">Folder</th>
-                <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            {query.isPending ? (
-              <tbody>
-                {lastOffline ? (
-                  <tr>
-                    <SpanShown scope={Boolean(scope)} running={running}>
-                      <GroupLabel label="Offline machines" />
-                    </SpanShown>
-                  </tr>
-                ) : null}
-                <TableRowsSkeleton
-                  rows={
-                    lastRows ??
-                    Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)
-                  }
-                  columns={[
-                    { bar: "w-48", second: "w-32 sm:hidden" },
-                    !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                    running && { className: "hidden lg:table-cell", bar: "w-16" },
-                    { className: "hidden lg:table-cell", bar: "w-28" },
-                    { className: "hidden sm:table-cell", bar: "w-24", second: view === "open" ? "w-16" : undefined },
-                    { empty: true },
-                  ]}
-                />
-              </tbody>
-            ) : (
-              groups.map((group) => (
-                <Fragment key={group.key}>
-                  {group.label && (
-                    <tbody>
-                      <tr>
-                        <SpanShown scope={Boolean(scope)} running={running}>
-                          <GroupLabel label={group.label} count={group.rows.length} />
-                        </SpanShown>
-                      </tr>
+          {!(query.isError && !query.data) && (
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col />
+                {!scope && <col className="hidden w-[16%] md:table-column" />}
+                {running && <col className="hidden w-[22%] lg:table-column" />}
+                <col className="hidden w-[24%] lg:table-column" />
+                <col className="hidden w-[14%] sm:table-column" />
+                <col className="w-12" />
+              </colgroup>
+              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                  <th>Terminal</th>
+                  {!scope && <th className="hidden md:table-cell">Machine</th>}
+                  {running && <th className="hidden lg:table-cell">Running</th>}
+                  <th className="hidden lg:table-cell">Folder</th>
+                  <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
+                  <th className="w-12" aria-label="Actions" />
+                </tr>
+              </thead>
+              {query.isPending ? (
+                <tbody>
+                  {lastOffline ? (
+                    <tr>
+                      <SpanShown scope={Boolean(scope)} running={running}>
+                        <GroupLabel label="Offline machines" />
+                      </SpanShown>
+                    </tr>
+                  ) : null}
+                  <TableRowsSkeleton
+                    rows={
+                      lastRows ??
+                      Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)
+                    }
+                    columns={[
+                      { bar: "w-48", second: "w-32 sm:hidden" },
+                      !scope && { className: "hidden md:table-cell", bar: "w-20" },
+                      running && { className: "hidden lg:table-cell", bar: "w-16" },
+                      { className: "hidden lg:table-cell", bar: "w-28" },
+                      { className: "hidden sm:table-cell", bar: "w-24", second: view === "open" ? "w-16" : undefined },
+                      { empty: true },
+                    ]}
+                  />
+                </tbody>
+              ) : (
+                groups.map((group) => (
+                  <Fragment key={group.key}>
+                    {group.label && (
+                      <tbody>
+                        <tr>
+                          <SpanShown scope={Boolean(scope)} running={running}>
+                            <GroupLabel label={group.label} count={group.rows.length} />
+                          </SpanShown>
+                        </tr>
+                      </tbody>
+                    )}
+                    <tbody className="divide-y divide-divider border-b border-divider">
+                      {group.rows.map(({ session, time }) => (
+                        <Row
+                          key={session.id}
+                          session={session}
+                          time={time}
+                          now={now}
+                          showMachine={!scope}
+                          showRunning={running}
+                        />
+                      ))}
                     </tbody>
-                  )}
-                  <tbody className="divide-y divide-divider border-b border-divider">
-                    {group.rows.map(({ session, time }) => (
-                      <Row
-                        key={session.id}
-                        session={session}
-                        time={time}
-                        now={now}
-                        showMachine={!scope}
-                        showRunning={running}
-                      />
-                    ))}
-                  </tbody>
-                </Fragment>
-              ))
-            )}
-          </table>
+                  </Fragment>
+                ))
+              )}
+            </table>
+          )}
           <ListPager page={pages.page} size={terminalPageSize} total={total} go={pages.go} />
           {query.isError && <LoadError what="terminals" error={query.error} retry={() => query.refetch()} />}
           {query.isSuccess && shown.length === 0 && (
