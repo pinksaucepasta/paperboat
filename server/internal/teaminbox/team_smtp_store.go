@@ -70,7 +70,17 @@ func (s *Service) SetTeamSMTP(ctx context.Context, account, team string, config 
 			return err
 		}
 		var encrypted []byte
-		if config.Password != "" {
+		if config.Password == "" {
+			// The stored password belongs to the server and user it was entered for.
+			var kept bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_receipt_smtp WHERE team_id=$1 AND host=$2 AND port=$3 AND username=$4)`, team, config.Host, config.Port, config.Username).Scan(&kept)
+			if err != nil {
+				return err
+			}
+			if !kept {
+				return secrets.ErrAddressChanged
+			}
+		} else {
 			var err error
 			encrypted, err = secrets.Encrypt(s.encryptionKey, config.Password)
 			if err != nil {

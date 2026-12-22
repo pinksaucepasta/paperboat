@@ -266,6 +266,9 @@ Cloudflare R2, Backblaze B2 or MinIO endpoint, `region`, `bucket`, optional `pre
 `<prefix>/team-<team>/YYYY/MM/DD/<first>-<last>.ndjson.gz` (path-style URL, SigV4). The key only
 needs permission to put objects into that prefix.
 
+Paperboat uses a stored header value or secret access key only at the host it was saved for: changing `url`
+to another host needs it again (`secret_required`).
+
 Destinations must be on the public internet over https. On failure Paperboat retries with
 exponential backoff up to `business.audit_stream_max_backoff` (1 hour); events wait until
 delivered or until their retention ends. The stream status shows the last delivery, the last
