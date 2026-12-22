@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -160,6 +161,10 @@ func daemonLifecycle(command *cobra.Command) bool {
 }
 
 func processComponent(args []string) string {
+	// Asked several times by every command: building the whole command tree is only needed when the answer can differ.
+	if !slices.ContainsFunc(args, func(arg string) bool { return arg == "daemon" || strings.HasPrefix(arg, "__runtime-") }) {
+		return "pb"
+	}
 	root := newRootCommand()
 	command, _, err := root.Find(args)
 	if err != nil || command == nil {
