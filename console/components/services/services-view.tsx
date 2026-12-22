@@ -213,7 +213,10 @@ function Row({
 }) {
   const ws = useWorkspace()?.id ?? ""
   const queryClient = useQueryClient()
-  const [dialog, setDialog] = useState<"rename" | "port" | "open-port" | "remove" | null>(null)
+  const [dialog, setDialog] = useShellState<"rename" | "port" | "open-port" | "remove" | null>(
+    `services/services-view.tsx:dialog:${service.id}`,
+    null,
+  )
   const close = () => setDialog(null)
   const wake = useWake(service)
   const Icon = kindIcons[service.kind]

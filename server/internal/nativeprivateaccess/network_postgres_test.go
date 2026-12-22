@@ -32,10 +32,10 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer store.Close()
+	t.Cleanup(func() { store.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if e := db.Migrate(ctx, store); e != nil {
+	if e := db.Migrate(context.Background(), store); e != nil {
 		t.Fatal(e)
 	}
 	s := fmt.Sprint(time.Now().UnixNano())
