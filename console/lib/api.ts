@@ -435,8 +435,7 @@ export const usageSinceQuery = (workspace: string, start: string) =>
     staleTime: 5 * minute,
   })
 
-/** "unknown": bytes a machine sent while it could not tell which path they took. */
-export type PathMode = "direct" | "relay" | "edge" | "unknown"
+export type PathMode = "direct" | "relay" | "edge"
 
 /** Whose infrastructure carried traffic: any, Paperboat's relays and edges, or self-hosted ones. */
 export type TrafficSource = "all" | "managed" | "self_hosted"
@@ -454,7 +453,7 @@ type PathTotal = Usage["totals"]["by_path"][number]
  * (peer-to-peer) traffic crosses no relay or edge, so it counts only for "all".
  */
 export function trafficBreakdown(byPath: PathTotal[], source: TrafficSource): TrafficBreakdown {
-  const result: TrafficBreakdown = { upload: 0, download: 0, byPath: { direct: 0, relay: 0, edge: 0, unknown: 0 } }
+  const result: TrafficBreakdown = { upload: 0, download: 0, byPath: { direct: 0, relay: 0, edge: 0 } }
   for (const path of byPath) {
     if (source !== "all" && path.hosting !== source) continue
     result.upload += path.upload_bytes

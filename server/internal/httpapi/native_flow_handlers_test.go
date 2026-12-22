@@ -30,7 +30,7 @@ func TestNativeFlowsBodyCap(t *testing.T) {
 	batch := nativeflow.Batch{Dropped: math.MaxInt64}
 	for range nativeflow.MaxFlows {
 		batch.Flows = append(batch.Flows, nativeflow.Flow{ID: strings.Repeat("a", 32), Outcome: "denied", Reason: "login_not_allowed", Consumer: "config_compare",
-			Target: strings.Repeat("<", nativeflow.MaxTarget), AccessSessionID: id, PeerAccountID: id, PeerEndpointID: id, Mode: "unknown", NodeID: id,
+			Target: strings.Repeat("<", nativeflow.MaxTarget), AccessSessionID: id, PeerAccountID: id, PeerEndpointID: id, Mode: "relay", NodeID: id,
 			StartedAt: now, LastSeen: now, EndedAt: &ended, CloseReason: "host_restarted", UploadBytes: math.MaxInt64, DownloadBytes: math.MaxInt64, Count: math.MaxInt32})
 	}
 	body, err := json.Marshal(batch)

@@ -461,7 +461,7 @@ privacy policy, reporting configuration and retention are documented in
 
 `GET /v1/usage?start=<RFC3339>&end=<RFC3339>&workspace=<personal-or-team>`
 returns accepted upload/download measurements for the authenticated active workspace.
-Optional `actor_account_id`, `resource_id`, `mode` (`direct`, `relay`, `edge`, `unknown`) and `hosting`
+Optional `actor_account_id`, `resource_id`, `mode` (`direct`, `relay`, `edge`) and `hosting`
 (`managed`, `self_hosted`, `none`, `unknown`) filter both totals and details. Windows
 span at most 90 days; history retains the past 90 days. Measurement interval ends
 fall in the half-open `[start,end)` window. Series use UTC hours through 48 hours
@@ -532,8 +532,8 @@ Invalid filters return 400 `invalid_flows_query`.
 `totals.by_path` and each series point's `by_path` contain
 `{mode, hosting, upload_bytes, download_bytes}` aggregates over all matching
 measurements, independently of resource/path pagination, and add up to the
-combined totals. Modes are `direct`, `relay`, `edge`, and `unknown` for bytes a
-machine sent while it could not tell its path; hosting is `managed`,
+combined totals. Modes are `direct`, `relay` and `edge`: what a relay or an edge
+did not carry went directly. Hosting is `managed`,
 `self_hosted`, `none`, and `unknown` when the relay or edge is not identified.
 Empty breakdowns are `[]`. Current
 machine reporting coverage excludes retired installations and former workspaces.

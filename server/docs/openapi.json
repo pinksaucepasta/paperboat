@@ -14438,8 +14438,7 @@
                         "enum": [
                           "direct",
                           "relay",
-                          "edge",
-                          "unknown"
+                          "edge"
                         ]
                       },
                       "hosting": {
@@ -14596,8 +14595,7 @@
                   "enum": [
                     "direct",
                     "relay",
-                    "edge",
-                    "unknown"
+                    "edge"
                   ]
                 },
                 "node_id": {
@@ -16301,8 +16299,7 @@
             "enum": [
               "direct",
               "relay",
-              "edge",
-              "unknown"
+              "edge"
             ]
           },
           "hosting": {
@@ -22590,7 +22587,6 @@
                   "direct",
                   "relay",
                   "edge",
-                  "unknown",
                   "server"
                 ]
               },
@@ -55047,8 +55043,7 @@
               "enum": [
                 "direct",
                 "relay",
-                "edge",
-                "unknown"
+                "edge"
               ]
             }
           },

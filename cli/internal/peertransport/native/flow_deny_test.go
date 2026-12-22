@@ -75,6 +75,12 @@ func TestAdmitRecordsOneTypedDenialPerRefusedStream(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.want.PeerAccountID, tc.want.PeerEndpointID = "account_1", "cli_1"
 			denied := admitDenied(t, tc.raw, tc.authorize)
+			for i := range denied {
+				if denied[i].Carriage == nil {
+					t.Fatal("the refusal does not say what carried it")
+				}
+				denied[i].Carriage = nil
+			}
 			if len(denied) != 1 || denied[0] != tc.want {
 				t.Fatalf("denied = %+v, want exactly %+v", denied, tc.want)
 			}
