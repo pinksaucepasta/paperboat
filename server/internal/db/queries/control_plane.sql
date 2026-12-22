@@ -1112,7 +1112,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        x.edge_node_id AS edge_node_id,
        x.edge_process_epoch AS edge_process_epoch,
        node.failure_domain::text AS edge_failure_domain,
-       (CASE tr.protocol WHEN 'tls' THEN 'tunnel_tls' WHEN 'tcp' THEN 'tunnel_tcp' WHEN 'private_tcp' THEN 'tunnel_private_tcp' ELSE 'tunnel_http_wss' END)::text AS kind,
+       (CASE tr.protocol WHEN 'tls' THEN 'tunnel_tls' WHEN 'tcp' THEN 'tunnel_tcp' WHEN 'udp' THEN 'tunnel_udp' WHEN 'private_tcp' THEN 'tunnel_private_tcp' ELSE 'tunnel_http_wss' END)::text AS kind,
        (CASE WHEN tr.match_type = 'one_label_wildcard' THEN '*.' || tr.wildcard_suffix
              WHEN tr.match_type = 'catch_all' THEN substring(t.stable_endpoint from 9)
              ELSE COALESCE(tr.match_hostname, '') END)::text AS public_host,
@@ -1178,7 +1178,7 @@ WHERE x.edge_node_id = sqlc.arg(edge_node_id)
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
   AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))
-  AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'tls', 'private_tcp')
+  AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
   AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > sqlc.arg(now)))

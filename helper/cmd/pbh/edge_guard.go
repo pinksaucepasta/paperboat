@@ -20,7 +20,8 @@ import (
 // default route) counts: loopback, container and VM bridges (Docker, Podman, CNI, libvirt) and VPN
 // interfaces are never limited, so local services in the port range are untouched. pbh owns one
 // nftables table for it, applies it on install and on every service start (nftables rules do not
-// survive a reboot, and the public interfaces are found again), and deletes it on uninstall. Managed
+// survive a reboot, and the public interfaces are found again), and deletes it on uninstall. Public UDP
+// tunnels are not in it: every packet of a stream nobody answers counts as new here, so the edge limits them. Managed
 // edges are pbh installations, so they get the same rules. Prior art: the nftables wiki's "meters"
 // per-source rate and connlimit examples.
 
@@ -44,7 +45,8 @@ table inet %[1]s {
 	chain input {
 		type filter hook input priority filter - 10; policy accept;
 		iifname != { %[4]s } accept
-		meta l4proto { tcp, udp } th dport { 443, %[5]d-%[6]d, %[2]d-%[3]d } ct state new jump edge_new
+		tcp dport { 443, %[5]d-%[6]d, %[2]d-%[3]d } ct state new jump edge_new
+		udp dport { 443, %[5]d-%[6]d } ct state new jump edge_new
 	}
 	chain edge_new {
 		add @new4 { ip saddr limit rate over 100/second burst 200 packets } drop

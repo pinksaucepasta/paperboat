@@ -10894,7 +10894,7 @@ export interface components {
             route_id: string;
             request_id: string;
             /** @enum {string} */
-            kind: "connector_ready" | "tcp_public" | "http_browser" | "http" | "https" | "h2c" | "websocket" | "sse" | "grpc" | "tcp_private" | "private_access_http" | "private_access_tcp";
+            kind: "connector_ready" | "tcp_public" | "udp_public" | "http_browser" | "http" | "https" | "h2c" | "websocket" | "sse" | "grpc" | "tcp_private" | "private_access_http" | "private_access_tcp";
         };
         BrowserIngressAuthorizeRequest: {
             decision: components["schemas"]["BrowserIngressDecision"];
@@ -11013,7 +11013,7 @@ export interface components {
             tunnel_id: string;
             name: string;
             /** @enum {unknown} */
-            protocol: "http" | "tcp" | "tls" | "tcp_private";
+            protocol: "http" | "tcp" | "udp" | "tls" | "tcp_private";
             host_match: components["schemas"]["TunnelRouteHostMatch"];
             path_prefix?: string | null;
             origin: components["schemas"]["TunnelRouteOrigin"];
@@ -11022,6 +11022,16 @@ export interface components {
             idle_timeout_ms: number;
             max_concurrent_streams: number;
             rewrite_rules?: components["schemas"]["TunnelRouteRewriteRules"];
+            /**
+             * @description udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it.
+             * @enum {unknown}
+             */
+            proxy_protocol?: "off" | "first" | "every";
+            /** @description The public port of a tcp route (443 for tls). */
+            public_tcp_port?: number;
+            /** @description The public port of a udp route. A tunnel's tcp and udp routes share one number, and no other tunnel gets it while either exists. */
+            public_udp_port?: number;
+            public_tcp_listener_id?: string;
             /** @enum {unknown} */
             desired_state: "active" | "disabled" | "deleted";
             generation: number;
@@ -11051,12 +11061,14 @@ export interface components {
         OriginCredentialReference: string;
         TunnelRouteOrigin: {
             /** @enum {unknown} */
-            scheme: "http" | "https" | "h2c" | "unix" | "tcp";
+            scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
             address: string;
             preserve_host: boolean;
             /** @description Origin HTTP Host override; independent of TLS server_name/SNI. */
             host_override?: string | null;
             tls?: components["schemas"]["TunnelRouteTLS"];
+            /** @description Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service. */
+            acknowledge_abuse_risk?: boolean;
         } & (unknown & unknown);
         TunnelRoutePage: {
             items: components["schemas"]["TunnelRoute"][];
@@ -11071,7 +11083,7 @@ export interface components {
         TunnelRouteCreateRequest: {
             name: string;
             /** @enum {unknown} */
-            protocol: "http" | "tcp" | "tls" | "tcp_private";
+            protocol: "http" | "tcp" | "udp" | "tls" | "tcp_private";
             host_match: components["schemas"]["TunnelRouteHostMatch"];
             path_prefix?: string | null;
             origin: components["schemas"]["TunnelRouteOrigin"];
@@ -11080,11 +11092,16 @@ export interface components {
             idle_timeout_ms?: number;
             max_concurrent_streams?: number;
             rewrite_rules?: components["schemas"]["TunnelRouteRewriteRules"];
+            /**
+             * @description udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it.
+             * @enum {unknown}
+             */
+            proxy_protocol?: "off" | "first" | "every";
         };
         TunnelRoutePatchRequest: {
             name?: string;
             /** @enum {unknown} */
-            protocol?: "http" | "tcp" | "tls" | "tcp_private";
+            protocol?: "http" | "tcp" | "udp" | "tls" | "tcp_private";
             host_match?: components["schemas"]["TunnelRouteHostMatch"];
             path_prefix?: string | null;
             origin?: components["schemas"]["TunnelRouteOrigin"];
@@ -11093,6 +11110,11 @@ export interface components {
             idle_timeout_ms?: number;
             max_concurrent_streams?: number;
             rewrite_rules?: components["schemas"]["TunnelRouteRewriteRules"];
+            /**
+             * @description udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it.
+             * @enum {unknown}
+             */
+            proxy_protocol?: "off" | "first" | "every";
             /** @enum {unknown} */
             desired_state?: "active" | "disabled";
         };
@@ -11353,11 +11375,13 @@ export interface components {
         };
         TunnelOriginRequest: {
             /** @enum {string} */
-            scheme: "http" | "https" | "h2c" | "unix" | "tcp";
+            scheme: "http" | "https" | "h2c" | "unix" | "tcp" | "udp";
             address: string;
             /** @default true */
             preserve_host: boolean;
             host_override?: string | null;
+            /** @description Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service. */
+            acknowledge_abuse_risk?: boolean;
         };
         TunnelCreateRequest: {
             name: string;
@@ -12674,7 +12698,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -12706,6 +12730,15 @@ export interface components {
                 public_tcp: {
                     used: number;
                     /** @description Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
+                    limit: number | null;
+                    /** @description The limit is an operator's override, not the plan's. */
+                    granted?: boolean;
+                    /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
+                    self_hosted?: boolean;
+                };
+                public_udp: {
+                    used: number;
+                    /** @description Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
                     limit: number | null;
                     /** @description The limit is an operator's override, not the plan's. */
                     granted?: boolean;
@@ -12888,12 +12921,13 @@ export interface components {
                 relay_mbit: number;
                 /** @description Speed in Mbit/s once the included traffic is used up. */
                 throttle_mbit: number;
-                /** @description Count limits; null is unlimited. public_tcp is per seat for a team. */
+                /** @description Count limits; null is unlimited. public_tcp and public_udp are per seat for a team. */
                 limits: {
                     machines: number | null;
                     publications: number | null;
                     browser_terminals: number | null;
                     public_tcp: number | null;
+                    public_udp: number | null;
                 };
             };
         };
@@ -15699,7 +15733,7 @@ export interface components {
              * @description grant only.
              * @enum {string}
              */
-            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "public_tcp" | "seats" | "viewers_per_terminal" | "sso" | "scim";
+            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "public_tcp" | "public_udp" | "seats" | "viewers_per_terminal" | "sso" | "scim";
             /**
              * Format: int64
              * @description grant only: bytes for bandwidth, else the limit; at least 1, and seats at most 128 (the most a team can hold).

@@ -24,7 +24,7 @@ SELECT r.id, r.tunnel_id, r.name, r.protocol, r.match_type, r.match_hostname,
        r.ca_reference, r.mtls_credential_reference, r.connect_timeout_ms,
        r.idle_timeout_ms, r.max_concurrent_streams, r.desired_state, r.generation,
        r.created_by_actor_id, r.updated_by_actor_id, r.created_at, r.updated_at,
-       r.deleted_at, r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, rewrite_rules
+       r.deleted_at, r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, rewrite_rules, proxy_protocol
 FROM tunnel_routes AS r
 JOIN tunnels AS t ON t.id = r.tunnel_id
 WHERE r.tunnel_id = sqlc.arg(tunnel_id)
@@ -48,7 +48,7 @@ SELECT r.id, r.tunnel_id, r.name, r.protocol, r.match_type, r.match_hostname,
        r.connect_timeout_ms, r.idle_timeout_ms, r.max_concurrent_streams,
        r.desired_state, r.generation, r.created_by_actor_id,
        r.updated_by_actor_id, r.created_at, r.updated_at, r.deleted_at,
-       r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, rewrite_rules
+       r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, rewrite_rules, proxy_protocol
 FROM tunnel_routes AS r
 JOIN tunnels AS t ON t.id = r.tunnel_id
 WHERE r.id = sqlc.arg(route_id)
@@ -62,7 +62,7 @@ SELECT id, tunnel_id, name, protocol, match_type, match_hostname,
        ca_reference, mtls_credential_reference, connect_timeout_ms,
        idle_timeout_ms, max_concurrent_streams, desired_state, generation,
        created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-       deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules
+       deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol
 FROM tunnel_routes
 WHERE tunnel_id = sqlc.arg(tunnel_id)
   AND desired_state = 'active'
@@ -84,6 +84,7 @@ SELECT EXISTS (
     AND deleted_at IS NULL
     AND (protocol = 'tls') = (sqlc.arg(protocol)::text = 'tls')
     AND (protocol = 'tcp') = (sqlc.arg(protocol)::text = 'tcp')
+    AND (protocol = 'udp') = (sqlc.arg(protocol)::text = 'udp')
     AND (
       match_type = sqlc.arg(match_type)
       OR (
@@ -101,15 +102,19 @@ SELECT pg_advisory_xact_lock(1885686836);
 
 -- name: CreateTunnelRouteV1 :one
 WITH public_port AS MATERIALIZED (
-  SELECT candidate::integer AS port
-  FROM generate_series(sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer) AS candidate
-  WHERE sqlc.arg(protocol)::text = 'tcp'
-    AND NOT EXISTS (
-      SELECT 1 FROM tunnel_routes
-      WHERE public_tcp_port = candidate AND desired_state <> 'deleted'
-    )
-  ORDER BY candidate
-  LIMIT 1
+  -- The other protocol's number of this tunnel first (one owner per number), else the lowest nobody holds.
+  SELECT coalesce((
+    SELECT claim.port FROM tunnel_public_ports claim
+    WHERE claim.tunnel_id = sqlc.arg(tunnel_id) AND NOT EXISTS (
+      SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.protocol = sqlc.arg(protocol)::text AND r.desired_state <> 'deleted')
+    ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
+    LIMIT 1
+  ), (
+    SELECT candidate FROM generate_series(sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer) AS candidate
+    WHERE NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
+    ORDER BY candidate LIMIT 1
+  ))::integer AS port
+  WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes
   (id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix,
@@ -118,7 +123,7 @@ INSERT INTO tunnel_routes
    mtls_credential_reference, connect_timeout_ms, idle_timeout_ms,
    max_concurrent_streams, desired_state, created_by_actor_id,
    public_tcp_listener_id, public_tcp_port,
-   updated_by_actor_id, created_at, updated_at, tls_pin, tls_ca, rewrite_rules)
+   updated_by_actor_id, created_at, updated_at, tls_pin, tls_ca, rewrite_rules, proxy_protocol)
 VALUES
   (sqlc.arg(id), sqlc.arg(tunnel_id), sqlc.arg(name), sqlc.arg(protocol),
    sqlc.arg(match_type), sqlc.narg(match_hostname), sqlc.narg(wildcard_suffix),
@@ -130,14 +135,14 @@ VALUES
    sqlc.arg(max_concurrent_streams), sqlc.arg(desired_state),
    sqlc.arg(created_by_actor_id), CASE WHEN sqlc.arg(protocol)::text='tls' THEN 'listener_tls_443' ELSE sqlc.narg(public_tcp_listener_id) END,
    CASE WHEN sqlc.arg(protocol)::text='tls' THEN 443 ELSE (SELECT port FROM public_port) END, sqlc.arg(updated_by_actor_id),
-   sqlc.arg(now), sqlc.arg(now), sqlc.narg(tls_pin), sqlc.narg(tls_ca), sqlc.arg(rewrite_rules)::jsonb)
+   sqlc.arg(now), sqlc.arg(now), sqlc.narg(tls_pin), sqlc.narg(tls_ca), sqlc.arg(rewrite_rules)::jsonb, sqlc.arg(proxy_protocol))
 RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           wildcard_suffix, path_prefix, priority, origin_scheme, origin_address,
           preserve_host, host_override, tls_verification, tls_server_name,
           ca_reference, mtls_credential_reference, connect_timeout_ms,
           idle_timeout_ms, max_concurrent_streams, desired_state, generation,
           created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules;
+          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol;
 
 -- name: UpdateTunnelRouteV1 :one
 UPDATE tunnel_routes
@@ -159,6 +164,7 @@ SET name = CASE WHEN sqlc.arg(name_set)::boolean THEN sqlc.arg(name)::text ELSE 
     tls_pin = CASE WHEN sqlc.arg(tls_pin_set)::boolean THEN sqlc.narg(tls_pin)::text ELSE tls_pin END,
     tls_ca = CASE WHEN sqlc.arg(tls_ca_set)::boolean THEN sqlc.narg(tls_ca)::text ELSE tls_ca END,
     rewrite_rules = CASE WHEN sqlc.arg(rewrite_rules_set)::boolean THEN sqlc.arg(rewrite_rules)::jsonb ELSE rewrite_rules END,
+    proxy_protocol = CASE WHEN sqlc.arg(proxy_protocol_set)::boolean THEN sqlc.arg(proxy_protocol)::text ELSE proxy_protocol END,
     connect_timeout_ms = CASE WHEN sqlc.arg(connect_timeout_set)::boolean THEN sqlc.arg(connect_timeout_ms)::integer ELSE connect_timeout_ms END,
     idle_timeout_ms = CASE WHEN sqlc.arg(idle_timeout_set)::boolean THEN sqlc.arg(idle_timeout_ms)::integer ELSE idle_timeout_ms END,
     max_concurrent_streams = CASE WHEN sqlc.arg(max_streams_set)::boolean THEN sqlc.arg(max_concurrent_streams)::integer ELSE max_concurrent_streams END,
@@ -177,7 +183,7 @@ RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           ca_reference, mtls_credential_reference, connect_timeout_ms,
           idle_timeout_ms, max_concurrent_streams, desired_state, generation,
           created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules;
+          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol;
 
 -- name: DeleteTunnelRouteV1 :one
 UPDATE tunnel_routes
@@ -194,7 +200,7 @@ RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           ca_reference, mtls_credential_reference, connect_timeout_ms,
           idle_timeout_ms, max_concurrent_streams, desired_state, generation,
           created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules;
+          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol;
 
 -- name: BumpTunnelGenerationForResourceV1 :one
 UPDATE tunnels

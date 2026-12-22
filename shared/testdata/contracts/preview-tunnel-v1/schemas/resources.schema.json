@@ -584,7 +584,8 @@
             "https",
             "h2c",
             "unix",
-            "tcp"
+            "tcp",
+            "udp"
           ]
         },
         "address": {
@@ -627,7 +628,8 @@
                   "http",
                   "h2c",
                   "unix",
-                  "tcp"
+                  "tcp",
+                  "udp"
                 ]
               }
             }
@@ -683,6 +685,7 @@
           "enum": [
             "http",
             "tcp",
+            "udp",
             "tls",
             "tcp_private"
           ]
@@ -734,6 +737,18 @@
         },
         "public_tcp_listener_id": {
           "$ref": "#/definitions/id"
+        },
+        "public_udp_port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "proxy_protocol": {
+          "enum": [
+            "off",
+            "first",
+            "every"
+          ]
         },
         "public_tcp_port": {
           "type": "integer",
@@ -1354,8 +1369,15 @@
           "enum": [
             "http",
             "tcp",
+            "udp",
             "tls",
             "tcp_private"
+          ]
+        },
+        "proxy_protocol": {
+          "enum": [
+            "first",
+            "every"
           ]
         },
         "match_type": {
@@ -1387,7 +1409,8 @@
             "https",
             "h2c",
             "unix",
-            "tcp"
+            "tcp",
+            "udp"
           ]
         },
         "origin_address": {
@@ -1549,7 +1572,8 @@
                   "http",
                   "h2c",
                   "unix",
-                  "tcp"
+                  "tcp",
+                  "udp"
                 ]
               }
             }

@@ -33,6 +33,8 @@ const (
 	// TunnelTCP is selected by its server-reserved public port and must never
 	// enter the HTTP hostname matcher.
 	TunnelTCP Kind = "tunnel_tcp"
+	// TunnelUDP is selected by its public port like TunnelTCP.
+	TunnelUDP Kind = "tunnel_udp"
 	// TunnelTLS selects an exact SNI hostname on a shared opaque listener.
 	TunnelTLS Kind = "tunnel_tls"
 	// TunnelPrivateTCP is an access-only durable route. It is retained by the

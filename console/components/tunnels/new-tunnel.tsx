@@ -9,6 +9,7 @@ import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
 import { canPreview, MachineChoice, usePort } from "@/components/tunnels/machine-choice"
 import { LinkLive } from "@/components/tunnels/link-live"
+import { needsConfirmation, ServiceChoice, UdpLive, type Service } from "@/components/tunnels/udp"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/ui/button"
@@ -54,9 +55,11 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const [name, setName] = useShellState("tunnels/new-tunnel.tsx:name", "")
   const tunnelName = name.replace(/-+$/, "")
   const port = usePort()
+  const [service, setService] = useShellState<Service>("tunnels/new-tunnel.tsx:service", "web")
+  const udp = service === "udp"
   const [chosenAccess, setAccess] = useShellState<Mode | undefined>("tunnels/new-tunnel.tsx:access", undefined)
   const defaultAccess = workspace?.default_access.tunnels ?? "private"
-  const access = chosenAccess ?? defaultAccess
+  const access = udp ? "public" : (chosenAccess ?? defaultAccess)
 
   // Why Create is off when it is about the machine; a wrong port shows on its field.
   const problem =
@@ -76,13 +79,15 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
 
   const track = useTrack()
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (sent: { origin: string; acknowledge: boolean }) =>
       createTunnel({
         machineId: target!.id,
         workspace: workspace?.id ?? "personal",
         name: tunnelName,
         port: port.value,
         access,
+        udp,
+        acknowledge: sent.acknowledge,
       }),
     onSuccess: (tunnel) => {
       track("tunnel_created", { workspace_kind: workspace?.kind ?? "personal", access })
@@ -91,6 +96,9 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
     // Also after an error: a machine that stopped answering may have created it.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["tunnels"] }),
   })
+  const origin = `${service}:${port.value}`
+  // The yes is for the service the warning was about, not for one typed since.
+  const confirming = needsConfirmation(create.error) && create.variables?.origin === origin
   const ready = Boolean(workspace && target && usable(target) && tunnelName && port.value)
 
   return (
@@ -104,6 +112,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             created={create.data}
             machineName={target?.alias ?? "the machine"}
             port={port.value}
+            udp={udp}
             onDone={onClose}
           />
         ) : (
@@ -111,7 +120,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             className="flex min-w-0 flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              if (ready) create.mutate()
+              if (ready) create.mutate({ origin, acknowledge: confirming })
             }}
           >
             <Field className="gap-1.5">
@@ -126,6 +135,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
                 spellCheck={false}
               />
             </Field>
+            <ServiceChoice value={service} onChange={setService} />
             <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
               <Field className="min-w-0 gap-1.5">
                 <FieldLabel>Machine</FieldLabel>
@@ -149,9 +159,11 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
               </Field>
             </div>
             {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
-            <div className="text-sm">
-              <AudienceChoice name="new-tunnel" value={access} gated={gated} onChange={setAccess} team={defaultAccess === "team"} />
-            </div>
+            {!udp && (
+              <div className="text-sm">
+                <AudienceChoice name="new-tunnel" value={access} gated={gated} onChange={setAccess} team={defaultAccess === "team"} />
+              </div>
+            )}
             {isLimitReached(create.error) ? (
               <LimitReached error={create.error} />
             ) : (
@@ -166,7 +178,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!ready || create.isPending}>
-                {create.isPending ? "Creating…" : "Create tunnel"}
+                {create.isPending ? "Creating…" : confirming ? "Share anyway" : "Create tunnel"}
               </Button>
             </DialogFooter>
           </form>
@@ -181,11 +193,13 @@ function Connecting({
   created,
   machineName,
   port,
+  udp,
   onDone,
 }: {
   created: Tunnel
   machineName: string
   port: number
+  udp: boolean
   onDone: () => void
 }) {
   // eslint-disable-next-line no-restricted-syntax -- this dialog opens on a click, never in a server render
@@ -224,6 +238,19 @@ function Connecting({
           Done
         </Button>
       </div>
+    )
+  }
+  if (udp) {
+    return (
+      <UdpLive
+        tunnel={tunnel}
+        waiting={
+          tunnel.summary_code === "origin_unreachable"
+            ? `Nothing answers on UDP port ${port} on ${machineName} yet. Start your service.`
+            : undefined
+        }
+        onDone={onDone}
+      />
     )
   }
   return (

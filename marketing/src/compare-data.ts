@@ -240,7 +240,7 @@ export const paperboat = {
     preview_private: ["Yes, public, just you, or your team"],
     tunnel_permanent: ["Yes, names that stay"],
     tunnel_domains: ["Yes, on every plan"],
-    tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP"],
+    tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP"],
     tunnel_dns: ["Yes, two CNAMEs, certificates issued for you"],
     private_network: ["Yes, encrypted end to end, LAN hosts too"],
     private_names: ["Yes, by port number or a name you choose"],

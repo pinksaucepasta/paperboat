@@ -190,6 +190,17 @@ the hostname usable at that port; it does not provide hostname routing, a defaul
 port, a dedicated IP, or HTTP edge TLS. The edge passes application TLS bytes
 unchanged and never uses client SNI to select the Paperboat route.
 
+A `udp` route publishes a UDP service at a `public_udp_port` in the same range. A
+public number belongs to one tunnel for TCP and UDP together: a tunnel's second
+protocol always gets the number of its first, and the number is free again when
+neither route exists. `proxy_protocol` (`off`, `first`, `every`) puts a PROXY
+protocol v2 header with the client's address in front of the first or of every
+packet the service receives. A target whose local port is that of a service
+attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused with
+409 `confirm_abused_service` until the request carries
+`origin.acknowledge_abuse_risk: true`; the question is asked when the target is set
+or changed.
+
 The server's `POST /v1/previews` response includes the durable create operation ID in
 the safe `X-Paperboat-Operation-ID` header on both the 202 operation response and an
 exact 200 replay. The CLI observes that operation while the stable host runtime resumes
