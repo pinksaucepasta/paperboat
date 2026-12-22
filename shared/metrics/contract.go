@@ -18,7 +18,7 @@ const (
 )
 
 var (
-	routeKinds       = []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_private_tcp"}
+	routeKinds       = []string{"preview_public_https_wss", "tunnel_https_wss", "tunnel_tcp", "tunnel_udp", "tunnel_private_tcp"}
 	operationOutcome = []string{"success", "failed", "canceled"}
 	requestOutcome   = []string{"success", "rejected", "failed", "canceled"}
 	healthStatuses   = []string{"unknown", "ready", "degraded", "down", "not_applicable"}

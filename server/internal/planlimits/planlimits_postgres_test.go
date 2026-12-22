@@ -331,6 +331,24 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 		t.Fatalf("a public HTTP tunnel on Free was refused: %v", err)
 	}
 	exec(`DELETE FROM paperboat.tunnel_routes WHERE id='rte_private_'||$1`, first)
+	// UDP on the number of a TCP tunnel is the same public port: it counts once, and alone it counts like TCP.
+	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port,idle_timeout_ms)
+ SELECT 'rte_udp_'||$1,$1,'udp','udp','managed',match_hostname,'udp','127.0.0.1:2',false,$2,$2,'listener_udp_'||$1,public_tcp_port,300000 FROM paperboat.tunnel_routes WHERE id='rte_'||$1`, first, user)
+	publicPorts := func() int64 {
+		t.Helper()
+		var out map[Kind]Usage
+		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) { out, err = UsageTx(ctx, tx, personal); return }); err != nil {
+			t.Fatal(err)
+		}
+		return int64(out[PublicTCP].Used)
+	}
+	if used := publicPorts(); used != 1 {
+		t.Fatalf("TCP and UDP on one port count as %d, want 1", used)
+	}
+	exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE id='rte_'||$1`, first)
+	if used := publicPorts(); used != 1 {
+		t.Fatalf("UDP alone counts as %d, want 1", used)
+	}
 	// Only live ones count on Pro below: delete the pre-existing one.
 	exec(`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE tunnel_id=$1`, first)
 	// Free on a self-hosted tunnel edge (the workspace edge mode decides where its tunnels are served; a
