@@ -141,7 +141,11 @@ func runCountedToTheEnd(t *testing.T, machines []localapi.MachineStatus, answer 
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
 	command.SetArgs(append([]string{"--config", configPath, "--no-customization"}, args...))
-	commandCtx, finish := context.WithTimeout(withMachineBlip(context.Background(), 400*time.Millisecond, 50*time.Millisecond), 10*time.Second)
+	paths.StateRoot = t.TempDir() // a running service has its state folder; on Windows the tests' own does not exist
+	hostCtx := withHostDependencies(context.Background(), func(d *hostDependencies) {
+		d.daemonPaths = func() (localapi.Paths, error) { return paths, nil }
+	})
+	commandCtx, finish := context.WithTimeout(withMachineBlip(hostCtx, 400*time.Millisecond, 50*time.Millisecond), 10*time.Second)
 	defer finish()
 	commandErr := command.ExecuteContext(commandCtx)
 	names, inRow = backend.before(time.Now())
