@@ -125,7 +125,7 @@ func TestSingleRecordMutationSkipsSnapshotAndResumesExactCiphertext(t *testing.T
 	if err := v.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if c.recordSnapshots != 0 || c.recordGets != 1 || len(c.recordPuts) != 2 || !reflect.DeepEqual(c.recordPuts[0], c.recordPuts[1]) {
+	if c.recordSnapshots != 0 || c.recordGets != 0 || len(c.recordPuts) != 2 || !reflect.DeepEqual(c.recordPuts[0], c.recordPuts[1]) {
 		t.Fatal("single setter fetched snapshot or changed retry")
 	}
 	encoded, _ := json.Marshal(c.recordPuts[1])

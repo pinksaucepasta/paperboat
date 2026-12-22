@@ -318,3 +318,17 @@ func TestAnUploadForARemovedMachineDoesNotBlockLaterChanges(t *testing.T) {
 		t.Fatalf("the next change: %v", err)
 	}
 }
+
+// The first change of an account creates the scope. It has no records yet, so none is asked for.
+func TestTheFirstChangeDoesNotAskForRecordsOfTheScopeItCreated(t *testing.T) {
+	v, c := newCountedVault(t, 3)
+	clear(c.scopes)
+	clear(c.records)
+	saved, delivered, err := v.ChangeAndDeliver(t.Context(), "personal", v.AccountID, "", map[string][]byte{"FIRST": []byte("one")}, false)
+	if err != nil || !saved || delivered != 3 {
+		t.Fatalf("saved=%v delivered=%d err=%v", saved, delivered, err)
+	}
+	if names, _ := c.taken(); countOf(names, "record") != 0 || countOf(names, "recipients") != 1 || countOf(names, "PUT records") != 1 {
+		t.Fatalf("requests=%q", names)
+	}
+}

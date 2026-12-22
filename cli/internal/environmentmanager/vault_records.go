@@ -198,7 +198,7 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 		}
 		for i, name := range names {
 			reads = append(reads, func() {
-				mutations[i], failures[i+1] = v.sealRecordMutation(ctx, local, keys, records, anchor, key, name, values[name], deleted)
+				mutations[i], failures[i+1] = v.sealRecordMutation(ctx, local, keys, records, anchor, stateErr != nil, key, name, values[name], deleted)
 			})
 		}
 		var recipients sourceRecipients
@@ -228,14 +228,20 @@ func (v PasswordVault) changeScopeRecords(ctx context.Context, kind, owner, mach
 	return saved, delivered, err
 }
 
-// sealRecordMutation seals one name's next revision against the server's current one.
-func (v PasswordVault) sealRecordMutation(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, records VaultRecordClient, anchor env.VaultScope, key []byte, name string, value []byte, deleted bool) (api.VaultRecordMutation, error) {
+// sealRecordMutation seals one name's next revision against the server's current one. A scope this change created has
+// no records to ask for; the server refuses a first revision of a name that does exist.
+func (v PasswordVault) sealRecordMutation(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, records VaultRecordClient, anchor env.VaultScope, created bool, key []byte, name string, value []byte, deleted bool) (api.VaultRecordMutation, error) {
 	id, err := env.VaultRecordIdentifier(key, name)
 	if err != nil {
 		return api.VaultRecordMutation{}, err
 	}
 	coordinate := recordCoordinate(anchor)
-	previous, err := records.GetVaultRecord(ctx, coordinate, id)
+	var previous api.VaultRecordState
+	if created {
+		err = &api.APIError{Status: 404}
+	} else {
+		previous, err = records.GetVaultRecord(ctx, coordinate, id)
+	}
 	if !vaultAPIResourceAbsentOnly(err) && err != nil {
 		return api.VaultRecordMutation{}, err
 	}
