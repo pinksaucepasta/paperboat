@@ -214,7 +214,8 @@ func (c *Channel) writeStream() {
 // Mux shares one connection's datagrams between its channels.
 type Mux struct {
 	conn     DatagramConn
-	queue    *queue
+	queue    *queue // to send
+	arrived  *queue // for the handlers
 	packet   uint32
 	mu       sync.RWMutex
 	channels map[ID]*Channel
@@ -226,8 +227,9 @@ type Mux struct {
 // NewMux starts the packet loops of one connection; they end with ctx or the connection. Nothing else may use the
 // connection's datagrams.
 func NewMux(ctx context.Context, conn DatagramConn) *Mux {
-	m := &Mux{conn: conn, queue: newQueue(), channels: map[ID]*Channel{}}
+	m := &Mux{conn: conn, queue: newQueue(), arrived: newQueue(), channels: map[ID]*Channel{}}
 	go func() { defer safego.Report(); m.receive(ctx) }()
+	go func() { defer safego.Report(); m.deliver(ctx) }()
 	go func() { defer safego.Report(); m.send(ctx) }()
 	return m
 }
@@ -264,6 +266,8 @@ func (m *Mux) Ended() bool {
 	return m.ended
 }
 
+// receive empties the connection's own queue at once: that one is short and drops whatever comes next, a quiet client's
+// packet as soon as a flood's. The packets wait for their handler in a fair queue instead.
 func (m *Mux) receive(ctx context.Context) {
 	var parts reassembler
 	for {
@@ -291,7 +295,22 @@ func (m *Mux) receive(ctx context.Context) {
 			}
 			f.payload = whole
 		}
-		c.received(f.client, f.payload)
+		m.arrived.push(queued{channel: c, client: f.client, payload: f.payload, at: time.Now()})
+	}
+}
+
+func (m *Mux) deliver(ctx context.Context) {
+	for {
+		p, ok := m.arrived.pop(time.Now())
+		if !ok {
+			select {
+			case <-m.arrived.wake:
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		p.channel.received(p.client, p.payload)
 	}
 }
 

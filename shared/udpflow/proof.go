@@ -11,7 +11,7 @@ import (
 // A forged sender never sees our replies, so a client is real once it sends back bytes of a reply that nobody could have
 // known: QUIC's connection ID, WireGuard's receiver index, the challenge of Steam games, a DTLS cookie, a STUN or ICE
 // transaction. Every such protocol puts them near the start (or, like RakNet, at the end) of a packet. Sending again is
-// no proof: a flood repeats its packet too.
+// no proof: a flood repeats its packet too. QUIC needs its own look (quic.go), as its clients may repeat nothing.
 const (
 	tokenSize    = 4
 	tokenHead    = 64 // bytes looked at from the start of a packet
@@ -27,6 +27,7 @@ type proof struct {
 	tokens  []uint32 // sorted: bytes of the replies the client could not know
 	replies int
 	held    int // bytes charged to the edge
+	quic    quicExchange
 }
 
 // windows calls yield with each run of tokenSize bytes near the start and the end of packet.

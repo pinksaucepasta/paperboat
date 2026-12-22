@@ -26,10 +26,10 @@ type Limits struct {
 // Rate is a token bucket.
 type Rate struct{ PerSecond, Burst float64 }
 
-// DefaultLimits are a public edge's. 4096 bytes beyond 3x for each packet of the client let every first answer through that a real protocol
-// gives (DNS with EDNS 4096 is the largest; table_test.go has one case per protocol). An address in our replies that never
-// proves it is real gets at most 16 kB/s when it sends once per flow, 256 kB/s when it repeats, and all such addresses
-// together 16 MB/s.
+// DefaultLimits are a public edge's. 4096 bytes beyond 3x for each packet of the client let every first answer through
+// that a real protocol gives (DNS with EDNS 4096 is the largest; table_test.go has one case per protocol). An address in
+// our replies that never proves it is real gets at most 16 kB/s when it sends once per flow, 256 kB/s when it repeats,
+// and all such addresses together 16 MB/s.
 func DefaultLimits() Limits {
 	return Limits{
 		Flows: 8192, FlowsPerClient: 512, FlowsAll: 262144,
@@ -283,6 +283,7 @@ func (t *Table) Inbound(address netip.AddrPort, payload []byte, now time.Time) V
 				to = proven
 			}
 			f.proof.remember(payload, t.shared.holdProof)
+			f.proof.quic.inbound(payload)
 		}
 	}
 	f.last = now
@@ -314,6 +315,9 @@ func (t *Table) Outbound(address netip.AddrPort, payload []byte, now time.Time) 
 		f.replied = true
 		if f.proof != nil {
 			f.proof.reply(payload, t.id, &t.shared.seen)
+			if f.proof.quic.outbound(payload) {
+				t.prove(f, now)
+			}
 		}
 	}
 	return Pass
@@ -397,12 +401,17 @@ func (t *Table) Trust(clients []netip.AddrPort, now time.Time) {
 	for _, client := range clients {
 		t.known[client] = now.Add(t.limits.Idle)
 		if f := t.flows[client]; f != nil && f.trust != proven {
-			t.lists[f.trust].remove(f)
-			f.trust, f.last = proven, now // the list stays ordered by last use
-			t.lists[proven].push(f)
-			t.dropProof(f)
+			t.prove(f, now)
 		}
 	}
+}
+
+// prove moves a flow to the proven ones. Caller holds t.mu.
+func (t *Table) prove(f *flow, now time.Time) {
+	t.lists[f.trust].remove(f)
+	f.trust, f.last = proven, now // the list stays ordered by last use
+	t.lists[proven].push(f)
+	t.dropProof(f)
 }
 
 // SetIdle changes how long a client that sent again may be silent.
