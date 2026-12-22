@@ -22,6 +22,9 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 
+/** The stand-in id a machine's views get in the prerendered shell, which can't know the real one. */
+export const pendingMachine = "pending"
+
 const MachineContext = createContext<Machine | null>(null)
 // True under MachineSkeleton: the machine is a stand-in, so views draw their loading state.
 const MachineLoading = createContext(false)
@@ -153,8 +156,8 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
     <PageTabs
       label="Machine"
-      value={tab}
-      tabs={machineTabs.map(({ slug, title }) => ({
+      value={machineTabs.find((entry) => entry.slug === tab)?.within ?? tab}
+      tabs={machineTabs.filter((entry) => !entry.within).map(({ slug, title }) => ({
         id: slug,
         title,
         href: base && (slug ? `${base}/${slug}` : base),
@@ -173,7 +176,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   // The tab draws its own loading state: its lists only need the machine's id (and read the rest
   // defensively); Overview checks useMachineLoading.
   // Before the id is known (the prerendered shell) a stand-in id still draws the machine-scoped columns.
-  const loading = { id: machineId ?? "pending", alias: "", tags: [] } as unknown as Machine
+  const loading = { id: machineId ?? pendingMachine, alias: "", tags: [] } as unknown as Machine
   const personal = useWorkspaceId() === "personal"
   // A machine the list already has shows its name at once, so the list row's name moves into it.
   const routeId = useParams<{ machineId?: string }>().machineId
