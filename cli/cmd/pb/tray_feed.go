@@ -71,7 +71,8 @@ type trayFeed struct {
 	// refused is set once paperboatd refused this account an operation (adminapi.RoleError): the controls stay off
 	// even when install.json names no login user to compare with.
 	refused   bool
-	inboxSeen int // -1 until the first read
+	inboxSeen int    // -1 until the first read
+	exitUsed  string // the exit node seen carrying this computer's web browsing; "" once its loss was told
 	refresh   chan struct{}
 	sendMu    sync.Mutex // serialises update()
 	// updated: the app started this feed right after an update (pb-tray -updated): say so once it is confirmed.
@@ -153,7 +154,11 @@ func (f *trayFeed) update(change func(*tray.State)) {
 	change(&f.state)
 	state := f.state
 	state.Now = f.deps.now().Truncate(time.Minute)
+	exitLost := f.exitLost(state)
 	f.mu.Unlock()
+	if exitLost != "" {
+		defer f.notify("Exit node unavailable", exitLost, "")
+	}
 	menu := tray.Build(state)
 	text := menu.Text()
 	f.mu.Lock()
@@ -164,6 +169,25 @@ func (f *trayFeed) update(change func(*tray.State)) {
 	f.sentMenu = text
 	f.mu.Unlock()
 	_ = f.send(tray.Message{Menu: &menu})
+}
+
+// exitLost is the notice that the exit node this computer's web browsing went through carries nothing any more: once per
+// loss, and never for one found that way when the app starts or the user chooses it. f.mu is held.
+func (f *trayFeed) exitLost(state tray.State) string {
+	machine, lost := tray.ExitUse(state)
+	switch {
+	case machine == "": // none, or the daemon has not read the account: what was seen before still counts
+		return ""
+	case lost == "":
+		f.exitUsed = machine
+		return ""
+	}
+	news := f.exitUsed == machine
+	f.exitUsed = ""
+	if !news {
+		return ""
+	}
+	return lost
 }
 
 func (f *trayFeed) askRefresh() {
