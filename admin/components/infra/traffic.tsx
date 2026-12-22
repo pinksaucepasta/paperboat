@@ -1,15 +1,17 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import { Toggle } from "@/components/analytics"
+import { useMemo } from "react"
+import { FilterChip } from "@/components/filters"
 import { PagerBar } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { Mono } from "@/components/filters"
-import { Page, Panel, Stat } from "@/components/page"
+import { Mono } from "@/components/values"
+import { InfoTip } from "@/components/info-tip"
+import { Panel, Stat } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
+import { useUrlParam } from "@/lib/url-state"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 
@@ -97,12 +99,12 @@ function Nodes({ kind, period }: { kind: "relay" | "edge"; period: Period }) {
             <table className="w-full min-w-[32rem] border-collapse text-sm" data-table={`traffic-${kind}`} data-state={data.items.length === 0 ? "empty" : "ready"}>
               <thead>
                 <tr className="border-b border-divider text-left text-xs text-muted-foreground">
-                  {["Node", "Region", "Received", "Sent", "Total"].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal">{h}</th>)}
+                  {["Node", "Region", "Received", "Sent", "Total"].map((h) => <th key={h} scope="col" className="h-9 px-3 font-normal first:pl-0 last:pr-0">{h}</th>)}
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider">
                 {data.items.map((n) => (
-                  <tr key={n.node_id} data-node={n.node_id} className="[&>td]:px-3 [&>td]:py-2.5">
+                  <tr key={n.node_id} data-node={n.node_id} className="[&>td]:px-3 [&>td]:py-2.5 [&>td]:first:pl-0 [&>td]:last:pr-0">
                     <td><Mono>{n.node_id}</Mono>{!n.reporting && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">no report in this period</span>}</td>
                     <td>{n.region || "—"}</td>
                     <td className="tabular-nums">{formatBytes(n.upload_bytes)}</td>
@@ -121,14 +123,17 @@ function Nodes({ kind, period }: { kind: "relay" | "edge"; period: Period }) {
   )
 }
 
-export default function TrafficPage() {
-  const [period, setPeriod] = useState<Period>("today")
+/** Bytes by path, per period, and each of our relays and edges. */
+export function Traffic() {
+  const [asked, setPeriod] = useUrlParam("period", "today")
+  const period: Period = asked === "7d" || asked === "30d" || asked === "month" ? asked : "today"
   const traffic = useApiQuery<Traffic>(["traffic", period], `/v1/admin/traffic?period=${period}`, 30_000)
   const data = traffic.data
   return (
-    <Page title="Traffic">
-      <div className="flex justify-end">
-        <Toggle values={[["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["month", "This month"]]} value={period} onChange={setPeriod} />
+    <>
+      <div className="flex items-center justify-end gap-2">
+        <InfoTip label="About these figures">Direct is what each host machine reports, so it is a lower bound. Relays and edges report what they forwarded. Days and months are UTC. Counts only, no addresses or content.</InfoTip>
+        <FilterChip filter={{ label: "Period", value: period, onChange: setPeriod, required: true, options: [["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["month", "This month"]] }} />
       </div>
       {traffic.isError ? (
         <ErrorBlock what="traffic" error={traffic.error} retry={() => traffic.refetch()} />
@@ -145,11 +150,8 @@ export default function TrafficPage() {
           <Panel title={data.grain === "hour" ? "Per hour" : "Per UTC day"}><Series data={data} /></Panel>
           <Nodes kind="relay" period={period} />
           <Nodes kind="edge" period={period} />
-          <p className="text-xs text-muted-foreground">
-            Direct is what each host machine reports sending and receiving, so it is a lower bound: machines that do not report are missing. Relays and edges report what they forwarded themselves. Days and months are UTC days; times are shown in your time zone; counts only, no addresses or content.
-          </p>
         </div>
       )}
-    </Page>
+    </>
   )
 }

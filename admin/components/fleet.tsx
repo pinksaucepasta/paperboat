@@ -1,15 +1,19 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import Link from "next/link"
+import { useMemo } from "react"
 import { DataTable } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { Filters, Mono, SearchBox, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
+import { ListToolbar } from "@/components/list-toolbar"
 import { Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
 import { formatPlatform, formatUnseen } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
+import { useUrlParam } from "@/lib/url-state"
+import { machineHref, RecordLink } from "@/components/links"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 
@@ -30,13 +34,13 @@ function Cells({ head, rows, empty, tag }: { head: string[]; rows: React.ReactNo
         <thead>
           <tr className="border-b border-divider text-left text-xs text-muted-foreground">
             {head.map((h, i) => (
-              <th key={h} scope="col" className={cn("h-9 px-3 font-normal", i > 1 && "text-right")}>{h}</th>
+              <th key={h} scope="col" className={cn("h-9 px-3 font-normal first:pl-0 last:pr-0", i > 1 && "text-right")}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody className="divide-y divide-divider">
           {rows.map((r, i) => (
-            <tr key={i} className="hover:bg-muted/40 [&>td]:h-11 [&>td]:px-3">
+            <tr key={i} className="hover:bg-muted/40 [&>td]:h-11 [&>td]:px-3 [&>td]:first:pl-0 [&>td]:last:pr-0">
               {r.map((c, j) => (
                 <td key={j} className={cn("tabular-nums", j > 1 && "text-right")}>{c}</td>
               ))}
@@ -58,15 +62,15 @@ export function FleetVersions() {
     <div className="flex flex-col gap-8" data-fleet-versions-ready>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Machines" value={n(d.machines)} note={`${n(d.online)} online`} />
-        <Stat label="Users" value={n(d.users)} note="Owners of at least one machine" />
-        <Stat label="Teams" value={n(d.teams)} note="Teams that own a machine" />
-        <Stat label="Oldest version online" value={d.oldest_online_version ? <Mono>{d.oldest_online_version}</Mono> : "—"} note="Release versions only; dev builds are not ordered" />
+        <Stat label="Users" value={n(d.users)} info="Owners of at least one machine." />
+        <Stat label="Teams" value={n(d.teams)} info="Teams that own a machine." />
+        <Stat label="Oldest version online" value={d.oldest_online_version ? <Mono>{d.oldest_online_version}</Mono> : "—"} info="Release versions only: development builds have no order." />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-fleet-extra>
-        <Stat label="Non-official builds" value={n(d.non_official.machines)} note={`${n(d.non_official.online)} online · ${n(d.non_official.versions)} ${d.non_official.versions === 1 ? "version" : "versions"} (executable hash is not a signed release target)`} />
+        <Stat label="Non-official builds" value={n(d.non_official.machines)} note={`${n(d.non_official.online)} online · ${n(d.non_official.versions)} ${d.non_official.versions === 1 ? "version" : "versions"}`} info="Their executable hash is not a signed release target." />
         <Stat label="Self-hosted relays" value={n(d.self_hosted.relays.registered)} note={`${n(d.self_hosted.relays.online)} online · ${n(d.self_hosted.relays.reporting)} reporting traffic`} />
         <Stat label="Self-hosted edges" value={n(d.self_hosted.edges.registered)} note={`${n(d.self_hosted.edges.online)} online · ${n(d.self_hosted.edges.reporting)} reporting traffic`} />
-        <Stat label="Teams with self-hosted nodes" value={n(d.self_hosted.teams)} note={`Plus ${n(d.self_hosted.accounts)} personal ${d.self_hosted.accounts === 1 ? "account" : "accounts"}. Customer nodes only`} />
+        <Stat label="Teams with self-hosted nodes" value={n(d.self_hosted.teams)} note={`Plus ${n(d.self_hosted.accounts)} personal ${d.self_hosted.accounts === 1 ? "account" : "accounts"}`} info="Customer nodes only." />
       </div>
       <Panel title="By OS">
         <Cells
@@ -81,7 +85,7 @@ export function FleetVersions() {
           tag="fleet-versions"
           empty="No machine has reported a version yet."
           head={["Version", "OS", "Machines", "Online", "Users", "Teams"]}
-          rows={d.versions.map((v) => [<span key="v" className="flex items-center gap-2"><Mono>{v.version}</Mono>{!v.official && v.version !== "unknown" && <span className="text-xs text-muted-foreground" data-non-official>Non-official</span>}</span>, formatPlatform(v.platform), n(v.machines), n(v.online), n(v.users), n(v.teams)])}
+          rows={d.versions.map((v) => [<span key="v" className="flex items-center gap-2">{v.machines > v.online ? <Link className="underline underline-offset-4" href={`/fleet?tab=offline&version=${encodeURIComponent(v.version)}&platform=${encodeURIComponent(v.platform)}`} title={`Show the ${v.machines - v.online} offline`}><Mono>{v.version}</Mono></Link> : <Mono>{v.version}</Mono>}{!v.official && v.version !== "unknown" && <span className="text-xs text-muted-foreground" data-non-official>Non-official</span>}</span>, formatPlatform(v.platform), n(v.machines), n(v.online), n(v.users), n(v.teams)])}
         />
       </Panel>
       <Panel title="Update failures">
@@ -143,7 +147,7 @@ function RolloutCard({ r }: { r: Rollout }) {
           <Stat label="Updated" value={pct(r.updated, reachable)} note={`${n(r.updated)} of ${n(reachable)} machines`} />
           <Stat label="Still on an older version" value={n(r.older)} note={`${n(Math.max(stillOnline, 0))} online now`} />
           <Stat label="Failed or rolled back" value={n(r.failed + r.rolled_back)} note={`${n(r.failed)} failed · ${n(r.rolled_back)} rolled back`} />
-          <Stat label="Offline the whole time" value={n(r.offline_since_start)} note="Last seen before the rollout began, so they could not update" />
+          <Stat label="Offline the whole time" value={n(r.offline_since_start)} info="Last seen before the rollout began, so they could not update." />
         </div>
         <p className="text-xs text-muted-foreground">
           {n(r.offline_now)} more are offline now but were seen since the start.
@@ -180,10 +184,11 @@ function UnseenFor({ m }: { m: Offline["items"][number] }) {
 }
 
 export function FleetOffline() {
-  const [q, setQ] = useState("")
-  const [bucket, setBucket] = useState("")
-  const [platform, setPlatform] = useState("")
-  const filters = useMemo(() => ({ q, bucket, platform }), [q, bucket, platform])
+  const [q, setQ] = useUrlParam("q")
+  const [bucket, setBucket] = useUrlParam("bucket")
+  const [platform, setPlatform] = useUrlParam("platform")
+  const [version, setVersion] = useUrlParam("version")
+  const filters = useMemo(() => ({ q, bucket, platform, version }), [q, bucket, platform, version])
   const list = useCursorList<Offline>("/v1/admin/fleet/offline", filters)
   const d = list.data
   return (
@@ -200,23 +205,28 @@ export function FleetOffline() {
           )
         })}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchBox label="Search offline machines" placeholder="Id, name or owner" value={q} onChange={setQ} />
-        <Filters items={[{ label: "OS", value: platform, onChange: setPlatform, options: [["linux", "Linux"], ["darwin", "macOS"], ["windows", "Windows"]] }]} />
-      </div>
+      <ListToolbar
+        search={{ label: "Search offline machines", placeholder: "Id, name or owner", value: q, onChange: setQ }}
+        filters={[
+          { label: "OS", value: platform, onChange: setPlatform, options: [["linux", "Linux"], ["darwin", "macOS"], ["windows", "Windows"]] },
+          // Chosen from a version's offline count on the Versions tab.
+          ...(version ? [{ label: "Version", value: version, onChange: setVersion, options: [[version, version]] as [string, string][] }] : []),
+        ]}
+      />
       <DataTable
         what="fleet-offline"
         list={list}
         rows={(p) => p.items}
         rowKey={(m) => m.id}
+        rowHref={(m) => machineHref(m.id)}
         empty="No offline machine matches."
         columns={[
-          { header: "Machine", cell: (m) => <span className="flex flex-col"><span className="font-medium">{m.alias}</span><Mono>{m.id}</Mono></span> },
+          { header: "Machine", cell: (m) => <span className="flex flex-col"><RecordLink href={machineHref(m.id)}>{m.alias}</RecordLink><Mono>{m.id}</Mono></span> },
           { header: "OS", cell: (m) => `${formatPlatform(m.platform)} · ${m.architecture}` },
           { header: "Last version", cell: (m) => <Mono>{m.version}</Mono> },
           { header: "Last seen", cell: (m) => (m.last_seen_at ? <Time iso={m.last_seen_at} /> : "Never") },
           { header: "Unseen for", cell: (m) => <UnseenFor m={m} /> },
-          { header: "Owner", cell: (m) => <Mono>{m.team_id || m.account_id}</Mono> },
+          { header: "Owner", className: "hidden lg:table-cell", cell: (m) => <Mono>{m.team_id || m.account_id}</Mono> },
         ]}
       />
     </div>

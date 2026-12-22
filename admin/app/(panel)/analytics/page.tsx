@@ -1,13 +1,15 @@
 "use client"
 
-import { useState } from "react"
-import { Failures, Headline, Observed, Toggle, TopList, Trend, countryName, sourceName } from "@/components/analytics"
+import { Failures, Headline, Observed, TopList, Trend, countryName, sourceName } from "@/components/analytics"
+import { FilterChip } from "@/components/filters"
+import { Tabbed } from "@/components/page-tabs"
 import { ErrorBlock } from "@/components/error-block"
 import { Page, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { dropoff } from "@/lib/analytics"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
 import { notConfiguredLine } from "@/lib/integrations"
+import { useTab, useUrlParam } from "@/lib/url-state"
 
 type Site = Data<"/v1/admin/analytics/site">
 type Console = Data<"/v1/admin/analytics/console">
@@ -17,15 +19,17 @@ const features: Record<string, string> = { terminal: "Terminals", exec: "Remote 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
 export default function AnalyticsPage() {
-  const [app, setApp] = useState<"site" | "console">("site")
-  const [days, setDays] = useState<Days>("30")
+  const [app, setApp] = useTab(["site", "console"])
+  const [asked, setDays] = useUrlParam("days", "30")
+  const days: Days = asked === "7" || asked === "90" ? asked : "30"
   return (
     <Page title="Analytics">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Toggle values={[["site", "Website"], ["console", "Console"]]} value={app} onChange={setApp} />
-        <Toggle values={[["7", "7 days"], ["30", "30 days"], ["90", "90 days"]]} value={days} onChange={setDays} />
-      </div>
-      {app === "site" ? <SiteView days={days} /> : <ConsoleView days={days} />}
+      <Tabbed label="Analytics" value={app} onChange={setApp} tabs={[["site", "Website"], ["console", "Console"]]}>
+        <div className="flex justify-end">
+          <FilterChip filter={{ label: "Period", value: days, onChange: setDays, required: true, options: [["7", "7 days"], ["30", "30 days"], ["90", "90 days"]] }} />
+        </div>
+        {app === "site" ? <SiteView days={days} /> : <ConsoleView days={days} />}
+      </Tabbed>
     </Page>
   )
 }
@@ -42,7 +46,7 @@ function Loading() {
 }
 
 function SiteView({ days }: { days: Days }) {
-  const q = useApiQuery<Site>(["analytics", "site", days], `/v1/admin/analytics/site?days=${days}`, 30_000)
+  const q = useApiQuery<Site>(["analytics", "site", days], `/v1/admin/analytics/site?days=${days}`, 300_000)
   if (q.isError) return <Unavailable error={q.error} retry={() => q.refetch()} />
   if (!q.data) return <Loading />
   const d = q.data
@@ -67,7 +71,7 @@ function SiteView({ days }: { days: Days }) {
 }
 
 function ConsoleView({ days }: { days: Days }) {
-  const q = useApiQuery<Console>(["analytics", "console", days], `/v1/admin/analytics/console?days=${days}`, 30_000)
+  const q = useApiQuery<Console>(["analytics", "console", days], `/v1/admin/analytics/console?days=${days}`, 300_000)
   if (q.isError) return <Unavailable error={q.error} retry={() => q.refetch()} />
   if (!q.data) return <Loading />
   const d = q.data
