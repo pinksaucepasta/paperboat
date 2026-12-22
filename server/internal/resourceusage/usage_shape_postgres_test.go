@@ -14,13 +14,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// GET /v1/usage took 2.3-4.7 s for a workspace with 46,000 resources: the usage query grouped, ranked and sorted every path of
+// GET /v1/usage took 2.3-4.7 s for a workspace with 46,000 resources: the detail query grouped, ranked and sorted every path of
 // the window (78,000 wide rows) to return a page of 200. The window is now read once and only the page's resources are
 // summed, which takes 0.65 s there. This pins, on a month of 30,000 resources: the plan scans the bucket table once (reading
 // it twice doubled the blocks touched and made a cold call take 5 s), and the paths CTE holds the page's rows, not the
 // window's (the old query grouped every path there; only that second check separates it). It also bounds the whole read
 // far inside the console's 10 s deadline.
-func TestUsageQueryReadsTheWindowOncePostgres(t *testing.T) {
+func TestUsageDetailQueryReadsTheWindowOncePostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("isolated PostgreSQL required")
@@ -75,8 +75,8 @@ FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p,
 		t.Fatalf("resources = %d, pagination = %+v, series = %d, paths = %+v", len(got.Resources), got.Pagination, len(got.Series), got.Totals.ByPath)
 	}
 
-	rows, err := store.SQL().QueryContext(ctx, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) "+usageQuery,
-		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0, "day")
+	rows, err := store.SQL().QueryContext(ctx, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) "+detailQuery,
+		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ FROM generate_series(1,30) m, generate_series(1,1000) r, generate_series(0,1) p,
 	// Each read of the window scans the hour and day bucket table in at most three branches (usageSource).
 	// At least one scan: a plan that names the table differently would otherwise pass this check without counting anything.
 	if n := len(regexp.MustCompile(`(?:Seq Scan|Index Scan|Index Only Scan|Bitmap Heap Scan)(?: using \S+)? on resource_bandwidth_hourly\b`).FindAllString(plan.String(), -1)); n < 1 || n > 3 {
-		t.Fatalf("the usage query scans the bucket table %d times, want 1 to 3 (the window once):\n%s", n, plan.String())
+		t.Fatalf("the detail query scans the bucket table %d times, want 1 to 3 (the window once):\n%s", n, plan.String())
 	}
 	m := regexp.MustCompile(`CTE paths\n\s+->\s+[^\n]*actual rows=(\d+)`).FindStringSubmatch(plan.String())
 	if m == nil {

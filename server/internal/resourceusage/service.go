@@ -232,49 +232,51 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if stamp.Valid {
 			out.UpdatedAt = stamp.Time.UTC()
 		}
-		// Read the window once, sum it into the totals and the series, page its resources by key, then sum bytes and paths for the
-		// page's resources only. Never group every path of the window with its names and then regroup it per resource, and never
-		// re-read the events per resource: a workspace with 46,000 resources took 2.3 s (78,000 wide path rows, then 46,000
-		// resources, sorted) for a page of 200.
-		bucket := "hour"
-		if out.End.Sub(out.Start) > 48*time.Hour {
-			bucket = "day"
+		if err := aggregateUsage(ctx, tx, args, &out); err != nil {
+			return err
 		}
-		rows, err := tx.Query(ctx, usageQuery, append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset, bucket)...)
+		// Read the window once, page its resources by key, then sum bytes and paths for the page's resources only. Never group
+		// every path of the window with its names and then regroup it per resource, and never re-read the events per resource:
+		// a workspace with 46,000 resources took 2.3 s (78,000 wide path rows, then 46,000 resources, sorted) for a page of 200.
+		detailArgs := append(append([]any{}, args...), q.Limit, q.Offset, q.PathLimit, q.PathOffset)
+		rows, err := tx.Query(ctx, detailQuery, detailArgs...)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
 		var total int64
-		sums := usageSums{out: &out, points: map[time.Time]int{}}
-		out.Totals.ByPath = []PathTotal{}
 		indexes := map[string]int{}
 		for rows.Next() {
-			var sum usageSum
-			var kind, id, routeID, resourceName, machineID, machineName, mode, hosting, node, name sql.NullString
-			var resourceUpload, resourceDownload, totalPaths, upload, download sql.NullInt64
-			if err := rows.Scan(&total, &sum.bucket, &sum.mode, &sum.hosting, &sum.upload, &sum.download, &sum.allTime, &sum.allPaths,
-				&kind, &id, &routeID, &resourceName, &machineID, &machineName, &resourceUpload, &resourceDownload, &totalPaths, &mode, &hosting, &node, &name, &upload, &download); err != nil {
+			var r Resource
+			var totalPaths int64
+			var mode, hosting, node, name sql.NullString
+			var upload, download sql.NullInt64
+			if err := rows.Scan(&r.Kind, &r.ID, &r.RouteID, &r.Name, &r.MachineID, &r.MachineName, &r.Upload, &r.Download, &totalPaths, &mode, &hosting, &node, &name, &upload, &download, &total); err != nil {
+				rows.Close()
 				return err
 			}
-			if !kind.Valid {
-				sums.add(sum)
-				continue
-			}
-			key := kind.String + "\x00" + id.String + "\x00" + routeID.String + "\x00" + machineID.String
+			key := r.Kind + "\x00" + r.ID + "\x00" + r.RouteID + "\x00" + r.MachineID
 			index, ok := indexes[key]
 			if !ok {
 				index = len(out.Resources)
 				indexes[key] = index
-				out.Resources = append(out.Resources, Resource{Kind: kind.String, ID: id.String, RouteID: routeID.String, Name: resourceName.String, MachineID: machineID.String, MachineName: machineName.String,
-					Bytes: Bytes{Upload: resourceUpload.Int64, Download: resourceDownload.Int64}, Paths: []Path{}, PathPagination: page(q.PathLimit, q.PathOffset, totalPaths.Int64)})
+				r.Paths = []Path{}
+				r.PathPagination = page(q.PathLimit, q.PathOffset, totalPaths)
+				out.Resources = append(out.Resources, r)
 			}
 			if mode.Valid {
 				out.Resources[index].Paths = append(out.Resources[index].Paths, Path{Mode: mode.String, Hosting: hosting.String, NodeID: node.String, NodeName: name.String, Bytes: Bytes{Upload: upload.Int64, Download: download.Int64}})
 			}
 		}
-		if err := rows.Err(); err != nil {
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
 			return err
+		}
+		// A page past the end has no row to carry the total.
+		if len(out.Resources) == 0 && q.Offset > 0 {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM (`+usageSource+`) e WHERE `+predicate+` GROUP BY resource_kind,resource_id,resource_route_id,machine_id) resources`, args...).Scan(&total); err != nil {
+				return err
+			}
 		}
 		out.Pagination = page(q.Limit, q.Offset, total)
 		return nil
@@ -282,20 +284,12 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 	return out, err
 }
 
-// usageQuery answers the whole usage page: the window's sums (rows without a resource, first) and then the page's resources with
-// their paths; every row carries the number of resources. args are the 12 filters of predicate, then limit, offset, path limit,
-// path offset and the series' step. The window is read once (src); every later step works on that result, and bytes, names and
-// paths are summed for the page's resources only (TestUsageQueryReadsTheWindowOncePostgres). Sums go per bucket and path first:
-// grouping sets sort their input, and sorting every event spills to disk.
-const usageQuery = `WITH src AS MATERIALIZED (
-          SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,interval_end
+// detailQuery pages the window's resources and their paths: args are the 12 filters of predicate, then limit, offset, path limit and
+// path offset. The window is read once (src); every later step works on that result, and bytes, names and paths are summed
+// for the page's resources only (TestUsageDetailQueryReadsTheWindowOncePostgres).
+const detailQuery = `WITH src AS MATERIALIZED (
+          SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,resource_name,machine_name,node_name,upload_bytes,download_bytes
           FROM (` + usageSource + `) e WHERE ` + predicate + `
-        ), measurements AS (
-          SELECT date_trunc($17,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' bucket,mode,hosting,sum(upload_bytes) upload_bytes,sum(download_bytes) download_bytes
-          FROM src GROUP BY 1,2,3
-        ), sums AS (
-          SELECT bucket,mode,hosting,coalesce(sum(upload_bytes),0)::bigint upload,coalesce(sum(download_bytes),0)::bigint download,grouping(bucket)=1 all_time,grouping(mode,hosting)<>0 all_paths
-          FROM measurements GROUP BY GROUPING SETS ((),(mode,hosting),(bucket),(bucket,mode,hosting))
         ), keys AS (
           SELECT resource_kind,resource_id,resource_route_id,machine_id FROM src GROUP BY resource_kind,resource_id,resource_route_id,machine_id
         ), page AS (
@@ -310,12 +304,10 @@ const usageQuery = `WITH src AS MATERIALIZED (
         ), ranked AS (
           SELECT paths.*,row_number() OVER (PARTITION BY resource_kind,resource_id,resource_route_id,machine_id ORDER BY mode,hosting,node_id) position
           FROM paths
-        ), detail AS (
-          SELECT r.resource_kind,r.resource_id,r.resource_route_id,r.resource_name,r.machine_id,r.machine_name,r.upload,r.download,r.total,p.mode,p.hosting,p.node_id,p.node_name,p.upload::bigint path_upload,p.download::bigint path_download
-          FROM selected r LEFT JOIN ranked p ON p.resource_kind=r.resource_kind AND p.resource_id=r.resource_id AND p.resource_route_id=r.resource_route_id AND p.machine_id=r.machine_id
-            AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
-        ) SELECT (SELECT count(*) FROM keys),s.*,d.* FROM sums s FULL JOIN detail d ON false
-        ORDER BY d.resource_kind NULLS FIRST,d.resource_id,d.resource_route_id,d.machine_id,d.mode,d.hosting,d.node_id,s.bucket NULLS FIRST,s.mode NULLS FIRST,s.hosting NULLS FIRST`
+        ) SELECT r.resource_kind,r.resource_id,r.resource_route_id,r.resource_name,r.machine_id,r.machine_name,r.upload,r.download,r.total,p.mode,p.hosting,p.node_id,p.node_name,p.upload::bigint,p.download::bigint,(SELECT count(*) FROM keys)
+        FROM selected r LEFT JOIN ranked p ON p.resource_kind=r.resource_kind AND p.resource_id=r.resource_id AND p.resource_route_id=r.resource_route_id AND p.machine_id=r.machine_id
+          AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
+        ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`
 
 // Whole UTC days inside the window come from day rows of resource_bandwidth_hourly, the remaining whole UTC hours from its
 // hour rows; a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as
@@ -325,7 +317,7 @@ const usageQuery = `WITH src AS MATERIALIZED (
 const usageFirstHour = `(date_trunc('hour',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 hour')`
 const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`
 
-// Day rows only when the series is by day (windows over 48 hours); a shorter window reads hour rows only.
+// Day rows only when the series is by day (aggregateUsage: windows over 48 hours); a shorter window reads hour rows only.
 const usageDaySeries = `$3::timestamptz-$2::timestamptz>interval '48 hours'`
 const usageFirstDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 day' ELSE 'infinity'::timestamptz END)`
 const usageLastDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' ELSE 'infinity'::timestamptz END)`

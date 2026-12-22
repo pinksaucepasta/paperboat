@@ -1,41 +1,60 @@
 package resourceusage
 
 import (
+	"context"
 	"database/sql"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// usageSum is one grouping set's row: over all time or one bucket, over all paths or one.
-type usageSum struct {
-	bucket            sql.NullTime
-	mode, hosting     sql.NullString
-	upload, download  sql.NullInt64
-	allTime, allPaths sql.NullBool
-}
-
-// usageSums files the sums into the totals and the series. They come ordered, a group's own sum before its paths. Grouping
-// sets keep combined totals and path breakdowns on the same filtered measurements and UTC bucket boundary.
-type usageSums struct {
-	out    *Result
-	points map[time.Time]int
-}
-
-func (s usageSums) add(sum usageSum) {
-	amount := Bytes{Upload: sum.upload.Int64, Download: sum.download.Int64}
-	target := &s.out.Totals
-	if !sum.allTime.Bool {
-		start := sum.bucket.Time.UTC()
-		index, ok := s.points[start]
-		if !ok {
-			index = len(s.out.Series)
-			s.points[start] = index
-			s.out.Series = append(s.out.Series, Point{Start: start, Totals: Totals{ByPath: []PathTotal{}}})
+// Aggregate before detail pagination. Grouping sets keep combined totals and
+// path breakdowns on the same filtered measurements and UTC bucket boundary.
+func aggregateUsage(ctx context.Context, tx *db.Tx, args []any, out *Result) error {
+	bucket := "hour"
+	if out.End.Sub(out.Start) > 48*time.Hour {
+		bucket = "day"
+	}
+	queryArgs := append(append([]any{}, args...), bucket)
+	// Sum per bucket and path first: grouping sets sort their input, and sorting every event spills to disk.
+	rows, err := tx.Query(ctx, `WITH measurements AS (
+ SELECT date_trunc($13,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' bucket,
+ mode,hosting,sum(upload_bytes) upload_bytes,sum(download_bytes) download_bytes FROM (`+usageSource+`) e WHERE `+predicate+`
+ GROUP BY 1,2,3
+ ) SELECT bucket,mode,hosting,coalesce(sum(upload_bytes),0)::bigint,
+ coalesce(sum(download_bytes),0)::bigint,grouping(bucket),grouping(mode,hosting)
+ FROM measurements GROUP BY GROUPING SETS ((),(mode,hosting),(bucket),(bucket,mode,hosting))
+ ORDER BY bucket NULLS FIRST,mode NULLS FIRST,hosting NULLS FIRST`, queryArgs...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out.Totals.ByPath = []PathTotal{}
+	indexes := map[time.Time]int{}
+	for rows.Next() {
+		var bucketTime sql.NullTime
+		var mode, hosting sql.NullString
+		var amount Bytes
+		var groupedTime, groupedPath int
+		if err = rows.Scan(&bucketTime, &mode, &hosting, &amount.Upload, &amount.Download, &groupedTime, &groupedPath); err != nil {
+			return err
 		}
-		target = &s.out.Series[index].Totals
+		target := &out.Totals
+		if groupedTime == 0 {
+			start := bucketTime.Time.UTC()
+			index, ok := indexes[start]
+			if !ok {
+				index = len(out.Series)
+				indexes[start] = index
+				out.Series = append(out.Series, Point{Start: start, Totals: Totals{ByPath: []PathTotal{}}})
+			}
+			target = &out.Series[index].Totals
+		}
+		if groupedPath != 0 {
+			target.Bytes = amount
+			continue
+		}
+		target.ByPath = append(target.ByPath, PathTotal{Mode: mode.String, Hosting: hosting.String, Bytes: amount})
 	}
-	if sum.allPaths.Bool {
-		target.Bytes = amount
-		return
-	}
-	target.ByPath = append(target.ByPath, PathTotal{Mode: sum.mode.String, Hosting: sum.hosting.String, Bytes: amount})
+	return rows.Err()
 }
