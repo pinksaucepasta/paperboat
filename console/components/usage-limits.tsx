@@ -258,7 +258,7 @@ const amount = (bytes: number | undefined) =>
 function Ways({ usage }: { usage?: Usage }) {
   const traffic = usage && trafficBreakdown(usage.totals, "all")
   return (
-    <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-sm:hidden">
+    <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-xl:hidden">
       <span className="flex items-center gap-1">
         <ArrowUpIcon className="size-3" aria-label="Up" /> {amount(traffic?.upload)}
       </span>

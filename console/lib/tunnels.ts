@@ -26,9 +26,9 @@ const tunnelPath = (id: string) => `tunnels/${encodeURIComponent(id)}`
 export const tunnelKeys = {
   previews: (workspace: string) => ["previews", workspace] as const,
   tunnels: (workspace: string) => ["tunnels", workspace] as const,
-  tunnel: (id: string) => ["tunnel", id] as const,
+  tunnel: queryKeys.tunnel,
   health: (id: string) => ["tunnel", id, "health"] as const,
-  routes: (id: string) => ["tunnel", id, "routes"] as const,
+  routes: queryKeys.tunnelRoutes,
   domains: (id: string) => ["tunnel", id, "domains"] as const,
 }
 
@@ -174,7 +174,7 @@ export async function stopPreview(id: string) {
 
 export const previewQuery = (id: string) =>
   queryOptions({
-    queryKey: ["preview", id] as const,
+    queryKey: queryKeys.preview(id),
     queryFn: ({ signal }) => api<Preview>(previewPath(id), { signal }),
   })
 

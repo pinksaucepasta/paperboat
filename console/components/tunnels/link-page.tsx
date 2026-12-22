@@ -118,6 +118,8 @@ export function LinkPageSkeleton({ titled, details }: { titled?: boolean; detail
         link={<Skeleton className={titled ? "my-0.5 h-4 w-72 max-w-full" : "my-1 h-5 w-80 max-w-full"} />}
         state={<Skeleton className="my-0.5 h-4 w-56" />}
       >
+        <Skeleton className="h-9 w-20" />
+        <Skeleton className="h-9 w-32" />
         <Skeleton className="h-9 w-28" />
         <Skeleton className="h-9 w-20" />
       </LinkHeader>

@@ -136,9 +136,9 @@ export function MachineTable() {
           <colgroup>
             <col />
             {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
-            <col className="hidden w-[20%] lg:table-column" />
-            <col className="hidden w-[15%] lg:table-column" />
+            <col className="hidden w-[32%] md:table-column lg:w-[36%] xl:w-[28%]" />
+            <col className="hidden w-[20%] xl:table-column" />
+            <col className="hidden w-34 lg:table-column" />
             <col className="w-20" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
@@ -153,7 +153,7 @@ export function MachineTable() {
                   </InfoTip>
                 </span>
               </th>
-              <th className="hidden lg:table-cell">Running</th>
+              <th className="hidden xl:table-cell">Running</th>
               <th className="hidden lg:table-cell">Version</th>
               <th aria-label="Actions" />
             </tr>
@@ -166,7 +166,7 @@ export function MachineTable() {
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
                   { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
-                  { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
                   { empty: true },
                 ]}
@@ -274,7 +274,7 @@ function MachineRow({
           <td className="hidden md:table-cell">
             <MachineAddressStack machine={machine} />
           </td>
-          <td className="hidden lg:table-cell">
+          <td className="hidden xl:table-cell">
             {machine.reach ? (
               <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
             ) : (

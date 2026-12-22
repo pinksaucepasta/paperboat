@@ -181,16 +181,16 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
           <colgroup>
             <col />
             {!scope && <col className="hidden w-[14%] md:table-column" />}
-            {view === "live" && <col className="hidden w-[18%] lg:table-column" />}
-            <col className="hidden w-[14%] sm:table-column" />
-            {view === "live" && <col className="hidden w-[18%] md:table-column" />}
+            {view === "live" && <col className="hidden w-[18%] xl:table-column" />}
+            <col className="hidden w-36 sm:table-column" />
+            {view === "live" && <col className="hidden w-44 md:table-column" />}
             <col className="w-12" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
               <th>{view === "live" ? "Address" : "Preview"}</th>
               {!scope && <th className="hidden md:table-cell">Machine</th>}
-              {view === "live" && <th className="hidden lg:table-cell">Forwards to</th>}
+              {view === "live" && <th className="hidden xl:table-cell">Forwards to</th>}
               <th className="hidden sm:table-cell">{view === "live" ? "Ends" : "Ended"}</th>
               {view === "live" && <th className="hidden md:table-cell">Status</th>}
               <th className="w-12" aria-label="Actions" />
@@ -206,7 +206,7 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
                 columns={[
                   { bar: "w-56", second: "w-48 sm:hidden" },
                   !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                  view === "live" && { className: "hidden lg:table-cell", bar: "w-32" },
+                  view === "live" && { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden sm:table-cell", bar: "w-20" },
                   view === "live" && { className: "hidden md:table-cell", bar: "w-16" },
                   { empty: true },
@@ -352,7 +352,7 @@ function Row({ preview, now, machineName }: { preview: Preview; now: number; mac
       </td>
       {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}
       {live && (
-        <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+        <td className="hidden truncate font-mono text-code text-muted-foreground xl:table-cell">
           {originLabel(preview.target)}
         </td>
       )}
