@@ -178,6 +178,13 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
 			return err
 		}
+		if kind == "preview" {
+			// "Make permanent" holds this row while it copies the rules to the tunnel: the rules are saved before it copies
+			// them, or this transaction starts over and finds the preview gone.
+			if _, err := tx.Exec(ctx, `SELECT FROM preview_leases WHERE id=$1 FOR SHARE`, id); err != nil {
+				return err
+			}
+		}
 		if len(rules.Allow) == 0 && len(rules.Deny) == 0 {
 			_, err := tx.Exec(ctx, `DELETE FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2`, kind, id)
 			return err

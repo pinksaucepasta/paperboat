@@ -80,7 +80,10 @@ for (const { name: view, ...device } of views)
         await dialog.getByRole("button", { name: "Generated" }).click()
         await page.getByRole("menuitemradio", { name: "On your domain" }).click()
         pass(`${at}: Create tunnel waits for the address on your domain (${label})`, await submit.isDisabled())
-        await dialog.getByRole("textbox", { name: "Name", exact: true }).first().fill(label)
+        // The address field comes before the tunnel's own name once your domains are loaded.
+        const named = dialog.getByRole("textbox", { name: "Name", exact: true })
+        await named.nth(1).waitFor()
+        await named.first().fill(label)
         if (ok) await shot("tunnel-new-own")
         const [limited, bound] = await Promise.all([written("POST", /\/machines\/[^/]+\/tunnels$/), written("POST", /\/tunnels\/[^/]+\/domains$/), submit.click()])
         const hours = (Date.parse(limited.postDataJSON().expires_at) - Date.now()) / 3_600_000
@@ -194,6 +197,10 @@ for (const { name: view, ...device } of views)
 
       // Ended previews are a filter; × goes back to the live ones.
       await page.goto(`${origin}/previews`)
+      const counts = page.locator("[data-preview-counts]")
+      await counts.waitFor()
+      const [countsBox, filterBox] = [await counts.boundingBox(), await page.getByRole("button", { name: "Filter" }).boundingBox()]
+      pass(`${at}: the live and ended counts are in the toolbar's row`, /^\d+ live · \d+ ended$/.test(await counts.innerText()) && countsBox.y > filterBox.y && countsBox.y < filterBox.y + filterBox.height, await counts.innerText())
       await page.getByRole("button", { name: "Filter" }).click()
       await page.getByRole("menuitemradio", { name: /^Ended \d/ }).click()
       await page.locator("[data-filter=state][data-filter-value=ended]").waitFor()

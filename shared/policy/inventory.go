@@ -161,13 +161,14 @@ type index struct {
 	resourceIDs  map[string]Resource  // "preview:<id>"
 	byMachineSvc map[string][]Service // services by machine ID
 	serviceIDs   map[string]Service
+	permanent    map[Target]Target  // the tunnel each preview made permanent became
 	gone         map[string]Service // unpublished services a deny still names, by "<machine>/<goneName>"
 }
 
 func newIndex(inv Inventory) *index {
 	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
 		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
-		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}}
+		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}, permanent: map[Target]Target{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
@@ -188,6 +189,9 @@ func newIndex(inv Inventory) *index {
 		}
 		x.resources[r.Kind+":"+name] = r
 		x.resourceIDs[r.Kind+":"+r.ID] = r
+		if r.MadeFrom != "" {
+			x.permanent[Target{Kind: "preview", ID: r.MadeFrom}] = Target{Kind: r.Kind, ID: r.ID}
+		}
 	}
 	for _, s := range inv.Services {
 		x.byMachineSvc[s.MachineID] = append(x.byMachineSvc[s.MachineID], s)

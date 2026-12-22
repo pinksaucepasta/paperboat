@@ -25,8 +25,10 @@ type previewDomainLeaseClient struct {
 	client  *api.Client
 	domains []string
 
-	mu       sync.Mutex
-	tunnelID string // set once the preview was made permanent
+	mu       sync.Mutex // guards tunnelID
+	tunnelID string     // set once the preview was made permanent
+
+	askedPermanent bool // becameTunnel asked the server (the command's own goroutine only)
 }
 
 // errPreviewMadePermanent ends the watch of a preview that became a tunnel; endPermanentPreview turns it into a clean end.
