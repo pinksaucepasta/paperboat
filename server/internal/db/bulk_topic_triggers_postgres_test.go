@@ -89,6 +89,14 @@ FROM generate_series(1,1000) g`, user, machine, cli)
 	if got := machineTopic(machine, "machine_access"); got != access || m != machineConfig+1 || c != cliConfig+1 {
 		t.Fatalf("inserting 1,000 sessions: machine_access +%d (want 0), identities +%d/+%d; want +1 each", got-access, m-machineConfig, c-cliConfig)
 	}
+	// A transfer or operation its own client reports finished tells the machine nothing it needs (migration 739).
+	for id, reason := range map[string]string{"1": "transfer_finished", "2": "operation_ended"} {
+		exec(`UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),revocation_reason=$2 WHERE id=$1`, user+"_access_"+id, reason)
+		if got := machineTopic(machine, "machine_access"); got != access {
+			t.Fatalf("a session that ended with %s moved machine_access %d times, want 0", reason, got-access)
+		}
+	}
+	m, c = generations()
 	exec(`UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now() WHERE user_id=$1`, user)
 	m2, c2 := generations()
 	if got := machineTopic(machine, "machine_access"); got != access+1 || m2 != m+1 || c2 != c+1 {

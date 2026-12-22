@@ -393,8 +393,8 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 	if err != nil || !inserted {
 		return err
 	}
-	// A host admits exec and terminal from its standing machine_access rule (peersessions offlineCapabilities), and an
-	// account's own machines are always in each other's peer network: a new personal exec or terminal session needs
+	// A host admits exec, terminal and file sends from its standing machine_access rule (peersessions offlineCapabilities),
+	// and an account's own machines are always in each other's peer network: a new personal session of these needs
 	// no host wake, and waking per exec would put a register and a config refresh on the host for each one. Team access
 	// can come from an account new to the host's signed peer network, and every other capability still needs a
 	// per-session scope: those wake both refreshes now instead of leaving the connection to wait for the periodic ones.
@@ -407,7 +407,7 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 
 func onlyStandingRuleCapabilities(capabilities []string) bool {
 	for _, capability := range capabilities {
-		if capability != "exec" && capability != "terminal" {
+		if capability != "exec" && capability != "terminal" && capability != "files" {
 			return false
 		}
 	}
