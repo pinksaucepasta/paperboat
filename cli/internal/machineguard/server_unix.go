@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 	"golang.org/x/sys/unix"
 	"io"
 	"net"
@@ -98,7 +99,7 @@ func protectedDirectoryPath(path string, mode os.FileMode, allowStickyLeaf bool)
 				return err
 			}
 		}
-		stickyAncestor := (i < len(components)-1 || allowStickyLeaf) && info.Mode()&os.ModeSticky != 0
+		stickyAncestor := (i < len(components)-1 || allowStickyLeaf) && (info.Mode()&os.ModeSticky != 0 || ownerpath.ContainerVolume(current))
 		if !info.IsDir() || info.Mode().Perm()&0022 != 0 && !stickyAncestor {
 			return errors.New("machine guard directory and ancestors must not be writable by other users")
 		}

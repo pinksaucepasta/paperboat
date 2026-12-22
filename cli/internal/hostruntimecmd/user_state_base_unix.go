@@ -30,7 +30,7 @@ func checkUserStateBases(environ func(string) string) error {
 	return nil
 }
 
-// checkUserStateBase: an existing base must be a real directory this user owns; a base not created yet is created
+// checkUserStateBase: an existing base must be a real directory this user owns, or a container volume; a base not created yet is created
 // in its deepest existing ancestor, which must be a real directory (not a link). Above that, ownerpath.CheckAncestors
 // decides: owned by this user or root, writable by no other account.
 func checkUserStateBase(base string) error {
@@ -50,6 +50,9 @@ func checkUserStateBase(base string) error {
 		return ownerpath.CheckAncestors(missing, os.Geteuid()) // checks existing and everything above it
 	}
 	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != uint32(os.Geteuid()) {
+		if ownerpath.ContainerVolume(base) {
+			return ownerpath.CheckAncestors(base, os.Geteuid())
+		}
 		return fmt.Errorf("%s belongs to another account", base)
 	}
 	return ownerpath.CheckAncestors(base, os.Geteuid())

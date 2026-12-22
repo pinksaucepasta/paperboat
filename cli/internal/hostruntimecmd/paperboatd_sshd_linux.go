@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 	"io"
 	"net"
 	"os"
@@ -211,6 +212,9 @@ func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Wri
 	return []string{sshd, "-D", "-e", "-f", config}, nil
 }
 
+// containerVolume is ownerpath.ContainerVolume; a variable for tests.
+var containerVolume = ownerpath.ContainerVolume
+
 // prepareUserSSHD gives a non-root user's sshd its own host key and config: loopback only (hostd bridges to it),
 // no PAM (it cannot switch users anyway), the same per-user authorized_keys trust hostd writes.
 func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
@@ -229,6 +233,16 @@ func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
 		"PidFile " + filepath.Join(target.keyDir, "sshd.pid"), "UsePAM no", "PasswordAuthentication no",
 		"KbdInteractiveAuthentication no", "PubkeyAuthentication yes", "AuthorizedKeysFile .ssh/authorized_keys",
 	}, "\n") + "\n"
+	// sshd refuses every key file below a home others can write, and the home of a runAsNonRoot pod with a read-only
+	// root file system can only be a volume its runtime made so (ownerpath.ContainerVolume). There sshd asks pb, which
+	// gives the keys only from a .ssh that is this user's and closed to others; StrictModes stays on.
+	if account, err := user.LookupId(strconv.Itoa(os.Geteuid())); err == nil && containerVolume(account.HomeDir) {
+		self, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		config = strings.Replace(config, "AuthorizedKeysFile .ssh/authorized_keys", "AuthorizedKeysFile none\nAuthorizedKeysCommand "+self+" daemon __userdir authorized-keys\nAuthorizedKeysCommandUser "+account.Username, 1)
+	}
 	path := filepath.Join(target.keyDir, "sshd_config")
 	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
 		return "", err

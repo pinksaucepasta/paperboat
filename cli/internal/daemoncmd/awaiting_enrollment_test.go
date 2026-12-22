@@ -68,6 +68,9 @@ func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if err := os.WriteFile(filepath.Join(root, "identity", enrollment.RuntimeIdentityFile), []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				cancel()
 			}

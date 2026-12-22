@@ -43,8 +43,10 @@ also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can wr
   same way, packet by packet: a program that sends one packet and exits at once may be refused, because nobody can tell
   whose it was.
   Containers that also share the process list (`shareProcessNamespace`, `--pid=container:`) count as one container.
-- **Ports below 1024** (https names use 443) need the kernel's permission. Docker and Podman give it to every user. Where a
-  Kubernetes runtime does not, set the sysctl `net.ipv4.ip_unprivileged_port_start=0`; `pb doctor` says so.
+- **Kubernetes volumes**: a `runAsNonRoot` pod gets its volumes owned by root and writable by others. Paperboat accepts
+  such a volume for its state and as the home directory; mount it only in containers you trust as much as this one.
+- **Ports below 1024** (https names use 443) need the kernel's permission. Docker gives it to every user. Where
+  rootless Podman (with `--user`) or a Kubernetes runtime does not, set the sysctl `net.ipv4.ip_unprivileged_port_start=0`; `pb doctor` says so.
 - **Certificates for https names**: only root can change the system's trust. Programs Paperboat starts (terminals,
   `pb exec`) trust them by themselves; for others, set the variable `pb doctor` prints.
 - **`pb ssh` into the container** needs `openssh-server` in the image and an account for `N`: OpenSSH serves no user id
