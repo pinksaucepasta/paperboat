@@ -52,7 +52,7 @@ try {
   log(true, "unlocking says so")
 
   await offer.click()
-  const token = page.locator("[data-recipe-token]")
+  const token = page.locator("[data-secret]")
   await token.waitFor({ timeout: 60000 })
   log(/^pbr_[a-z2-7]{10}_[a-z2-7]{52}$/.test((await token.textContent()).trim()), "the vault is made, the recipe is created and its token shown once")
   const made = await api(`workspaces/personal/env-vaults/${vault}`)
@@ -74,7 +74,7 @@ try {
   const code = (await dialog.locator("label span.font-mono").textContent({ timeout: 30000 })).trim()
   await dialog.locator("input").fill(code)
   await dialog.getByRole("button", { name: "Rotate token" }).click()
-  await dialog.locator("[data-recipe-token]").waitFor({ timeout: 60000 })
+  await dialog.locator("[data-secret]").waitFor({ timeout: 60000 })
   const text = await dialog.innerText()
   log(!/vault keys were not wrapped/.test(text), "rotating wraps the vault to the new token's key", /not wrapped/.test(text) ? text.slice(0, 200) : "")
   const rotated = (await api(`${recipes}/${name}`)).data.recipe
