@@ -1331,7 +1331,8 @@ AND machine_capability_allowed(sqlc.arg(user_id),m.id,sqlc.arg(capability));
 SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL
 AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
  SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
- WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability)));
+ WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))
+ OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached(sqlc.arg(user_id),b.team_id,m.id)));
 
 -- name: ListUserMachinesByIDs :many
 -- The inventory has already decided which machines the caller may see; this loads exactly those rows in one query.
@@ -1341,7 +1342,8 @@ SELECT m.* FROM user_machines m WHERE m.id=ANY(sqlc.arg(ids)::text[]) AND m.dele
 SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL AND (
   (NOT sqlc.arg(workspace_set)::boolean AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
-    WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))))
+    WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))
+    OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached(sqlc.arg(user_id),b.team_id,m.id))))
   OR (sqlc.arg(workspace_set)::boolean AND sqlc.narg(workspace_team_id)::text IS NULL
     AND m.user_id=sqlc.arg(user_id) AND m.owner_team_id IS NULL)
   OR (sqlc.arg(workspace_set)::boolean AND sqlc.narg(workspace_team_id)::text IS NOT NULL
@@ -1350,7 +1352,8 @@ SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL
         AND member.account_id=sqlc.arg(user_id) AND member.active)
     AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_management_allowed(sqlc.arg(user_id),m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
-        WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,capability)))));
+        WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,capability))
+      OR team_machine_reached(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id))));
 
 -- name: GetUserMachineForCapabilityInWorkspace :one
 SELECT m.* FROM user_machines m

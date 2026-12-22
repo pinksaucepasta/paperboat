@@ -43,6 +43,7 @@ const sentences: Record<string, string> = {
   [notOnServer]: "Access policy isn't available on this server yet.",
   policy_version_conflict: "Someone saved the policy after you opened it.",
   policy_edit_forbidden: "You can change access only for your own machines.",
+  policy_read_forbidden: "Only owners, admins, auditors and members who shared a machine can see the policy.",
   policy_explain_forbidden: "Only owners and admins can test someone else's access.",
   api_token_name_taken: "You already have a token with this name.",
   forbidden: "You don't have permission to do this.",
@@ -181,6 +182,34 @@ export function explainPolicy(
   fields: { policy?: string; src?: string; dst?: string; action?: string; port?: number; api_token?: string; recipe?: string },
 ) {
   return call<Explanation>("Testing access", `${ws(workspace)}/policy/explain`, { method: "POST", json: fields })
+}
+
+/** Whether the server refused the policy because this member may not see it (they see what they reach instead). */
+export const policyHidden = (error: unknown) => error instanceof PolicyError && error.code === "policy_read_forbidden"
+
+/** What the signed-in person can do in the workspace. */
+export const myAccessQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: ["policy", workspace, "mine"],
+    queryFn: async () => (await explainPolicy(workspace, {})).what_can ?? [],
+    enabled: Boolean(workspace),
+  })
+
+/** The names of the machines among them, as an API token's scope takes them. */
+export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
+  ...new Set(access.flatMap(({ target }) => (target.startsWith("machine:") ? [target.slice("machine:".length)] : []))),
+]
+
+/** One row per target, in the server's order: `machine:db` → db, a service or tunnel keeps its kind. */
+export function reachableTargets(access: Schemas["PolicyAccess"][]) {
+  const rows = new Map<string, { action: string; ports?: string }[]>()
+  for (const { target, action, ports } of access) {
+    const name = target === "env:team" ? "Team ENV" : target.replace(/^machine:/, "").replace(/^(service|preview|tunnel):/, (_, kind) => `${kind} `)
+    const actions = rows.get(name) ?? []
+    if (!actions.some((entry) => entry.action === action)) actions.push({ action, ports })
+    rows.set(name, actions)
+  }
+  return [...rows].map(([target, actions]) => ({ target, actions }))
 }
 
 /**

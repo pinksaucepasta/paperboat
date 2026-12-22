@@ -405,7 +405,8 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 		if out.MyRole == "" || out.Deleted {
 			return ErrForbidden
 		}
-		return nil
+		out.readsPolicy, err = ReadsPolicyTx(ctx, tx, account, team)
+		return err
 	})
 	if err != nil || !out.SSORequired {
 		return out, err
@@ -445,6 +446,9 @@ func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 				return err
 			}
 			t.MyRole = roles[id]
+			if t.readsPolicy, err = ReadsPolicyTx(ctx, tx, account, id); err != nil {
+				return err
+			}
 			if t.SSORequired {
 				var ok bool
 				if err = tx.QueryRow(ctx, `SELECT team_member_sso_ok($1,$2)`, id, account).Scan(&ok); err != nil {

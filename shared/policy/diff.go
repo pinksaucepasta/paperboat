@@ -117,8 +117,8 @@ func (c Compiled) WhoCan(t Target, action string) []Access {
 	return out
 }
 
-// WhatCan lists everything a member may do: owner access on their own machines, then the
-// enforced grants.
+// WhatCan lists everything a member may do: owner access on their own machines and the host and subnet services they
+// published, then the enforced grants (without what a shared machine's own policy turns off).
 func (c Compiled) WhatCan(account string) []Access {
 	var out []Access
 	for _, m := range c.x.inv.Machines {
@@ -129,8 +129,13 @@ func (c Compiled) WhatCan(account string) []Access {
 			}
 		}
 	}
+	for _, s := range c.x.inv.Services {
+		if t := (Target{Kind: "service", ID: s.ID}); !s.Gone && c.Decide(account, t, ActionPrivateAccess, 0).Reason == "owner" {
+			out = append(out, Access{Subject: c.x.userLabel(account), Target: c.x.targetLabel(t), Action: ActionPrivateAccess, Reason: "owner"})
+		}
+	}
 	for _, g := range c.Enforced() {
-		if g.Account == account {
+		if g.Account == account && !(g.Target.Kind == "machine" && slices.Contains(c.x.byMachineID[g.Target.ID].Off, g.Action)) {
 			out = append(out, c.access(g))
 		}
 	}

@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { toast } from "sonner"
-import { policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
+import { policyHidden, policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
 import {
   editRecordingRules,
   ensureRecordingKey,
@@ -74,7 +74,7 @@ export function RecordingSettings({
       <RecordingAccess teamId={team.team_id} />
       <KeySection teamId={team.team_id} state={key.data} emails={emails} admin={admin} owner={owner} />
       <ManualStartSection teamId={team.team_id} state={key.data} admin={admin} />
-      <RulesSection policy={policy.data} admin={admin} />
+      {!policyHidden(policy.error) && <RulesSection policy={policy.data} admin={admin} />}
     </div>
   )
 }

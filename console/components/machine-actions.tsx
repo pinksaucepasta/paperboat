@@ -64,12 +64,16 @@ function useMachineMenu(machine: Machine) {
     ...(machine.assigned_ip
       ? [{ kind: "item" as const, label: "Copy IP", icon: CopyIcon, onSelect: copy(machine.assigned_ip, "IP") }]
       : []),
-    {
-      kind: "item",
-      label: "Copy SSH command",
-      icon: CopyIcon,
-      onSelect: copy(`pb ssh ${machine.alias}`, "SSH command"),
-    },
+    ...(machine.reach
+      ? []
+      : [
+          {
+            kind: "item" as const,
+            label: "Copy SSH command",
+            icon: CopyIcon,
+            onSelect: copy(`pb ssh ${machine.alias}`, "SSH command"),
+          },
+        ]),
   ]
   if (machine.can_manage) {
     entries.push(

@@ -67,7 +67,7 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			if ws.TeamID == "" {
 				w.Owner = actor
 			}
-			rows, errs, err := teams.TokenScopeRowsTx(ctx, tx, w, scope)
+			rows, errs, err := teams.TokenScopeRowsTx(ctx, tx, w, actor, scope)
 			if err != nil {
 				return err
 			}

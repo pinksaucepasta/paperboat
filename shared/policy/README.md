@@ -163,11 +163,11 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 | Method and path | Who | Request | Response |
 |---|---|---|---|
 | `GET /v1/schemas/policy` | anyone | — | the JSON Schema |
-| `GET /v1/workspaces/{ws}/policy[?version=N]` | members | — | `Policy` |
-| `POST /v1/workspaces/{ws}/policy/validate` | members | `{"policy": "<file text>"}` | `Validation` |
+| `GET /v1/workspaces/{ws}/policy[?version=N]` | readers | — | `Policy` |
+| `POST /v1/workspaces/{ws}/policy/validate` | readers | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
 | `POST /v1/workspaces/{ws}/policy/explain` | members (own access), owners, admins and auditors (anyone) | `{"policy"?, "src"?, "dst"?, "action"?, "port"?, "api_token"?, "recipe"?}` | `Explanation` |
-| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | members | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
+| `GET /v1/workspaces/{ws}/policy/versions?limit=&cursor=` | readers | — | `{"versions": [PolicyVersion], "total", "next_cursor"?}`: newest first, limit 1-200 (default 50); pass `next_cursor` back as `cursor` |
 | `POST /v1/workspaces/{ws}/policy/restore` | editors | `{"version", "expected_version", "message"?, "confirm"?}` | `Policy` |
 
 ```text
@@ -197,7 +197,18 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   shared into the team may save a change that only adds, removes or changes rules whose `dst`
   is only their own machines (`can_edit: "own_machines"`; otherwise 403
   `policy_edit_forbidden`). Personal workspace: the owner.
-- **Explain** reasons: `owner`, `manager` (`publish_service` with no deny), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
+- **Readers**: owners, admins, auditors and members who may edit rules for a machine they shared. As with Tailscale's
+  Member role, any other member gets no saved rules, versions or draft testing (403 `policy_read_forbidden`), and no names
+  of machines or services they cannot reach: `tags` lists only the machines they reach and the tags those carry; explain
+  answers about themselves on the saved policy, without rule numbers; a name they cannot reach, in explain or in the scope
+  of a token they create, is refused exactly like one that does not exist. The team's machine and grant pages, services,
+  recipes (only their own) and usage (only their own traffic, except for the billing role) follow the same line.
+- **Seeing a machine**: whoever a rule lets reach anything on it (an action, a port, a service of it, the exit node it
+  offers, its recordings) sees it in the machine list. With only ports, services, the exit node or recordings they see its
+  name, whether it is online, their own local address for it and `reach` (`{ports, exit_node, services}`: what they may
+  use); system, folders, versions, tags and times are empty, and a filter on those does not find it. Without a rule it does
+  not exist for them; the last rule removed takes it away again and ends open connections.
+- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
   `private_access_off`, `outside_token_scope`, `outside_recipe_reach`; `guardrail` names a failed guardrail
   (`team_suspended`, `membership_inactive`, `machine_not_in_workspace`, `team_not_entitled`,
   `machine_service_off`). A member asking about someone else is 403 `policy_explain_forbidden`.

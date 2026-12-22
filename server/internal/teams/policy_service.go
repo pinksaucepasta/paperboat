@@ -14,6 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
+// ErrPolicyReadForbidden means a member without the right to manage access asked for the policy or tested a draft.
+var ErrPolicyReadForbidden = errors.New("members cannot read the access policy")
+
 // ErrPolicyExplainForbidden means a member asked about someone else's access.
 var ErrPolicyExplainForbidden = errors.New("members can explain only their own access")
 
@@ -117,6 +120,23 @@ type policyScope struct {
 	active  bool   // false while the team is suspended: reads only
 }
 
+// readsPolicy reports whether the actor sees the rules and every name in them: whoever may change access (a member who
+// shared a machine may, on that machine) and auditors. Other members see only what they reach (policy.Compiled.SeenBy).
+func (sc policyScope) readsPolicy() bool {
+	return sc.canEdit != "none" || Allowed(sc.actor.Role, PermissionAuditRead)
+}
+
+// ReadsPolicyTx is policyScope.readsPolicy for reads outside a policy transaction: account is a current member of team.
+func ReadsPolicyTx(ctx context.Context, tx *db.Tx, account, team string) (bool, error) {
+	role, err := viewerRoleTx(ctx, tx, team, account)
+	if err != nil || Allowed(role, PermissionSettingsManage) || Allowed(role, PermissionAuditRead) {
+		return err == nil, err
+	}
+	var shares bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active AND m.owner_team_id IS NULL AND m.user_id=$2)`, team, account).Scan(&shares)
+	return shares && role != "", err
+}
+
 // scopeTx resolves ws for account under Lock.
 func scopeTx(ctx context.Context, tx *db.Tx, account, ws string) (policyScope, error) {
 	if err := Lock(ctx, tx); err != nil {
@@ -146,12 +166,25 @@ func scopeTx(ctx context.Context, tx *db.Tx, account, ws string) (policyScope, e
 	return sc, nil
 }
 
+// SeesUsageTx reports whether account sees the whole team's usage, whose rows name every machine: whoever reads the
+// policy or manages billing.
+func SeesUsageTx(ctx context.Context, tx *db.Tx, account, team string) (bool, error) {
+	role, err := viewerRoleTx(ctx, tx, team, account)
+	if err != nil || Allowed(role, PermissionBillingManage) {
+		return err == nil, err
+	}
+	return ReadsPolicyTx(ctx, tx, account, team)
+}
+
 func (s *Service) Policy(ctx context.Context, account, ws string, version uint64) (PolicyView, error) {
 	var out PolicyView
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
+		}
+		if !sc.readsPolicy() {
+			return ErrPolicyReadForbidden
 		}
 		p, err := policyTx(ctx, tx, sc.w)
 		if err != nil {
@@ -219,6 +252,9 @@ func (s *Service) ValidatePolicy(ctx context.Context, account, ws string, source
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
+		}
+		if !sc.readsPolicy() {
+			return ErrPolicyReadForbidden
 		}
 		p, err := policyTx(ctx, tx, sc.w)
 		if err != nil {

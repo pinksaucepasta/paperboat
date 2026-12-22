@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -184,6 +185,18 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		out = start
 		if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
 			return err
+		}
+		if scope.TeamID != "" {
+			// Other members see their own traffic: the rest names machines and services they may not reach.
+			if all, err := teams.SeesUsageTx(ctx, tx, account, scope.TeamID); err != nil {
+				return err
+			} else if !all {
+				args[len(args)-1] = account
+				if q.ActorAccountID != "" && q.ActorAccountID != account {
+					return workspace.ErrForbidden
+				}
+				out.Coverage.Note += " Only your own traffic is shown; owners, admins and billing managers see the whole team's."
+			}
 		}
 		var reported, expected int64
 		var unrecorded, expired, rejected int64

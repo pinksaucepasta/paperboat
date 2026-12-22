@@ -389,8 +389,8 @@ func TestWhoCanAndWhatCan(t *testing.T) {
 		t.Fatalf("got %q", who)
 	}
 	what := c.WhatCan("cy")
-	if len(what) != 2 || what[0].Reason != "owner" || what[0].Action != ActionInspect {
-		t.Fatalf("cy owns web1, so inspect/replay on it only: %+v", what)
+	if len(what) != 3 || what[0].Reason != "owner" || what[0].Action != ActionInspect || what[2].Target != "service:web1/lan" {
+		t.Fatalf("cy owns web1 and published its lan, so inspect/replay and that service only: %+v", what)
 	}
 }
 

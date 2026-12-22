@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -78,20 +79,31 @@ func readMachineRequestsTx(ctx context.Context, tx *db.Tx, team string, out *Tea
 	return rows.Err()
 }
 
-// ViewFor hides other members' machine requests from members who are not owners or admins.
+// ViewFor shows account the team as it may see it: members who may not read the policy get only the access rules about
+// themselves or every member, and those who are not owners or admins only their own machine requests.
 func ViewFor(t Team, account string) Team {
 	t.MyRole = viewerRole(t, account)
 	if Allowed(t.MyRole, PermissionSettingsManage) {
 		return t
 	}
-	own := []MachineAdmission{}
-	for _, request := range t.MachineRequests {
-		if request.RequestedBy == account {
-			own = append(own, request)
+	t.MachineRequests = kept(t.MachineRequests, func(r MachineAdmission) bool { return r.RequestedBy == account })
+	reads := t.readsPolicy || Allowed(t.MyRole, PermissionAuditRead) ||
+		slices.ContainsFunc(t.Machines, func(b MachineBinding) bool { return b.Active && b.OwnerAccount == account })
+	if !reads {
+		t.MachineGrants = kept(t.MachineGrants, func(g MachineGrant) bool { return g.Audience == "all_members" || g.AccountID == account })
+		t.TerminalSessionGrants = kept(t.TerminalSessionGrants, func(g TerminalSessionGrant) bool { return g.Audience == "all_members" || g.AccountID == account })
+	}
+	return t
+}
+
+func kept[T any](all []T, keep func(T) bool) []T {
+	out := []T{}
+	for _, v := range all {
+		if keep(v) {
+			out = append(out, v)
 		}
 	}
-	t.MachineRequests = own
-	return t
+	return out
 }
 
 // requestRowTx locks the pending or declined request of a machine.

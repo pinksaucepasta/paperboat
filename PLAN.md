@@ -811,7 +811,9 @@ JSON next to it. Unknown keys are errors. Full example and every field and error
 Owners and admins edit everything. A member who owns a personal machine shared into the team
 keeps today's right to set access for that machine: their save is accepted only if every rule
 it adds, removes or changes targets only their own machines and nothing else changes (the
-console's per-machine "Manage access" uses exactly this). Members read the policy and explain
+console's per-machine "Manage access" uses exactly this). Readers of the policy are owners, admins,
+auditors and those members; every other member sees only what they themselves can reach (user decision
+2026-12-22, as Tailscale's Member role), and explains
 their own access. In a personal workspace the owner edits everything.
 
 #### Versions, audit, rollback

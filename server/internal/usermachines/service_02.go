@@ -502,6 +502,27 @@ type UserMachine struct {
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
 	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
 	ExitNodeOffered bool `json:"exit_node_offered"`
+	// Reach is set when only a rule for ports, services or the exit node lets the viewer see the machine: what they may
+	// use on it. The details they do not see are empty then (withoutDetails).
+	Reach *MachineReach `json:"reach,omitempty"`
+}
+
+// MachineReach is what a viewer who does not see a machine's details may use on it.
+type MachineReach struct {
+	Ports    string   `json:"ports"` // "22,8000-8100"
+	ExitNode bool     `json:"exit_node"`
+	Services []string `json:"services"`
+}
+
+// withoutDetails keeps what naming and reaching the machine needs.
+func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
+	out := mapMachine(dbsqlc.UserMachine{})
+	out.ID, out.EnvironmentID, out.Alias, out.State, out.SeatState, out.Online = m.ID, m.EnvironmentID, m.Alias, m.State, m.SeatState, m.Online
+	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
+	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
+	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
+	out.Tags, out.Reach = []string{}, &reach
+	return out
 }
 
 type ClientInstallation struct {
