@@ -31,7 +31,7 @@ export function InspectorPage({ id }: { id: string }) {
       <PageHeader>
         <CrumbLink href="/previews">Previews</CrumbLink>
         {preview ? (
-          <Crumb>{hostOf(preview.endpoint) || "Ended preview"}</Crumb>
+          <CrumbLink href={`/previews/${encodeURIComponent(id)}`}>{hostOf(preview.endpoint) || "Ended preview"}</CrumbLink>
         ) : (
           <Skeleton className="my-0.5 h-4 w-24" />
         )}

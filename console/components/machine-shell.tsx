@@ -95,13 +95,15 @@ export function MachineShell({ machineId, children }: { machineId: string; child
             <MachineTitle machine={machine} />
             <MachineTags machine={machine} />
           </div>
-          {personalOwner && (
-            <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
-              <ShareNetworkIcon data-icon="inline-start" />
-              Share
-            </Button>
-          )}
-          <NewTerminalButton machine={machine} variant="secondary" />
+          <div className="flex gap-4">
+            {personalOwner && (
+              <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
+                <ShareNetworkIcon data-icon="inline-start" />
+                Share
+              </Button>
+            )}
+            <NewTerminalButton machine={machine} variant="secondary" />
+          </div>
         </div>
         <MachineTabs base={base} tab={tab} />
       </div>
@@ -160,17 +162,19 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
               <Skeleton className="my-1 h-6 w-48" />
             )}
           </div>
-          {/* Share is there for your own machines in Personal, the usual case. */}
-          {personal && (
-            <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-              <ShareNetworkIcon data-icon="inline-start" />
-              Share
+          <div className="flex gap-4">
+            {/* Share is there for your own machines in Personal, the usual case. */}
+            {personal && (
+              <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+                <ShareNetworkIcon data-icon="inline-start" />
+                Share
+              </Button>
+            )}
+            <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+              <PlusIcon data-icon="inline-start" />
+              New terminal
             </Button>
-          )}
-          <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-            <PlusIcon data-icon="inline-start" />
-            New terminal
-          </Button>
+          </div>
         </div>
         <MachineTabs base={machineId && `/machines/${machineId}`} tab={tab} />
       </div>
