@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -16,7 +17,7 @@ type InventoryOptions struct {
 	Q, State, Owner string
 	Closed          *bool
 	MachineID       string // the terminal catalog's machine filter
-	// After is the machine list's keyset cursor: the page starts after this (lowercased alias, id).
+	// After is the machine list's keyset cursor: the page starts after this machine's Position.
 	After *InventoryPosition
 	// Platform (linux, darwin, windows) and Tag (a workspace policy tag, without "tag:"; the policy stores it as tag:<name>) narrow the machine list.
 	Platform, Tag string
@@ -27,8 +28,18 @@ type InventoryOptions struct {
 	WithoutLiveMetadata bool
 }
 
-// InventoryPosition is a machine list keyset position: the sort key (lowercased alias) and the id.
+// InventoryPosition is a machine list keyset position: the sort key (online machines first, then the lowercased
+// alias) and the id.
 type InventoryPosition struct{ Key, ID string }
+
+// Position is where the machine stands in the machine list, the same key listInventory sorts by.
+func (m UserMachine) Position() InventoryPosition {
+	key := "1"
+	if m.Online {
+		key = "0"
+	}
+	return InventoryPosition{Key: key + strings.ToLower(m.Alias), ID: m.ID}
+}
 
 // ListInventory selects the authorized filtered page before describing runtime access; more reports whether
 // machines follow the page (by offset or after a cursor).
@@ -80,7 +91,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ids, total = ids[:0], -1
 		clear(recipes)
-		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),'') FROM (SELECT m.id,lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
+		rows, err := tx.Query(ctx, with+`SELECT x.id,x.total,coalesce((SELECT r.name FROM recipe_machines rm JOIN recipes r ON r.id=rm.recipe_id WHERE rm.machine_id=x.id LIMIT 1),'') FROM (SELECT m.id,CASE WHEN m.online THEN '0' ELSE '1' END||lower(m.alias) AS k,count(*) OVER () AS total`+predicate+page,
 			append(args, afterKey, afterID, opts.Limit+1, opts.Offset)...)
 		if err != nil {
 			return err

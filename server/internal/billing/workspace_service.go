@@ -58,6 +58,21 @@ type WorkspaceProduct struct {
 	Version       int64  `json:"version"`
 	UnitBytes     *int64 `json:"unit_bytes"`
 	MaxQuantity   *int   `json:"max_quantity"`
+	// Plan is what a subscription gives, for the page that sells it; only Products fills it.
+	Plan *PlanFacts `json:"plan,omitempty"`
+	// allowanceBytes is the catalog's monthly traffic of a personal subscription.
+	allowanceBytes *int64
+}
+
+// PlanFacts is a plan's limits as this deployment enforces them.
+type PlanFacts struct {
+	// AllowanceBytes is the traffic included each month, per seat for a team; nil when the catalog names none.
+	AllowanceBytes *int64 `json:"allowance_bytes"`
+	// RelayMbit is the relay speed, ThrottleMbit the speed once the included traffic is used up.
+	RelayMbit    float64 `json:"relay_mbit"`
+	ThrottleMbit float64 `json:"throttle_mbit"`
+	// Limits holds each count limit, nil where the plan has none; public_tcp is per seat for a team.
+	Limits map[planlimits.Kind]*int `json:"limits"`
 }
 
 type PortalConfigurations struct{ Personal, Team string }
@@ -136,7 +151,7 @@ func workspaceProduct(row interface{ Scan(...any) error }) (WorkspaceProduct, er
 	if err := parseProductMetadata(metadata, &product); err != nil {
 		return p, err
 	}
-	p.UnitBytes = product.BytesAmount
+	p.UnitBytes, p.allowanceBytes = product.BytesAmount, product.AllowanceBytes
 	p.Name = product.DisplayName
 	if p.Name == "" {
 		p.Name = p.Code
@@ -179,8 +194,15 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 			if err != nil {
 				return err
 			}
-			if p.CatalogType == "top_up" {
+			switch p.CatalogType {
+			case "top_up":
 				p.MaxQuantity = &s.topupMaxQuantity
+			case catalog:
+				p.Plan = &PlanFacts{AllowanceBytes: p.allowanceBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
+					Limits: planlimits.Advertised(planlimits.Scope{Account: account, Team: team}, p.Code)}
+				if team != "" {
+					p.Plan.AllowanceBytes = &s.throttle.TeamPerSeatBytes
+				}
 			}
 			out.Items = append(out.Items, p)
 		}

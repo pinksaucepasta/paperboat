@@ -71,13 +71,13 @@ func TestPathEligibilityEndsAtTheFirstHostedRelayPacket(t *testing.T) {
 	hosted := &usageObservedCarrier{authority: &a.relay, node: RegionalNode{NodeID: "relay_managed"}}
 
 	_, changed := a.PathEligibility(t.Context(), peer.EndpointID)
-	own.record(public, false, time.Now())
+	own.record(public, false, 1300, time.Now())
 	select {
 	case <-changed:
 		t.Fatal("data over the account's own relay ended an Unlimited transfer")
 	case <-time.After(100 * time.Millisecond):
 	}
-	hosted.record(public, false, time.Now())
+	hosted.record(public, false, 1300, time.Now())
 	select {
 	case <-changed:
 	case <-time.After(300 * time.Millisecond): // well inside the 500 ms status poll

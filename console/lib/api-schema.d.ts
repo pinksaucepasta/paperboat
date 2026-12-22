@@ -12856,6 +12856,22 @@ export interface components {
             unit_bytes?: number | null;
             /** @description Configured integer purchase limit; default 100. Null for subscriptions. */
             max_quantity?: number | null;
+            /** @description What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list. */
+            plan?: {
+                /** @description Traffic included each month, per seat for a team. Null when the catalog names none. */
+                allowance_bytes: number | null;
+                /** @description Relay speed in Mbit/s. */
+                relay_mbit: number;
+                /** @description Speed in Mbit/s once the included traffic is used up. */
+                throttle_mbit: number;
+                /** @description Count limits; null is unlimited. public_tcp is per seat for a team. */
+                limits: {
+                    machines: number | null;
+                    publications: number | null;
+                    browser_terminals: number | null;
+                    public_tcp: number | null;
+                };
+            };
         };
         MachineServicePort: {
             port: number;
@@ -13882,7 +13898,7 @@ export interface components {
                 machine_name: string;
                 paths: {
                     /** @enum {string} */
-                    mode: "direct" | "relay" | "edge" | "unknown";
+                    mode: "direct" | "relay" | "edge";
                     /** @enum {string} */
                     hosting: "managed" | "self_hosted" | "none" | "unknown";
                     node_id: string;
@@ -13916,7 +13932,7 @@ export interface components {
                 /** @enum {string} */
                 consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown";
+                mode: "direct" | "relay" | "edge";
                 node_id: string;
                 /** Format: date-time */
                 interval_start: string;
@@ -14373,7 +14389,7 @@ export interface components {
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
-            mode: "direct" | "relay" | "edge" | "unknown";
+            mode: "direct" | "relay" | "edge";
             /** @enum {string} */
             hosting: "managed" | "self_hosted" | "none" | "unknown";
             /** Format: int64 */
@@ -16152,7 +16168,7 @@ export interface components {
             protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown" | "server";
+                mode: "direct" | "relay" | "edge" | "server";
                 node_id: string;
             };
             bytes_up: number;
@@ -32957,7 +32973,7 @@ export interface operations {
                 end: string;
                 workspace?: string;
                 resource_id?: string;
-                mode?: "direct" | "relay" | "edge" | "unknown";
+                mode?: "direct" | "relay" | "edge";
                 hosting?: "managed" | "self_hosted" | "none" | "unknown";
                 limit?: number;
                 offset?: number;

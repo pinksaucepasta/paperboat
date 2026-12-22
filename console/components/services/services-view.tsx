@@ -31,6 +31,7 @@ import { ConfirmAction, ListToolbar, useUrlFilter } from "@/components/list-tool
 import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Discovery } from "@/components/services/discovery"
+import { ExitNodes } from "@/components/services/exit-nodes"
 import { PublishDialog, type PublishDraft } from "@/components/services/publish-dialog"
 import { ChangePortDialog, OpenPortDialog, RenameDialog } from "@/components/services/service-dialogs"
 import { ServicePanel, useWake } from "@/components/services/service-panel"
@@ -40,9 +41,11 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
 
+const meaning = "A service is a port or a device on a machine’s network that you open by name."
+
 /**
- * Everything published in the workspace (Network), or through one machine (its Services tab, which adds what a scan
- * finds). A row opens the service: how to connect, its ports and who can reach it; a subnet opens its hosts.
+ * Everything published in the workspace (the Machines page's Services tab), or through one machine (its own Services
+ * tab, which adds what a scan finds). A row opens the service: how to connect, its ports and who can reach it; a subnet opens its hosts.
  */
 export function ServicesView({ machine }: { machine?: Machine }) {
   const workspace = useWorkspace()
@@ -71,7 +74,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const publish = (
     <Button size="lg" onClick={() => setPublishing({})}>
       <PlusIcon data-icon="inline-start" />
-      Publish a service
+      New service
     </Button>
   )
 
@@ -84,11 +87,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               <EmptyMedia variant="icon">
                 <ShareNetworkIcon />
               </EmptyMedia>
-              <EmptyTitle>{machine ? "Nothing published yet" : "Publish your first service"}</EmptyTitle>
-              <EmptyDescription>
-                Publish a port, a host like a NAS or printer, or a whole subnet. Its address works in every app on your
-                computers.
-              </EmptyDescription>
+              <EmptyTitle>No services yet</EmptyTitle>
+              <EmptyDescription>{meaning}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>{publish}</EmptyContent>
           </Empty>
@@ -109,7 +109,14 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 </colgroup>
                 <thead className="border-b border-divider text-left text-xs text-muted-foreground">
                   <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                    <th>Service</th>
+                    <th>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="trim-cap">Service</span>
+                        <InfoTip label="About services">
+                          {meaning} Port names are now services.
+                        </InfoTip>
+                      </span>
+                    </th>
                     <th>
                       <span className="inline-flex items-center gap-1">
                         <span className="trim-cap">Address</span>
@@ -161,6 +168,11 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           </>
         )}
       </section>
+      {!machine && (
+        <div className="mt-10">
+          <ExitNodes onOffer={() => setPublishing({ kind: "exit" })} />
+        </div>
+      )}
       {machine && <Discovery machine={machine} onPublish={setPublishing} onPublished={published} />}
       {publishing && (
         <PublishDialog

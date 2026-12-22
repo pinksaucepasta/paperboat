@@ -10699,6 +10699,72 @@
             ],
             "minimum": 1,
             "description": "Configured integer purchase limit; default 100. Null for subscriptions."
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list.",
+            "required": [
+              "allowance_bytes",
+              "relay_mbit",
+              "throttle_mbit",
+              "limits"
+            ],
+            "properties": {
+              "allowance_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Traffic included each month, per seat for a team. Null when the catalog names none."
+              },
+              "relay_mbit": {
+                "type": "number",
+                "description": "Relay speed in Mbit/s."
+              },
+              "throttle_mbit": {
+                "type": "number",
+                "description": "Speed in Mbit/s once the included traffic is used up."
+              },
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "machines",
+                  "publications",
+                  "browser_terminals",
+                  "public_tcp"
+                ],
+                "description": "Count limits; null is unlimited. public_tcp is per seat for a team.",
+                "properties": {
+                  "machines": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "publications": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "browser_terminals": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_tcp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -14372,8 +14438,7 @@
                         "enum": [
                           "direct",
                           "relay",
-                          "edge",
-                          "unknown"
+                          "edge"
                         ]
                       },
                       "hosting": {
@@ -14530,8 +14595,7 @@
                   "enum": [
                     "direct",
                     "relay",
-                    "edge",
-                    "unknown"
+                    "edge"
                   ]
                 },
                 "node_id": {
@@ -16259,8 +16323,7 @@
             "enum": [
               "direct",
               "relay",
-              "edge",
-              "unknown"
+              "edge"
             ]
           },
           "hosting": {
@@ -22548,7 +22611,6 @@
                   "direct",
                   "relay",
                   "edge",
-                  "unknown",
                   "server"
                 ]
               },
@@ -55005,8 +55067,7 @@
               "enum": [
                 "direct",
                 "relay",
-                "edge",
-                "unknown"
+                "edge"
               ]
             }
           },

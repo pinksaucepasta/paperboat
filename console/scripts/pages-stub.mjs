@@ -42,14 +42,14 @@ function sample(schema, depth = 0) {
       return null
   }
 }
-const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
+export const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
 const templates = Object.entries(spec.paths).map(([path, item]) => ({
   re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
   schema: (method) => ["200", "201"].map((code) => item[method]?.responses?.[code]?.content?.["application/json"]?.schema).find(Boolean),
 }))
-const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
+export const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
 /** Adds the required fields a fixture leaves out: the console refuses an answer without them. */
-function complete(schema, value) {
+export function complete(schema, value) {
   schema = deref(schema)
   if (!schema || value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return value.map((item) => complete(schema.items, item))
@@ -296,14 +296,17 @@ const syncs = [
 const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-thinkpad", state: "disabled", mode: "disabled", automatic_updates: false, managed_path_count: 0, conflicts: [], review: [], skipped: [], recovery_actions: [] }
 
 const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
+const plan = (allowance_bytes, limits) => ({ plan: { allowance_bytes, relay_mbit: 100, throttle_mbit: 1, limits } })
+const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10 })
+const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10 })
 const personalProducts = [
-  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month"),
-  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year"),
+  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
+  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year", proPlan),
   product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const teamProducts = [
-  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month"),
-  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year"),
+  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month", teamPlan),
+  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year", teamPlan),
   product("sso-month", "SSO", "team_addon", 10000, "month"),
   product("scim-month", "SCIM", "team_addon", 10000, "month"),
   product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
@@ -345,7 +348,7 @@ const teamBilling = billing({
 const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })
 const series = Array.from({ length: 168 }, (_, i) => {
   const wave = 0.5 + 0.5 * Math.sin(i / 9) ** 2
-  const by_path = [pathBytes("direct", 40e6 * wave), pathBytes("relay", 18e6 * wave), pathBytes("edge", 26e6 * (1 - wave / 2)), { ...pathBytes("unknown", 6e6 * wave), hosting: "unknown" }]
+  const by_path = [pathBytes("direct", 40e6 * wave), pathBytes("relay", 18e6 * wave), pathBytes("edge", 26e6 * (1 - wave / 2))]
   return { start: ago((168 - i) * hour), upload_bytes: by_path.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: by_path.reduce((s, p) => s + p.download_bytes, 0), by_path }
 })
 const sumOf = (mode) => series.flatMap((p) => p.by_path).filter((p) => p.mode === mode).reduce((s, p) => ({ ...p, upload_bytes: s.upload_bytes + p.upload_bytes, download_bytes: s.download_bytes + p.download_bytes }))
@@ -354,7 +357,7 @@ const usage = {
   end: ago(0),
   updated_at: ago(0),
   coverage: { edge: true, native: true, note: "" },
-  totals: { upload_bytes: series.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: series.reduce((s, p) => s + p.download_bytes, 0), by_path: ["direct", "relay", "edge", "unknown"].map((m) => sumOf(m)) },
+  totals: { upload_bytes: series.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: series.reduce((s, p) => s + p.download_bytes, 0), by_path: ["direct", "relay", "edge"].map((m) => sumOf(m)) },
   series,
   resources: machines.slice(0, 3).map((m, i) => {
     const paths = [pathBytes("direct", (4 - i) * GB), pathBytes("relay", i * 0.8 * GB), pathBytes("edge", 0.6 * GB)]
@@ -419,6 +422,11 @@ function answer(path, url, scenario, wrote) {
       return paged(own.filter((row) => !q || row.alias.includes(q)), url)
     case "machines/overview":
       return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
+    case "machines/summary": {
+      const online = own.filter((row) => row.online).length
+      const on = (platform) => own.filter((row) => row.platform === platform).length
+      return { total: own.length, by_state: { online, offline: own.length - online, pending: 0 }, by_platform: { linux: on("linux"), macos: on("darwin"), windows: on("windows") } }
+    }
     case "apps":
       return { total: 0, items: [] }
     case "previews": {

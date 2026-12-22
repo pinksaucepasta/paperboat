@@ -135,7 +135,7 @@ func (q Query) Validate(now time.Time) error {
 		}
 	}
 	switch q.Mode {
-	case "", "direct", "relay", "edge", "unknown":
+	case "", "direct", "relay", "edge":
 	default:
 		return ErrInvalid
 	}
