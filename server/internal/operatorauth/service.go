@@ -107,6 +107,11 @@ func passwordHash(password string) (string, error) {
 	key := argon2.IDKey([]byte(password), salt, 2, 19*1024, 1, 32)
 	return "argon2id$v=19$m=19456,t=2,p=1$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
 }
+
+// noPassword is checked in place of a password that does not exist, so the answer takes as long. It is an
+// all-zero hash; verifyPassword's result for it is never used as a yes.
+var noPassword = "argon2id$v=19$m=19456,t=2,p=1$" + strings.Repeat("A", 22) + "$" + strings.Repeat("A", 43)
+
 func verifyPassword(encoded, password string) bool {
 	fields := strings.Split(encoded, "$")
 	if len(fields) != 5 || fields[0] != "argon2id" || fields[1] != "v=19" || fields[2] != "m=19456,t=2,p=1" {
@@ -213,16 +218,20 @@ func (s *Service) Login(ctx context.Context, email, password string) (session Se
 	var stored string
 	var lockedBefore sql.NullTime
 	err := s.Store.SQL().QueryRowContext(ctx, `SELECT password_hash,locked_until FROM paperboat.operator_accounts WHERE email=$1 AND status='active'`, email).Scan(&stored, &lockedBefore)
-	if operatorAuthNoRowsOnly(err) {
-		return Session{}, ErrInvalid
-	}
-	if err != nil {
+	unknown := operatorAuthNoRowsOnly(err)
+	if err != nil && !unknown {
 		return Session{}, err
 	}
+	// An unknown email, an invited operator without a password and a locked account take as long as a wrong
+	// password: the time of the answer must not tell which emails are operators.
+	if unknown || stored == unsetPassword {
+		verifyPassword(noPassword, password)
+		return Session{}, ErrInvalid
+	}
+	passwordOK := verifyPassword(stored, password)
 	if lockedBefore.Valid && time.Now().Before(lockedBefore.Time) {
 		return Session{}, ErrLocked
 	}
-	passwordOK := verifyPassword(stored, password)
 	var account Account
 	var encoded string
 	var locked sql.NullTime
