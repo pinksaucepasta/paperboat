@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // TestInspectorAuthorizationPostgres proves end-to-end inspector authorization
@@ -126,6 +127,16 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 
 	svc := NewService(store)
 	svc.now = func() time.Time { return now }
+	// An API token or recipe pinned to another workspace finds no target, whoever its creator is.
+	for _, c := range []struct {
+		account, pin string
+		found        bool
+	}{{owner, "", true}, {owner, team, true}, {mate, team, true}, {mate, "", false}, {owner, "other-team", false}} {
+		_, e := svc.Targets(workspace.WithPin(ctx, workspace.Scope{TeamID: c.pin}), c.account, tunnel, "inspect")
+		if c.found && e != nil || !c.found && e != ErrNotAuthorized {
+			t.Fatalf("targets of %s pinned to %q = %v", c.account, c.pin, e)
+		}
+	}
 	issue := func(account, kind, id, route, action string) (IssueResult, error) {
 		return svc.Issue(ctx, IssueRequest{AccountID: account, ResourceKind: kind, ResourceID: id, RouteID: route, Action: action, TTL: 5 * time.Minute})
 	}

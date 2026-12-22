@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 const (
@@ -263,6 +264,16 @@ func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, acti
 	}
 	if !bothActive {
 		return a, ErrNotAuthorized
+	}
+	// An API token or recipe inspects only what is in its own workspace.
+	if pin, pinned := workspace.Pinned(ctx); pinned {
+		var here bool
+		if err := tx.QueryRow(ctx, `SELECT workspace_sees_item($1,nullif($2,''),$3,$4)`, account, pin.TeamID, a.kind, a.id).Scan(&here); err != nil {
+			return a, err
+		}
+		if !here {
+			return a, ErrNotAuthorized
+		}
 	}
 	if account == a.owner {
 		return a, nil

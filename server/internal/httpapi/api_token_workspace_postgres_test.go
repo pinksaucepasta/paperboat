@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -20,6 +21,7 @@ import (
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -111,7 +113,7 @@ func (f tokenWorkspaceFixture) credentials(t *testing.T, ws workspace.Scope) map
 }
 
 // What a person approves in the console stays after an API token is revoked, so no token approves it: a pb sign-in
-// would be a full session of the creator, a GitHub connection their account at GitHub.
+// would be a full session of the creator, a GitHub connection their account at GitHub. Nor does it disconnect GitHub.
 func TestAnAPITokenApprovesNoSignInOrGitHubConnection(t *testing.T) {
 	f := newTokenWorkspaceFixture(t)
 	grant := authorizeDevice(t, f.handler)
@@ -121,6 +123,7 @@ func TestAnAPITokenApprovesNoSignInOrGitHubConnection(t *testing.T) {
 		{http.MethodGet, request}, {http.MethodPost, request + "/deny"}, {http.MethodPost, request + "/approve"},
 		{http.MethodPost, "/v1/github/native-links/link_1/review"}, {http.MethodPost, "/v1/github/native-links/link_1/approve"},
 		{http.MethodPost, "/v1/github/native-links/link_1/cancel"}, {http.MethodPost, "/v1/github/oauth/start"}, {http.MethodPost, "/v1/github/oauth/callback"},
+		{http.MethodDelete, "/v1/github/connection"},
 	} {
 		if status, code, _ := f.do(t, route[0], route[1], token, `{}`); status != http.StatusForbidden || code != "browser_session_required" {
 			t.Errorf("%s %s with an API token = %d %s", route[0], strings.Replace(route[1], grant.UserCode, "CODE", 1), status, code)
@@ -176,6 +179,68 @@ func TestAnUnscopedAPITokenStaysInItsWorkspace(t *testing.T) {
 		}
 		if status, _, body := f.do(t, http.MethodGet, "/v1/machines", bearer, ""); status != http.StatusOK || !strings.Contains(body, machine) {
 			t.Errorf("%s: a personal token does not list its creator's machine: %d %s", name, status, body)
+		}
+	}
+}
+
+// An id of another workspace of its creator answers an unscoped API token, and a pb session made from it, like one that
+// does not exist, on every kind of thing a path names.
+func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
+	f := newTokenWorkspaceFixture(t)
+	devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+	scopes := map[string]workspace.Scope{"personal": {ID: "personal"}}
+	for _, team := range f.teams {
+		scopes[team] = workspace.Scope{ID: team, TeamID: team}
+	}
+	personal := map[string]string{} // the ids of the things in Personal
+	for in, scope := range scopes {
+		ids := map[string]string{}
+		for kind, prefix := range map[string]string{"machine": "mch_", "terminal": "umts_", "preview": "prv_", "tunnel": "tun_", "recording": "rec_"} {
+			ids[kind] = prefix + uuid.NewString()
+		}
+		if in == "personal" {
+			personal = ids
+		}
+		recordings := scope.TeamID
+		if recordings == "" {
+			recordings = "personal:" + f.user
+		}
+		f.exec(t, `INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, ids["machine"], f.user)
+		f.exec(t, `INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled,configured_capabilities)
+ VALUES($1,$2,nullif($3,''),$1,$4,'linux','amd64','/w','online','occupied',true,1,true,'{terminal_host}')`, ids["machine"], f.user, scope.TeamID, "computer")
+		f.exec(t, `INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,nullif($4,''),'shell','/w','open','running')`, ids["terminal"], ids["machine"], f.user, scope.TeamID)
+		f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_team_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
+ VALUES($1,$2,$3,$3,nullif($4,''),$5,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, ids["preview"], "https://"+strings.ReplaceAll(uuid.NewString(), "-", "")+".example.test", f.user, scope.TeamID, ids["machine"])
+		endpoint := testutil.EndpointID(ids["tunnel"])
+		f.exec(t, `INSERT INTO tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,nullif($3,''),$1,$4,$5,$6,$2)`, ids["tunnel"], f.user, scope.TeamID, endpoint, "https://"+testutil.EndpointLabel(endpoint)+".example.test", ids["machine"])
+		f.exec(t, `INSERT INTO session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,'m',$4,'rule',1,now())`, ids["recording"], recordings, ids["machine"], ids["terminal"])
+		for pin, pinned := range scopes {
+			for kind, id := range ids {
+				if sees, err := devices.CredentialSees(workspace.WithPin(t.Context(), pinned), f.user, kind, id); err != nil || sees != (pin == in) {
+					t.Errorf("a request pinned to %s sees the %s of %s = %v %v", pin, kind, in, sees, err)
+				}
+			}
+		}
+	}
+	// Through the router: the direct token on a console route, and both on a machine.
+	for name, bearer := range f.credentials(t, scopes["personal"]) {
+		if status, _, body := f.do(t, http.MethodGet, "/v1/machines/"+personal["machine"], bearer, ""); status != http.StatusOK {
+			t.Errorf("%s: own machine = %d %s", name, status, body)
+		}
+		if name == "token" {
+			if status, _, body := f.do(t, http.MethodGet, "/v1/terminal-sessions/"+personal["terminal"]+"/code-access", bearer, ""); status != http.StatusOK {
+				t.Errorf("own terminal's code access = %d %s", status, body)
+			}
+		}
+	}
+	for name, bearer := range f.credentials(t, scopes[f.teams[0]]) {
+		if status, _, body := f.do(t, http.MethodGet, "/v1/machines/"+personal["machine"], bearer, ""); status != http.StatusNotFound {
+			t.Errorf("%s: another workspace's machine = %d %s", name, status, body)
+		}
+		if name == "token" {
+			if status, _, body := f.do(t, http.MethodGet, "/v1/terminal-sessions/"+personal["terminal"]+"/code-access", bearer, ""); status != http.StatusNotFound {
+				t.Errorf("another workspace's terminal's code access = %d %s", status, body)
+			}
 		}
 	}
 }

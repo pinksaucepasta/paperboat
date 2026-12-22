@@ -21,6 +21,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
 
@@ -194,8 +195,10 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	predicate := ` FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE (r.sender_account=$1 OR r.recipient_account=$1)
  AND ($2='' OR position(lower($2) in lower(r.request_id||' '||r.team_id||' '||r.sender_account||' '||r.recipient_account))>0)
  AND ($3='' OR ` + effectiveStatus + `=$3)
- AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)`
-	args := []any{account, q, state, owner}
+ AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
+ AND (NOT $5::boolean OR r.team_id=$6)`
+	pin, pinned := workspace.Pinned(ctx)
+	args := []any{account, q, state, owner, pinned, pin.TeamID}
 	// Count and rows must describe one inventory snapshot even while requests
 	// are created or decided.
 	tx, err := s.db.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -207,7 +210,7 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+predicate, args...).Scan(&total); err != nil {
 		return Page{}, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
+	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
 	if err != nil {
 		return Page{}, 0, err
 	}
@@ -384,6 +387,17 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 			return route{}, auth.ErrOutsideTokenScope
 		}
 	}
+	// An API token or recipe sends only to machines of its own workspace.
+	pin, pinned := workspace.Pinned(ctx)
+	if pinned {
+		var here bool
+		if err := tx.QueryRow(ctx, `SELECT workspace_sees_item($1,nullif($2,''),'machine',$3)`, sender, pin.TeamID, destination).Scan(&here); err != nil {
+			return route{}, err
+		}
+		if !here {
+			return route{}, ErrForbidden
+		}
+	}
 	err := tx.QueryRow(ctx, `SELECT destination.state,destination.online,
  destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive']
  FROM user_machines destination
@@ -402,7 +416,7 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	if token.Valid {
 		return route{}, auth.ErrOutsideTokenScope
 	}
-	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') ORDER BY b.team_id LIMIT 1`, source, destination, sender).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
+	err = tx.QueryRow(ctx, `SELECT destination.user_id,b.team_id,destination.state,destination.online,destination.configured_capabilities @> ARRAY['file_receive'],destination.observed_capabilities @> ARRAY['file_receive'] FROM user_machines destination JOIN team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=destination.id AND b.active JOIN team_members recipient_member ON recipient_member.team_id=b.team_id AND recipient_member.account_id=destination.user_id AND recipient_member.active WHERE destination.id=$2 AND `+inboxSourceAllowed+` AND destination.user_id<>$3 AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL AND team_machine_capability_allowed($3,b.team_id,destination.id,'files') AND ($4='' OR b.team_id=$4) ORDER BY b.team_id LIMIT 1`, source, destination, sender, pin.TeamID).Scan(&out.recipient, &out.team, &out.state, &out.online, &out.configured, &out.observed)
 	if noRows(err) {
 		return route{}, ErrForbidden
 	}

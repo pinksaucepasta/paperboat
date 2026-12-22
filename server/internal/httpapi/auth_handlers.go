@@ -168,8 +168,8 @@ func mePayload(user auth.User) map[string]any {
 
 func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := apiTokenPrincipal(r); ok {
-			if holdToPinnedWorkspace(w, r) {
+		if p, ok := apiTokenPrincipal(r); ok {
+			if holdToCredential(w, r, p.User.ID, service) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -222,8 +222,8 @@ func requireBrowserSession(service *auth.Service, next http.Handler) http.Handle
 
 func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := apiTokenPrincipal(r); ok {
-			if holdToPinnedWorkspace(w, r) && hideOutOfScope(w, r, machines) {
+		if p, ok := apiTokenPrincipal(r); ok {
+			if holdToCredential(w, r, p.User.ID, machines) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -244,7 +244,7 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 			}
 			bindSupportOwner(r.Context(), client.User.ID)
 			r = r.WithContext(clientContext(r.Context(), client))
-			if holdToPinnedWorkspace(w, r) && hideOutOfScope(w, r, machines, client.MachineID, client.SessionID) {
+			if holdToCredential(w, r, client.User.ID, machines, client.MachineID, client.SessionID) {
 				next.ServeHTTP(w, r)
 			}
 			return
@@ -279,7 +279,7 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 		}
 		bindSupportOwner(r.Context(), client.User.ID)
 		r = r.WithContext(clientContext(r.Context(), client))
-		if holdToPinnedWorkspace(w, r) && hideOutOfScope(w, r, machines, client.MachineID, client.SessionID) {
+		if holdToCredential(w, r, client.User.ID, machines, client.MachineID, client.SessionID) {
 			next.ServeHTTP(w, r)
 		}
 	})
@@ -374,13 +374,15 @@ func unsafeMethod(method string) bool {
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
 		ctx = auth.WithAPIToken(audit.WithAPIToken(ctx, client.APITokenID), client.APITokenID)
-		ctx = workspace.WithContext(ctx, teamOrPersonal(client.APITokenTeamID))
+		pin := teamOrPersonal(client.APITokenTeamID)
+		ctx = workspace.WithPin(workspace.WithContext(ctx, pin), pin)
 		if client.APITokenScoped {
 			ctx = auth.WithScopedToken(ctx, client.APITokenID)
 		}
 	}
 	if client.RecipeID != "" {
 		ctx = auth.WithRecipe(audit.WithRecipe(ctx, client.RecipeID), client.RecipeID, client.MachineID)
+		ctx = workspace.WithPin(ctx, teamOrPersonal(client.RecipeTeamID))
 	}
 	return context.WithValue(ctx, authContextKey{}, principal{User: client.User, Client: &client})
 }

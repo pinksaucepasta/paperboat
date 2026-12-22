@@ -93,7 +93,7 @@ func selectedWorkspace(r *http.Request) (workspace.Scope, error) {
 	if present || err != nil {
 		return scope, err
 	}
-	if pin, pinned := pinnedWorkspace(r.Context()); pinned {
+	if pin, pinned := workspace.Pinned(r.Context()); pinned {
 		return pin, nil
 	}
 	return workspace.Scope{ID: "personal"}, nil
@@ -120,26 +120,11 @@ func requirePersonalWorkspaceTarget(w http.ResponseWriter, r *http.Request) bool
 }
 
 func requireTeamWorkspaceTarget(w http.ResponseWriter, r *http.Request, teamID string) bool {
-	if pin, pinned := pinnedWorkspace(r.Context()); pinned && pin.TeamID != teamID {
+	if pin, pinned := workspace.Pinned(r.Context()); pinned && pin.TeamID != teamID {
 		writeOtherWorkspace(w, r, pin)
 		return false
 	}
 	return requireWorkspaceTarget(w, r, workspace.Scope{ID: teamID, TeamID: teamID})
-}
-
-// pinnedWorkspace is the only workspace a request may act in: that of its API token, used directly or through a pb
-// session made from it, or that of the recipe its session was paired from.
-func pinnedWorkspace(ctx context.Context) (workspace.Scope, bool) {
-	p, _ := principalFromContext(ctx)
-	switch {
-	case p.APIToken != nil:
-		return p.APIToken.Workspace, true
-	case p.Client != nil && p.Client.APITokenID != "":
-		return teamOrPersonal(p.Client.APITokenTeamID), true
-	case p.Client != nil && p.Client.RecipeID != "":
-		return teamOrPersonal(p.Client.RecipeTeamID), true
-	}
-	return workspace.Scope{}, false
 }
 
 // pathWorkspace is the workspace the route's path names, or "". TestEveryWorkspaceInAPathIsHeldToThePin fails for a
@@ -157,20 +142,11 @@ func pathWorkspace(r *http.Request) string {
 	return ""
 }
 
-// holdToPinnedWorkspace refuses a pinned request that names another workspace in its selector or path. The
-// authentication wrappers call it for every route, inside the mux, where the path values are known.
-func holdToPinnedWorkspace(w http.ResponseWriter, r *http.Request) bool {
-	pin, pinned := pinnedWorkspace(r.Context())
-	if !pinned {
-		return true
-	}
+// namesOtherWorkspace reports whether the request's selector or path names another workspace than pin.
+func namesOtherWorkspace(r *http.Request, pin workspace.Scope) bool {
 	selection, _ := r.Context().Value(workspaceQueryKey{}).(workspaceQuerySelection)
 	named := pathWorkspace(r)
-	if selection.present && selection.err == nil && selection.scope != pin || named != "" && named != pin.ID {
-		writeOtherWorkspace(w, r, pin)
-		return false
-	}
-	return true
+	return selection.present && selection.err == nil && selection.scope != pin || named != "" && named != pin.ID
 }
 
 func writeOtherWorkspace(w http.ResponseWriter, r *http.Request, pin workspace.Scope) {
@@ -190,7 +166,7 @@ func personalWorkspaceContext(ctx context.Context) context.Context {
 func ValidateWorkspaceSelection(ctx context.Context, service *workspace.Service, account string) (workspace.Scope, bool, error) {
 	scope, present, err := validateWorkspaceSelection(ctx, service, account)
 	// A token's request always has its workspace selected (apiTokenAuth, clientContext); a recipe's session names it.
-	if pin, pinned := pinnedWorkspace(ctx); pinned && err == nil && scope != pin && (present || pin.TeamID != "") {
+	if pin, pinned := workspace.Pinned(ctx); pinned && err == nil && scope != pin && (present || pin.TeamID != "") {
 		return workspace.Scope{}, false, workspace.ErrForbidden
 	}
 	return scope, present, err

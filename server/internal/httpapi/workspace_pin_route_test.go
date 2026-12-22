@@ -86,7 +86,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		token := principal{User: auth.User{ID: "user_1"}, APIToken: &apitokens.Principal{TokenID: "token_1", Workspace: pin}}
-		ctx = workspace.WithContext(context.WithValue(ctx, authContextKey{}, token), pin) // as apiTokenAuth
+		ctx = workspace.WithPin(workspace.WithContext(context.WithValue(ctx, authContextKey{}, token), pin), pin) // as apiTokenAuth
 		request := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader("{}"))
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, request)
@@ -122,17 +122,17 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 func TestAPinnedRequestWithoutASelectorIsAboutItsWorkspace(t *testing.T) {
 	team, personal := workspace.Scope{ID: "own-team", TeamID: "own-team"}, workspace.Scope{ID: "personal"}
 	for name, c := range map[string]struct {
-		p    principal
+		ctx  context.Context
 		want workspace.Scope
 	}{
-		"token":                     {principal{APIToken: &apitokens.Principal{Workspace: team}}, team},
-		"session made from a token": {principal{Client: &auth.ClientPrincipal{APITokenID: "token_1", APITokenTeamID: team.ID}}, team},
-		"recipe session":            {principal{Client: &auth.ClientPrincipal{RecipeID: "recipe_1", RecipeTeamID: team.ID}}, team},
-		"personal token's session":  {principal{Client: &auth.ClientPrincipal{APITokenID: "token_1"}}, personal},
-		"pb login":                  {principal{Client: &auth.ClientPrincipal{SessionID: "session_1"}}, personal},
-		"console":                   {principal{}, personal},
+		"token":                     {workspace.WithPin(t.Context(), team), team},
+		"session made from a token": {clientContext(t.Context(), auth.ClientPrincipal{APITokenID: "token_1", APITokenTeamID: team.ID}), team},
+		"recipe session":            {clientContext(t.Context(), auth.ClientPrincipal{RecipeID: "recipe_1", RecipeTeamID: team.ID}), team},
+		"personal token's session":  {clientContext(t.Context(), auth.ClientPrincipal{APITokenID: "token_1"}), personal},
+		"pb login":                  {clientContext(t.Context(), auth.ClientPrincipal{SessionID: "session_1"}), personal},
+		"console":                   {t.Context(), personal},
 	} {
-		request := httptest.NewRequestWithContext(context.WithValue(t.Context(), authContextKey{}, c.p), http.MethodGet, "/v1/activity", nil)
+		request := httptest.NewRequestWithContext(c.ctx, http.MethodGet, "/v1/activity", nil)
 		if got, err := selectedWorkspace(request); err != nil || got != c.want {
 			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
 		}

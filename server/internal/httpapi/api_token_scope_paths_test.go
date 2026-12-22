@@ -33,7 +33,7 @@ func unknownScopedIDs(method, path string) (unknown []string) {
 		return nil
 	}
 	for _, m := range pathParameter.FindAllStringSubmatch(path, -1) {
-		if scopedPathKind[m[1]] == "" && !slices.Contains(scopedPathHarmless, m[1]) {
+		if pathKind[m[1]] == "" && !slices.Contains(scopedPathHarmless, m[1]) {
 			unknown = append(unknown, m[1])
 		}
 	}
@@ -41,7 +41,7 @@ func unknownScopedIDs(method, path string) (unknown []string) {
 }
 
 // A route added later cannot show a scoped token something outside its scope because its path names the id differently:
-// every id in the path of a call such a token may make is one that hideOutOfScope decides, or is listed as harmless.
+// every id in the path of a call such a token may make is one that holdToCredential decides, or is listed as harmless.
 func TestScopedRoutesNameOnlyKnownIDs(t *testing.T) {
 	constants := map[string]string{"recording.PolicyPath": recording.PolicyPath, "wire.MachinePath": storedfiles.MachinePath, "viewerPolicyPath": "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"}
 	open := 0
@@ -50,7 +50,7 @@ func TestScopedRoutesNameOnlyKnownIDs(t *testing.T) {
 			open++
 		}
 		for _, name := range unknownScopedIDs(method, path) {
-			t.Errorf("%s: a scoped API token may %s %s, and nothing checks {%s}: add it to scopedPathKind (or to scopedPathHarmless when it names nothing by itself)", file, method, path, name)
+			t.Errorf("%s: a scoped API token may %s %s, and nothing checks {%s}: add it to pathKind (or to scopedPathHarmless when it names nothing by itself)", file, method, path, name)
 		}
 	}
 	for _, line := range routerSource(t) {
