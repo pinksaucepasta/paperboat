@@ -1,4 +1,4 @@
-// G-29: /network and /network#domains of a brand-new account. args {breakDomains}.
+// G-29: the Network tabs (Port names, Domains, Regions) of a brand-new account. args {breakDomains}.
 import { check, drive, fail, see, textOf, where } from "./lib.mjs"
 import { PROBLEM, main, open, settled, sound } from "./pages.mjs"
 
@@ -9,17 +9,24 @@ await drive(async (h) => {
   // sabotage: the domains API is down
   if (h.args.breakDomains) await h.main.route(/\/api\/v1\/[^?]*domains/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"unavailable","message":"unavailable"}}' }))
 
-  for (const path of ["/network", "/network#domains"]) {
+  const tabs = [
+    { path: "/network", headings: [], empty: "Open a port by name", action: "Add name" },
+    { path: "/network/regions", headings: ["Your regions"], empty: "Run your own servers in a region you name", action: "New region" },
+    { path: "/network/domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
+    { path: "/network/domains#domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
+  ]
+  for (const { path, headings, empty, action, block: id } of tabs) {
     h.step(`${path}: renders with every section filled`)
     const response = await page.goto("about:blank").then(() => page.goto(h.origin + path, { waitUntil: "domcontentloaded" }))
     check(response && response.status() < 400, `${path} answered HTTP ${response?.status()}`)
     await settled(page, path, 60000)
-    for (const heading of ["Relays", "Edges", "Domains"]) await see(page, main(page).getByRole("heading", { name: heading }), `${path}: the ${heading} section`)
+    for (const name of ["Port names", "Domains", "Regions"]) await see(page, main(page).getByRole("link", { name, exact: true }), `${path}: the ${name} tab`)
+    for (const heading of headings) await see(page, main(page).getByRole("heading", { name: heading }), `${path}: the ${heading} section`)
 
-    h.step(`${path}: the domains empty state and its action`)
-    const block = main(page).locator("#domains")
-    await see(page, block.getByText(EMPTY), `${path}: the domains empty state`, 45000)
-    await see(page, block.getByRole("button", { name: "Add domain" }), `${path}: the Add domain action`)
+    h.step(`${path}: the empty state and its action`)
+    const block = id ? main(page).locator(id) : main(page)
+    await see(page, block.getByText(empty), `${path}: the empty state`, 45000)
+    await see(page, block.getByRole("button", { name: action }), `${path}: the ${action} action`)
     if (path.includes("#")) await see(page, block.getByRole("heading", { name: "Domains" }), "the Domains heading")
     const text = await settled(page, path)
     sound(text, path)
@@ -27,9 +34,14 @@ await drive(async (h) => {
     check(blank.length === 0, `${path}: blank panel(s): ${blank.join(", ")}`)
     if (path.includes("#")) {
       const visible = await block.evaluate((element) => element.getBoundingClientRect().top < window.innerHeight && element.getBoundingClientRect().bottom > 0)
-      check(visible, "/network#domains: the Domains block is not in view")
+      check(visible, `${path}: the Domains block is not in view`)
     }
   }
+
+  // The first list comes with the page from the console's server; the browser reads it again within 60 s.
+  h.step("the browser reads the domains again")
+  const again = await page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), { timeout: 90000 })
+  check(again.status() === 200, `the domains API answered HTTP ${again.status()}`)
 
   h.step("Add domain opens its form")
   await main(page).locator("#domains").getByRole("button", { name: "Add domain" }).first().click()
