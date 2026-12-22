@@ -1134,7 +1134,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 			mux.Handle("GET /v1/github/native-links/{link_id}", nativeGitHubAuth(githubNativeStatus(opts.GitHub, false)))
 			mux.Handle("DELETE /v1/github/native-links/{link_id}", nativeGitHubAuth(githubNativeStatus(opts.GitHub, true)))
 			decision := func(action string) http.Handler {
-				return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubNativeDecision(opts.GitHub, action)))
+				return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubNativeDecision(opts.Auth, opts.GitHub, action)))
 			}
 			mux.Handle("POST /v1/github/native-links/{link_id}/review", decision("review"))
 			mux.Handle("POST /v1/github/native-links/{link_id}/approve", decision("approve"))
@@ -1144,7 +1144,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/github/connection", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubDisconnect(opts.GitHub))))
 		mux.Handle("GET /v1/github/repositories", userAuth("machines:read", githubRepositories(opts.GitHub)))
 		mux.Handle("POST /v1/github/oauth/start", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthStart(opts.Auth, opts.GitHub))))
-		mux.Handle("GET /v1/github/oauth/callback", githubCallbackDispatch(opts.GitHub, githubOAuthBrowserCallback(opts.GitHub)))
+		mux.Handle("GET /v1/github/oauth/callback", githubOAuthBrowserCallback(opts.GitHub))
 		mux.Handle("POST /v1/github/oauth/callback", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, githubOAuthCallback(opts.Auth, opts.GitHub))))
 		mux.Handle("POST /v1/github/config-repositories/provision", requireAuth(opts.Auth, requireCSRF(opts.Auth, githubProvisionConfigRepo(opts.GitHub))))
 	}

@@ -51,6 +51,14 @@ describe("finishing a GitHub connect", () => {
     expect(finishConnect("code", "state")).rejects.toMatchObject({ code: "github_identity_conflict" })
   })
 
+  // `pb` waits for the answer, so a decline is sent; an earlier connection does not turn it into a success.
+  test("a declined connect is reported and stays an error", async () => {
+    const posts = server(true, { status: 410, code: "github_link_expired" })
+    expect(finishConnect("", "state")).rejects.toMatchObject({ code: "github_link_expired" })
+    await Bun.sleep(0)
+    expect(posts.length).toBe(1)
+  })
+
   test("the one-time code is never sent again by itself", async () => {
     const posts = server(false)
     const client = new QueryClient()

@@ -37,7 +37,7 @@ const startAgain = "Run the pb command again to get a new link."
 /**
  * The page `pb` opens to connect GitHub (/github/connect?link=…#token). Reading the request uses
  * nothing up, so a reload or a link preview can't break it; Approve sends you to GitHub, which
- * returns to /github/done.
+ * returns to /github/callback.
  */
 export function GitHubConnect() {
   const link = useSearchParams().get("link") ?? ""
@@ -210,46 +210,6 @@ function InstallApp({ login, returnTo, auto }: { login?: string; returnTo: strin
 }
 
 /**
- * Where GitHub's authorization ends (/github/done?result=connected&login=… or result=error&code=…).
- * `return_to` (a console path) offers the way back when the connection started in the console.
- */
-export function GitHubDone() {
-  const params = useSearchParams()
-  const connected = params.get("result") === "connected"
-  const login = params.get("login")
-  const code = params.get("code") ?? ""
-  const returnTo = safeReturnPath(params.get("return_to"))
-  const status = useQuery({ ...githubStatusQuery, enabled: connected })
-  return (
-    <BrandScreen>
-      <div className="flex flex-col items-center gap-6">
-        {connected && status.isPending ? (
-          // Not "connected" yet: without the App on the account there is one more step in this tab.
-          <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />
-        ) : connected && status.data?.install_required ? (
-          <InstallApp login={status.data.login} returnTo="/config" auto />
-        ) : connected ? (
-          <Outcome icon={<CheckCircleIcon className="size-8 text-white" />} title="GitHub connected">
-            Connected as <span className="font-medium text-white">{login ?? "your GitHub account"}</span>.{" "}
-            {returnTo ? "" : "Return to your terminal; you can close this tab."}
-          </Outcome>
-        ) : (
-          <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="GitHub not connected">
-            {githubErrors[code] ?? "Something went wrong while connecting."}{" "}
-            {returnTo ? "Try again from Config sync." : startAgain}
-          </Outcome>
-        )}
-        {returnTo && (
-          <Button size="lg" className={brandPrimary} nativeButton={false} render={<a href={returnTo} />}>
-            Back to Config sync
-          </Button>
-        )}
-      </div>
-    </BrandScreen>
-  )
-}
-
-/**
  * GitHub's installation page can send the browser back without a sign-in code: an owner still has to approve, or
  * one more round through GitHub finishes. That round starts by itself only for an account already connected here,
  * so a link to this page can't connect one.
@@ -277,9 +237,10 @@ function InstallReturn({ requested }: { requested: boolean }) {
 }
 
 /**
- * Where GitHub returns a connect started in the console (/github/callback?code=…&state=…, sent here
+ * Where GitHub returns a connect started here or by `pb` (/github/callback?code=…&state=…, sent here
  * by the server's registered callback). The exchange is finished through the console, with its
- * session; the result shows here with the way back to where it started.
+ * session; the result shows here with the way back to where it started. A connect without
+ * `return_to` came from `pb`.
  */
 export function GitHubCallback() {
   const params = useSearchParams()
@@ -290,8 +251,9 @@ export function GitHubCallback() {
   // Back from the App's installation page without a usable sign-in code: nothing failed, connecting isn't finished.
   const installed = !(code && state) && !declined && Boolean(setup)
   const finish = useQuery({
-    ...githubCallbackQuery(code, state),
-    enabled: Boolean(code && state && !declined),
+    ...githubCallbackQuery(declined ? "" : code, state),
+    // A declined connect is reported too (without a code), so a waiting `pb` hears of it.
+    enabled: Boolean(state && (code || declined)),
   })
   const errorCode =
     declined ?? (finish.error instanceof ApiError ? finish.error.code : finish.error ? "provider_unavailable" : "")
@@ -308,6 +270,7 @@ export function GitHubCallback() {
         ) : finish.data ? (
           <Outcome icon={<CheckCircleIcon className="size-8 text-white" />} title="GitHub connected">
             Connected as <span className="font-medium text-white">{finish.data.login ?? "your GitHub account"}</span>.
+            {!finish.data.return_to && " If you started this from pb, return to your terminal."}
           </Outcome>
         ) : installed ? (
           <InstallReturn requested={setup === "request"} />
@@ -321,7 +284,7 @@ export function GitHubCallback() {
                 }
               />
             }{" "}
-            Try again from Config sync.
+            Try again from Config sync, or run the pb command again.
           </Outcome>
         ) : (
           <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />

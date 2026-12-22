@@ -49,7 +49,6 @@ export const NOT_SWEPT = {
   "/cli/authorize": "needs a CLI approval code (G-03)",
   "/github/callback": "GitHub redirect target (G-34)",
   "/github/connect": "starts the GitHub connection (G-34)",
-  "/github/done": "GitHub redirect target (G-34)",
 }
 
 // What the console polls (console/lib/*.ts, console/components/**): path of the request with ids as :id, every = seconds

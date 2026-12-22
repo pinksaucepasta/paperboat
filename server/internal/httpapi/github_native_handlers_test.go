@@ -192,7 +192,7 @@ func TestGitHubBrowserCallbackSendsTheBrowserToTheConsole(t *testing.T) {
 	// No session on the API origin: the browser must still never see an API body.
 	req := httptest.NewRequest(http.MethodGet, "/v1/github/oauth/callback?code=c&state=s&error=access_denied&extra=x", nil)
 	rec := httptest.NewRecorder()
-	githubCallbackDispatch(githubService, githubOAuthBrowserCallback(githubService)).ServeHTTP(rec, req)
+	githubOAuthBrowserCallback(githubService).ServeHTTP(rec, req)
 	want := "https://console.example.test/github/callback?code=c&error=access_denied&state=s"
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
 		t.Fatalf("callback = %d %q; want %q", rec.Code, rec.Header().Get("Location"), want)

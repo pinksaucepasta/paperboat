@@ -94,7 +94,7 @@ func githubOAuthCallback(authService *auth.Service, service *pbgithub.Service) h
 			body.RedirectURI = service.DefaultCallbackURL()
 		}
 		returnTo := gitHubReturnTo(r)
-		status, err := service.CompleteOAuth(r.Context(), p.User.ID, body.Code, body.RedirectURI)
+		status, err := service.CompleteConnect(r.Context(), p.User.ID, body.State, body.Code, body.RedirectURI)
 		if err != nil {
 			writeGitHubOAuthFailure(w, r, err)
 			return
@@ -108,8 +108,8 @@ func githubOAuthCallback(authService *auth.Service, service *pbgithub.Service) h
 	}
 }
 
-// githubOAuthBrowserCallback is where GitHub sends the browser after a console-started
-// connection. The browser carries no console session on the API origin, so it is sent on to the
+// githubOAuthBrowserCallback is where GitHub sends the browser after a connection started in the console or by
+// pb. The browser carries no console session on the API origin, so it is sent on to the
 // console's callback page, which completes the exchange through POST /v1/github/oauth/callback
 // with the user's session and the state cookie set at start. No body is ever shown here.
 func githubOAuthBrowserCallback(service *pbgithub.Service) http.HandlerFunc {
@@ -184,6 +184,9 @@ func writeGitHubOAuthFailure(w http.ResponseWriter, r *http.Request, err error) 
 	case expectedHTTPErrorOnly(err, pbgithub.ErrIdentityLinkedToAnotherUser):
 		logHTTPRejection(r, http.StatusConflict, "github_identity_conflict", err)
 		writeError(w, r, http.StatusConflict, "github_identity_conflict", "This GitHub account is already connected to another Paperboat user.")
+	case expectedHTTPErrorOnly(err, pbgithub.ErrNativeLink):
+		logHTTPRejection(r, http.StatusGone, "github_link_expired", err)
+		writeError(w, r, http.StatusGone, "github_link_expired", "This GitHub connection request has expired. Start it again from the Paperboat CLI.")
 	case githubOAuthCredentialRejected(err):
 		logHTTPRejection(r, http.StatusUnauthorized, "github_oauth_failed", err)
 		writeError(w, r, http.StatusUnauthorized, "github_oauth_failed", "GitHub OAuth callback could not be verified.")
