@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // BrowserGatewayIP is the loopback address the browser gateway listens on. The
@@ -92,7 +94,7 @@ func ResolveBrowserRoute(routes map[string]BrowserRoute, host, domain string) (B
 		if !found || route.ServiceID == "" {
 			return BrowserRoute{}, false
 		}
-		route.Port, route.HTTPS = port, port == 443
+		route.Port, route.HTTPS = port, wire.WebPortTLS(port)
 		return route, true
 	}
 	machine, label, err := ParseBrowserHostname(host, domain)

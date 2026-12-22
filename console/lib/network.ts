@@ -3,6 +3,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query"
 import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
+import { queryKeys } from "@/lib/query-keys"
 import { pauseTunnelById, stopPreview } from "@/lib/tunnels"
 
 /*
@@ -36,7 +37,7 @@ const scopeQuery = (scope: ReturnType<typeof scopeOf>) =>
 
 export const networkKeys = {
   installations: (scope: string) => ["selfhost", "installations", scope] as const,
-  regions: (scope: string) => ["selfhost", "regions", scope] as const,
+  regions: queryKeys.regions,
   pool: (capability: Capability, scope: string) => ["selfhost", "pool", capability, scope] as const,
 }
 
@@ -48,14 +49,14 @@ const readInstallations = (raw: InstallationsWire) => ({
   next_cursor: raw.pagination.next_cursor,
 })
 
-/** One page of the scope's installations, searched and paged by the server. */
-export const installationsQuery = (scope: ReturnType<typeof scopeOf>, q: string, page: number) =>
+/** One page of the scope's installations, or of one region's, searched and paged by the server. */
+export const installationsQuery = (scope: ReturnType<typeof scopeOf>, q: string, page: number, region = "") =>
   queryOptions({
-    queryKey: [...networkKeys.installations(`${scope.kind}:${scope.id ?? ""}`), q, page],
+    queryKey: [...networkKeys.installations(`${scope.kind}:${scope.id ?? ""}`), region, q, page],
     queryFn: ({ signal }) =>
       cursorPage<Installation, InstallationsWire>(
         "selfhost/installations",
-        { ...Object.fromEntries(scopeQuery(scope)), ...(q && { q }) },
+        { ...Object.fromEntries(scopeQuery(scope)), ...(region && { region }), ...(q && { q }) },
         page,
         signal,
         readInstallations,

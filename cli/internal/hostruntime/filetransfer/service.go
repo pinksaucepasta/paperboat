@@ -209,15 +209,15 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.Fi
 		if err != nil {
 			return nil, storageFailure(err)
 		}
-		// Outgoing: the delivery deadline. Incoming: an idle upload lease, renewed by progress and replaced
-		// by the retention period when the batch is published, so an abandoned upload frees its slot.
+		// An idle upload lease, renewed by progress and replaced by the retention period when the batch is complete
+		// (published here, or held for the client that collects it), so an abandoned upload frees its slot.
 		expiresAt := now.Add(time.Duration(policy.DeliveryTimeoutSeconds) * time.Second)
 		transfers[i] = store.FileTransfer{ID: id, BatchID: request.BatchID, SourceMachineID: request.SourceMachineID, DestinationMachineID: request.DestinationMachineID, InitiatingUserID: request.InitiatingUserID, SessionID: request.SessionID, DeliveryClientID: request.DeliveryClientID, Basename: file.Basename, Size: file.Size, SHA256: file.SHA256, State: "created", CreatedAt: now, ExpiresAt: expiresAt}
 	}
+	if err := s.requireRoom(uint64(total)); err != nil {
+		return nil, err
+	}
 	if request.DestinationMachineID == s.config.LocalMachineID {
-		if err := s.requireRoom(uint64(total)); err != nil {
-			return nil, err
-		}
 		if err := s.requireFilesFit(request.Files); err != nil {
 			return nil, err
 		}

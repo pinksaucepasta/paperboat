@@ -43,9 +43,10 @@ const env = {
 // The dev server compiles a route on its first visit, which can outlast a check's own timeout: visit them first.
 const headers = { cookie: "pb-dev-session=stub; pb-workspace=personal" }
 for (const route of [
+  "/",
   "/network",
-  "/network/addresses",
-  "/network/services",
+  "/network/domains",
+  "/network/regions",
   "/network/regions/home-lab",
   "/machines/m1",
   "/terminals",
@@ -61,8 +62,8 @@ const checks = [
   ["check-layout", ["check-layout.mjs"]],
   ["check-network-latency", ["run-console-check.mjs", "check-network-latency.js", "/machines/m1"]],
   [
-    "check-skeletons (Network tabs and a region)",
-    ["check-skeletons.mjs", "/network", "/network/addresses", "/network/services", "/network/regions/home-lab"],
+    "check-skeletons (Machines, a machine, Network tabs and a region)",
+    ["check-skeletons.mjs", "/", "/machines/m1", "/network", "/network/domains", "/network/regions", "/network/regions/home-lab"],
   ],
 ]
 // ONLY=<regex> runs just the checks whose name matches (VIEWPORT and SCHEME reach check-skeletons).

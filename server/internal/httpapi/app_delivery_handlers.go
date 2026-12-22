@@ -25,12 +25,20 @@ func registerAppDeliveryRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("GET /v1/apps/{app_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, appGet(opts.Machines)))))
 	// The app renames itself with its bearer; the console renames it with its cookie session (CSRF).
 	mux.Handle("PATCH /v1/apps/{app_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appRename(opts.Machines, opts.DeviceAuth))))))
+	// An app says what it runs on; only for itself.
+	mux.Handle("PUT /v1/apps/{app_id}/device", connect(appSetDevice(opts.Machines)))
 	mux.Handle("POST /v1/apps/{app_id}/file-transfer-descriptor", connect(appSendDescriptor(opts.Machines)))
 	// The console sends to an app through its own terminal connection: only a browser sign-in may hold one.
 	mux.Handle("POST /v1/apps/{app_id}/deliveries", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, appBrowserDelivery(opts.Machines)))))
 	mux.Handle("GET /v1/app-deliveries", read(appDeliveryList(opts.Machines)))
 	mux.Handle("POST /v1/app-deliveries/{delivery_id}/descriptor", connect(appDeliveryCollect(opts.Machines)))
 	mux.Handle("DELETE /v1/app-deliveries/{delivery_id}", connect(appDeliveryFinish(opts.Machines)))
+	// The sender says the machine has every file of the delivery: pb with its bearer, the console with its cookie.
+	mux.Handle("POST /v1/apps/{app_id}/deliveries/{delivery_id}/held", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, appDeliveryHeld(opts.Machines))))))
+	if opts.Inbox != nil {
+		// A file already in a machine's Inbox: console only, like the browser's own sends.
+		mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/send", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, inboxSendToApp(opts.Machines, opts.Inbox)))))
+	}
 	if inbox, ok := opts.Inbox.(inboxCredentials); ok {
 		mux.Handle("POST /v1/machines/{machine_id}/inbox/native", connect(userMachineInboxNative(opts.Machines, inbox)))
 	}
@@ -98,6 +106,29 @@ func appRename(service *usermachines.Service, devices *auth.DeviceService) http.
 	}
 }
 
+func appSetDevice(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client == nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "CLI authentication is required.")
+			return
+		}
+		limitEnvironmentJSON(w, r, 4096)
+		var body usermachines.AppDevice
+		if !decodeStrictJSON(w, r, &body) {
+			return
+		}
+		if r.PathValue("app_id") != p.Client.SessionID {
+			writeAppError(w, r, usermachines.ErrNotFound)
+			return
+		}
+		if writeAppError(w, r, service.SetAppDevice(r.Context(), p.User.ID, p.Client.SessionID, body)) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // writeAppError answers err for one app's routes, false when there is none.
 func writeAppError(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
@@ -107,6 +138,8 @@ func writeAppError(w http.ResponseWriter, r *http.Request, err error) bool {
 		writeError(w, r, http.StatusNotFound, "app_not_found", "That app is not signed in to this account.")
 	case errors.Is(err, usermachines.ErrInvalidAppLabel):
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "Use a short name without line breaks.")
+	case errors.Is(err, usermachines.ErrInvalidAppDevice):
+		writeError(w, r, http.StatusBadRequest, "invalid_request", "model, os_version and app_version are short texts without line breaks.")
 	default:
 		writeError(w, r, http.StatusInternalServerError, "apps_unavailable", "Your Paperboat app could not be read. Retry.", err)
 	}
@@ -156,6 +189,20 @@ func appSendDescriptor(service *usermachines.Service) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: grant})
+	}
+}
+
+func appDeliveryHeld(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to send files.")
+			return
+		}
+		if writeAppDeliveryError(w, r, service.KeepAppDelivery(r.Context(), p.User.ID, r.PathValue("app_id"), r.PathValue("delivery_id"))) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -248,8 +295,6 @@ func writeAppDeliveryError(w http.ResponseWriter, r *http.Request, err error) bo
 		writeErrorDetails(w, r, http.StatusConflict, "transfer_too_large", fmt.Sprintf("This transfer is %d bytes. Automatic sends up to %d bytes. Use --unlimited to send directly or through your own relay.", tooLarge.TotalBytes, tooLarge.MaxBytes), map[string]any{"total_bytes": tooLarge.TotalBytes, "max_bytes": tooLarge.MaxBytes})
 	case errors.Is(err, usermachines.ErrInvalidTransferIntent):
 		writeError(w, r, http.StatusBadRequest, "invalid_transfer_intent", "source_machine_id, batch_id, a file_count within the policy, transfer_mode (automatic or unlimited) and declared_bytes are required.")
-	case errors.Is(err, usermachines.ErrAppOffline):
-		writeError(w, r, http.StatusConflict, "app_offline", "The Paperboat app is offline. Open it on that device, then send again.")
 	case errors.Is(err, usermachines.ErrAppDeliveryTaken):
 		writeError(w, r, http.StatusConflict, "terminal_session_in_use", "This terminal already holds files for another app. Send again.")
 	case errors.Is(err, usermachines.ErrAppDeliveryLimit):

@@ -145,20 +145,18 @@
         if (!(cursor = page.next_cursor)) return found
       }
     }
-    const choose = (element, value) => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(element, value)
-      element.dispatchEvent(new Event("change", { bubbles: true }))
-    }
-    // Creating a token is its own page: Custom, a name, one permission on all machines, the summary, the secret once.
+    // Creating a token is its own page, one form: a name, Custom, one permission on all machines; then the secret once.
     document.querySelector('main a[href$="/settings/api-tokens/new"]').click()
-    ;(await until(() => button(document, (t) => t.startsWith("Custom")))).click()
     type(await until(() => document.querySelector("#token-name")), name)
-    const allow = await until(() => document.querySelector('select[aria-label="Run commands access"]'))
-    pass("the scope picker lists machines and actions", Boolean(allow) && Boolean(document.querySelector('[role=radiogroup][aria-label="Machines"]')))
-    choose(allow, "allowed")
-    ;(await until(() => button(document, (t) => t === "Continue to summary" && !document.querySelector("button[type=submit][disabled]")))).click()
     ;(await until(() => button(document, (t) => t === "Create token"))).click()
-    const secret = await until(() => document.querySelector("[data-token-secret]")?.textContent)
+    pass("an unfinished form says what is missing", Boolean(await until(() => /Choose what the token can do/.test(document.querySelector("main").innerText))))
+    ;[...document.querySelectorAll('[role=radiogroup][aria-label="Access"] label')].find((l) => l.textContent.startsWith("Custom")).click()
+    const allow = await until(() => document.querySelector('[role=checkbox][aria-label="Run commands"]'))
+    pass("the scope picker lists machines and actions", Boolean(allow) && Boolean(document.querySelector('[role=radiogroup][aria-label="Machines"]')))
+    allow.click()
+    await until(() => allow.getAttribute("aria-checked") === "true")
+    ;(await until(() => button(document, (t) => t === "Create token"))).click()
+    const secret = await until(() => document.querySelector("[data-token-secret] [data-secret]")?.textContent)
     pass("the secret is shown once", /^pbat_/.test((secret ?? "").trim()))
     pass("it says it is not shown again", /won’t see it again/.test(document.querySelector("main").innerText))
     ;[...document.querySelectorAll("main a")].find((a) => a.textContent.trim() === "Done").click()
@@ -172,9 +170,9 @@
     pass("revoking asks for confirmation", Boolean(confirm))
     if (!confirm) return steps
     confirm.click()
-    // A revoked token leaves Active for the folded "Revoked and expired" list.
+    // A revoked token leaves Active for the "Revoked and expired" tab.
     const gone = await until(() => !document.querySelector(`[data-token="${name}"]`))
-    ;(await until(() => button(document, (t) => t.startsWith("Revoked and expired")))).click()
+    ;(await until(() => document.querySelector('[data-tab="ended"]'))).click()
     const revoked = await until(() => {
       button(document, (t) => t === "Load more")?.click()
       return /Revoked/.test(document.querySelector(`[data-token="${name}"]`)?.innerText ?? "")

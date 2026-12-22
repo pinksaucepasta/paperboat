@@ -55,9 +55,9 @@
   // The tabs (Machines, plus Recipe machines and Apps once an account has them, a search is on or the tab is shown):
   // WAI tab pattern. Arrow keys move the selection and focus through every tab and wrap at the real count, Home and
   // End jump to the ends, and only the selected tab is in the tab order.
-  const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][data-machine-tab]')]
+  const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][id^="machines-tab-"]')]
   if (tabList.length >= 2) {
-    const wired = tabList.every((tab) => tab.id && tab.getAttribute("aria-controls") === `machines-panel-${tab.dataset.machineTab}`)
+    const wired = tabList.every((tab) => tab.id && tab.getAttribute("aria-controls") === `machines-panel-${tab.dataset.tab}`)
     pass("each tab names its panel", wired, tabList.map((tab) => tab.id).join(", "))
     const selected = tabList.find((tab) => tab.getAttribute("aria-selected") === "true")
     const panel = document.querySelector('[role="tabpanel"]')

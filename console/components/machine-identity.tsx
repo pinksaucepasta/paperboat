@@ -34,7 +34,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
             size="icon-sm"
             aria-label="Edit name"
             onClick={() => setEditing(true)}
-            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100"
+            className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
           >
             <PencilSimpleIcon className="size-4" />
           </Button>
@@ -75,7 +75,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
           onChange={(event) => edit.setName(event.target.value)}
           aria-invalid={Boolean(edit.problem)}
           size={Math.max(edit.name.length, 4)}
-          className={`${inPlace} w-auto py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
           autoComplete="off"
           spellCheck={false}
         />

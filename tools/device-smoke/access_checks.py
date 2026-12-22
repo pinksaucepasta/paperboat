@@ -135,10 +135,10 @@ def policy_format(m, prefix, email, target, steps):
         return data(pb('policy get --workspace personal --json')[1])['version']
 
     base = server_url(m, prefix)
-    with urllib.request.urlopen(urllib.request.Request(base.rstrip('/') + '/v1/policy/schema', headers={'User-Agent': 'smoke-check'}), timeout=30) as response:
+    with urllib.request.urlopen(urllib.request.Request(base.rstrip('/') + '/v1/schemas/policy', headers={'User-Agent': 'smoke-check'}), timeout=30) as response:
         served, kind = json.loads(response.read()), response.headers.get('Content-Type', '')
     printed = json.loads(pb('policy schema')[1])
-    step('F18-01 the server serves the schema the CLI prints', served == printed and 'schema+json' in kind, '%s %s' % (kind, str(served)[:120]))
+    step('F18-01 the server serves the schema the CLI prints', served == printed and kind.startswith('application/json'), '%s %s' % (kind, str(served)[:120]))
     before = version()
     rule = {'src': ['user:' + email], 'dst': ['machine:' + target], 'allow': ['exec']}
     refused = (

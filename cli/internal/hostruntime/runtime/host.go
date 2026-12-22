@@ -381,7 +381,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	var nativeTransferHandler http.Handler = transferHandler
 	var inboxHandler http.Handler
 	if config.InboxPath != nil {
-		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})
+		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities})
 		if err != nil {
 			return nil, err
 		}

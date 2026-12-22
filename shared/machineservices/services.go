@@ -497,6 +497,12 @@ func validDNSLabel(l string) bool {
 	return true
 }
 
+// WebPorts open in a browser: pb and the console offer a link for them, and a service's bare name opens its first one.
+var WebPorts = []int{80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 9000, 32400}
+
+// WebPortTLS reports whether a web port speaks HTTPS by convention.
+func WebPortTLS(port int) bool { return port == 443 || port == 5001 || port == 8443 }
+
 var mdnsType = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in

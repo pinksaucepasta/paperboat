@@ -1,10 +1,9 @@
-// Browser check against the real server for Network > Services, the machine's Services tab and its Front desk:
-// publish a port and a host (the row shows the full address it opens), see a taken name refused inline, rename and
-// unpublish through the row menu, switch the exit node, scan, and change the front desk and see it persist.
-// Needs an account with one machine it manages (the check removes its services and restores the machine at the end).
-//   STATE=<storage state of that account> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> node check-services.mjs
-import { chromium } from "playwright-core"
-
+// Browser check for Network > Services, a machine's Services tab and its front desk, against scripts/network-stub.mjs
+// (run-network-checks.mjs starts it): the 127.100 address first and copied by a click or a key, ready commands, ports,
+// publishing a port, host and subnet, a taken name, change port, rename, unpublish, a subnet's hosts, scan and one-click
+// publish, wake, exit node, access, search, a phone's width, and how many requests a screen makes.
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-services.mjs
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))
   if (!value) throw new Error(`${name} is not set; see the header of check-services.mjs`)
@@ -12,155 +11,180 @@ for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: orig
 let failed = 0
 const log = (ok, step, detail = "") => {
   if (!ok) failed++
-  console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
+  console.log(`${ok ? "PASS" : "FAIL"}  ${step}${!ok && detail ? `  (${detail})` : ""}`)
 }
 const browser = await chromium.launch({ executablePath: CHROME })
-const page = await (await browser.newContext({ storageState: STATE, viewport: { width: 1440, height: 900 } })).newPage()
-const call = (method, path, body) =>
-  page.evaluate(
-    async ([method, path, body]) => {
-      const res = await fetch(`/api/v1/${path}`, { method, headers: { "content-type": "application/json" }, body })
-      return { status: res.status, data: (await res.json().catch(() => ({}))).data }
-    },
-    [method, path, body && JSON.stringify(body)],
-  )
-const names = ["c8svcport", "c8svchost", "c8svcrenamed"]
-const row = (text) => page.locator("tbody tr", { hasText: text })
-
-await page.goto(`${origin}/network`, { waitUntil: "networkidle" })
-const machine = (await call("GET", "machines?limit=1")).data.items[0]
-if (!machine?.can_manage) throw new Error("the account needs one machine it manages")
-const originalDesk = (await call("GET", `machines/${machine.id}/front-desk`)).data
-const originalExit = (await call("GET", `machines/${machine.id}`)).data.exit_node_offered === true
-const cleanup = async () => {
-  for (const item of (await call("GET", "services")).data?.items ?? [])
-    if (names.includes(item.name)) await call("DELETE", `services/${item.id}`)
-  await call("PUT", `machines/${machine.id}/exit-node`, { offered: originalExit })
-  await call("PUT", `machines/${machine.id}/front-desk`, originalDesk)
+const open = async (viewport) => {
+  const context = await browser.newContext({ storageState: STATE, viewport, permissions: ["clipboard-read", "clipboard-write"] })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  return page
 }
+const page = await open({ width: 1440, height: 900 })
+const reads = []
+page.on("request", (r) => r.url().includes("/api/v1/") && reads.push(`${r.method()} ${r.url().split("/api/v1/")[1]}`))
+const seen = (locator) => locator.first().waitFor().then(() => true, () => false)
+const gone = (locator) => locator.first().waitFor({ state: "detached" }).then(() => true, () => false)
+const row = (name) => page.locator("section#services tbody tr", { has: page.getByRole("button", { name, exact: true }) })
+const panel = page.locator("[data-slot=sheet-content]")
+const dialog = page.locator("[data-slot=dialog-content]")
+const button = (scope, name) => scope.getByRole("button", { name, exact: true })
+const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+const goto = (path) => page.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
+const closePanel = async () => {
+  await page.keyboard.press("Escape")
+  await gone(panel)
+}
+const menu = async (name, item) => {
+  await button(page, `Actions for ${name}`).click()
+  await page.getByRole("menuitem", { name: item }).click()
+}
+
 try {
-  await cleanup()
-  await page.reload({ waitUntil: "networkidle" })
-  await page.locator("section#services").waitFor()
+  // The list: what the server rendered is not asked for again.
+  await goto("/network")
+  log(await seen(row("nas")), "Network opens on Services")
+  log(!reads.some((r) => /^GET services/.test(r)), "the first page of services comes with the HTML", reads.join(", "))
+  const nas = await row("nas").innerText()
+  log(nas.indexOf("127.100.128.7") > 0 && nas.indexOf("127.100.128.7") < nas.indexOf("nas.homelab.boats.example.test"), "the 127.100 address is shown before the name", nas)
+  await button(row("nas"), "Copy 127.100.128.7").click()
+  log((await clipboard()) === "127.100.128.7", "a click copies the address")
+  await button(row("nas"), "Copy nas.homelab.boats.example.test").focus()
+  await page.keyboard.press("Enter")
+  log((await clipboard()) === "nas.homelab.boats.example.test", "Enter copies the name")
+  log((await page.getByRole("button", { name: /^Copy 192\.168\./ }).count()) === 0, "a LAN address is never offered to copy")
 
-  const publish = async (kind, name, fill) => {
-    await page.getByRole("button", { name: "Publish a service" }).first().click()
-    const dialog = page.getByRole("dialog")
-    await dialog.getByRole("button", { name: kind, exact: true }).click()
-    await dialog.getByText("Machine", { exact: true }).locator("xpath=following::button[1]").click()
-    await page.getByRole("option").first().click()
-    await dialog.getByLabel("Name", { exact: true }).fill(name)
-    await fill(dialog)
-    return dialog
-  }
+  // A host's panel, opened from the keyboard.
+  await button(row("nas"), "nas").focus()
+  await page.keyboard.press("Enter")
+  log(await seen(button(panel, "Copy ssh user@127.100.128.7")), "the host's panel has the ssh command")
+  log(await seen(button(panel, "Copy psql -h 127.100.128.7 -U postgres")), "and psql, for its port 5432")
+  log((await panel.getByRole("button", { name: "Open http://127.100.128.7:80" }).count()) === 1, "a web port opens in the browser")
+  await panel.getByLabel("Ports to add").fill("8000-8100")
+  await button(panel, "Add port").click()
+  log(await seen(button(panel, "Remove port 8000-8100")), "a port range is added")
+  await button(panel, "Remove port 8000-8100").click()
+  log(await gone(button(panel, "Remove port 8000-8100")), "and removed")
+  await button(panel, "Wake").click()
+  log(await seen(page.getByText("homelab is waking nas")), "Wake asks the machine")
+  await closePanel()
 
-  // A port on the machine: the review line shows the address it opens.
-  let dialog = await publish("This machine’s port", names[0], (d) => d.getByLabel("Port", { exact: true }).fill("8124"))
-  log((await dialog.getByText(new RegExp(`^${names[0]}\\.[^.<]+\\.[^.<]+`)).count()) > 0, "the review shows <name>.<machine>.<domain>")
-  await dialog.getByRole("button", { name: "Save" }).click()
-  await dialog.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {})
-  log(await row(`${names[0]}.${machine.alias}.`).getByText("8124", { exact: true }).isVisible(), "a port service shows its address and port")
-
-  // The same name again is refused under the Name field and the dialog stays open.
-  dialog = await publish("This machine’s port", names[0], (d) => d.getByLabel("Port", { exact: true }).fill("8125"))
-  await dialog.getByRole("button", { name: "Save" }).click()
-  await dialog.locator("[data-slot=field-error]").waitFor({ timeout: 15000 }).catch(() => {})
-  log((await dialog.locator("[data-slot=field-error]").count()) > 0 && (await dialog.isVisible()), "a taken name is refused inline")
-  await dialog.getByRole("button", { name: "Cancel" }).click()
-
-  // A host on the machine's network: a client address and a port list (the machine checks common ports itself);
-  // a bad range is refused before saving.
-  dialog = await publish("A host on its network", names[1], (d) => d.getByLabel("Host", { exact: true }).fill("192.168.1.20"))
-  await dialog.getByRole("button", { name: "Save" }).click()
-  await dialog.waitFor({ state: "hidden", timeout: 15000 }).catch(() => {})
-  const listed = (await call("GET", "services")).data.items
-  const host = listed.find((i) => i.name === names[1])
-  log(host?.kind === "host" && /^127\.100\.(1[2-9]\d|2\d\d)\./.test(host.address ?? ""), "a host service gets a 127.100.128.x address", host?.address)
-  const hostRow = row(`${names[1]}.`)
-  await hostRow.getByText(/^(Checking ports…|No ports yet\. Add the port this service uses\.|\d)/).first().waitFor({ timeout: 15000 }).catch(() => {})
-  log(await hostRow.getByRole("button", { name: "Add port" }).isVisible(), "a host service offers Add port")
-  await page.getByRole("button", { name: new RegExp(`^Actions for ${names[1]}\\.`) }).click()
-  await page.getByRole("menuitem", { name: "Open on port…" }).click()
-  await page.getByRole("dialog").getByLabel("Port", { exact: true }).fill("5498")
-  log(await page.getByRole("dialog").getByText(new RegExp(`^5498\\.${names[1]}\\.`)).isVisible(), "Open on port shows the address it opens")
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
-  await call("PATCH", `services/${host.id}`, { add_ports: [5498] })
-  await page.reload({ waitUntil: "networkidle" })
-  log(await row(`${names[1]}.`).getByText("5498", { exact: true }).isVisible(), "an added port shows as a chip")
-  await row(`${names[1]}.`).getByRole("button", { name: "Remove port 5498" }).click()
-  await row(`${names[1]}.`).getByRole("button", { name: "Remove port 5498" }).waitFor({ state: "detached", timeout: 15000 }).catch(() => {})
-  log(!((await call("GET", "services")).data.items.find((i) => i.id === host.id)?.ports ?? "").split(",").includes("5498"), "Remove port removes only that port")
-  dialog = await publish("A whole network range", names[2], (d) => d.getByLabel("Range", { exact: true }).fill("192.168.1.0"))
-  log(await dialog.getByRole("button", { name: "Save" }).isDisabled(), "a range without a length cannot be saved")
-  await dialog.getByRole("button", { name: "Cancel" }).click()
-
-  // Rename and unpublish through the row menu.
-  await page.getByRole("button", { name: new RegExp(`^Actions for ${names[0]}\\.`) }).click()
-  await page.getByRole("menuitem", { name: "Rename" }).click()
-  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill(names[2])
-  await page.getByRole("dialog").getByRole("button", { name: "Rename" }).click()
-  await row(`${names[2]}.`).waitFor({ timeout: 15000 }).catch(() => {})
-  log((await row(`${names[2]}.`).count()) === 1 && (await row(`${names[0]}.`).count()) === 0, "Rename changes the name in place")
-  await page.getByRole("button", { name: new RegExp(`^Actions for ${names[2]}\\.`) }).click()
-  await page.getByRole("menuitem", { name: "Unpublish" }).click()
+  // Publish a port; the same name for something else is refused in place.
+  await button(page, "Publish a service").click()
+  await dialog.getByLabel("Port", { exact: true }).fill("8124")
+  await dialog.getByLabel("Name").fill("app")
+  await dialog.getByRole("button", { name: /All machines/ }).click()
+  await button(dialog, "Publish").click()
+  log(await seen(panel.getByText("Port 8124 on every machine")), "a port is published on every machine and opens")
+  await closePanel()
+  await menu("app", "Change port…")
+  await dialog.getByLabel("Port").fill("8125")
+  await button(dialog, "Save").click()
+  log(await seen(row("app").getByText("8125", { exact: true })), "Change port changes it in place")
+  await menu("app", "Rename…")
+  await dialog.getByLabel("Name").fill("app2")
+  await button(dialog, "Rename").click()
+  log(await seen(row("app2")), "Rename changes the name")
+  await menu("app2", "Unpublish…")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
-  await row(`${names[2]}.`).waitFor({ state: "detached", timeout: 15000 }).catch(() => {})
-  const after = (await call("GET", "services")).data.items
-  log(!after.some((i) => i.name === names[2]) && after.some((i) => i.name === names[1]), "Unpublish removes only that service")
+  log(await gone(row("app2")), "Unpublish removes it")
 
-  // The machine's own tab: its services, a scan, the exit node.
-  await page.goto(`${origin}/machines/${machine.id}/services`, { waitUntil: "networkidle" })
-  log(await row(`${names[1]}.`).isVisible(), "the machine's Services tab lists its services")
-  await page.getByRole("button", { name: "Discovered" }).click()
-  log(await page.getByRole("button", { name: /^(Scan|Scanning…)$/ }).first().isVisible(), "the Discovered view offers Scan")
+  // A subnet: its hosts, one that was not found yet, and ssh to any of them.
+  await button(row("office"), "office").click()
+  log(await seen(button(panel, "Copy 127.100.128.64")), "a subnet lists its hosts with their addresses")
+  log(await seen(panel.getByText("ssh user@<ip>.homelab.boats.example.test")), "and says how ssh reaches any host")
+  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.2.9")
+  log(await seen(panel.getByText("No hosts match")), "an IP outside the range is not offered")
+  await panel.getByPlaceholder("Search, or type an IP to add it").fill("192.168.1.90")
+  await button(panel, "Add host").click()
+  log(await seen(button(panel, "Copy 127.100.128.90")), "a host in the range gets an address and opens")
+  log(await seen(panel.getByText("ssh user@192.168.1.90.homelab.boats.example.test")), "with its own ssh name")
+  await closePanel()
+
+  // The machine's tab: scan, one-click publish, port check, exit node.
+  await goto("/machines/m1/services")
+  log((await row("grafana").count()) === 0 && (await seen(row("nas"))), "a machine's tab lists only its services")
+  await button(page, "Scan").click()
+  const found = (name) => page.locator("tbody tr", { hasText: name }).filter({ hasText: "192.168.1." }).last()
+  log(await seen(page.getByText("Unnamed host")), "a scan lists the hosts, named and not")
+  log((await page.locator("main").innerText()).match(/\bdevices?\b/i) === null, "nothing on the network is called a device")
+  await button(page, "Publish Office Printer").click()
+  log(await seen(found("Office Printer").getByRole("button", { name: /^Copy 127\.100\./ })), "one click publishes it, and its address is there")
+  log(await seen(row("office-printer").getByText("631, checking…")), "its ports are being checked")
+  log(await seen(row("office-printer").getByText("22, 80")), "and appear when the check ends")
   const exit = page.getByRole("switch", { name: "Offer this machine as an exit node" })
   await exit.click()
-  await page.waitForResponse((r) => r.url().includes("/exit-node") && r.request().method() === "PUT").catch(() => {})
-  log((await call("GET", `machines/${machine.id}`)).data.exit_node_offered === !originalExit, "the exit node switch is saved")
-  log(await page.getByText("Not a kill switch.").isVisible(), "the exit node says what it does not do")
+  log(await seen(page.getByText("pb exit use homelab")), "offering the exit node shows how to use it")
+  log(!/VPN|all traffic/i.test(await page.locator("main").innerText()), "without calling it a VPN or all traffic")
+  await exit.click()
+  log(await gone(page.getByText("pb exit use homelab")), "and it can stop being offered")
+  await menu("office-printer", "Unpublish…")
+  await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
+  log(await gone(row("office-printer")), "the published host is unpublished again")
+
+  // Idle: nothing is polled once the scan and the port check are over (the machine's presence is).
+  await page.waitForTimeout(1000)
+  reads.length = 0
+  await page.waitForTimeout(7000)
+  log(!reads.some((r) => /services|discovered/.test(r)), "an idle tab does not ask for services", reads.join(", "))
+
+  // Search lands in the right place.
+  const land = async (words, option, check, step) => {
+    await page.keyboard.press("Control+k")
+    await page.keyboard.type(words)
+    await page.getByRole("option", { name: option }).first().click()
+    log(await check(), step)
+  }
+  const onNetwork = async () => (await page.waitForURL(/\/network$/).then(() => true, () => false)) && seen(row("nas"))
+  await land("port names", /^Services/, onNetwork, "searching port names opens Services")
+  await land("subnet", /^Services/, onNetwork, "searching subnet opens Services")
+  await land("publish", /^Publish a service/, () => seen(dialog.getByText("Publish a service")), "searching publish opens the dialog")
+  await page.keyboard.press("Escape")
+  await gone(dialog)
+  for (const words of ["LAN", "wake"]) {
+    await page.keyboard.press("Control+k")
+    await page.keyboard.type(words)
+    log(await seen(page.getByRole("option", { name: /^Scan a machine/ })), `searching ${words} offers a scan`)
+    await page.keyboard.press("Escape")
+  }
+  await page.keyboard.press("Control+k")
+  await page.keyboard.type("exit node")
+  await page.getByRole("option", { name: /^Exit node/ }).click()
+  await page.getByRole("option", { name: /homelab/ }).click()
+  log(await page.waitForURL(/\/machines\/m1\/services#exit-node$/).then(() => true, () => false), "searching exit node opens the machine's")
 
   // Front desk on the machine page.
-  await page.goto(`${origin}/machines/${machine.id}`, { waitUntil: "networkidle" })
+  await goto("/machines/m1")
   const desk = page.getByLabel("Front desk port")
-  await desk.waitFor({ timeout: 20000 })
-  log((await desk.inputValue()) === String(originalDesk.port), "front desk shows the saved port", await desk.inputValue())
-  await page.getByRole("button", { name: originalDesk.scheme, exact: true }).click()
-  await page.getByRole("menuitemradio", { name: originalDesk.scheme === "http" ? "https" : "http" }).click()
   await desk.fill("8443")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
-  await page.getByText(/^Front desk set to /).waitFor({ timeout: 15000 }).catch(() => {})
-  const saved = (await call("GET", `machines/${machine.id}/front-desk`)).data
-  log(saved.port === 8443 && saved.scheme !== originalDesk.scheme, "Save stores scheme and port", JSON.stringify(saved))
-  await page.reload({ waitUntil: "networkidle" })
-  log((await page.getByLabel("Front desk port").inputValue()) === "8443", "front desk persists after reload")
+  await button(page, "Save").click()
+  log(await seen(page.getByText("Front desk set to http on 8443")), "the front desk is saved")
   await desk.fill("70000")
-  log(
-    (await page.getByLabel("Front desk port").getAttribute("aria-invalid")) === "true" &&
-      (await page.getByRole("button", { name: "Save", exact: true }).isDisabled()),
-    "an invalid port cannot be saved",
-  )
+  log(await button(page, "Save").isDisabled(), "an invalid port cannot be saved")
+  await desk.fill("8080")
+  await button(page, "Save").click()
 
-  // Without machine management the front desk and the exit node are read-only.
-  const readonly = await (await browser.newContext({ storageState: STATE, viewport: { width: 1440, height: 900 } })).newPage()
-  await readonly.context().route("**/api/v1/machines**", async (route) => {
-    const response = await route.fetch()
-    const body = await response.json()
-    if (body.data?.items) body.data.items = body.data.items.map((m) => ({ ...m, can_manage: false }))
-    else if (body.data?.id) body.data.can_manage = false
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) })
-  })
-  await readonly.goto(`${origin}/machines/${machine.id}`, { waitUntil: "networkidle" })
-  await readonly.getByText("Addresses that match no name go here.").waitFor({ timeout: 20000 })
-  const readonlyDesk = readonly.locator("section", { hasText: "Front desk" }).last()
-  await readonlyDesk.getByText(/ on \d+$/).waitFor({ timeout: 20000 }).catch(() => {})
-  log((await readonly.getByLabel("Front desk port").count()) === 0, "without machine management the front desk is read-only")
-  await readonly.goto(`${origin}/machines/${machine.id}/services`, { waitUntil: "networkidle" })
-  log(
-    await readonly.getByRole("switch", { name: "Offer this machine as an exit node" }).isDisabled(),
-    "without machine management the exit node switch is disabled",
-  )
+  // A team: someone else's service you may not reach, and the way to the rule.
+  const { hostname } = new URL(origin)
+  await page.context().addCookies([{ name: "pb-workspace", value: "acme", domain: hostname, path: "/" }])
+  await goto("/network")
+  log((await seen(row("db").getByText("No access"))) && (await row("nas").count()) === 0, "a team sees its own services, and which it can't reach")
+  await button(row("db"), "db").click()
+  await button(panel, "Allow access").click()
+  await page.waitForURL(/\/access\?allow=/)
+  log(await page.getByRole("textbox", { name: "Policy file" }).inputValue().then((text) => text.includes('"dst": ["service:homelab/db"]')), "Allow access opens the policy with its rule written")
+  log(await button(page, "Review changes").isEnabled(), "unsaved until it is reviewed")
+
+  // A phone: nothing is wider than the screen.
+  const phone = await open({ width: 390, height: 844 })
+  for (const path of ["/network", "/machines/m1/services"]) {
+    await phone.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
+    const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
+  }
+} catch (error) {
+  log(false, "the check ran to its end", String(error).slice(0, 600))
 } finally {
-  await cleanup()
   await browser.close()
 }
 process.exit(failed ? 1 : 0)

@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 export type LogQuery<Page> = UseInfiniteQueryResult<InfiniteData<Page, unknown>>
 
 /** A column: its header text and the classes its header, cells and loading cell share. */
-export type LogColumn = { title: string; className?: string; bar?: string } | false
+export type LogColumn = { title: string; className?: string; bar?: string; info?: React.ReactNode } | false
 
 /**
  * The table both logs use: header, loading rows shaped like the loaded ones, the empty and error
@@ -32,7 +32,7 @@ export function LogTable<Page>({
   count: number
   /** "activity", "connections": for the error line. */
   what: string
-  empty: { title: string; description: string }
+  empty: { title: string; description: string; info?: React.ReactNode }
   /** A filter is on: no rows is a muted line, not the empty state. */
   filtered: boolean
   children: React.ReactNode
@@ -46,7 +46,10 @@ export function LogTable<Page>({
           <EmptyMedia variant="icon">
             <ClockCounterClockwiseIcon />
           </EmptyMedia>
-          <EmptyTitle>{empty.title}</EmptyTitle>
+          <EmptyTitle className="flex items-center gap-1.5">
+            {empty.title}
+            {empty.info}
+          </EmptyTitle>
           <EmptyDescription>{empty.description}</EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -58,7 +61,14 @@ export function LogTable<Page>({
           <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
             {shown.map((column) => (
               <th key={column.title} className={column.className}>
-                {column.title}
+                {column.info ? (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="trim-cap">{column.title}</span>
+                    {column.info}
+                  </span>
+                ) : (
+                  column.title
+                )}
               </th>
             ))}
           </tr>
@@ -77,7 +87,7 @@ export function LogTable<Page>({
             ) : (
               <tr>
                 <td colSpan={shown.length} className="py-12 text-center text-muted-foreground">
-                  Nothing matches these filters.
+                  Nothing matches these filters
                 </td>
               </tr>
             )}
@@ -124,7 +134,9 @@ export function LogDrawer({
       <SheetContent
         className="gap-0 overflow-y-auto text-sm sm:max-w-md"
         data-log-drawer
-        finalFocus={() => document.querySelector<HTMLElement>(`[data-log-row="${CSS.escape(rowId)}"] button`) ?? undefined}
+        finalFocus={() =>
+          document.querySelector<HTMLElement>(`[data-log-row="${CSS.escape(rowId)}"] button`) ?? undefined
+        }
       >
         <SheetHeader>
           <SheetTitle className="pr-6 text-base">{title}</SheetTitle>

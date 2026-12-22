@@ -84,7 +84,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
   return (
     <Link
-      href="/network/addresses#domains"
+      href="/network/domains#domains"
       aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
       className="rounded-full text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     >
@@ -103,7 +103,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
 function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing")
-    return "Not in DNS yet. Names still work through your other records, but without this one as a backup."
+    return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
   // Offending values are those DNS returns that none of the expected records for this name has.
   const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))

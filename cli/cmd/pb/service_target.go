@@ -60,9 +60,6 @@ var serviceClients = []struct {
 	{1883, "mosquitto_sub -h %a -t '#'"},
 }
 
-// webServicePorts open in a browser.
-var webServicePorts = []int{80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 9000, 32400}
-
 // connectLines are ready-to-run commands and URLs for a LAN host's local address, by the ports it has.
 func connectLines(address, ports string) []string {
 	var lines []string
@@ -71,10 +68,10 @@ func connectLines(address, ports string) []string {
 			lines = append(lines, strings.ReplaceAll(client.command, "%a", address))
 		}
 	}
-	for _, port := range webServicePorts {
+	for _, port := range wire.WebPorts {
 		if portSetHas(ports, port) {
 			scheme := "http"
-			if port == 443 || port == 8443 || port == 5001 {
+			if wire.WebPortTLS(port) {
 				scheme = "https"
 			}
 			lines = append(lines, "open "+scheme+"://"+address+":"+strconv.Itoa(port))

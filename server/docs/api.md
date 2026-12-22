@@ -232,6 +232,7 @@ attachment uses a new browser key and ticket.
 
 - `GET /.well-known/jwks.json`
 - `GET /v1/client-configuration` returns server-owned URLs used by unauthenticated clients.
+- `GET /v1/schemas/{name}` returns the JSON Schema of the `policy`, `recipe` or `config-sync` file, for editors and agents.
 - `POST /v1/auth/device/authorize`
 - `POST /v1/auth/device/token`
 - `POST /v1/auth/token/refresh`
@@ -389,7 +390,7 @@ Each item also carries `port_names` (`<name>.<alias>.<domain>`; a machine name b
 all-machines name of the same label), `top_level_names` (`<name>.<domain>`; a machine named
 `<name>` wins), `front_desk` (`{port, scheme}`, default 80/http: where an unmatched
 `<name>.<alias>.<domain>` goes), `lan_services` (the machine's host and subnet services the
-caller may reach: `{id, name, kind, target, ports, address?}`) and `exit_node` (offered and the
+caller may reach: `{id, name, kind, target, ports, address?, hosts?}`) and `exit_node` (offered and the
 caller may use it). Only names of listed ports and reachable services are delivered: a name never
 grants access, and a machine with nothing for the caller is not listed.
 Services are names on a machine: one of its ports (`kind` `port`), a LAN host and ports reached
@@ -402,7 +403,10 @@ names the service holding a name, 409 `name_is_machine`, 422 `target_refused` fo
 metadata, multicast and broadcast addresses and `.local`/`.lan`/single-label names), `PATCH
 /v1/services/{service_id}` renames or adds and removes ports, `DELETE /v1/services/{service_id}`
 unpublishes and `POST /v1/services/{service_id}/wake` sends Wake-on-LAN from the publishing machine
-(409 `no_mac` without a MAC from discovery). Ports are always a known list (`22,80,8000-8100`); there is
+(409 `no_mac` without a MAC from discovery). `GET /v1/services/{service_id}/hosts` pages a subnet's hosts
+that have an address (`q`, `limit`, `offset`: `{ip, address, ports, name?, ports_checking}`; `host_count` on
+the service counts them); a host gets one when a scan finds it or someone first uses it, and `POST` with
+`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100`); there is
 no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN neighbours (ARP and mDNS;
 managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
 `GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The

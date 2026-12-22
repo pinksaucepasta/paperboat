@@ -97,7 +97,7 @@ const api = createServer(async (request, response) => {
   if (get && path === "selfhost/installations") {
     const capability = url.searchParams.get("capability")
     const q = url.searchParams.get("q") ?? ""
-    const items = state.installs.filter((i) => (!capability || i.capability === capability) && (!q || [i.name, i.installation_id, i.node_id, i.endpoint_host].some((v) => v.includes(q))))
+    const items = state.installs.filter((i) => (!url.searchParams.get("region") || i.region === url.searchParams.get("region")) && (!capability || i.capability === capability) && (!q || [i.name, i.installation_id, i.node_id, i.endpoint_host].some((v) => v.includes(q))))
     return ok(response, { installations: items, pagination: { limit: 50, offset: 0, total: items.length, next_offset: null }, counts: { ready: items.filter((i) => i.ready).length, enrolled: items.length, pending: 0 } })
   }
   const action = path.match(/^selfhost\/installations\/([^/]+)\/(drain|resume)$/)
@@ -151,7 +151,7 @@ try {
   const slow = { timeout: 60_000 }
 
   // 1. No regions: the empty state and its action.
-  await page.goto(`${origin}/network`, { timeout: 120_000 })
+  await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
   await page.getByText("Run your own servers in a region you name").waitFor(slow)
   check("empty: says to run your own servers in a region you name", true)
   check("empty: Create a region, then add a relay or an edge to it", await page.getByText("Create a region, then add a relay or an edge to it.").isVisible())
@@ -159,8 +159,8 @@ try {
   check("no 'Your servers' section or Add server button any more", (await page.getByText("Your servers").count()) === 0 && (await page.getByRole("button", { name: "Add server" }).count()) === 0)
 
   const tabs = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
-  check("tabs: Regions, Addresses, Services (a route each)", JSON.stringify(tabs) === JSON.stringify([["Regions", "/network"], ["Addresses", "/network/addresses"], ["Services", "/network/services"]]), JSON.stringify(tabs))
-  check("tabs: the Regions tab has no addresses or services on it", (await page.getByText("Default addresses").count()) === 0 && (await page.locator("section#services").count()) === 0)
+  check("tabs: Services, Domains, Regions (a route each)", JSON.stringify(tabs) === JSON.stringify([["Services", "/network"], ["Domains", "/network/domains"], ["Regions", "/network/regions"]]), JSON.stringify(tabs))
+  check("tabs: the Regions tab has no domains or services on it", (await page.getByText("Default domains").count()) === 0 && (await page.locator("section#services").count()) === 0)
 
   // 2. New region "Home lab".
   await page.getByRole("button", { name: "New region" }).first().click()

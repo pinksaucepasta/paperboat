@@ -1,0 +1,57 @@
+/*
+ * What people run against a published host, by the ports it has. The same entries, in the same order, as serviceClients
+ * and webServicePorts in cli/cmd/pb/service_target.go (lib/services.test.ts compares them): change them together.
+ */
+
+/** Ready-made commands for well-known ports; %a is the address. */
+export const serviceClients: { port: number; command: string }[] = [
+  { port: 22, command: "ssh user@%a" },
+  { port: 5432, command: "psql -h %a -U postgres" },
+  { port: 3306, command: "mysql -h %a -u root -p" },
+  { port: 6379, command: "redis-cli -h %a" },
+  { port: 27017, command: "mongosh mongodb://%a" },
+  { port: 445, command: "open smb://%a" },
+  { port: 3389, command: "open rdp://%a" },
+  { port: 5900, command: "open vnc://%a" },
+  { port: 1883, command: "mosquitto_sub -h %a -t '#'" },
+]
+
+/** Ports that open in a browser. */
+export const webServicePorts = [80, 443, 3000, 5000, 5001, 8000, 8080, 8123, 8443, 8888, 9000, 32400]
+const httpsPorts = [443, 5001, 8443]
+
+export type Connect = {
+  port: number
+  /** What is copied: a command, or for "open …" the address alone (`open` exists only on a Mac). */
+  text: string
+  /** Set when a browser opens it. */
+  href?: string
+}
+
+/** The commands and links for an address, by its canonical ports ("22,80,8000-8100"). */
+export function connectLines(address: string, ports: string | undefined): Connect[] {
+  return [
+    ...serviceClients
+      .filter(({ port }) => hasPort(ports, port))
+      .map(({ port, command }) => ({ port, text: command.replace("%a", address).replace(/^open /, "") })),
+    ...webServicePorts
+      .filter((port) => hasPort(ports, port))
+      .map((port) => {
+        const href = `${httpsPorts.includes(port) ? "https" : "http"}://${address}:${port}`
+        return { port, text: href, href }
+      }),
+  ]
+}
+
+/** The canonical list as its entries: single ports and ranges ("22", "8000-8100"). */
+export const portEntries = (ports: string | undefined) => (ports ? ports.split(",") : [])
+
+export const hasPort = (ports: string | undefined, port: number) =>
+  portEntries(ports).some((range) => {
+    const [from, to = from] = range.split("-").map(Number)
+    return port >= from && port <= to
+  })
+
+/** A host's ports as a row shows them. */
+export const portsText = (ports: string | undefined, checking: boolean) =>
+  [...portEntries(ports), ...(checking ? ["checking…"] : [])].join(", ") || "No ports yet"

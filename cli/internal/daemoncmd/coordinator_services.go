@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // Published LAN hosts (host services, and the hosts of a published subnet the server gave an address) are ordinary guard
@@ -127,13 +128,10 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 	return conflicted, nil
 }
 
-// webPorts are the ports a service's bare name (<service>.<machine>) opens in the browser, first listed first.
-var webPorts = []int{80, 443, 8080, 8000, 8443, 3000, 5000, 8123, 8888, 9000}
-
-// defaultWebPort is the first listed web port of a service, else 80.
+// defaultWebPort is the port a service's bare name (<service>.<machine>) opens: its first web port, else 80.
 func defaultWebPort(set portSet) int {
 	for _, port := range set.ports(maxServicePorts) {
-		if slices.Contains(webPorts, port) {
+		if slices.Contains(wire.WebPorts, port) {
 			return port
 		}
 	}
@@ -161,7 +159,7 @@ func (c *Coordinator) addServiceBrowserRoutesLocked(peers []*daemonrpc.PeerUpdat
 				continue
 			}
 			port := defaultWebPort(set)
-			routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: port == 443}
+			routes[name] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(service.ID), Port: port, MachineID: peer.GetPeerId(), ServiceID: service.ID, HTTPS: wire.WebPortTLS(port)}
 		}
 	}
 }
