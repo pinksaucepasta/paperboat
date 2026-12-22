@@ -25,7 +25,7 @@ import 'remote_inbox.dart';
 import 'team_rows.dart';
 import 'transfer_row.dart';
 
-/// The Send files button: to the machine whose Inbox shows, else picks files and asks which machine gets them.
+/// The Send files button: to the machine whose Inbox shows, else picks files and asks which device gets them.
 Future<void> sendFromFiles(BuildContext context) async {
   final models = AppScope.of(context);
   final shown = models.machines.byId(models.files.scope ?? '');
@@ -127,7 +127,9 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
                       for (final tr in files.transfers)
                         TransferRow(
                           transfer: tr,
-                          machineName: machineName(tr.machineId),
+                          deviceName: tr.phoneId == null
+                              ? machineName(tr.machineId)
+                              : files.phoneName(tr.phoneId!),
                           download: files.isDownload(tr.id),
                         ),
                       for (final t in files.serverTransfers)
@@ -304,7 +306,7 @@ class _EmptyInbox extends StatelessWidget {
           ),
           const SizedBox(height: Space.x1),
           Text(
-            'Files a machine sends to this device arrive here.',
+            'Files sent to this device from your machines and phones arrive here.',
             style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),

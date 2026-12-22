@@ -65,6 +65,8 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
 | `files.pick` | `{}` | `{files: [LocalFile]}` (system picker; empty list if cancelled) |
 | `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
+| `phones.list` | `{}` | `{phones: [{id, name, online: bool, lastSeenAt?: String}]}`: the account's other phones signed in with the app (`GET /v1/apps` without this device). `online`: Paperboat is open on it. Go core (`cli/mobile/files_phones.go`), default branch |
+| `files.sendToPhone` | `{appId, files: [LocalFile]}` | `{transferId}`; progress as `files.send`'s, with `appId` in place of a machine. The files wait on one of the account's own online machines (never a team's) until that phone collects them; `done` once the machine has them all, with a `message` naming that machine when the phone is closed. The server refuses another account's phone, a signed-out one and this device itself |
 | `files.cancel` | `{transferId}` | `null` |
 | `files.retry` | `{transferId}` | `null`. Error `not_found` when the transfer is gone (cancelled, or dropped by a workspace switch or sign-out, even after the app last saw it) |
 | `inbox.list` | `{}` | `{files: [InboxFile], receiving: bool, error?: String}`; `error` is why the last collection of files sent to this device failed (the path that failed and a support reference), gone once a collection connects again or the account signs out |
@@ -135,7 +137,7 @@ event with `signedIn: false` also stops a running VPN.
 
 - `vpn` → `VpnState`
 - `terminal` → `{handle, state: "connecting"|"attached"|"reconnecting"|"closed"|"ended"|"failed", message?: String, path?: "direct"|"relay"|"wss", lastContact?: Int}`; `lastContact` (on `reconnecting` while the link is kept but silent) is when the machine was last heard, Unix ms, for a "Last contact Ns ago" count; `path` (on `attached`) is the carrier in use, end-to-end encrypted on each: `wss` is a relay over HTTPS 443
-- `transfer` → `{transferId, machineId, name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving: one collected in the background has no cancel or retry; a `machines.inboxDownload` id takes both
+- `transfer` → `{transferId, machineId ("" for a phone), appId?: String (the phone a send is for; it has no `path`), name, sent: int, size: int, state: "preparing"|"sending"|"waiting"|"done"|"failed"|"cancelled", message?: String, incoming?: bool, path?: "direct"|"relay"|"wss"}`; `path` (on `sending` and `done` of a send) is the carrier in use; `incoming: true` is a file this device is receiving: one collected in the background has no cancel or retry; a `machines.inboxDownload` id takes both
 - `transfers` → `{active: int, incoming: int, outgoing: int, sent: int, size: int, name?: String}`: what is moving right now over every send, download from a machine's Inbox and file received in the background together (`preparing`, `sending` and `waiting` count; `done`, `failed` and `cancelled` do not, and a background receive that is cut short is dropped when its run ends). `sent` and `size` are the sums of the active transfers' bytes (`size` is 0 for those whose size is not known yet); `name` is there only while `active` is 1. Sent when `active` changes and at most every 500 ms while bytes move. The Android foreground service (data sync) and its progress notification follow this event alone: start it when `active` goes above 0, update the notification from `sent`/`size`, stop it at 0. The per-transfer `transfer` events stay for the Files page
 - `inbox` → `{}` (the inbox changed; reload)
 - `share` → `{files: [LocalFile]}` (files shared into the running app; those shared before it listens wait for `share.pending`, never both)
@@ -189,6 +191,7 @@ func (c *Core) Call(method, argsJSON string) (string, error)   // the JSON metho
 func (c *Core) TerminalWrite(handle string, data []byte) error
 func (c *Core) TerminalResize(handle string, cols, rows int) error
 func (c *Core) SendFiles(machineID string, filesJSON string) (string, error) // files carry detached fds: [{fd,name,size}]; returns {transferId}
+func (c *Core) SendFilesToPhone(appID string, filesJSON string) (string, error) // the same, to another phone of the account
 func (c *Core) StartVPN(fd int) error   // TUN fd already established by Kotlin (routes 100.127.0.0/16, dns 100.127.0.1)
 func (c *Core) StopVPN()
 func (c *Core) NetworkChanged(dnsServersCSV, privateDNS, iface string, network int64)  // underlying (non-VPN) network: DNS for forwarding; Private DNS hostname or ""; interface name and Network handle (0: none), so the peer engines rebind

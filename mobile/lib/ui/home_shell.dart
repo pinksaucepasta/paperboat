@@ -98,7 +98,7 @@ class _HomeShellState extends State<HomeShell> {
     setState(() => _page = Destination.files);
   }
 
-  /// Files shared into the app: open Files and ask which machine gets them.
+  /// Files shared into the app: open Files and ask which device gets them.
   Future<void> _files() async {
     final files = _models.files;
     if (!mounted || _prompting || files.incoming.isEmpty) return;
