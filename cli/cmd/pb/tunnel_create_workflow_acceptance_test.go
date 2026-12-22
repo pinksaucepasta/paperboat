@@ -111,6 +111,7 @@ type workflowAcceptanceHarness struct {
 	server               *httptest.Server
 	ready                bool
 	selfhost             bool
+	wantAccess           string // what the create must ask for; empty takes the workspace's default
 	dnsVerified          bool
 	trackWait            bool
 	keySequence          int
@@ -211,7 +212,7 @@ func (h *workflowAcceptanceHarness) serveControlPlane(w http.ResponseWriter, r *
 			h.t.Errorf("decode tunnel input: %v", err)
 			return
 		}
-		if input.Name != "workflow" || input.AccessMode != "" || input.Origin != (api.TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:8080"}) {
+		if input.Name != "workflow" || input.AccessMode != h.wantAccess || input.Origin != (api.TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:8080"}) {
 			h.t.Errorf("tunnel input=%#v", input)
 		}
 		tunnel := validCommandTunnel()

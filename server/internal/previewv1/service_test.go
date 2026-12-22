@@ -1054,6 +1054,73 @@ func TestSharedManagerReadsAndStopsExistingPreviewWithoutRenewing(t *testing.T) 
 	}
 }
 
+// The account a preview belongs to may open or close it; someone who manages it for them may only close it, because
+// opening it to more people shares that person's app. Public repeats the machine check every renewal makes, and the
+// owner machine's own proof never changes who can open a preview.
+func TestSetAccessOpensOnlyForTheOwnerAndClosesForAManager(t *testing.T) {
+	now := time.Now().UTC()
+	fake := newPreviewLeaseFake()
+	fake.owners["acct_1:machine_1"] = true
+	service := testPreviewLeaseService(t, fake, now)
+	input := createInput("machine_1")
+	input.AccessMode = "private"
+	created, err := service.Create(context.Background(), browserRequest(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, id := context.Background(), created.Preview.ID
+	owner, manager := browserRequest(), browserRequest()
+	manager.Actor.AccountID, manager.Actor.ActorID, manager.Actor.MachineID = "member", "member", "cli_session"
+	fake.shared["member:machine_1"] = true
+
+	if _, err := service.SetAccess(ctx, manager, id, "team"); !errors.Is(err, ErrAccessOwnerOnly) {
+		t.Fatalf("a manager opened someone else's preview to the team: %v", err)
+	}
+	result, err := service.SetAccess(ctx, owner, id, "team")
+	if err != nil || result.Preview.AccessMode != "team" || result.ETag != created.ETag {
+		t.Fatalf("owner opens to the team: mode=%q etag=%q err=%v", result.Preview.AccessMode, result.ETag, err)
+	}
+	if result, err = service.SetAccess(ctx, manager, id, "private"); err != nil || result.Preview.AccessMode != "private" {
+		t.Fatalf("manager closes: mode=%q err=%v", result.Preview.AccessMode, err)
+	}
+	fake.owners["acct_1:machine_1"] = false // the machine may no longer publish for this account
+	if _, err := service.SetAccess(ctx, owner, id, "public"); err == nil {
+		t.Fatal("a preview became public on a machine that may not publish it")
+	}
+	fake.owners["acct_1:machine_1"] = true
+	if result, err = service.SetAccess(ctx, owner, id, "public"); err != nil || result.Preview.AccessMode != "public" {
+		t.Fatalf("owner publishes: mode=%q err=%v", result.Preview.AccessMode, err)
+	}
+	for _, mode := range []string{"", "Public", "everyone"} {
+		if _, err := service.SetAccess(ctx, owner, id, mode); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("mode %q: %v", mode, err)
+		}
+	}
+	host := owner
+	host.Actor.HostID = "machine_1"
+	if _, err := service.SetAccess(ctx, host, id, "private"); err == nil {
+		t.Fatal("a machine proof changed who can open a preview")
+	}
+	for key, lease := range fake.leases {
+		lease.TargetScheme, lease.TargetAddress, lease.AccessMode = "tcp", "127.0.0.1:5432", "private"
+		fake.leases[key] = lease
+	}
+	if _, err := service.SetAccess(ctx, owner, id, "public"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("a TCP preview became public: %v", err)
+	}
+}
+
+func (f *previewLeaseFake) SetPreviewAccessV1(_ context.Context, input previewtunnelstore.SetPreviewAccessV1Input) (previewtunnelstore.PreviewLeaseRecord, error) {
+	key := input.AccountID + ":" + input.PreviewID
+	lease, ok := f.leases[key]
+	if !ok {
+		return previewtunnelstore.PreviewLeaseRecord{}, previewtunnelstore.ErrNotFound
+	}
+	lease.AccessMode = input.AccessMode
+	f.leases[key] = lease
+	return lease, nil
+}
+
 func TestCreateOwnerSessionKindBindsIdentityAndDispatch(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	fake := newPreviewLeaseFake()

@@ -255,7 +255,13 @@ func changeLinkMode(command *cobra.Command, access linkAccess, mode string) (lin
 			return access, err
 		}
 	} else {
-		return access, localArgumentError("a preview keeps the access it was made with; share it again with --" + mode)
+		client, err := tunnelDependenciesOf(command.Context()).client(command)
+		if err != nil {
+			return access, err
+		}
+		if _, err := client.SetPreviewAccess(command.Context(), access.ID, mode); err != nil {
+			return access, err
+		}
 	}
 	return readLinkAccess(command, access.Kind, access.ID, access.RouteID)
 }

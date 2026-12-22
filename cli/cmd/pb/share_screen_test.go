@@ -138,23 +138,55 @@ func TestShareFormRefusesBadValues(t *testing.T) {
 	}
 }
 
-// A preview's access is fixed when it is made: changing it makes the new link before the old one stops.
-func TestChangingAPreviewReplacesItsLink(t *testing.T) {
+// A new lifetime or address is a new link: it is made first, then the old one stops.
+func TestChangingAPreviewsLifetimeReplacesItsLink(t *testing.T) {
 	link := shareLink{kind: "preview", id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: true}
-	script := &menuScript{t: t, output: shareOutput(t), steps: []menuStep{{pick: "change"}, {cycle: []string{"access"}, pick: "submit"}}}
+	script := &menuScript{t: t, output: shareOutput(t), steps: []menuStep{{pick: "change"}, {cycle: []string{"lifetime"}, pick: "submit"}}}
 	if err := linkMenu(script.command(t.Context()), link); !errors.Is(err, selector.ErrCanceled) {
 		t.Fatal(err)
 	}
-	assertRuns(t, script.runs, "preview http://127.0.0.1:3000 --background --team --json", "preview stop preview_old")
+	assertRuns(t, script.runs, "preview http://127.0.0.1:3000 --background --ttl 30m --private --json", "preview stop preview_old")
 	if last := script.titles[len(script.titles)-1]; last != testShareURL || !slices.Equal(script.copied, []string{testShareURL}) {
 		t.Fatalf("screen %q, copied %q", last, script.copied)
 	}
 }
 
-// Only the computer with the app can replace its link.
-func TestALinkOfAnotherComputerCannotBeChangedHere(t *testing.T) {
-	if ids := itemIDs(linkItems(shareLink{kind: "preview", url: testShareURL})); slices.Contains(ids, "change") || !slices.Contains(ids, "stop") {
-		t.Fatalf("actions = %v", ids)
+// Who can open a preview changes in place, from any computer of its owner; another computer offers only that.
+func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
+	for _, here := range []bool{true, false} {
+		asked := ""
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				AccessMode string `json:"access_mode"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			asked = r.Method + " " + r.URL.Path + " " + body.AccessMode
+			lease := previewCommandLease("preview_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			lease["access_mode"] = body.AccessMode
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("ETag", `"preview_lease:preview_old:2"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": lease})
+		}))
+		link := shareLink{kind: "preview", id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
+		script := &menuScript{t: t, steps: []menuStep{{pick: "change"}, {cycle: []string{"access"}, pick: "submit"}}}
+		ctx := withTunnelDependencies(t.Context(), func(d *tunnelDependencies) {
+			d.client = func(*cobra.Command) (*api.Client, error) {
+				return api.New(server.URL, config.Credential{AccessToken: "token"}, server.Client()), nil
+			}
+		})
+		if err := linkMenu(script.command(ctx), link); !errors.Is(err, selector.ErrCanceled) {
+			t.Fatal(err)
+		}
+		server.Close()
+		if asked != "PATCH /v1/previews/preview_old team" || len(script.runs) != 0 {
+			t.Fatalf("here=%v: asked %q, ran %q", here, asked, script.runs)
+		}
+		if last := script.titles[len(script.titles)-1]; last != link.url {
+			t.Fatalf("here=%v: the link became %q", here, last)
+		}
+		if ids := itemIDs(script.menus[1].Items); slices.Contains(ids, "lifetime") != here {
+			t.Fatalf("here=%v: rows = %q", here, ids)
+		}
 	}
 }
 

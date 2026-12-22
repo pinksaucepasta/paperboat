@@ -125,6 +125,7 @@ func init() {
 			"preview.created":                     "started the preview",
 			"preview.ready":                       "published the preview",
 			"preview.stopped":                     "stopped the preview",
+			"preview.access_changed":              "changed who can open the preview",
 			"preview.expired":                     "let the preview expire:",
 			"preview.failed":                      "couldn't start the preview",
 			"preview.owner_lost":                  "lost the session that owns the preview",

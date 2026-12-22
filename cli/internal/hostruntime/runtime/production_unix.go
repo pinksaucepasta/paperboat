@@ -360,6 +360,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		LocalControlToken: localControlToken, Transport: transport, RunContext: ctx,
 		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry, InspectorHTTP: inspectorService, InboxPath: inboxPath,
 		PrivateRoutesEvents: machineEvents.Subscribe(machineevents.TopicPrivateRoutes),
+		PreviewsChanged:     machineEvents.Subscribe(machineevents.TopicPreviews).Changed(),
 	})
 	if err != nil {
 		return nil, err

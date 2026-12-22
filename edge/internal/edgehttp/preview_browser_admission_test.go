@@ -26,18 +26,8 @@ func TestDataCarrierPreviewPublicAccountingAdmission(t *testing.T) {
 	testPreviewMeteredAdmission(t, "public")
 }
 
-// A public preview whose owner saved a list of viewers is forwarded on a signed-in viewer's restricted browser
-// decision over its public carrier route, with no public decision; a missing, wrong or expired one is refused.
-func TestBrowserPreviewTransportServesAListedPublicPreview(t *testing.T) {
-	testPreviewMeteredAdmission(t, "public-listed")
-}
-
 func testPreviewMeteredAdmission(t *testing.T, accessMode string) {
-	routeMode := accessMode
-	if accessMode == "public-listed" {
-		routeMode, accessMode = "public", "private"
-	}
-	publicPreview := routeMode == "public" && accessMode == "public"
+	publicPreview := accessMode == "public"
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	_, decision := browserTestMatch()
@@ -59,7 +49,7 @@ func testPreviewMeteredAdmission(t *testing.T, accessMode string) {
 	if err := decision.Validate(time.Now()); err != nil {
 		t.Fatalf("invalid viewer authority fixture: %v", err)
 	}
-	admission := testPreviewCarrierAdmission(decision, routeMode)
+	admission := testPreviewCarrierAdmission(decision, accessMode)
 	identity := admission.Identity
 
 	expected, e := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: decision.EdgeNodeID, ProcessEpoch: decision.EdgeProcessEpoch})
@@ -105,12 +95,6 @@ func testPreviewMeteredAdmission(t *testing.T, accessMode string) {
 	if publicPreview {
 		config.PublicAuthority = func(context.Context, DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
 			return decision, nil
-		}
-	}
-	if routeMode == "public" && !publicPreview {
-		// A listed public preview has no public decision: the server publishes none.
-		config.PublicAuthority = func(context.Context, DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
-			return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 		}
 	}
 	transport, e := NewDataCarrierPreviewTransport(config)

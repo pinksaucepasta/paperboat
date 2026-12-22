@@ -144,6 +144,10 @@ function change<T = unknown>(path: string, method: string, options: { etag?: str
   })
 }
 
+/** Changes who can open a running preview; its address stays. */
+export const patchPreview = (id: string, access_mode: Preview["access_mode"]) =>
+  change<Preview>(previewPath(id), "PATCH", { body: { access_mode } })
+
 /**
  * Stops a preview. The lease carries no ETag in its body, so the current one comes from reading
  * it first; a preview that changed in between is still the one being stopped.

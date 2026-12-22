@@ -280,6 +280,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/previews", previewLeaseCreateAuth(opts.Auth, opts.DeviceAuth, opts.RuntimeIdentity, previewLeaseCreate(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("GET /v1/previews", previewRead(requireWorkspaceSelection(opts.Workspaces, previewLeaseList(opts.PreviewLeases))))
 			mux.Handle("GET /v1/previews/{preview_id}", previewRead(previewLeaseGet(opts.PreviewLeases)))
+			mux.Handle("PATCH /v1/previews/{preview_id}", previewWrite(previewLeaseSetAccess(opts.PreviewLeases)))
 			mux.Handle("DELETE /v1/previews/{preview_id}", previewMutation(previewLeaseStop(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("POST /v1/previews/{preview_id}/lease/renew", previewMutation(previewLeaseRenew(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("POST /v1/preview-lease-renewals", previewMutation(previewLeaseRenewBatch(opts.PreviewLeases, opts.RuntimeIdentity)))

@@ -282,6 +282,7 @@ type Session struct {
 	ctx                context.Context
 	cancel             context.CancelFunc
 	stopIdempotencyKey string
+	renewNow           chan struct{} // see renewSoon
 
 	mutationMu sync.Mutex
 	mu         sync.RWMutex
@@ -432,7 +433,7 @@ func startSession(ctx context.Context, config SessionConfig, lease Lease) *Sessi
 	runCtx, cancel := context.WithCancel(ctx)
 	session := &Session{
 		config: config, ctx: runCtx, cancel: cancel, parent: ctx, stopIdempotencyKey: config.StopIdempotencyKey, lease: lease,
-		readyDone: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}), managers: make(map[*SessionManager]struct{}),
+		renewNow: make(chan struct{}, 1), readyDone: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}), managers: make(map[*SessionManager]struct{}),
 	}
 	if config.OwnerDone != nil {
 		go session.watchOwner(config.OwnerDone)

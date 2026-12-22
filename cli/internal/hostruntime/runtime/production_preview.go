@@ -68,6 +68,8 @@ type productionPreviewAssemblyConfig struct {
 	InboxPath         func() (string, error)
 	// PrivateRoutesEvents wakes when the machine's private routes change (nil: poll only).
 	PrivateRoutesEvents *machineevents.Subscription
+	// PreviewsChanged wakes when one of the machine's previews changed on the server (nil: next renewal).
+	PreviewsChanged <-chan struct{}
 }
 
 func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*productionPreviewAssembly, error) {
@@ -192,6 +194,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		Owners:                 owners,
 		RunContext:             ctx,
 		Background:             background,
+		Changed:                config.PreviewsChanged,
 	})
 	if err != nil {
 		_ = ownerLeases.Close()
