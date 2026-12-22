@@ -48,6 +48,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -597,6 +598,9 @@ func (s *Service) env() systemenv.Env {
 	}
 	env := systemenv.Host(runtime.GOOS)
 	env.Home, env.UserHome = "", "" // paperboatd writes the machine scope only, never into a home
+	if usermode.Enabled() {         // except its own user's: a container without root has no other scope
+		env.Home, _ = os.UserHomeDir()
+	}
 	return env
 }
 

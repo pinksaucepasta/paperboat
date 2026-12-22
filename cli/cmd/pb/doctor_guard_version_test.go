@@ -46,9 +46,8 @@ func TestDoctorReportsPendingBrowserTrust(t *testing.T) {
 	}
 }
 
-// A container running pb daemon --foreground has no machine guard by design: pb doctor passes the check instead of
-// telling the owner to run pb install (G-12 Linux containers, build 68e3551afe).
-func TestDoctorPassesTheGuardCheckInContainerMode(t *testing.T) {
+// pb run where no service is installed or running: nothing to report about the guard.
+func TestDoctorPassesTheGuardCheckWithoutAnInstall(t *testing.T) {
 	ctx := withDoctorDependencies(t.Context(), func(d *doctorDependencies) {
 		d.guardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
 			return machineguard.RuntimeStatus{}, errors.New("connect: no such file")
@@ -56,8 +55,8 @@ func TestDoctorPassesTheGuardCheckInContainerMode(t *testing.T) {
 		d.guardNotExpected = func() bool { return true }
 	})
 	check := probeDoctorGuardVersion(ctx)
-	if check.Status != doctorpkg.StatusPass || check.Fix != "" || !strings.Contains(check.Summary, "container") {
-		t.Fatalf("container mode check: %+v", check)
+	if check.Status != doctorpkg.StatusPass || check.Fix != "" || !strings.Contains(check.Summary, "not installed here") {
+		t.Fatalf("check without an install: %+v", check)
 	}
 }
 

@@ -17,6 +17,9 @@ import (
 )
 
 func actionSSHDoctor(command *cobra.Command, args []string) error {
+	if err := refuseSSHWithoutAccount(os.Geteuid()); err != nil {
+		return err
+	}
 	capabilities, err := managedssh.ProbeOpenSSH(command.Context(), "ssh", 5*time.Second)
 	if err != nil || !capabilities.Ready() {
 		if command.Context().Err() != nil {

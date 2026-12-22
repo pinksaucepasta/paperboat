@@ -46,6 +46,8 @@ also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can wr
   `pb exec`) trust them by themselves; for others, set the variable `pb doctor` prints.
 - **`pb ssh` into the container** needs `openssh-server` in the image and an account for `N`: OpenSSH serves no user id
   without one. `pb connect` and `pb exec` need neither.
+- **Recipes** (`PB_RECIPE`): the values go to that user's own startup files and config directory instead of `/etc`, so
+  other users of the container do not get them.
 - **Updates**: a new image, or the install line run again as that user, then a restart.
 
 ## Building the image

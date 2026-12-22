@@ -544,12 +544,13 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 	return d.platform.RepairManagedSSH(ctx, d.current())
 }
 
-// updates reports whether this paperboatd updates pb: as root, and in a container run with --user, whose user owns the pb
-// the installer put in ~/.local/bin (rootupdate.ErrUnsupported when it belongs to the image).
-func (d *paperboatd) updates() bool { return d.platform.Root() || d.container }
+// ownsInstall reports whether this paperboatd updates pb and applies a recipe's ENV: as root, and in a container run with
+// --user, whose user owns the pb the installer put in ~/.local/bin (rootupdate.ErrUnsupported when it belongs to the
+// image) and gets the ENV in their own startup files.
+func (d *paperboatd) ownsInstall() bool { return d.platform.Root() || d.container }
 
 func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
-	if !d.updates() {
+	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
 	result, err := rootupdate.Now(ctx)
@@ -560,7 +561,7 @@ func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
 }
 
 func (d *paperboatd) UpdateState(ctx context.Context) (json.RawMessage, error) {
-	if !d.updates() {
+	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
 	return rootupdate.State()
@@ -575,8 +576,8 @@ func (d *paperboatd) Uninstall(ctx context.Context) error {
 	stopGuard := d.stopGuard
 	d.mu.Unlock()
 	err := errors.Join(d.stopHost(ctx), d.platform.StopSessions(ctx, d.current()), d.forgetOwner(ctx))
-	if d.platform.Root() {
-		err = errors.Join(err, d.removeRecipe(ctx)) // no machine-wide recipe ENV outlives the install
+	if d.ownsInstall() {
+		err = errors.Join(err, d.removeRecipe(ctx)) // no recipe ENV outlives the install
 	}
 	if stopGuard != nil {
 		stopGuard() // after the children that use it; machineguard.Purge refuses while it serves
@@ -652,7 +653,7 @@ func sameLoginUser(next, current statedir.Install) bool {
 // RecipeBind pairs this machine from a recipe; on Windows the answer names the account managed SSH now trusts (the
 // recipe session's, pinned by recipeOwner), read back from the root\ pin.
 func (d *paperboatd) RecipeBind(ctx context.Context, args adminapi.RecipeBindArgs) (adminapi.RecipeBound, error) {
-	if !d.platform.Root() {
+	if !d.ownsInstall() {
 		return adminapi.RecipeBound{}, errUnavailableUserMode
 	}
 	if len(args.Token) == 0 || len(args.Token) > 4<<10 {
@@ -715,7 +716,7 @@ func (d *paperboatd) Trust(ctx context.Context) error {
 // UpdateFrom is OpUpdateFrom (administrator): rootupdate opens the named release file without following links and
 // verifies it exactly as a downloaded release before installing it.
 func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArgs) (json.RawMessage, error) {
-	if !d.updates() {
+	if !d.ownsInstall() {
 		return nil, errUnavailableUserMode
 	}
 	if !filepath.IsAbs(args.Path) || filepath.Clean(args.Path) != args.Path || len(args.Path) > 4096 {
@@ -726,7 +727,7 @@ func (d *paperboatd) UpdateFrom(ctx context.Context, args adminapi.UpdateFromArg
 
 // UpdateSettings is OpUpdateSettings: automatic updates on or off and the maintenance time, in root/update.
 func (d *paperboatd) UpdateSettings(ctx context.Context, args adminapi.UpdateSettingsArgs) error {
-	if !d.updates() {
+	if !d.ownsInstall() {
 		return errUnavailableUserMode
 	}
 	return rootupdate.UpdateSettings(d.automaticDefault, func(settings *autoupdate.Preferences) error {
@@ -1121,7 +1122,7 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	})
 	record := d.current()
 	hostDone := d.startInOrder(ctx, start)
-	if d.updates() {
+	if d.ownsInstall() {
 		start("updater", func(ctx context.Context) error {
 			return d.rolledBack(rootupdate.Run(ctx, rootupdate.Deps{
 				Restart:          d.restartSerialized,
@@ -1144,6 +1145,8 @@ func (d *paperboatd) run(ctx context.Context, admin net.Listener) {
 	if d.platform.Root() {
 		// The menu bar app this pb carries, placed (or replaced after an update or rollback) on every start.
 		start("menu bar app", func(ctx context.Context) error { return d.ensureTray(ctx, record) })
+	}
+	if d.ownsInstall() {
 		start("recipe ENV", func(ctx context.Context) error {
 			return recipeenv.Run(ctx, recipeenv.Deps{
 				ControlURL: record.ControlURL,

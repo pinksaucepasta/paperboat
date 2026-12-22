@@ -762,3 +762,16 @@ func TestBindForwardsTheMachineName(t *testing.T) {
 		}
 	}
 }
+
+// Without root (a container run with --user) the values go to that user's own files; as root never into a home.
+func TestEnvironmentScopeWithoutRoot(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
+	t.Setenv(usermode.Env, "1")
+	if home := (&Service{}).env().Home; home != "/home/u" {
+		t.Fatalf("without root the ENV goes to %q", home)
+	}
+	t.Setenv(usermode.Env, "0")
+	if home := (&Service{}).env().Home; home != "" {
+		t.Fatalf("as root the ENV goes into the home %q", home)
+	}
+}
