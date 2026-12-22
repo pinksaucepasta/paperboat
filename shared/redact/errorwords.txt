@@ -5232,6 +5232,7 @@ policy_invalid
 policy_limit
 policy_read_forbidden
 policy_refuses
+policy_refuses_change
 policy_revision
 policy_unavailable
 policy_version
@@ -7824,6 +7825,7 @@ traybin
 treats
 tree
 triage
+tries
 trip
 true
 truncated

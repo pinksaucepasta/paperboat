@@ -1,4 +1,4 @@
-"""G-27: the console's sidebar must carry Docs and Support links with the configured targets (read, never fetched: the
+"""G-27: the console's Help menu must carry Docs and Support links with the configured targets (read, never fetched: the
 docs site may not be live and a mailto has nothing to fetch); the status link keeps its "answers" check. The links are
 read in one snapshot inside the page, never one awaited read per element (a replaced element made `getAttribute` wait
 its full 30 s, golden cell dead-0451)."""
@@ -21,8 +21,8 @@ MAIL_USER, MAIL_HOST = MAIL[len('mailto:'):].split('@', 1)
 
 def judge(links, docs=DOCS, support=MAIL):
     """helplinks.mjs's judgement of `links` as JSON, run in node."""
-    code = (f"import {{ judgeSidebar }} from {json.dumps(HELPERS.as_uri())};"
-            f"const r = judgeSidebar({json.dumps(links)}, {json.dumps(docs)}, {json.dumps(support)});"
+    code = (f"import {{ judgeHelp }} from {json.dumps(HELPERS.as_uri())};"
+            f"const r = judgeHelp({json.dumps(links)}, {json.dumps(docs)}, {json.dumps(support)});"
             "console.log(JSON.stringify(r.problems))")
     done = subprocess.run(['node', '--input-type=module', '-e', code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
@@ -37,9 +37,9 @@ class HelpLinks(unittest.TestCase):
         self.assertNotIn('link.getAttribute', text)
         self.assertNotIn('link.innerText', text)
 
-    def test_docs_and_support_are_read_from_the_sidebar_and_never_fetched(self):
+    def test_docs_and_support_are_read_from_the_help_menu_and_never_fetched(self):
         text = SCRIPT.read_text(encoding='utf-8')
-        self.assertIn('[data-slot="sidebar"] a[href]', text)
+        self.assertIn('[role="menu"] a[href]', text)
         self.assertEqual(text.count('page.request.get('), 1, 'only the status link is fetched')
         self.assertIn('the status link answers', text)
         self.assertIn('response.status() === 200', text)
@@ -61,9 +61,9 @@ class HelpLinks(unittest.TestCase):
         # a trailing slash, host case and a mailto's query or case are the same target
         self.assertEqual(judge([{'label': 'Documentation', 'href': DOCS + '/'},
                                 {'label': 'Support', 'href': f'mailto:{MAIL_USER.title()}@{MAIL_HOST.upper()}?subject=hi'}]), [])
-        self.assertEqual(judge([{'label': 'Docs', 'href': DOCS}]), ['no Support link in the sidebar'])
-        self.assertEqual(judge([{'label': 'Support', 'href': MAIL}]), ['no Docs link in the sidebar'])
-        self.assertEqual(judge([]), ['no Docs link in the sidebar', 'no Support link in the sidebar'])
+        self.assertEqual(judge([{'label': 'Docs', 'href': DOCS}]), ['no Support link in the Help menu'])
+        self.assertEqual(judge([{'label': 'Support', 'href': MAIL}]), ['no Docs link in the Help menu'])
+        self.assertEqual(judge([]), ['no Docs link in the Help menu', 'no Support link in the Help menu'])
         wrong = judge([{'label': 'Docs', 'href': DOCS + '/other'},
                        {'label': 'Support', 'href': f'mailto:other-{MAIL_USER}@{MAIL_HOST}'}])
         self.assertEqual(len(wrong), 2)
