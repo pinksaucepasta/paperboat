@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -201,6 +202,10 @@ func (n *udpNetwork) open(session *native.Session, target string, handler udpflo
 	connection, err := session.OpenAuthorized(n.ctx, header, "grant_test", "private_access")
 	if err != nil {
 		return nil, err
+	}
+	var ready [1]byte
+	if _, err = io.ReadFull(connection, ready[:]); err != nil || ready[0] != 0 {
+		return nil, fmt.Errorf("not admitted: %v %w", ready, err)
 	}
 	return udpflow.Open(connection, session.Datagrams(), udpflow.IDOf(stream), handler, nil)
 }

@@ -73,7 +73,7 @@ type echoPackets struct {
 }
 
 func (e *echoPackets) Send(client netip.AddrPort, payload []byte) {
-	e.handler(client, append([]byte(e.target+" "), payload...))
+	go e.handler(client, append([]byte(e.target+" "), payload...)) // a real channel answers later, never inside Send
 }
 func (e *echoPackets) Done() <-chan struct{} { return e.done }
 func (e *echoPackets) Close() error          { e.once.Do(func() { close(e.done) }); return nil }

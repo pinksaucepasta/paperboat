@@ -749,6 +749,9 @@ func (c *generationNameClient) AcquireMachine(ctx context.Context, _, _, hostnam
 	listener, err := c.Acquire(ctx, hostname, ip, port)
 	return listener, ip, err
 }
+func (c *generationNameClient) AcquireMachineUDP(context.Context, string, string, string, netip.Addr, int) (machineguard.PacketListener, netip.Addr, error) {
+	return nil, netip.Addr{}, errors.ErrUnsupported
+}
 func (c *generationNameClient) ReplaceClaims(context.Context, string, []string) error { return nil }
 func (c *generationNameClient) Acquire(_ context.Context, hostname string, _ netip.Addr, port int) (net.Listener, error) {
 	c.mu.Lock()

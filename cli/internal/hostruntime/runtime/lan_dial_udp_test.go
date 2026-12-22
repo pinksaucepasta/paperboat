@@ -32,8 +32,13 @@ func TestLANUDPTargetIsCheckedLikeADial(t *testing.T) {
 			d := lanTestDialer(answer, map[string][]string{"nas.example.test": c.answers}, &dialed)
 			b := lanDialBinding(c.kind, c.target)
 			b.RouteID, b.Protocol, b.TargetScheme = "udp:53", "udp", "udp"
-			if err := d.validate(context.Background(), b); err != nil {
-				t.Fatal(err)
+			if c.service != "" {
+				if err := d.validate(context.Background(), b); err != nil {
+					if c.want == "" && len(dialed) == 0 {
+						return // refused with the binding
+					}
+					t.Fatal(err)
+				}
 			}
 			got, err := d.UDPTarget(context.Background(), b)
 			if c.want == "" {

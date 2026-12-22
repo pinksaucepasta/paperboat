@@ -13,18 +13,18 @@ import (
 )
 
 type fakePackets struct {
-	mu     sync.Mutex
-	sent   []string
-	done   chan struct{}
-	once   sync.Once
-	answer udpflow.Handler
+	mu      sync.Mutex
+	sent    []string
+	done    chan struct{}
+	once    sync.Once
+	answers chan packet
 }
 
 func (f *fakePackets) Send(client netip.AddrPort, payload []byte) {
 	f.mu.Lock()
 	f.sent = append(f.sent, string(payload))
 	f.mu.Unlock()
-	f.answer(client, append([]byte("re:"), payload...))
+	f.answers <- packet{client, append([]byte("re:"), payload...)} // a real channel answers later, never inside Send
 }
 func (f *fakePackets) Done() <-chan struct{} { return f.done }
 func (f *fakePackets) Close() error          { f.once.Do(func() { close(f.done) }); return nil }
@@ -45,7 +45,17 @@ func (f *fixture) open(ctx context.Context, handler udpflow.Handler) (Packets, e
 	if f.refuse != nil {
 		return nil, f.refuse
 	}
-	p := &fakePackets{done: make(chan struct{}), answer: handler}
+	p := &fakePackets{done: make(chan struct{}), answers: make(chan packet, 16)}
+	go func() {
+		for {
+			select {
+			case a := <-p.answers:
+				handler(a.client, a.payload)
+			case <-p.done:
+				return
+			}
+		}
+	}()
 	f.opened = append(f.opened, p)
 	return p, nil
 }

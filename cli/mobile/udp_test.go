@@ -31,7 +31,7 @@ type echoLink struct {
 }
 
 func (e *echoLink) Send(client netip.AddrPort, payload []byte) {
-	e.handler(client, fmt.Appendf(nil, "%d:%s", e.port, payload))
+	go e.handler(client, fmt.Appendf(nil, "%d:%s", e.port, payload)) // a real channel answers later, never inside Send
 }
 func (e *echoLink) Done() <-chan struct{} { return e.done }
 func (e *echoLink) Close() error          { e.once.Do(func() { close(e.done) }); return nil }

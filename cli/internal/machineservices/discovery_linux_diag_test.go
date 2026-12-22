@@ -170,7 +170,7 @@ func TestReadDiagDumpRefusesAnInterruptedDump(t *testing.T) {
 		if err := unix.Send(fds[1], append(listener, done...), 0); err != nil {
 			t.Fatal(err)
 		}
-		services, err := readDiagDump(context.Background(), fds[0], make([]byte, 64<<10), unix.AF_INET, 1000)
+		services, err := readDiagDump(context.Background(), fds[0], make([]byte, 64<<10), unix.AF_INET, unix.IPPROTO_TCP, 1000)
 		unix.Close(fds[0])
 		unix.Close(fds[1])
 		if (err != nil) != test.fails || !test.fails && (len(services) != 1 || services[0].Port != 8080) {

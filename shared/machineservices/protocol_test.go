@@ -24,7 +24,7 @@ func TestSnapshotBoundsAndExactPorts(t *testing.T) {
 		})
 	}
 	for _, route := range []string{"tcp:0", "tcp:65536", "tcp:05432", "tcp:+5432", "tcp: 5432", "http:5432", "udp", "udp:0", "udp:053", "UDP:53"} {
-		if _, e := ParseRoute(route); e == nil {
+		if _, _, e := ParseRoute(route); e == nil {
 			t.Fatalf("accepted %q", route)
 		}
 	}
