@@ -126,7 +126,8 @@ class LanService {
   String get label => name.isEmpty ? target : name;
 
   /// Its name opens in a browser: a published host, not one of a subnet's (their names are for ssh).
-  bool get opensInBrowser => id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
+  bool get opensInBrowser =>
+      id.isNotEmpty && !subnet && (host ?? '').isNotEmpty;
 }
 
 @immutable

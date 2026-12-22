@@ -25,8 +25,7 @@ class ServicesList extends StatelessWidget {
       return const EmptyState(
         icon: Icons.lan_outlined,
         title: 'Nothing published',
-        detail:
-            'Publish a host or subnet on this machine’s network from the console or pb.',
+        detail: 'Publish a host or subnet on this machine’s network from the console or pb.',
       );
     }
     return ListView(

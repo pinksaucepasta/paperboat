@@ -44,8 +44,7 @@ class ExitNodeRow extends StatelessWidget {
 String exitWord(ExitNode exit) => switch (exit.state) {
   'active' => 'Through ${exit.alias}',
   'offline' => '${exit.alias} is offline. Internet traffic is blocked.',
-  _ =>
-    'You can’t use ${exit.alias} any more. Internet traffic is blocked.',
+  _ => 'You can’t use ${exit.alias} any more. Internet traffic is blocked.',
 };
 
 Future<void> _choose(BuildContext context) => showListSheet<void>(
@@ -86,9 +85,8 @@ class _ChoicesState extends State<_Choices> {
         return LoadError(
           what: 'exit nodes',
           message: errorText(snapshot.error!),
-          onRetry: () => setState(
-            () => _nodes = AppScope.read(context).core.exitNodes(),
-          ),
+          onRetry: () =>
+              setState(() => _nodes = AppScope.read(context).core.exitNodes()),
         );
       }
       final nodes = snapshot.data;
@@ -99,12 +97,7 @@ class _ChoicesState extends State<_Choices> {
         controller: widget.controller,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Space.x4,
-              0,
-              Space.x4,
-              Space.x2,
-            ),
+            padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
             child: Text(
               nodes.machines.isEmpty
                   ? 'No machine is offered to you as an exit node. Its manager can offer it in the console or with pb exit offer.'

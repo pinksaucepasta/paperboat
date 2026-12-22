@@ -35,8 +35,12 @@ class VpnModel extends ChangeNotifier {
 
   /// A state the app makes up while it waits for the core: Private DNS is the phone's and the exit node is chosen, so
   /// both stay named.
-  VpnState _local(VpnPhase phase, {String? message}) =>
-      VpnState(phase, message: message, privateDns: state.privateDns, exit: state.exit);
+  VpnState _local(VpnPhase phase, {String? message}) => VpnState(
+    phase,
+    message: message,
+    privateDns: state.privateDns,
+    exit: state.exit,
+  );
 
   /// Off or failed starts it; starting or on stops it, so a tap also aborts a stuck start.
   Future<VpnFailure?> toggle() {
