@@ -171,9 +171,13 @@ func TestSSHSCPAndGitWorkUnderEveryEnding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pinned, err := FormatKnownHostsNames(threeEndings.Hosts("box"), 22, keys)
-	if err != nil {
-		t.Fatal(err)
+	var pinned []byte
+	for _, host := range threeEndings.Hosts("box") {
+		lines, err := FormatKnownHosts(host, 22, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pinned = append(pinned, lines...)
 	}
 	pinnedPath := filepath.Join(root, "pinned")
 	if err := os.WriteFile(pinnedPath, pinned, 0o600); err != nil {

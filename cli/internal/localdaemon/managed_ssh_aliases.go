@@ -31,7 +31,7 @@ func managedSSHAliasTargets(machines []api.UserMachine) []managedssh.OpenSSHAlia
 
 // managedSSHKnownHosts is the known_hosts content for every listed machine's active host keys, as the inventory
 // carries them, so OpenSSH verifies a managed host from a local file instead of running a helper per
-// connection (F5-07). A line names the machine under every ending: one host identity. A machine whose keys do not parse is left out: OpenSSH then refuses it as unknown.
+// connection (F5-07). Every ending of a machine lists the same keys. A machine whose keys do not parse is left out: OpenSSH then refuses it as unknown.
 func managedSSHKnownHosts(machines []api.UserMachine, names sshnames.Endings) []byte {
 	var content []byte
 	for _, machine := range machines {
@@ -43,8 +43,10 @@ func managedSSHKnownHosts(machines []api.UserMachine, names sshnames.Endings) []
 		if err != nil {
 			continue
 		}
-		if lines, err := managedssh.FormatKnownHostsNames(names.Hosts(machine.Alias), ssh.Port, keys); err == nil {
-			content = append(content, lines...)
+		for _, host := range names.Hosts(machine.Alias) {
+			if lines, err := managedssh.FormatKnownHosts(host, ssh.Port, keys); err == nil {
+				content = append(content, lines...)
+			}
 		}
 	}
 	return content

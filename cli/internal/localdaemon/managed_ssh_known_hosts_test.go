@@ -31,7 +31,7 @@ func TestManagedSSHKnownHostsListsEachCurrentMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(managedSSHKnownHosts([]api.UserMachine{machine("box", "ready", 22), machine("alt", "ready", 2222), machine("gone", "revoked", 22)}, names))
-	for _, want := range []string{"box.box.test,box.example.test " + line, "[alt.box.test]:2222,[alt.example.test]:2222 " + line} {
+	for _, want := range []string{"box.box.test " + line, "box.example.test " + line, "[alt.box.test]:2222 " + line, "[alt.example.test]:2222 " + line} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("known_hosts lacks %q:\n%s", want, got)
 		}

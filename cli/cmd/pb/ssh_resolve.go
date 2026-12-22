@@ -178,8 +178,8 @@ const sshHostKeysRefreshTimeout = 5 * time.Second
 // (the daemon's snapshot was not ready yet, as just after a restart) needs none: that refresh waited the whole 5 s
 // while the restarted daemon started (G-47). The returned bool is true when the machine has no host keys, which the
 // caller names.
-func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, hosts []string, port uint16, inInventory bool, resolve func() (api.UserMachine, error)) (api.UserMachine, bool) {
-	if len(machine.SSHHostKeys) > 0 && (inInventory || sshKnownHostsHold(ctx, hosts, port, machine.SSHHostKeys)) {
+func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, host string, port uint16, inInventory bool, resolve func() (api.UserMachine, error)) (api.UserMachine, bool) {
+	if len(machine.SSHHostKeys) > 0 && (inInventory || sshKnownHostsHold(ctx, host, port, machine.SSHHostKeys)) {
 		return machine, false
 	}
 	refreshCtx, cancel := context.WithTimeout(ctx, sshHostKeysRefreshTimeout)
@@ -192,10 +192,10 @@ func freshenSSHHostKeys(ctx context.Context, machine api.UserMachine, hosts []st
 	return machine, len(machine.SSHHostKeys) == 0
 }
 
-// sshKnownHostsHold reports whether what OpenSSH reads for hosts (one machine under every ending) already holds keys: on Unix the daemon's
+// sshKnownHostsHold reports whether what OpenSSH reads for host already holds keys: on Unix the daemon's
 // known_hosts file (its KnownHostsCommand cats it); on Windows pb __ssh-known-hosts, which answers from the same
 // machine record or the server.
-func sshKnownHostsHold(ctx context.Context, hosts []string, port uint16, keys []string) bool {
+func sshKnownHostsHold(ctx context.Context, host string, port uint16, keys []string) bool {
 	deps := hostDependenciesOf(ctx)
 	if deps.goos == "windows" {
 		return true
@@ -204,7 +204,7 @@ func sshKnownHostsHold(ctx context.Context, hosts []string, port uint16, keys []
 	if err != nil {
 		return false
 	}
-	want, err := managedssh.FormatKnownHostsNames(hosts, port, parsed)
+	want, err := managedssh.FormatKnownHosts(host, port, parsed)
 	if err != nil {
 		return false
 	}

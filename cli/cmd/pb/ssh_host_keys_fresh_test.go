@@ -75,7 +75,7 @@ func TestFreshenSSHHostKeys(t *testing.T) {
 				d.goos = "linux"
 				d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{RuntimeRoot: runtime}, nil }
 			})
-			got, none := freshenSSHHostKeys(ctx, tc.start, []string{"m.example.test"}, 22, !tc.notInventory, func() (api.UserMachine, error) { resolves++; return tc.resolved, nil })
+			got, none := freshenSSHHostKeys(ctx, tc.start, "m.example.test", 22, !tc.notInventory, func() (api.UserMachine, error) { resolves++; return tc.resolved, nil })
 			if refreshes != tc.wantRefreshes || resolves != tc.wantResolves || len(got.SSHHostKeys) != tc.wantKeys || none != tc.wantNone {
 				t.Fatalf("refreshes=%d resolves=%d keys=%d none=%v, want %d %d %d %v", refreshes, resolves, len(got.SSHHostKeys), none, tc.wantRefreshes, tc.wantResolves, tc.wantKeys, tc.wantNone)
 			}
