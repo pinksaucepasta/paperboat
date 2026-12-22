@@ -52,7 +52,12 @@ export const settingsIndex: SettingEntry[] = [
   { title: "Test access", page: "Access", href: "/access?tab=test", words: "policy try explain who can" },
   { title: "Policy history", page: "Access", href: "/access?tab=history", words: "versions restore" },
 
-  { title: "Port names", page: "Network", href: "/network", words: "local addresses" },
+  {
+    title: "Services",
+    page: "Network",
+    href: "/network",
+    words: "port names publish subnet lan nas hosts local addresses 127.100 wake on lan wol",
+  },
   { title: "Default domains", page: "Network", href: "/network/domains#default-domains", words: "addresses subdomain" },
   {
     title: "Your domains",

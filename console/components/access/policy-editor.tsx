@@ -26,12 +26,15 @@ export function PolicyEditor({
   workspace,
   policy,
   text,
+  added,
   onChange,
   onSaved,
 }: {
   workspace: string
   policy: Policy
   text: string
+  /** The text is the saved file with one rule added by a link ("Allow others"). */
+  added?: boolean
   onChange: (text: string) => void
   onSaved: () => void
 }) {
@@ -88,6 +91,15 @@ export function PolicyEditor({
         )}
       </div>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      {added && (
+        <p className="text-sm" role="status">
+          A rule for every member was added at the top of “rules”. Change who it is for, then review and save.
+          {workspace !== "personal" &&
+            (parsePolicy(text) as { allow_private_access?: boolean } | undefined)?.allow_private_access !== true &&
+            text.includes('"private_access"') &&
+            " It has no effect until “allow_private_access” is true in this file."}
+        </p>
+      )}
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
       <ValidationResult
         validation={validation.data}

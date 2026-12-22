@@ -32,7 +32,7 @@ func TestManagedSSHUsesDiscoveredDomainAndRefreshesAliases(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/client-configuration", func(w http.ResponseWriter, r *http.Request) {
 		writeManagedSSHTestResponse(w, map[string]any{"version": "1", "machines_url": "http://" + r.Host + "/machines",
-			"local_access_base_domain": domain.Load().(string)})
+			"local_access_base_domain": domain.Load().(string), "ssh_endings": []string{"box.test", "exampleboat", domain.Load().(string)}})
 	})
 	// The inventory refresh already listed the machines; managed SSH must not list them again.
 	mux.HandleFunc("GET /v1/machines", func(w http.ResponseWriter, r *http.Request) {
@@ -72,13 +72,18 @@ func TestManagedSSHUsesDiscoveredDomainAndRefreshesAliases(t *testing.T) {
 		if err := runtime.Refresh(t.Context(), machines); err != nil {
 			t.Fatal(err)
 		}
-		output, err := exec.CommandContext(t.Context(), ssh, "-G", "-F", filepath.Join(root, ".ssh", "paperboat_config"), "build."+current).Output()
-		if err != nil {
-			t.Fatal(err)
+		if names := runtime.Names(); names.Canonical() != current || names.Shown() != "box.test" {
+			t.Fatalf("names = %q shown %q", names.All(), names.Shown())
 		}
-		for _, required := range []string{"port 38222\n", "proxycommand ", "knownhostscommand "} {
-			if !strings.Contains(string(output), required) {
-				t.Fatalf("discovered domain %s did not select managed SSH option %q", current, required)
+		for _, host := range runtime.Names().Hosts("build") {
+			output, err := exec.CommandContext(t.Context(), ssh, "-G", "-F", filepath.Join(root, ".ssh", "paperboat_config"), host).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, required := range []string{"port 38222\n", "proxycommand ", "knownhostscommand "} {
+				if !strings.Contains(string(output), required) {
+					t.Fatalf("discovered domain %s did not select managed SSH option %q", host, required)
+				}
 			}
 		}
 	}

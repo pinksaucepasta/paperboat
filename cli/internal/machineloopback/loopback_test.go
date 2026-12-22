@@ -49,3 +49,17 @@ func TestMachineHostIsTheMachineBlock(t *testing.T) {
 		}
 	}
 }
+
+// A published LAN service's address is in the /17 only; machine and local-service addresses are refused.
+func TestServiceHostIsTheServiceBlock(t *testing.T) {
+	for _, value := range []string{"127.100.128.1", "127.100.200.9", "127.100.255.254"} {
+		if !ServiceHost(netip.MustParseAddr(value)) {
+			t.Errorf("%s refused", value)
+		}
+	}
+	for _, value := range []string{"127.100.0.1", "127.100.1.1", "127.100.127.254", "127.100.128.0", "127.100.128.255", "127.100.255.255", "::1"} {
+		if ServiceHost(netip.MustParseAddr(value)) {
+			t.Errorf("%s accepted", value)
+		}
+	}
+}

@@ -262,7 +262,7 @@ func doctorCommandV1() *cobra.Command {
 					homeRelay = &doctorpkg.HomeRelay{Region: snapshot.HomeRelay.Region}
 				}
 				if len(args) == 1 {
-					selected, selectErr := selectStatusMachine(snapshot.Machines, args[0])
+					selected, selectErr := selectStatusMachine(snapshot.Machines, bareMachineName(command.Context(), nil, args[0]))
 					if selectErr != nil {
 						return selectErr
 					}
@@ -368,6 +368,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 		{Code: "local_names", Run: func(ctx context.Context) doctorpkg.Check {
 			return doctorLocalNamesCheck(ctx, localAccessDomain(ctx), lookupLocalName)
 		}},
+		{Code: "exit_node", Run: probeDoctorLAN},
 		{Code: "udp_ipv4", Run: func(ctx context.Context) doctorpkg.Check {
 			return probeDoctorUDP(ctx, "udp4", "0.0.0.0:0", "udp_ipv4", "IPv4")
 		}},
@@ -380,6 +381,7 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 	probes = append(probes, doctorDependenciesOf(command.Context()).hostd()...)
 	probes = append(probes, doctorDependenciesOf(command.Context()).sshSources()...)
 	probes = append(probes, doctorpkg.Probe{Code: "managed_ssh_port", Run: doctorSSHPortCheck}, doctorpkg.Probe{Code: "managed_ssh_include", Run: doctorSSHIncludeCheck})
+	probes = append(probes, doctorExitNodeProbe(command)...)
 	if _, err := envHookSystemEnv().ReadRecord(); err == nil || isRecipeMachine(command) {
 		probes = append(probes, doctorpkg.Probe{Code: "env_system_hook", Run: func(ctx context.Context) doctorpkg.Check {
 			return doctorSystemEnvHookCheck(ctx, envHookSystemEnv())

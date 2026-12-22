@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
 )
 
@@ -100,8 +101,9 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	privatePAC := config.PrivatePAC
+	privatePAC, addressFile := config.PrivatePAC, ""
 	if privatePAC == nil {
+		addressFile = privatepreviewproxy.AddressPath(config.StateRoot)
 		if err := os.MkdirAll(filepath.Join(config.StateRoot, "private-access"), 0o700); err != nil {
 			_ = runtime.Close(context.WithoutCancel(config.RunContext))
 			return nil, errors.Join(ErrProductionInvalid, err)
@@ -113,7 +115,8 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		}
 	}
 	privateService, err := privatepreviewproxy.NewAccessService(privatepreviewproxy.AccessServiceConfig{
-		Proxy: privatepreviewproxy.AccessProxyConfig{Source: privateSource}, Configurator: privatePAC,
+		Proxy:        privatepreviewproxy.AccessProxyConfig{Source: privateSource, LAN: daemonLANSource(), AddressFile: addressFile},
+		Configurator: privatePAC, NoDesktop: privateproxyconfig.NothingToSet,
 	})
 	if err != nil {
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
@@ -143,6 +146,9 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
 	ctx, cancel := context.WithCancel(config.RunContext)
+	if config.InspectorStore != nil {
+		config.InspectorStore.SaveWhile(func() bool { return config.RunContext.Err() == nil && ctx.Err() == nil })
+	}
 	runtimeDone := make(chan struct{})
 	owners, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{
 		MachineID: config.MachineID, RuntimeDone: runtimeDone,
@@ -206,6 +212,21 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 	return &productionPreviewAssembly{runtime: runtime, dispatcher: dispatcher, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runCtx: ctx, runtimeDone: runtimeDone}, nil
 }
 
+// daemonLANSource is the local daemon's LAN route table (published LAN services, subnets, exit node), which the
+// same PAC + proxy routes: the daemon holds the sign-in their grants are issued under. Without a daemon address
+// the proxy serves previews only.
+func daemonLANSource() privatepreviewproxy.LANSource {
+	paths, err := localapi.CurrentPaths(daemonPushUID())
+	if err == nil {
+		var client *localapi.Client
+		if client, err = localapi.NewClient(paths.SocketPath, 5*time.Second); err == nil {
+			return client
+		}
+	}
+	slog.Warn("LAN routes are off in the private access proxy: the local daemon's address is unknown", "error", err)
+	return nil
+}
+
 func controlHostname(raw string) string {
 	parsed, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -243,16 +264,24 @@ func startPreviewPrivateAccess(ctx context.Context, service previewPrivateAccess
 		return ErrProductionInvalid
 	}
 	err := service.Start(ctx)
-	if privateproxyconfig.UnsupportedOnly(err) {
+	if privateproxyconfig.NothingToSet(err) {
 		return nil
 	}
-	// The Windows hostd runs as LocalSystem, which has no interactive user whose PAC it could set.
+	// A user registry that cannot be read or written must not take previews and owner sessions down on Windows.
 	var configurator *privatepreviewproxy.ConfiguratorError
 	if goruntime.GOOS == "windows" && errors.As(err, &configurator) {
-		slog.Warn("private preview access is not configured for any desktop user", "error", err)
+		slog.Warn("the browser proxy setting of this user could not be made", "error", err)
 		return nil
 	}
 	return err
+}
+
+// StopAccepting hands the browser proxy to the next generation (Host.DrainLocal).
+func (a *productionPreviewAssembly) StopAccepting(ctx context.Context) error {
+	if a == nil || a.privateAccess == nil {
+		return nil
+	}
+	return a.privateAccess.StopAccepting(ctx)
 }
 
 func (a *productionPreviewAssembly) Shutdown(ctx context.Context) error {

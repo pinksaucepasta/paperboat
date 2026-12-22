@@ -132,3 +132,33 @@ func TestMarketingSiteIsOnlyEverExplicit(t *testing.T) {
 		t.Fatalf("the apex was taken for a marketing site: %q %v", derived.Mail.SiteURL, derived.HTTP.AllowedOrigins)
 	}
 }
+
+// The SSH endings keep their configured order (the first is shown), always include the local access domain, and an unsafe
+// one stops the server: clients would hand its hosts to the managed SSH configuration.
+func TestSSHEndingsAreOrderedAndChecked(t *testing.T) {
+	base := map[string]string{"PAPERBOAT_ENV": "production", "PAPERBOAT_DOMAIN": "example.com"}
+	with := func(endings string) Config {
+		env := map[string]string{"PAPERBOAT_SSH_ENDINGS": endings}
+		for name, value := range base {
+			env[name] = value
+		}
+		return loadFixture(t, env, nil)
+	}
+	refused := func(c Config) bool { return strings.Contains(c.Validate().Error(), "ssh_endings") }
+	for endings, want := range map[string][]string{
+		"":                           {"local.example.com"},
+		"box.test, exampleboat":      {"box.test", "exampleboat", "local.example.com"},
+		"local.example.com,box.test": {"local.example.com", "box.test"},
+	} {
+		cfg := with(endings)
+		if got := cfg.PublishedSSHEndings(); !slices.Equal(got, want) || refused(cfg) {
+			t.Errorf("%q: published %q, want %q (%v)", endings, got, want, cfg.Validate())
+		}
+	}
+	for _, endings := range []string{"com", "co.uk", "local", "Box.test", "example.com", "a.local.example.com", "*.test", "box.test,box.test"} {
+		cfg := with(endings)
+		if !refused(cfg) || cfg.ValidateClientDiscovery() == nil {
+			t.Errorf("%q was accepted", endings)
+		}
+	}
+}

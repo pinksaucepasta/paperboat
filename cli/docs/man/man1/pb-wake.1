@@ -1,0 +1,55 @@
+.nh
+.TH "PB-WAKE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-wake - Wake a published LAN host with Wake-on-LAN
+
+
+.SH SYNOPSIS
+\fBpb wake <service> [flags]\fP
+
+
+.SH DESCRIPTION
+Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
+machine must be online on the same network as the host, and the host's MAC address must
+be known: it is recorded when you publish a host that pb discover has seen. <service> is
+<name>\&.<machine> or its id.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for wake
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb wake nas.homelab
+.EE
+
+
+.SH SEE ALSO
+\fBpb(1)\fP

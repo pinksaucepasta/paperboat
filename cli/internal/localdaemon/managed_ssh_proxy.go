@@ -1,6 +1,32 @@
 package localdaemon
 
-import "strings"
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
+)
+
+// managedSSHNames are the endings the server publishes, checked: they decide which names get the managed key and host
+// trust, so an unsafe list installs nothing.
+func managedSSHNames(ctx context.Context, configuration func(context.Context) (clientapi.ClientConfiguration, error)) (sshnames.Endings, error) {
+	value, err := configuration(ctx)
+	if err != nil {
+		return sshnames.Endings{}, err
+	}
+	names, err := sshnames.New(value.LocalAccessBaseDomain, value.SSHEndings)
+	if err != nil {
+		return sshnames.Endings{}, fmt.Errorf("the server's managed SSH names: %w", err)
+	}
+	return names, nil
+}
+
+// lanKnownHostsCommand carries a LAN host's accepted key over to the machine's other endings.
+func lanKnownHostsCommand(quotedExecutable string) string {
+	return quotedExecutable + " __ssh-known-hosts --host %h --port %p --key %K"
+}
 
 // managedSSHProxyCommand preserves the OS username through OpenSSH's shell.
 func managedSSHProxyCommand(quotedExecutable string) string {

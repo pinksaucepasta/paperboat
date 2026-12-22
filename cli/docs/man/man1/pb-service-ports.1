@@ -1,0 +1,49 @@
+.nh
+.TH "PB-SERVICE-PORTS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-ports - Add or remove the ports of a published LAN service
+
+
+.SH SYNOPSIS
+\fBpb service ports [flags]\fP
+
+
+.SH DESCRIPTION
+A published host's address listens on the ports the service lists: the ones you gave, the ones
+found on the host when it was published, and the ones it announced. Add the port an app uses with
+pb service ports add; remove one with pb service ports remove. Access rules decide who may connect.
+<service> is <name>\&.<machine> or its id.
+
+.PP
+With --json, this command group lists its available commands.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for ports
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP, \fBpb-service-ports-add(1)\fP, \fBpb-service-ports-remove(1)\fP

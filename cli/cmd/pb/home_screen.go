@@ -149,6 +149,10 @@ func runHomeAction(command *cobra.Command, home *homeData, action string) error 
 		return actionHomeSettings(command)
 	case "previews":
 		return actionShare(command)
+	case "services":
+		return actionHomeServices(command)
+	case "exit-node":
+		return actionHomeExit(command)
 	case "team":
 		return actionHomeTeams(command)
 	case "send":

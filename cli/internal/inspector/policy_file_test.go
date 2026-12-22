@@ -65,6 +65,33 @@ func TestCapturePolicySurvivesARestart(t *testing.T) {
 	}
 }
 
+// Stopping the runtime revokes every running preview; their capture is on again after the next start.
+func TestStoppingKeepsCapturePolicies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "preview", "inspector-policies.json")
+	keepAll := func(string) bool { return true }
+	store, running := reloaded(t, path, keepAll), true
+	store.SaveWhile(func() bool { return running })
+	for _, id := range []string{"preview_a", "preview_ended"} {
+		if err := store.SetPolicy(id, ResourcePolicy{Enabled: true, CaptureRequestBody: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Revoke("preview_ended"); err != nil {
+		t.Fatal(err)
+	}
+	running = false
+	if err := store.Revoke("preview_a"); err != nil {
+		t.Fatal(err)
+	}
+	if store.Enabled("preview_a") {
+		t.Fatal("a revoked preview still captures")
+	}
+	restarted := reloaded(t, path, keepAll)
+	if !restarted.Enabled("preview_a") || restarted.Enabled("preview_ended") {
+		t.Fatal("want capture back on for the running preview only")
+	}
+}
+
 // Revoking a preview removes its policy from the file on disk, so a restart does not bring it back; revoking an
 // id the file never held leaves the remaining policies intact.
 func TestRevokeRemovesPolicyFromDisk(t *testing.T) {

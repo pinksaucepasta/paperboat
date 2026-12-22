@@ -17,8 +17,8 @@ func numericBrowserLabel(label string) bool {
 	return err == nil && port > 0 && port <= 65535 && strconv.Itoa(port) == label
 }
 
-// A named service may target only one exact numeric registration in the same
-// machine and namespace. There are no recursive alias chains.
+// A named port may target only one exact numeric registration in the same machine and namespace; a published LAN
+// service targets the gateway itself. There are no recursive alias chains.
 func browserAliasTarget(aliases map[string]string, name, domain string) string {
 	wildcard := strings.HasPrefix(name, "*.")
 	parseName := name
@@ -42,6 +42,9 @@ func browserAliasTarget(aliases map[string]string, name, domain string) string {
 		return ""
 	}
 	target, explicit := aliases[name]
+	if !wildcard && explicit && target == splitdns.BrowserGatewayHostname && !splitdns.NumericBrowserLabel(label) {
+		return name // a published LAN service (<service>.<machine>): served by the gateway itself, at any port
+	}
 	if !wildcard && numericBrowserLabel(label) {
 		if target == splitdns.BrowserGatewayHostname {
 			return name
@@ -68,7 +71,7 @@ func (g *guardServer) replaceAliases(ctx context.Context, conn controlConn, uid 
 	}
 	leaseNames, gateway := map[string]bool{}, false
 	for _, lease := range g.leases {
-		if !gatewayRouting || lease.uid == uid {
+		if (!gatewayRouting || lease.uid == uid) && !validServiceName(lease.hostname, domain) { // a service's name is also its browser alias
 			leaseNames[lease.hostname] = true
 		}
 		if lease.owner == conn && lease.hostname == splitdns.BrowserGatewayHostname && lease.ip == splitdns.BrowserGatewayIP && lease.port == 443 {

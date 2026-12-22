@@ -16,6 +16,8 @@ type NamedMachine struct{ ID, Alias string }
 type MachineNames struct {
 	Owner  map[string]string
 	Shared map[string][]string
+	// Workspace is the selected one, whose machines these are.
+	Workspace string
 }
 
 // maxNamedMachines bounds the name table: the routed limit with room for offline, revoked and deleted machines.

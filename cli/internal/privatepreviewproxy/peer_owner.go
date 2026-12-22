@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // The proxies are one OS user's: a loopback port is open to every local user, and each connection opens a
@@ -112,26 +113,68 @@ func (p *AccessProxy) Refusals() map[string]uint64 { return p.gate.refusals() }
 // Refusals reports the connections refused so far, by reason.
 func (p *Proxy) Refusals() map[string]uint64 { return p.gate.refusals() }
 
-type peerCheck struct {
-	conn    net.Conn
-	once    sync.Once
-	allowed bool
+// ownerChecks bounds the connections whose owner is being looked up.
+const ownerChecks = 64
+
+// ownerListener gives out only connections of the owning user. It sits below the connection limit, so another user of
+// the computer cannot fill the proxy with connections that say nothing, and it looks owners up side by side, so that
+// connections whose owner is hard to find do not hold up the owner's.
+type ownerListener struct {
+	net.Listener
+	gate   *peerGate
+	owned  chan net.Conn
+	failed chan error
+	done   chan struct{}
 }
 
-type peerCheckKey struct{}
-
-func peerConnContext(ctx context.Context, conn net.Conn) context.Context {
-	return context.WithValue(ctx, peerCheckKey{}, &peerCheck{conn: conn})
+func newOwnerListener(listener net.Listener, gate *peerGate) *ownerListener {
+	l := &ownerListener{Listener: listener, gate: gate, owned: make(chan net.Conn), failed: make(chan error), done: make(chan struct{})}
+	go l.accept()
+	return l
 }
 
-// peerAllowed decides once per HTTP connection whether its peer is the owning user.
-func (p *AccessProxy) peerAllowed(request *http.Request) bool {
-	check, _ := request.Context().Value(peerCheckKey{}).(*peerCheck)
-	if check == nil {
-		return !p.gate.enforced()
+func (l *ownerListener) accept() {
+	defer safego.Report()
+	defer close(l.done)
+	checks := make(chan struct{}, ownerChecks)
+	for {
+		conn, err := l.Listener.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil { // the server waits and asks again after a temporary failure
+			select {
+			case l.failed <- err:
+			case <-time.After(time.Second): // nobody asks: the server may be gone
+			}
+			continue
+		}
+		checks <- struct{}{}
+		go func() {
+			defer safego.Report()
+			defer func() { <-checks }()
+			if !l.gate.allow(conn) {
+				_ = conn.Close()
+				return
+			}
+			select {
+			case l.owned <- conn:
+			case <-l.done:
+				_ = conn.Close()
+			}
+		}()
 	}
-	check.once.Do(func() { check.allowed = p.gate.allow(check.conn) })
-	return check.allowed
+}
+
+func (l *ownerListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.owned:
+		return conn, nil
+	case err := <-l.failed:
+		return nil, err
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
 }
 
 // isLocalAddress reports whether ip is one of this computer's own addresses: a connection from it is a local process

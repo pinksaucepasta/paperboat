@@ -156,6 +156,7 @@ func WorkspaceScopedPath(path string) bool {
 		"/v1/machines",
 		"/v1/terminal-sessions",
 		"/v1/previews",
+		"/v1/services",
 		"/v1/tunnels",
 		"/v1/favorites",
 		"/v1/config-repositories",

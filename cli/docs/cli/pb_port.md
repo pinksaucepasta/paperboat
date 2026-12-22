@@ -1,12 +1,12 @@
 ## pb port
 
-Name machine ports and set a machine's front desk
+Set a machine's front desk
 
 ### Synopsis
 
-Name machine ports for private browser addresses and choose where unnamed addresses of a
-machine go. Names live on the server and work on every computer of everyone allowed
-the port; they never grant access to a port.
+Choose where unnamed addresses of a machine go: its front desk, usually a reverse proxy.
+Names for single ports are published as Services with pb service publish <machine> <port> --name <name>;
+this group only holds the front-desk setting.
 
 With --json, this command group lists its available commands.
 
@@ -34,5 +34,4 @@ pb port [flags]
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb port front-desk](pb_port_front-desk.md)	 - Show or set where unnamed addresses of a machine go
-* [pb port name](pb_port_name.md)	 - Name machine ports for browser addresses
 

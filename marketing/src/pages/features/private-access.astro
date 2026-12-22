@@ -36,8 +36,8 @@ const uses = [
 
 const commands: [string, string][] = [
   ["pb resolve studio", "Show studio's private addresses"],
-  ["pb port name set jellyfin 8096 --machine homelab", "Give a port a name"],
-  ["pb port name set jellyfin 8096 --machine homelab --top-level", "A short name of its own"],
+  ["pb service publish homelab 8096 --name jellyfin", "Give a port a name"],
+  ["pb service publish homelab 8096 --name jellyfin --scope top-level", "A short name of its own"],
   ["pb access machine staging --port 5432 --listen 127.0.0.1:5432", "Reach a TCP port on a local address"],
   ["pb port front-desk homelab 443 https", "Send unknown names to the proxy on 443"],
 ]

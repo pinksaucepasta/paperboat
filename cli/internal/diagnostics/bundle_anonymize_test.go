@@ -23,7 +23,7 @@ func TestBundleIsAnonymizedByDefault(t *testing.T) {
 	if err := recorder.Record("doctor", "dns_check", "warning", map[string]string{"state": "failed", "reason": "No answer from vpn.alice-office.org for alice@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	status := []byte(`{"ssh_domain":"ssh.alice-home.example","health":[{"title":"reach 203.0.113.77 as alice@example.com"}]}`)
+	status := []byte(`{"ssh_domain":"ssh.alice-home.example","ssh_endings":["alice-box.test","aliceboat","ssh.alice-home.example"],"health":[{"title":"box.alice-box.test and box.aliceboat: reach 203.0.113.77 as alice@example.com"}]}`)
 	bundle, err := CreateBundle(t.Context(), BundleConfig{Directory: filepath.Join(shorttemp.Dir(t), "bugreports"), OwnerUID: os.Getuid(), Recorder: recorder, Status: status})
 	if err != nil {
 		t.Fatal(err)

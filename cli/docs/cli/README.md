@@ -77,6 +77,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb daemon](pb_daemon.md) | Paperboat endpoint daemon |
 | [pb daemon run](pb_daemon_run.md) | Run Paperboat daemon under service supervision |
 | [pb daemon start](pb_daemon_start.md) | Start Paperboat in the background and return once it runs with the recipe ENV |
+| [pb discover](pb_discover.md) | Find hosts on a machine's network to publish |
 | [pb doctor](pb_doctor.md) | Find out what is wrong and repair it |
 | [pb domain](pb_domain.md) | Add your own domains to the workspace |
 | [pb domain add](pb_domain_add.md) | Add a domain and show its DNS records |
@@ -123,6 +124,12 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb env vault list](pb_env_vault_list.md) | List the workspace's vaults |
 | [pb environments](pb_environments.md) | List enrolled machines available to this account |
 | [pb exec](pb_exec.md) | Run one command on a machine |
+| [pb exit](pb_exit.md) | Send browser traffic through one of your machines |
+| [pb exit off](pb_exit_off.md) | Stop sending browser traffic through an exit node |
+| [pb exit offer](pb_exit_offer.md) | Offer a machine as an exit node |
+| [pb exit status](pb_exit_status.md) | Show whether traffic goes through an exit node |
+| [pb exit stop](pb_exit_stop.md) | Stop offering a machine as an exit node |
+| [pb exit use](pb_exit_use.md) | Send browser traffic through a machine |
 | [pb inbox](pb_inbox.md) | See files sent to you and answer requests |
 | [pb inbox approve](pb_inbox_approve.md) | Approve an exact team file request |
 | [pb inbox decline](pb_inbox_decline.md) | Decline an exact team file request |
@@ -153,12 +160,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb policy set](pb_policy_set.md) | Validate and save a workspace policy file |
 | [pb policy test](pb_policy_test.md) | Validate a policy file and run its tests |
 | [pb policy versions](pb_policy_versions.md) | List saved policy versions |
-| [pb port](pb_port.md) | Name machine ports and set a machine's front desk |
+| [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
-| [pb port name](pb_port_name.md) | Name machine ports for browser addresses |
-| [pb port name list](pb_port_name_list.md) | List the workspace's port names |
-| [pb port name set](pb_port_name_set.md) | Name a machine port |
-| [pb port name unset](pb_port_name_unset.md) | Remove a port name |
 | [pb preview](pb_preview.md) | Expose a local target through a temporary preview |
 | [pb preview delete](pb_preview_delete.md) | Delete a temporary preview |
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
@@ -198,11 +201,19 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb send destination set](pb_send_destination_set.md) | Set the default transfer destination |
 | [pb send list](pb_send_list.md) | List file transfers |
 | [pb send status](pb_send_status.md) | Inspect a file transfer |
-| [pb service](pb_service.md) | Take this machine online or offline, or show the Paperboat service's state |
+| [pb service](pb_service.md) | Publish Services, or take this machine online or offline and show the Paperboat service's state |
+| [pb service hosts](pb_service_hosts.md) | Show the hosts of a published subnet and their addresses |
+| [pb service ls](pb_service_ls.md) | List published services |
+| [pb service ports](pb_service_ports.md) | Add or remove the ports of a published LAN service |
+| [pb service ports add](pb_service_ports_add.md) | Make a published service open these ports |
+| [pb service ports remove](pb_service_ports_remove.md) | Stop a published service opening these ports |
+| [pb service publish](pb_service_publish.md) | Publish a port, a host or a subnet through a machine |
+| [pb service rename](pb_service_rename.md) | Rename a published service |
 | [pb service restart](pb_service_restart.md) | Restart Paperboat's connection and terminals host on this machine |
 | [pb service start](pb_service_start.md) | Bring this machine online (undoes pb service stop) |
 | [pb service status](pb_service_status.md) | Show whether Paperboat is running and online on this machine |
 | [pb service stop](pb_service_stop.md) | Take this machine offline until pb service start; the service keeps running |
+| [pb service unpublish](pb_service_unpublish.md) | Remove a published service |
 | [pb session](pb_session.md) | List, reopen, share and close terminal sessions |
 | [pb session attach](pb_session_attach.md) | Choose and attach to a durable terminal session |
 | [pb session close](pb_session_close.md) | Close one or all terminal sessions |
@@ -306,3 +317,4 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb update status](pb_update_status.md) | Show installed Paperboat update state |
 | [pb version](pb_version.md) | Print the pb version |
 | [pb wait](pb_wait.md) | Wait for a machine readiness condition |
+| [pb wake](pb_wake.md) | Wake a published LAN host with Wake-on-LAN |

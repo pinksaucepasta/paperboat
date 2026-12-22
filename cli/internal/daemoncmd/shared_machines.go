@@ -114,7 +114,9 @@ func (c *teamSharedMachines) names(selected string, own []api.UserMachine) daemo
 	if selected != personalWorkspace {
 		machines = c.last[selected]
 	}
-	return daemonrpc.NameMachines(namedMachines(machines))
+	names := daemonrpc.NameMachines(namedMachines(machines))
+	names.Workspace = selected
+	return names
 }
 
 // activeWorkspace is the workspace `pb switch` saved for the signed-in account, read from the record pb switch

@@ -111,7 +111,7 @@
   )
   remove?.click()
   const confirm = await until(() => dialog())
-  pass("remove asks to confirm", Boolean(confirm) && /stops reaching this tunnel/.test(confirm.innerText))
+  pass("remove asks to confirm", Boolean(confirm) && /stops reaching the tunnel/.test(confirm.innerText))
   ;[...(confirm?.querySelectorAll("button") ?? [])].find((b) => /^Remove/.test(b.textContent.trim()))?.click()
   pass("binding removed on the server", Boolean(await until(async () => !(await mine()), 30000)))
   pass("hostname gone from the page", Boolean(await until(() => !section().includes(domain))))

@@ -2,6 +2,7 @@
 
 import {
   ArrowClockwiseIcon,
+  BroadcastIcon,
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
@@ -9,7 +10,6 @@ import {
   EyeIcon,
   GearSixIcon,
   GlobeIcon,
-  HashIcon,
   KeyIcon,
   LaptopIcon,
   LockKeyIcon,
@@ -19,7 +19,9 @@ import {
   PlusIcon,
   RecordIcon,
   ScrollIcon,
+  ShareNetworkIcon,
   SignOutIcon,
+  SignpostIcon,
   SwapIcon,
   TerminalWindowIcon,
   UserCircleIcon,
@@ -76,6 +78,9 @@ const NewPreviewDialog = dynamic(() => import("@/components/tunnels/new-preview"
 const NewTunnelDialog = dynamic(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog), {
   ssr: false,
 })
+const PublishDialog = dynamic(() => import("@/components/services/publish-dialog").then((m) => m.PublishDialog), {
+  ssr: false,
+})
 const SendFilesDialog = dynamic(() => import("@/components/files/file-dialogs").then((m) => m.SendFilesDialog), {
   ssr: false,
 })
@@ -95,7 +100,7 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
   preview: { title: "Previews", icon: EyeIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
-  port_name: { title: "Port names", icon: HashIcon },
+  port_name: { title: "Services", icon: ShareNetworkIcon },
   domain: { title: "Domains", icon: GlobeIcon },
   recording: { title: "Recordings", icon: RecordIcon },
   recipe: { title: "Recipes", icon: ScrollIcon },
@@ -113,15 +118,20 @@ const pages = [
 ]
 
 /** What the box asks for: anything, or the one thing an action still needs. */
-type Mode = "all" | "terminal" | "copy" | "workspace"
+type Mode = "all" | "terminal" | "scan" | "exit" | "copy" | "workspace"
 const placeholders: Record<Mode, string> = {
   all: "Search or run a command",
   terminal: "Open a terminal on…",
+  scan: "Scan the network of…",
+  exit: "Exit node on…",
   copy: "Copy the address of…",
   workspace: "Switch to…",
 }
 
-type Dialog = "machine" | "preview" | "tunnel" | "send"
+/** Modes that ask for one machine. */
+const machineModes: Mode[] = ["terminal", "scan", "exit"]
+
+type Dialog = "machine" | "preview" | "tunnel" | "send" | "publish"
 /** Kept outside the open palette, so its text survives the page's shell being replaced while it is typed. */
 type PaletteState = { open: boolean; mode: Mode; search: string }
 const closed: PaletteState = { open: false, mode: "all", search: "" }
@@ -134,6 +144,7 @@ export function CommandPalette() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const { signOut, signOutForm } = useSignOut()
   const shortcut = useShortcut()
+  const router = useRouter()
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -179,6 +190,17 @@ export function CommandPalette() {
       {dialog === "machine" && <AddMachineWindow open onOpenChange={close} />}
       {dialog === "preview" && <NewPreviewDialog onClose={close} />}
       {dialog === "tunnel" && <NewTunnelDialog onClose={close} />}
+      {dialog === "publish" && (
+        <PublishDialog
+          onClose={close}
+          onPublished={(service) => {
+            close()
+            const href = searchHref("port_name", service)
+            router.push(href)
+            if (window.location.pathname === "/network") openedUrl(href)
+          }}
+        />
+      )}
       {dialog === "send" && <SendFilesDialog choose onClose={close} />}
       {signOutForm}
     </>
@@ -220,7 +242,7 @@ function Palette({
     enabled: Boolean(ws) && wide !== null,
     placeholderData: undefined,
   })
-  const hosts = useQuery({ ...machineSearchQuery(ws, q), enabled: Boolean(ws) && mode === "terminal" })
+  const hosts = useQuery({ ...machineSearchQuery(ws, q), enabled: Boolean(ws) && machineModes.includes(mode) })
 
   const enter = (next: Mode) => {
     onChange({ mode: next, search: "" })
@@ -255,6 +277,21 @@ function Palette({
     },
     { id: "preview", title: "New preview", words: "create share port", icon: EyeIcon, run: () => start("preview") },
     { id: "tunnel", title: "New tunnel", words: "create public url", icon: PlugsIcon, run: () => start("tunnel") },
+    {
+      id: "publish",
+      title: "Publish a service",
+      words: "port name host subnet lan network nas expose",
+      icon: ShareNetworkIcon,
+      run: () => start("publish"),
+    },
+    {
+      id: "scan",
+      title: "Scan a machine’s network",
+      words: "lan subnet discover hosts find wake",
+      icon: BroadcastIcon,
+      mode: "scan",
+    },
+    { id: "exit", title: "Exit node", words: "offer proxy browse vpn", icon: SignpostIcon, mode: "exit" },
     { id: "machine", title: "Add machine", words: "new install connect", icon: PlusIcon, run: () => start("machine") },
     { id: "copy", title: "Copy an address or link", words: "ip url", icon: CopyIcon, mode: "copy" },
     ...(workspaces.length > 1
@@ -323,7 +360,7 @@ function Palette({
       more: false,
     }
   }
-  const searching = mode === "terminal" ? hosts.isFetching : typed !== q || found.isFetching || wider.isFetching
+  const searching = machineModes.includes(mode) ? hosts.isFetching : typed !== q || found.isFetching || wider.isFetching
   const searchable = mode === "copy" || (mode === "all" && typed !== "")
   const groups = searchable
     ? (mode === "copy" ? copyable : typeOrder)
@@ -401,15 +438,17 @@ function Palette({
           )}
         </CommandEmpty>
 
-        {mode === "terminal" && hosts.data && hosts.data.items.length > 0 && (
+        {machineModes.includes(mode) && hosts.data && hosts.data.items.length > 0 && (
           <CommandGroup heading="Machines">
             {hosts.data.items.map((machine) => (
               <CommandItem
                 key={machine.id}
                 value={machine.id}
                 className={row}
-                disabled={!canHostTerminal(machine)}
+                disabled={mode === "terminal" && !canHostTerminal(machine)}
                 onSelect={() => {
+                  if (mode !== "terminal")
+                    return go(`/machines/${machine.id}/services#${mode === "exit" ? "exit-node" : "hosts-on-its-network"}`)
                   onClose()
                   openNewTerminal(machine, ws || "personal")
                 }}

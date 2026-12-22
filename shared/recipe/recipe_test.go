@@ -107,3 +107,45 @@ func TestToken(t *testing.T) {
 		t.Fatal("uppercase token accepted")
 	}
 }
+
+// A services block is checked with pb service publish's rules and stored canonical, names filled in.
+func TestParseServices(t *testing.T) {
+	src := `{"services": [{"target": "192.168.1.10", "ports": "443,22"}, {"target": "10.0.0.0/24", "name": "office"},
+	  {"target": "3000", "name": "app"}, {"target": "NAS.Home.Example"}], "exit_node": true}`
+	r, err := Parse("lab.jsonc", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Service{{Target: "192.168.1.10", Name: "host-10", Ports: "22,443"}, {Target: "10.0.0.0/24", Name: "office"},
+		{Target: "3000", Name: "app"}, {Target: "nas.home.example", Name: "nas"}}
+	if len(r.Services) != len(want) || !r.ExitNode {
+		t.Fatalf("recipe = %+v", r)
+	}
+	for i := range want {
+		if r.Services[i] != want[i] {
+			t.Errorf("service %d = %+v, want %+v", i, r.Services[i], want[i])
+		}
+	}
+	if again, err := Parse("lab.jsonc", r.Canonical()); err != nil || string(again.Canonical()) != string(r.Canonical()) {
+		t.Fatalf("canonical round trip: %v", err)
+	}
+	for _, c := range []struct{ src, want string }{
+		{`{"services": [{"name": "x"}]}`, `a service needs "target"`},
+		{`{"services": [{"target": "127.0.0.1"}]}`, `is never a LAN service`},
+		{`{"services": [{"target": "169.254.169.254"}]}`, `is never a LAN service`},
+		{`{"services": [{"target": "printer.local"}]}`, `is never a LAN service`},
+		{`{"services": [{"target": "10.0.0.1/24"}]}`, `target is a port (3000)`},
+		{`{"services": [{"target": "3000"}]}`, `a port service needs "name"`},
+		{`{"services": [{"target": "3000", "name": "app", "ports": "22"}]}`, `a port service has no ports`},
+		{`{"services": [{"target": "10.0.0.5", "ports": "0"}]}`, `ports are ports and ranges`},
+		{`{"services": [{"target": "10.0.0.5", "ports": "all"}]}`, `there is no "all"`},
+		{`{"services": [{"target": "10.0.0.5", "name": "8080"}]}`, `a service name is one lowercase DNS label`},
+		{`{"services": [{"target": "10.0.0.5", "name": "a"}, {"target": "10.0.0.6", "name": "a"}]}`, `two services are named "a"`},
+		{`{"services": [{"target": "10.0.0.5", "port": 22}]}`, `unknown key "port". Did you mean "ports"?`},
+		{`{"exit_node": "yes"}`, `exit_node must be true or false`},
+	} {
+		if _, err := Parse("lab.jsonc", []byte(c.src)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.src, err, c.want)
+		}
+	}
+}

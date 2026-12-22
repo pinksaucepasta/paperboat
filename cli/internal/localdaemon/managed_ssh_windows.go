@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/sys/windows"
@@ -28,11 +29,11 @@ const (
 type ManagedSSHRuntime struct {
 	closeFn func() error
 	refresh func(context.Context, []api.UserMachine) error
-	// domain is the alias domain of the last installed OpenSSH configuration, guarded by mu after start.
-	domain *string
-	mu     sync.Mutex
-	once   sync.Once
-	err    error
+	// names are the endings of the last installed OpenSSH configuration, guarded by mu after start.
+	names *sshnames.Endings
+	mu    sync.Mutex
+	once  sync.Once
+	err   error
 }
 
 func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.UserMachine) (*ManagedSSHRuntime, error) {
@@ -57,18 +58,19 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	if err != nil {
 		return nil, err
 	}
-	domain := new(string)
+	installed := new(sshnames.Endings)
 	clientConfiguration := cachedClientConfiguration(client.ClientConfiguration, func() time.Time { return clientConfigurationNow() })
 	install := func(refreshCtx context.Context, machines []api.UserMachine) error {
-		// The alias domain comes from discovery and may change: read at most every clientConfigurationTTL.
-		configuration, err := clientConfiguration(refreshCtx)
+		// The endings come from discovery and may change: read at most every clientConfigurationTTL.
+		names, err := managedSSHNames(refreshCtx, clientConfiguration)
 		if err != nil {
 			return err
 		}
-		if err := installWindowsOpenSSHConfig(cfg, agentRuntime.socket, identity.PublicKey, configuration.LocalAccessBaseDomain, managedSSHAliasTargets(machines)); err != nil {
+		result, err := installWindowsOpenSSHConfig(cfg, agentRuntime.socket, identity.PublicKey, names, managedSSHAliasTargets(machines))
+		if err != nil {
 			return err
 		}
-		*domain = configuration.LocalAccessBaseDomain
+		*installed = result.Endings
 		return nil
 	}
 	// ctx is the daemon's lifetime: the agent above serves on it. The first configuration install
@@ -79,7 +81,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 	if err != nil {
 		return nil, errors.Join(err, agentRuntime.Close())
 	}
-	return &ManagedSSHRuntime{closeFn: agentRuntime.Close, refresh: renewingManagedSSHInstall(install, client, cfg.Home, identity.PublicKey, cfg.CLIClientSessionID), domain: domain}, nil
+	return &ManagedSSHRuntime{closeFn: agentRuntime.Close, refresh: renewingManagedSSHInstall(install, client, cfg.Home, identity.PublicKey, cfg.CLIClientSessionID), names: installed}, nil
 }
 
 // Refresh rewrites the managed aliases for machines, the inventory's latest list.
@@ -92,14 +94,14 @@ func (r *ManagedSSHRuntime) Refresh(ctx context.Context, machines []api.UserMach
 	return r.refresh(ctx, machines)
 }
 
-// Domain is the alias domain the managed OpenSSH configuration uses, for the CLI's SSH helpers.
-func (r *ManagedSSHRuntime) Domain() string {
-	if r == nil || r.domain == nil {
-		return ""
+// Names are the endings the managed OpenSSH configuration answers, for the CLI's SSH helpers.
+func (r *ManagedSSHRuntime) Names() sshnames.Endings {
+	if r == nil || r.names == nil {
+		return sshnames.Endings{}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return *r.domain
+	return *r.names
 }
 
 func (r *ManagedSSHRuntime) Close() error {
@@ -196,9 +198,9 @@ func validWindowsAgentPipe(value string) bool {
 	return strings.HasPrefix(strings.ToLower(value), prefix) && len(value) > len(prefix) && len(value) <= 256 && !strings.ContainsAny(value[len(prefix):], "/\\\\:*?\"<>|"+"\x00\r\n")
 }
 
-func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey, domain string, targets []managedssh.OpenSSHAliasTarget) error {
+func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey string, names sshnames.Endings, targets []managedssh.OpenSSHAliasTarget) (managedssh.OpenSSHConfigResult, error) {
 	if err := managedssh.InstallManagedIdentityPublicKey(cfg.Home, cfg.OwnerUID, publicKey); err != nil {
-		return err
+		return managedssh.OpenSSHConfigResult{}, err
 	}
 	identityFile := managedssh.ManagedIdentityPublicKeyPath(cfg.Home)
 	executable := quoteWindowsOpenSSH(windowsOpenSSHExecutable(cfg.Executable))
@@ -207,18 +209,23 @@ func installWindowsOpenSSHConfig(cfg ManagedSSHConfig, agentSocket, publicKey, d
 	// Match never applied and `ssh -G` hung on a Windows test VM, 2026-11-16).
 	short, err := windowsShortPath(cfg.Executable)
 	if err != nil {
-		return err
+		return managedssh.OpenSSHConfigResult{}, err
 	}
-	_, err = managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{
-		Home: cfg.Home, OwnerUID: cfg.OwnerUID, AliasDomain: domain,
-		ProxyCommand:       managedSSHProxyCommand(executable),
-		KnownHostsCommand:  executable + " __ssh-known-hosts --host %h --port %p",
-		AgentSocket:        agentSocket,
-		IdentityFile:       identityFile,
-		CertificateCommand: strings.ReplaceAll(short, `\`, "/"),
-		Targets:            targets,
+	return managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{
+		Home: cfg.Home, OwnerUID: cfg.OwnerUID, Endings: names,
+		ProxyCommand:         ManagedSSHProxyCommandFor(cfg.Executable),
+		KnownHostsCommand:    executable + " __ssh-known-hosts --host %h --port %p",
+		LANKnownHostsCommand: lanKnownHostsCommand(executable),
+		AgentSocket:          agentSocket,
+		IdentityFile:         identityFile,
+		CertificateCommand:   strings.ReplaceAll(short, `\`, "/"),
+		Targets:              targets,
 	})
-	return err
+}
+
+// ManagedSSHProxyCommandFor is the fragment's ProxyCommand for executable, in the form both Windows ssh flavours run.
+func ManagedSSHProxyCommandFor(executable string) string {
+	return managedSSHProxyCommand(quoteWindowsOpenSSH(windowsOpenSSHExecutable(executable)))
 }
 
 func windowsShortPath(path string) (string, error) {

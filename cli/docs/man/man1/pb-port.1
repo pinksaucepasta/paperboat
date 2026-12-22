@@ -2,7 +2,7 @@
 .TH "PB-PORT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-port - Name machine ports and set a machine's front desk
+pb-port - Set a machine's front desk
 
 
 .SH SYNOPSIS
@@ -10,9 +10,9 @@ pb-port - Name machine ports and set a machine's front desk
 
 
 .SH DESCRIPTION
-Name machine ports for private browser addresses and choose where unnamed addresses of a
-machine go. Names live on the server and work on every computer of everyone allowed
-the port; they never grant access to a port.
+Choose where unnamed addresses of a machine go: its front desk, usually a reverse proxy.
+Names for single ports are published as Services with pb service publish <machine> <port> --name <name>;
+this group only holds the front-desk setting.
 
 .PP
 With --json, this command group lists its available commands.
@@ -45,4 +45,4 @@ With --json, this command group lists its available commands.
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-port-front-desk(1)\fP, \fBpb-port-name(1)\fP
+\fBpb(1)\fP, \fBpb-port-front-desk(1)\fP

@@ -36,7 +36,11 @@ export const queryKeys = {
   machineOverview: ["machines", "overview"],
   /** A signed-in phone, by its app id. */
   app: (id: string) => ["machines", "app", id] as const,
-  portNames: (workspace: string) => ["port-names", workspace] as const,
+  /** One page of a workspace's services (or of one machine's); `["services"]` is the prefix of every list and host. */
+  services: (workspace: string, machineId: string | undefined, q: string, page: number) =>
+    ["services", workspace, "list", machineId ?? "all", q, page] as const,
+  /** What a machine's last scan found on its network. */
+  discovered: (machineId: string) => ["discovered", machineId] as const,
   workspaceDomains: (workspace: string) => ["workspace-domains", workspace] as const,
   /** A team with its members, grants and machines (lib/teams.ts teamQuery). */
   team: (team: string) => ["team", team] as const,

@@ -19,7 +19,7 @@ func TestGuardPACHandsTheProxyPACToTheGuardAndWithdrawsIt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(pac)) }))
 	defer server.Close()
 	var sent []string
-	g := newGuardPAC(func(_ context.Context, body string) error { sent = append(sent, body); return nil }, 0)
+	g := newGuardPAC(func(_ context.Context, body string) error { sent = append(sent, body); return nil }, nil, 0)
 	if err := g.Install(t.Context(), server.URL+"/proxy-1.pac"); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestGuardPACHandsTheProxyPACToTheGuardAndWithdrawsIt(t *testing.T) {
 func TestGuardPACRefusesAMissingPAC(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	defer server.Close()
-	g := newGuardPAC(func(context.Context, string) error { t.Fatal("must not register an unreadable PAC"); return nil }, 0)
+	g := newGuardPAC(func(context.Context, string) error { t.Fatal("must not register an unreadable PAC"); return nil }, nil, 0)
 	if err := g.Install(t.Context(), server.URL+"/proxy.pac"); err == nil {
 		t.Fatal("a 404 PAC was accepted")
 	}
@@ -95,7 +95,7 @@ func TestRestartedGuardServesThePACAgainWithinTheRefreshBound(t *testing.T) {
 	defer server.Close()
 	guard := &fakeGuard{conn: -1, registered: make(chan struct{}, 16)}
 	const interval = 50 * time.Millisecond
-	g := newGuardPAC(guard.set, interval)
+	g := newGuardPAC(guard.set, nil, interval)
 	if err := g.Install(t.Context(), server.URL+"/proxy.pac"); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestRestartedGuardServesThePACAgainWithinTheRefreshBound(t *testing.T) {
 func TestMissingGuardFailsPrivateAccessWithANamedReason(t *testing.T) {
 	g := newGuardPAC(func(context.Context, string) error {
 		return fmt.Errorf("%w: dial unix: no such file", ErrMachineGuardUnavailable)
-	}, 0)
+	}, nil, 0)
 	pac := "function FindProxyForURL(url, host) { return 'DIRECT'; }\n"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(pac)) }))
 	defer server.Close()
@@ -136,5 +136,19 @@ func TestMissingGuardFailsPrivateAccessWithANamedReason(t *testing.T) {
 	summary := "Host component preview_recovery failed to start: " + err.Error()
 	if !strings.Contains(summary, "machine guard") || !strings.Contains(summary, "pb service restart") {
 		t.Fatalf("degraded reason does not name the cause and repair: %s", summary)
+	}
+}
+
+// A hostd that hands over leaves without withdrawing: the guard would let browsers go direct until the next one registers.
+func TestGuardPACHandoverDoesNotWithdraw(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("pac")) }))
+	defer server.Close()
+	var calls []string
+	g := newGuardPAC(func(_ context.Context, body string) error { calls = append(calls, body); return nil }, func() error { calls = append(calls, "left"); return nil }, 0)
+	if err := errors.Join(g.Install(t.Context(), server.URL), g.Release(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0] != "pac" || calls[1] != "left" {
+		t.Fatalf("guard saw %q", calls)
 	}
 }

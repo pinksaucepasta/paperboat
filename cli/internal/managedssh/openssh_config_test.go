@@ -27,15 +27,15 @@ func TestOpenSSHConfigInstallRepairAndExactUninstall(t *testing.T) {
 	if err != nil || !installed.Changed {
 		t.Fatalf("installed=%+v error=%v", installed, err)
 	}
-	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.AliasDomain); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.Endings); err != nil {
 		t.Fatalf("validate daemon-installed config: %v", err)
 	}
 	alternate := config
 	alternate.AgentSocket = filepath.Join(home, ".paperboat", "run", "other-agent.sock")
-	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), alternate.AgentSocket, config.AliasDomain); !errors.Is(err, ErrOpenSSHConfigConflict) {
+	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), alternate.AgentSocket, config.Endings); !errors.Is(err, ErrOpenSSHConfigConflict) {
 		t.Fatalf("mismatched-agent validation error=%v", err)
 	}
-	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.AliasDomain); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.Endings); err != nil {
 		t.Fatalf("path-independent validation error=%v", err)
 	}
 	main := readOpenSSHTestFile(t, filepath.Join(directory, "config"))
@@ -90,7 +90,7 @@ func TestOpenSSHConfigRendersCanonicalAliasPortWithoutUser(t *testing.T) {
 	if strings.Contains(owned, "\n    User ") {
 		t.Fatalf("managed config must not override the invoking OpenSSH user: %q", owned)
 	}
-	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.AliasDomain); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.Endings); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -294,7 +294,7 @@ func TestOpenSSHOptionConflictOmitsConfiguredCommandValues(t *testing.T) {
 }
 
 func TestOpenSSHConfigBoundaryClassifiesValidationFailure(t *testing.T) {
-	err := ValidateInstalledOpenSSHConfig("relative-private-home", 0, "", testAliasDomain)
+	err := ValidateInstalledOpenSSHConfig("relative-private-home", 0, "", testEndings)
 	if !errors.Is(err, ErrOpenSSHConfigConflict) {
 		t.Fatalf("invalid home error=%v", err)
 	}
@@ -361,12 +361,13 @@ func openSSHTestHome(t *testing.T) string {
 }
 
 func openSSHTestConfig(home string) OpenSSHConfig {
-	return OpenSSHConfig{AliasDomain: testAliasDomain,
+	return OpenSSHConfig{Endings: testEndings,
 		Home: home, OwnerUID: uint32(os.Getuid()),
-		ProxyCommand:      "\"/usr/local/bin/pb\" internal ssh-proxy --host %h --port %p",
-		KnownHostsCommand: "\"/usr/local/bin/pb\" internal ssh-known-hosts --host %h --port %p",
-		AgentSocket:       filepath.Join(home, ".paperboat", "run", "ssh-agent.sock"),
-		IdentityFile:      ManagedIdentityPublicKeyPath(home),
+		ProxyCommand:         "\"/usr/local/bin/pb\" internal ssh-proxy --host %h --port %p",
+		KnownHostsCommand:    "\"/usr/local/bin/pb\" internal ssh-known-hosts --host %h --port %p",
+		LANKnownHostsCommand: "\"/usr/local/bin/pb\" internal ssh-known-hosts --host %h --port %p --key %K",
+		AgentSocket:          filepath.Join(home, ".paperboat", "run", "ssh-agent.sock"),
+		IdentityFile:         ManagedIdentityPublicKeyPath(home),
 		// The shell's true: `ssh -G` runs the Match exec, and it must succeed for the managed options to apply.
 		CertificateCommand: "true",
 	}
@@ -383,14 +384,14 @@ func readOpenSSHTestFile(t *testing.T, path string) []byte {
 
 func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testing.T) {
 	owned := ownedOpenSSH{
-		Agent: `/run/pb/agent.sock`, Identity: `/home/u/.ssh/pb.pub`, ProxyCommand: "pb __ssh-proxy %h", KnownHostsCommand: "pb __known-hosts %H", CertificateCommand: "'/usr/local/bin/pb'",
+		Agent: `/run/pb/agent.sock`, Identity: `/home/u/.ssh/pb.pub`, ProxyCommand: "pb __ssh-proxy %h", KnownHostsCommand: "pb __known-hosts %H", LANKnownHostsCommand: "pb lan", CertificateCommand: "'/usr/local/bin/pb'",
 		Targets: []OpenSSHAliasTarget{
 			{Alias: "win-target", User: "Tester", Port: 47723, AnyCaseUser: true},
 			{Alias: "runner", User: "runneradmin", Port: 40925, AnyCaseUser: true},
 			{Alias: "linux", User: "Deploy", Port: 22},
 		},
 	}
-	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
+	rendered, err := formatOwnedOpenSSH(testEndings, owned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,11 +407,11 @@ func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testi
 			t.Fatalf("fragment lacks %q:\n%s", want, text)
 		}
 	}
-	parsed, ok := parseOwnedOpenSSH(rendered, "machines.example.test")
+	parsed, ok := parseOwnedOpenSSH(rendered, testEndings)
 	if !ok || len(parsed.Targets) != 3 || parsed.Targets[0].User != "Tester" || !parsed.Targets[0].AnyCaseUser || !parsed.Targets[1].AnyCaseUser || parsed.Targets[2].User != "Deploy" || parsed.Targets[2].AnyCaseUser {
 		t.Fatalf("the fragment must parse back to the registered users and their case rules: ok=%v %+v", ok, parsed.Targets)
 	}
-	if _, ok := parseOwnedOpenSSH([]byte(strings.Replace(text, `"Tester,tester,TESTER"`, `"Tester,tester,TESTER,Tester"`, 1)), "machines.example.test"); ok {
+	if _, ok := parseOwnedOpenSSH([]byte(strings.Replace(text, `"Tester,tester,TESTER"`, `"Tester,tester,TESTER,Tester"`, 1)), testEndings); ok {
 		t.Fatal("a spelling list other than ours must not parse as ours")
 	}
 }
@@ -467,7 +468,7 @@ func TestOpenSSHConfigInstallReplacesAnEarlierFormatItWrote(t *testing.T) {
 	if _, err := InstallOpenSSHConfig(config); err != nil {
 		t.Fatalf("restore a deleted fragment: %v", err)
 	}
-	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.AliasDomain); err != nil {
+	if err := ValidateInstalledOpenSSHConfig(home, uint32(os.Getuid()), config.AgentSocket, config.Endings); err != nil {
 		t.Fatal(err)
 	}
 	rewrite(append(readOpenSSHTestFile(t, ownedPath), "# edited\n"...), false)
@@ -500,7 +501,7 @@ func TestOpenSSHConfigMovedIncludeIsRepaired(t *testing.T) {
 					t.Fatal(err)
 				}
 				write(test.moved)
-				if err := ValidateInstalledOpenSSHConfig(home, config.OwnerUID, config.AgentSocket, config.AliasDomain); !errors.Is(err, ErrOpenSSHConfigConflict) {
+				if err := ValidateInstalledOpenSSHConfig(home, config.OwnerUID, config.AgentSocket, config.Endings); !errors.Is(err, ErrOpenSSHConfigConflict) {
 					t.Fatalf("%s: validate=%v", test.name, err)
 				}
 				if repair {

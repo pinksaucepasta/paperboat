@@ -109,9 +109,15 @@ type Item struct {
 	// TopLevelNames map <name>.<domain> to one of this machine's listed ports. A machine named <name> wins.
 	TopLevelNames []PortName `json:"top_level_names"`
 	FrontDesk     FrontDesk  `json:"front_desk"`
+	// LANServices are the machine's host and subnet services the viewer may reach.
+	LANServices []LANService `json:"lan_services"`
+	// BlockedServices names the ones a deny rule keeps the viewer from.
+	BlockedServices []string `json:"blocked_services,omitempty"`
+	// ExitNode: the machine is offered as an exit node and the viewer may use it.
+	ExitNode bool `json:"exit_node"`
 }
 
-// Port name scopes.
+// Service name scopes (kinds host and subnet are always machine scope).
 const (
 	ScopeMachine     = "machine"
 	ScopeAllMachines = "all_machines"
@@ -130,25 +136,6 @@ type PortName struct {
 type FrontDesk struct {
 	Port   int    `json:"port"`
 	Scheme string `json:"scheme"`
-}
-
-// PortNameRecord is one stored name, as the management API lists it.
-type PortNameRecord struct {
-	ID           string `json:"id"`
-	Scope        string `json:"scope"`
-	Name         string `json:"name"`
-	Port         int    `json:"port"`
-	MachineID    string `json:"machine_id,omitempty"`
-	MachineAlias string `json:"machine_alias,omitempty"`
-	// Shadowed: a top-level name whose label is also a machine's name; <name>.<domain> opens that machine.
-	Shadowed bool `json:"shadowed"`
-}
-
-type PortNameSet struct {
-	Scope     string `json:"scope"`
-	Name      string `json:"name"`
-	Port      int    `json:"port"`
-	MachineID string `json:"machine_id,omitempty"`
 }
 
 // ValidPortName reports one lowercase DNS label that is not a number (numeric labels always mean the port).

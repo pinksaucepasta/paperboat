@@ -1,0 +1,513 @@
+"use client"
+
+import {
+  ArrowSquareOutIcon,
+  CaretLeftIcon,
+  CircleNotchIcon,
+  PlusIcon,
+  PowerIcon,
+  XIcon,
+} from "@phosphor-icons/react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
+import { useDeferredValue, useState } from "react"
+import { toast } from "sonner"
+import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { allowRuleHref } from "@/lib/policy-rule"
+import { connectLines, portEntries, portsText } from "@/lib/service-commands"
+import {
+  addSubnetHost,
+  browserUrl,
+  canonicalPorts,
+  changePorts,
+  hostName,
+  policyTarget,
+  subnetHostPageSize,
+  subnetHostsQuery,
+  wakeService,
+  type Service,
+  type SubnetHost,
+} from "@/lib/services"
+import { sshName } from "@/lib/ssh-names"
+import { useTimeFormat } from "@/lib/use-time-format"
+import { CommandBlock } from "@/components/add-machine-dialog"
+import { CopyRow, CopyText } from "@/components/copy-button"
+import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { ListPager } from "@/components/list-pager"
+import { SearchField } from "@/components/list-toolbar"
+import { LoadError } from "@/components/load-error"
+import { StatusDot } from "@/components/machine-status"
+import type { PublishDraft } from "@/components/services/publish-dialog"
+import { ListSkeleton } from "@/components/skeletons"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
+
+/** Asks the publishing machine to wake a host (Wake-on-LAN). */
+export function useWake(service: Service) {
+  const ws = useWorkspace()?.id ?? ""
+  return useMutation({
+    mutationFn: () => wakeService(ws, service.id),
+    onSuccess: () =>
+      toast.success(`${service.machine_alias} is waking ${service.name}`, { description: "It can take a minute to start." }),
+    onError: (error) => errorToast(`Couldn’t wake ${service.name}`, error),
+  })
+}
+
+/** One service, opened from its row. A subnet lists its hosts, and each opens here in turn. */
+export function ServicePanel({
+  service,
+  onPublish,
+}: {
+  service: Service
+  onPublish: (draft: PublishDraft) => void
+}) {
+  const machine = useMachine(service.machine_id).data
+  const [host, setHost] = useState<SubnetHost | null>(null)
+  const alias = service.machine_alias
+  // Said first when nothing below would work yet.
+  const denied = service.scope !== "all_machines" && !service.reachable_by_you
+  return (
+    <>
+      <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
+        {host && (
+          <button
+            type="button"
+            onClick={() => setHost(null)}
+            className="-ml-1 flex w-fit items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            <CaretLeftIcon className="size-3.5" />
+            {service.name}
+          </button>
+        )}
+        <SheetTitle className="truncate text-base">{host ? host.name || host.ip : service.name}</SheetTitle>
+        <p className="text-sm text-muted-foreground">{host ? `${host.ip} on ${alias}’s network` : describe(service)}</p>
+        {machine && !machine.online && (
+          <p className="mt-1 flex items-center gap-2 text-sm">
+            <StatusDot online={false} />
+            {alias} is offline, so nothing here answers until it is back.
+          </p>
+        )}
+      </SheetHeader>
+      <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
+        {denied && !host && <Access service={service} denied />}
+        {host ? (
+          <SubnetHostDetail
+            service={service}
+            host={host}
+            onPublish={
+              service.can_manage
+                ? () => onPublish({ machineId: service.machine_id, kind: "host", target: host.ip, hints: host.name ? [host.name] : [] })
+                : undefined
+            }
+          />
+        ) : service.kind === "subnet" ? (
+          <SubnetHosts service={service} onOpen={setHost} />
+        ) : service.kind === "host" ? (
+          <>
+            <Address address={service.address} url={browserUrl(service)} />
+            <Connect address={service.address} ports={service.ports} checking={service.ports_checking} machine={alias} />
+            <Ports service={service} />
+            {service.mac && <Wake service={service} />}
+          </>
+        ) : (
+          <>
+            <Address
+              address={machine?.assigned_ip && `${machine.assigned_ip}:${service.port}`}
+              url={browserUrl(service)}
+              pattern={service.scope === "all_machines" ? `https://${service.fqdn.replace(".*.", ".<machine>.")}` : undefined}
+            />
+            {machine?.assigned_ip && (
+              <Connect address={machine.assigned_ip} ports={String(service.port)} checking={false} known />
+            )}
+          </>
+        )}
+        {!host && !denied && <Access service={service} />}
+      </div>
+    </>
+  )
+}
+
+function describe(service: Service): string {
+  if (service.scope === "all_machines") return `Port ${service.port} on every machine`
+  if (service.kind === "port") return `Port ${service.port} on ${service.machine_alias}`
+  return `${service.target} on ${service.machine_alias}’s network`
+}
+
+function PanelSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+/** The address that works everywhere, first; then the same service by name for the browser. */
+function Address({ address, url, pattern }: { address?: string; url?: string; pattern?: string }) {
+  return (
+    <PanelSection title="Address">
+      <dl className="flex flex-col gap-4">
+        {address && (
+          <div className="flex flex-col gap-1">
+            <dd>
+              <CopyRow value={address} className="surface h-11 px-3.5 font-mono text-base font-medium" />
+            </dd>
+            <dt className="text-xs text-muted-foreground">Works in every app on your computers</dt>
+          </div>
+        )}
+        {(url ?? pattern) && (
+          <div className="flex flex-col gap-1">
+            <dd className="flex items-center gap-1">
+              <CopyRow value={url ?? pattern ?? ""} className="surface h-9 min-w-0 px-3.5 font-mono text-code" />
+              {url && <OpenLink href={url} />}
+            </dd>
+            <dt className="text-xs text-muted-foreground">
+              {address ? "The same in your browser, by name and with HTTPS" : "Opens in your browser, with HTTPS"}
+            </dt>
+          </div>
+        )}
+      </dl>
+    </PanelSection>
+  )
+}
+
+const OpenLink = ({ href }: { href: string }) => (
+  <Button
+    variant="ghost"
+    size="icon-lg"
+    aria-label={`Open ${href}`}
+    className="shrink-0 text-muted-foreground hover:text-foreground"
+    render={<a href={href} target="_blank" rel="noopener" />}
+    nativeButton={false}
+  >
+    <ArrowSquareOutIcon className="size-4" />
+  </Button>
+)
+
+/** Ready-made commands for the ports the host has, each copied by its row; web ports also open. */
+function Connect({
+  address = "",
+  ports,
+  checking,
+  machine,
+  known,
+}: {
+  address?: string
+  ports?: string
+  checking: boolean
+  machine?: string
+  /** The port is the user's own: with no command for it, the address says it all. */
+  known?: boolean
+}) {
+  const lines = connectLines(address, ports)
+  if (known && !lines.length) return null
+  return (
+    <PanelSection title="Connect">
+      {lines.length > 0 && (
+        <ul className="flex flex-col divide-y divide-divider border-y border-divider">
+          {lines.map(({ port, text, href }) => (
+            <li key={port} className="flex min-h-11 items-center gap-1">
+              <CopyRow value={text} className="-ml-2.5 min-w-0 font-mono text-code" />
+              {/* The copy icons stay in one column beside rows that also open. */}
+              {href ? <OpenLink href={href} /> : lines.some((line) => line.href) && <span className="size-8 shrink-0" />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {checking ? (
+        <p className="flex items-center gap-2 text-muted-foreground" role="status">
+          <CircleNotchIcon className="size-3.5 animate-spin" />
+          {machine ? `${machine} is checking which ports are open…` : "Checking which ports are open…"}
+        </p>
+      ) : (
+        !ports && (
+          <p className="text-muted-foreground">
+            No open port found. It may be asleep, or use a port that isn’t a common one.
+          </p>
+        )
+      )}
+    </PanelSection>
+  )
+}
+
+/** The ports a host's address listens on. Managers add ports and ranges, and remove them. */
+function Ports({ service }: { service: Service }) {
+  const ws = useWorkspace()?.id ?? ""
+  const queryClient = useQueryClient()
+  const [text, setText] = useState("")
+  const added = canonicalPorts(text)
+  const change = useMutation({
+    mutationFn: (next: { add_ports: string[] } | { remove_ports: string[] }) => changePorts(ws, service.id, next),
+    onSuccess: async (_, next) => {
+      await queryClient.invalidateQueries({ queryKey: ["services"] })
+      if ("add_ports" in next) setText("")
+    },
+  })
+  const entries = portEntries(service.ports)
+  if (!service.can_manage && !entries.length) return null
+  return (
+    <PanelSection title="Ports">
+      {entries.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {entries.map((entry) => (
+            <Badge key={entry} variant="outline" className="h-6 gap-1 font-mono text-code font-normal">
+              {entry}
+              {service.can_manage && (
+                <button
+                  type="button"
+                  aria-label={`Remove port ${entry}`}
+                  disabled={change.isPending}
+                  onClick={() => change.mutate({ remove_ports: [entry] })}
+                  className="-mr-1 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+                >
+                  <XIcon className="size-3" />
+                </button>
+              )}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {service.can_manage && (
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (added && !change.isPending) change.mutate({ add_ports: added.split(",") })
+          }}
+        >
+          <Input
+            aria-label="Ports to add"
+            aria-invalid={Boolean(text) && !added}
+            placeholder="8096 or 8000-8100"
+            value={text}
+            onChange={(event) => {
+              change.reset()
+              setText(event.target.value)
+            }}
+            autoComplete="off"
+            className="h-8 max-w-52 font-mono"
+          />
+          <Button type="submit" variant="outline" size="lg" disabled={!added || change.isPending}>
+            Add port
+          </Button>
+        </form>
+      )}
+      {change.isError && (
+        <p className="text-destructive">
+          <ErrorMessage error={change.error} />
+        </p>
+      )}
+    </PanelSection>
+  )
+}
+
+function Wake({ service }: { service: Service }) {
+  const wake = useWake(service)
+  return (
+    <PanelSection title="Wake">
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-muted-foreground">
+          If it is asleep, {service.machine_alias} can wake it. Its network card is{" "}
+          <span className="font-mono text-code whitespace-nowrap">{service.mac}</span>.
+        </p>
+        <Button variant="outline" size="lg" disabled={wake.isPending} onClick={() => wake.mutate()}>
+          <PowerIcon data-icon="inline-start" />
+          {wake.isPending ? "Waking…" : "Wake"}
+        </Button>
+      </div>
+    </PanelSection>
+  )
+}
+
+/** Who reaches it: its publisher, until an access rule allows others; owners and admins get to that rule in a click. */
+function Access({ service, denied }: { service: Service; denied?: boolean }) {
+  const workspace = useWorkspace()
+  const me = useApiQuery(meQuery).data
+  const { date } = useTimeFormat()
+  const mine = service.created_by.id === me?.id
+  const who = mine ? "You" : service.created_by.display_name || "Someone"
+  const target = policyTarget(service)
+  const team = workspace?.kind === "team"
+  const admin = workspace?.role === "owner" || workspace?.role === "admin"
+  return (
+    <PanelSection title="Who can reach it">
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-muted-foreground">
+          {denied
+            ? `You can’t reach it yet: an access rule must allow you.${admin ? "" : " Ask a workspace owner or admin."}`
+            : service.kind === "port"
+              ? team
+                ? "Everyone who may use this port on the machine. An access rule can allow others."
+                : "Only you."
+              : !team
+                ? "Only you."
+                : mine
+                  ? "Only you, until an access rule allows others."
+                  : `${who}, and whoever an access rule allows.`}
+        </p>
+        {team && admin && target && (
+          <Button variant="outline" size="lg" render={<Link href={allowRuleHref(workspace.id, "private_access", target)} />} nativeButton={false}>
+            {denied ? "Allow access" : "Allow others"}
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {who} published it on {date(service.created_at, "day")}
+      </p>
+    </PanelSection>
+  )
+}
+
+/** One address in the subnet's IPv4 range (IPv6 is left to the server), to offer it an address of its own. */
+function inRange(ip: string, subnet: string | undefined): boolean {
+  const number = (text: string) => {
+    const parts = text.split(".").map(Number)
+    return parts.length === 4 && parts.every((part, i) => Number.isInteger(part) && part >= 0 && part < 256 && text.split(".")[i] !== "")
+      ? parts.reduce((sum, part) => sum * 256 + part, 0)
+      : undefined
+  }
+  const [base, bits] = (subnet ?? "").split("/")
+  if (base.includes(":")) return /^[0-9a-f]*:[0-9a-f:]+$/i.test(ip)
+  const [host, first] = [number(ip), number(base)]
+  return host !== undefined && first !== undefined && host >= first && host < first + 2 ** (32 - Number(bits))
+}
+
+/** The hosts of a published subnet that have an address. Typing an IP that isn't listed gives that host one. */
+function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: SubnetHost) => void }) {
+  const config = useApiQuery(clientConfigQuery).data
+  const ws = useWorkspace()?.id ?? ""
+  const queryClient = useQueryClient()
+  const [search, setSearch] = useState("")
+  const q = useDeferredValue(search.trim())
+  // Not in the URL: ?page= there is the list's under this panel.
+  const [paged, setPaged] = useState({ q, page: 1 })
+  const page = paged.q === q ? paged.page : 1
+  // Publishing starts a scan (at most two minutes); its first hosts are shown as they come.
+  const { now } = useTimeFormat(10_000)
+  const scanning = now > 0 && now - Date.parse(service.created_at) < 120_000
+  const hosts = useApiQuery(subnetHostsQuery(ws, service.id, q, page, scanning && !q))
+  const items = hosts.data?.items ?? []
+  const add = useMutation({
+    mutationFn: (ip: string) => addSubnetHost(ws, service.id, ip),
+    onSuccess: async (host) => {
+      setSearch("")
+      onOpen(host)
+      await queryClient.invalidateQueries({ queryKey: ["services"] })
+    },
+  })
+  const addable = inRange(q, service.target) && hosts.isSuccess && !hosts.isPlaceholderData && !items.some((host) => host.ip === q)
+  const none = hosts.data?.total === 0 && !q
+  return (
+    <>
+      <PanelSection title="Hosts">
+        <SearchField
+          value={search}
+          onChange={(next) => {
+            add.reset()
+            setSearch(next)
+          }}
+          placeholder="Search, or type an IP to add it"
+        />
+        {hosts.isPending ? (
+          <ListSkeleton rows={Math.min(service.host_count || 3, 12)} detail="w-40" />
+        ) : hosts.isError ? (
+          <LoadError what="hosts" error={hosts.error} retry={() => hosts.refetch()} />
+        ) : (
+          <>
+            {(items.length > 0 || addable) && (
+              <ul className="-mx-3 flex flex-col divide-y divide-divider border-y border-divider">
+                {items.map((host) => (
+                  <li key={host.ip} className="relative flex min-h-14 items-center gap-4 px-3 hover:bg-surface">
+                    <div className="flex min-w-0 flex-1 flex-col items-start">
+                      <CopyText value={host.address} className="font-mono text-code font-medium" />
+                      <button
+                        type="button"
+                        onClick={() => onOpen(host)}
+                        className="max-w-full truncate rounded-sm text-left text-xs text-muted-foreground outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30"
+                      >
+                        {host.name ? `${host.name} · ${host.ip}` : host.ip}
+                      </button>
+                    </div>
+                    <span
+                      className={`max-w-[45%] truncate ${host.ports ? "font-mono text-code" : "text-muted-foreground"}`}
+                    >
+                      {portsText(host.ports, host.ports_checking)}
+                    </span>
+                  </li>
+                ))}
+                {addable && (
+                  <li className="flex min-h-14 items-center gap-4 px-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-mono text-code">{q}</span>{" "}
+                      <span className="text-muted-foreground">not found yet</span>
+                    </span>
+                    <Button variant="outline" size="lg" disabled={add.isPending} onClick={() => add.mutate(q)}>
+                      <PlusIcon data-icon="inline-start" />
+                      {add.isPending ? "Adding…" : "Add host"}
+                    </Button>
+                  </li>
+                )}
+              </ul>
+            )}
+            {add.isError && (
+              <p className="text-destructive">
+                <ErrorMessage error={add.error} />
+              </p>
+            )}
+            {none && (
+              <p className="flex items-center gap-2 py-6 text-muted-foreground" role="status">
+                {scanning && <CircleNotchIcon className="size-3.5 animate-spin" />}
+                {scanning
+                  ? `${service.machine_alias} is looking for hosts…`
+                  : "No hosts found yet. One appears here when it is found or first used."}
+              </p>
+            )}
+            {q && !items.length && !addable && <p className="py-6 text-center text-muted-foreground">No hosts match</p>}
+            <ListPager page={page} size={subnetHostPageSize} total={hosts.data?.total ?? 0} go={(next) => setPaged({ q, page: next })} />
+          </>
+        )}
+      </PanelSection>
+      <PanelSection title="Any host over ssh">
+        <CommandBlock command={`ssh user@${sshName(hostName(service), config)}`} />
+        <p className="text-xs text-muted-foreground">For every host in {service.target}, listed above or not.</p>
+      </PanelSection>
+    </>
+  )
+}
+
+function SubnetHostDetail({
+  service,
+  host: opened,
+  onPublish,
+}: {
+  service: Service
+  host: SubnetHost
+  onPublish?: () => void
+}) {
+  const config = useApiQuery(clientConfigQuery).data
+  const ws = useWorkspace()?.id ?? ""
+  // Read again while its ports are being checked: the row that opened it is a picture of that moment.
+  const live = useApiQuery({ ...subnetHostsQuery(ws, service.id, opened.ip, 1), enabled: opened.ports_checking })
+  const host = live.data?.items.find((item) => item.ip === opened.ip) ?? opened
+  return (
+    <>
+      <Address address={host.address} />
+      <Connect address={host.address} ports={host.ports} checking={host.ports_checking} machine={service.machine_alias} />
+      <PanelSection title="By name, over ssh">
+        <CommandBlock command={`ssh user@${sshName(hostName(service, host.ip), config)}`} />
+      </PanelSection>
+      {onPublish && (
+        <PanelSection title="Give it a name">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-muted-foreground">Publish it on its own to open it in a browser by name.</p>
+            <Button variant="outline" size="lg" onClick={onPublish}>
+              Publish
+            </Button>
+          </div>
+        </PanelSection>
+      )}
+    </>
+  )
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 const (
@@ -402,8 +403,10 @@ type Snapshot struct {
 	DaemonVersion string          `json:"daemon_version"`
 	Health        []HealthItem    `json:"health"`
 	Machines      []MachineStatus `json:"machines"`
-	// SSHDomain is the alias domain of the managed OpenSSH configuration (<alias>.<domain>), once it is installed.
-	SSHDomain string `json:"ssh_domain,omitempty"`
+	// SSHDomain is the canonical ending of the managed OpenSSH configuration (<alias>.<domain>), once it is installed, and
+	// SSHEndings every ending it answers, the one to show first. Read them with SSHNames.
+	SSHDomain  string   `json:"ssh_domain,omitempty"`
+	SSHEndings []string `json:"ssh_endings,omitempty"`
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
@@ -522,6 +525,15 @@ func (o TransportObservation) Validate() error {
 		return ErrInvalidResponse
 	}
 	return nil
+}
+
+// SSHNames are the endings a machine's SSH name works under on this computer, the zero value before managed SSH is installed.
+func (s Snapshot) SSHNames() sshnames.Endings {
+	names, err := sshnames.New(s.SSHDomain, s.SSHEndings)
+	if err != nil {
+		return sshnames.Endings{}
+	}
+	return names
 }
 
 func (s Snapshot) Validate() error {

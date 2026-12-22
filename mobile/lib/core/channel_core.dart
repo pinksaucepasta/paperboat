@@ -134,6 +134,18 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<void> wakeService(String serviceId) =>
+      _call('service.wake', {'serviceId': serviceId});
+
+  @override
+  Future<ExitNodes> exitNodes() async =>
+      ExitNodes.fromJson(await _call('exit.list'));
+
+  @override
+  Future<VpnState> setExitNode(String machineId) async =>
+      VpnState.fromJson(await _call('exit.set', {'machineId': machineId}));
+
+  @override
   Future<MachineList?> cachedMachines() =>
       _readKept('machines', MachineList.fromJson);
 

@@ -68,7 +68,7 @@ func (c *reachCache) check(ctx context.Context, machineID, address string, fresh
 
 // run dials once, ends at reachBound even if dial ignores its context, and closes a connection that arrives late.
 func (e *reachEntry) run(machineID, address string, dial func(context.Context, string, string) (net.Conn, error)) {
-	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), routeMachineKey{}, machineID), reachBound)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), matchedRouteKey{}, BrowserRoute{MachineID: machineID}), reachBound)
 	defer cancel()
 	type dialed struct {
 		conn net.Conn

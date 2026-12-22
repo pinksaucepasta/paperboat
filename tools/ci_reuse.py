@@ -109,7 +109,7 @@ GROUPS = {
     "admin": (("admin",), ["admin"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), shards("e2e", 5)),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),
@@ -361,7 +361,7 @@ def main(argv=None):
     modes.choices["record"].add_argument("--run-id", required=True)
     for name in ("plan", "mark"):
         modes.add_parser(name).add_argument("--sha", required=True)
-    modes.choices["plan"].add_argument("groups", nargs="*", choices=sorted(GROUPS))
+    modes.choices["plan"].add_argument("groups", nargs="*")  # no choices: the old Python of CircleCI's setup image (3.8) refuses an empty list then
     modes.choices["mark"].add_argument("group", choices=sorted(GROUPS))
     args = parser.parse_args(argv)
     keys = decode(os.environ.get("REUSE_KEYS"))  # handed over by the job that planned the run

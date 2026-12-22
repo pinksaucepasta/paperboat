@@ -46,6 +46,14 @@ abstract class Core {
   /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
   Future<void> setDeviceType(String machineId, String deviceType);
 
+  /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
+  Future<void> wakeService(String serviceId);
+
+  Future<ExitNodes> exitNodes();
+
+  /// Sends every app's internet traffic through [machineId], or '' for none.
+  Future<VpnState> setExitNode(String machineId);
+
   /// Whether the app is on screen: the core's account long poll (the `data.changed` events) runs only then.
   Future<void> setForeground(bool foreground);
 
