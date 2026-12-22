@@ -104,19 +104,21 @@ func startContainerSSHD(ctx context.Context, container bool, stderr io.Writer) m
 	return map[string]string{usermode.SSHHostKeyEnv: target.keyDir}
 }
 
-// sshServerInstallCommands is the non-interactive install of openssh-server for this distribution.
+// sshServerInstallCommands is the non-interactive install of openssh-server for this distribution. It waits for the
+// package manager's lock (dnf does by itself): at a first start the machine guard installs its certificate tools at the
+// same moment, and the container's own setup may be installing too.
 func sshServerInstallCommands(ids []string) ([][]string, []string, error) {
 	for _, id := range ids {
 		switch strings.ToLower(id) {
 		case "debian", "ubuntu", "linuxmint", "pop", "raspbian":
-			return [][]string{{"apt-get", "update", "-qq"}, {"apt-get", "install", "-y", "-qq", "--no-install-recommends", "openssh-server"}},
+			return [][]string{{"apt-get", "update", "-qq"}, {"apt-get", "-o", "DPkg::Lock::Timeout=120", "install", "-y", "-qq", "--no-install-recommends", "openssh-server"}},
 				[]string{"DEBIAN_FRONTEND=noninteractive"}, nil
 		case "alpine":
 			return [][]string{{"apk", "add", "--no-cache", "openssh-server", "openssh-keygen"}}, nil, nil
 		case "fedora", "rhel", "centos", "rocky", "almalinux", "amzn", "amazon":
 			return [][]string{{"dnf", "install", "-y", "-q", "openssh-server"}}, nil, nil
 		case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "suse":
-			return [][]string{{"zypper", "--non-interactive", "install", "openssh"}}, nil, nil
+			return [][]string{{"zypper", "--non-interactive", "install", "openssh"}}, []string{"ZYPP_LOCK_TIMEOUT=120"}, nil
 		case "arch", "archlinux", "manjaro":
 			return [][]string{{"pacman", "--noconfirm", "--needed", "-S", "openssh"}}, nil, nil
 		}

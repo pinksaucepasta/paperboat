@@ -95,6 +95,9 @@ func installedTrustWarnings(ctx context.Context, stderr io.Writer, ask bool) []s
 	if err != nil || !status.Ready || status.TrustReady {
 		return nil
 	}
+	if !ask && status.CABundle != "" {
+		return nil // nothing is pending: pairing said it once, and pb trust and pb doctor say it again
+	}
 	why := trustNotTrusted
 	if ask && trustPromptsAtScreen {
 		if why = macPromptBlocked(ctx); why == "" {
