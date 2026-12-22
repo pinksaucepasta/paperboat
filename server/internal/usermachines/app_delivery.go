@@ -71,10 +71,14 @@ type AppDevice struct {
 const appColumns = `s.id,s.client_label,s.os,s.last_used_at,s.approved_at,coalesce(s.app_model,''),coalesce(s.app_os_version,''),coalesce(s.app_version,''),
  coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'')`
 
+// appDeliveryAllowed: the person may still use files on the machine that holds delivery d. Whoever lost that access is
+// told neither the machine's name nor that something waits there.
+const appDeliveryAllowed = `machine_capability_allowed(d.user_id,d.source_machine_id,'files')`
+
 // appWaiting joins what waits for each app s.
 const appWaiting = ` LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,
  string_agg(DISTINCT m.alias,',') AS machines FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.app_session_id=s.id AND d.expires_at>now()) w ON true`
+ WHERE d.app_session_id=s.id AND d.expires_at>now() AND ` + appDeliveryAllowed + `) w ON true`
 
 func (s *Service) scanApp(scan func(...any) error, more ...any) (App, error) {
 	app := App{Capabilities: []string{appCapabilityFileReceive}, WaitingOn: []string{}}
@@ -360,7 +364,8 @@ func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID
 	return err
 }
 
-// AppDeliveries lists what waits for this app, after dropping its expired deliveries. Those on an online machine come
+// AppDeliveries lists what waits for this app, after dropping its expired deliveries and those on a machine the person
+// may no longer use files on. Those on an online machine come
 // first: the app collects two at a time, and one it cannot reach must not hold up the rest.
 func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]AppDelivery, error) {
 	if app, err := s.appSession(ctx, userID, appID); err != nil {
@@ -369,12 +374,12 @@ func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]Ap
 		return nil, ErrNotFound
 	}
 	now := s.now().UTC()
-	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries WHERE app_session_id=$1 AND expires_at<=$2`, appID, now); err != nil {
+	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries d WHERE d.app_session_id=$1 AND (d.expires_at<=$2 OR NOT `+appDeliveryAllowed+`)`, appID, now); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT d.id,d.source_machine_id,m.alias,d.file_count,d.total_bytes,d.expires_at
  FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
+ WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
 	if err != nil {
 		return nil, err
 	}

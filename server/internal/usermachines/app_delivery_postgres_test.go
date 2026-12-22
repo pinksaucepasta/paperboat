@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -401,5 +402,34 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	over := TransferIntent{Mode: "automatic", DeclaredBytes: f.service.fileTransferPolicy.AutomaticMaxBatchBytes + 1}
 	if _, err := f.service.HoldBrowserAppDelivery(ctx, f.account, app, sessions["own"], 1, over); !errors.As(err, &tooLarge) {
 		t.Fatalf("an automatic send over the bound: %v", err)
+	}
+}
+
+// Whoever loses files access to a machine no longer sees its name, or that anything waits on it, and their deliveries go.
+func TestAppDeliveriesEndWithAccessToTheirMachinePostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	app := "app_leaver_" + f.suffix
+	addCLISession(t, f, app, mate, "app")
+	now := time.Now().UTC()
+	if _, err := f.service.holdAppDelivery(f.ctx, mate, app, f.machine, "fb_leaver", 2, 10, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.GetApp(f.ctx, mate, app); err != nil || got.WaitingFiles != 2 || len(got.WaitingOn) != 1 {
+		t.Fatalf("a member's app = %+v, %v", got, err)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, f.teamOne, mate); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.GetApp(f.ctx, mate, app); err != nil || got.WaitingFiles != 0 || got.WaitingBytes != 0 || len(got.WaitingOn) != 0 {
+		t.Errorf("after the access ended the app still shows %+v, %v", got, err)
+	}
+	if list, err := f.service.AppDeliveries(f.ctx, mate, app); err != nil || len(list) != 0 {
+		t.Errorf("after the access ended the app lists %+v, %v", list, err)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE app_session_id=$1`, app).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d deliveries are left, %v", left, err)
 	}
 }
