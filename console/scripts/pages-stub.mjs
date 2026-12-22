@@ -122,7 +122,15 @@ const phone = machine("m5", "Pixel 9", "android", true, {
   device_type: "phone",
   device_type_detected: "phone",
   assigned_ip: undefined,
-  phone: { model: "Google Pixel 9", os_version: "16", app_version: "0.9.0", signed_in_at: ago(9 * day), waiting_files: 0, waiting_bytes: 0, waiting_on: [] },
+  phone: {
+    model: "Google Pixel 9",
+    os_version: "16",
+    app_version: "0.9.0",
+    signed_in_at: ago(9 * day),
+    waiting_files: 0,
+    waiting_bytes: 0,
+    waiting_on: [],
+  },
 })
 const alias = (id) => machines.find((m) => m.id === id).alias
 
@@ -188,16 +196,14 @@ const regions = [
   ["singapore", "Singapore"],
 ]
 const latencies = [
-  ...regions
-    .slice(0, 2)
-    .map(([region, name], i) => ({
-      region,
-      name,
-      role: "edge",
-      self_hosted: false,
-      placement: i ? "backup" : "primary",
-      rtt_ms: 18 + i * 110,
-    })),
+  ...regions.slice(0, 2).map(([region, name], i) => ({
+    region,
+    name,
+    role: "edge",
+    self_hosted: false,
+    placement: i ? "backup" : "primary",
+    rtt_ms: 18 + i * 110,
+  })),
   ...regions.map(([region, name], i) => ({ region, name, role: "relay", self_hosted: false, rtt_ms: 21 + i * 60 })),
 ]
 const tunnel = (id, name, over = {}) =>
@@ -1228,7 +1234,7 @@ function answer(path, url, scenario, wrote) {
     })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
-  if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [] }
+  if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
   if (path.startsWith("browser-access/policies/"))
     return named("BrowserViewerPolicy", {
       configured: false,
@@ -1460,7 +1466,11 @@ function change(method, path, body) {
   if (method === "PUT" && path.endsWith("/ip-rules")) {
     const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))
     if (bad) return { refused: 400, code: "invalid_argument", message: `“${bad}” is not an IP address or range.` }
-    return (state.rules[path] = { allow: body.allow.map(cidr), deny: body.deny.map(cidr) })
+    return (state.rules[path] = {
+      allow: body.allow.map(cidr),
+      deny: body.deny.map(cidr),
+      notes: body.allow.length ? ["Visitors who arrive over IPv6 are refused."] : [],
+    })
   }
   if (method === "PUT" && path.endsWith("/recording-settings"))
     return { manual_start: (state.manualStart = body.manual_start) }

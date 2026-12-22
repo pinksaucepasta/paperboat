@@ -35,3 +35,24 @@ func TestNormalizeKeepsDenyOfAWholeFamily(t *testing.T) {
 		t.Fatalf("deny /0 = %+v %v", got, err)
 	}
 }
+
+func TestNotesSayWhatOneFamilyListsMiss(t *testing.T) {
+	const v4, v6 = "192.0.2.0/24", "2001:db8::/64"
+	for _, tc := range []struct {
+		allow, deny []string
+		want        string
+	}{
+		{nil, nil, ""},
+		{[]string{v4, v6}, []string{v4, v6}, ""},
+		{[]string{v4}, nil, "Visitors who arrive over IPv6 are refused."},
+		{[]string{v6}, nil, "Visitors who arrive over IPv4 are refused."},
+		{nil, []string{v4}, "The deny list does not stop the same visitor over IPv6."},
+		{nil, []string{v6}, "The deny list does not stop the same visitor over IPv4."},
+		{[]string{v4}, []string{v4}, "Visitors who arrive over IPv6 are refused."},
+		{[]string{v4, v6}, []string{v4}, "The deny list does not stop the same visitor over IPv6."},
+	} {
+		if got := strings.Join((Rules{Allow: tc.allow, Deny: tc.deny}).Notes(), "|"); got != tc.want {
+			t.Errorf("allow %v deny %v: %q, want %q", tc.allow, tc.deny, got, tc.want)
+		}
+	}
+}

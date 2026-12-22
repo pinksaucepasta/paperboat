@@ -1,11 +1,13 @@
 package selfhost
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -111,5 +113,35 @@ func TestPinnedIngressTransportDialsPort443OfTheProbedAddress(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "203.0.113.9:443") {
 		t.Fatalf("pinned ingress transport did not target 203.0.113.9:443: %v", err)
+	}
+}
+
+// A managed edge whose IPv6 address does not answer is verified on IPv4 alone; with a dead IPv4 it is not verified.
+func TestManagedIngressLeavesOutADeadIPv6Address(t *testing.T) {
+	server := httptest.NewServer(challengeHandler("node_a", "secret"))
+	defer server.Close()
+	v4, v6 := netip.MustParseAddr("93.184.216.35"), netip.MustParseAddr("2606:4700::41")
+	probe := func(dead netip.Addr, optionalIPv6 bool) (any, any, error) {
+		return probeAddresses(t.Context(), "edge.example.test", []netip.Addr{v6, v4}, "node_a", "secret", optionalIPv6, publicIngressIP, func(ip netip.Addr) *http.Transport {
+			dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+				if ip == dead {
+					return nil, errors.New("no route to host")
+				}
+				return (&net.Dialer{}).DialContext(ctx, "tcp", server.Listener.Addr().String())
+			}
+			return &http.Transport{DialTLSContext: dial}
+		})
+	}
+	if got4, got6, err := probe(netip.Addr{}, true); err != nil || got4 != v4.String() || got6 != v6.String() {
+		t.Fatalf("both answer: %v %v %v", got4, got6, err)
+	}
+	if got4, got6, err := probe(v6, true); err != nil || got4 != v4.String() || got6 != nil {
+		t.Fatalf("dead IPv6: %v %v %v", got4, got6, err)
+	}
+	if _, _, err := probe(v4, true); !errors.Is(err, ErrIngress) {
+		t.Fatalf("dead IPv4: %v", err)
+	}
+	if _, _, err := probe(v6, false); !errors.Is(err, ErrIngress) {
+		t.Fatalf("a self-hosted edge with a dead address: %v", err)
 	}
 }

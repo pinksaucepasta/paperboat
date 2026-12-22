@@ -10,6 +10,8 @@ import (
 type IPRules struct {
 	Allow []string `json:"allow"`
 	Deny  []string `json:"deny"`
+	// Notes is the server's word on what the lists miss (answers only).
+	Notes []string `json:"notes,omitempty"`
 }
 
 // IPRules reads the lists; kind is "tunnels" or "previews".
@@ -30,6 +32,7 @@ func (c *Client) PutIPRules(ctx context.Context, kind, id string, rules IPRules)
 	if rules.Deny == nil {
 		rules.Deny = []string{}
 	}
+	rules.Notes = nil
 	var out IPRules
 	err := c.doTunnelRequest(ctx, http.MethodPut, ipRulesPath(kind, id), rules, &out, nil, nil)
 	if err == nil {
@@ -48,6 +51,11 @@ func validateIPRules(r IPRules) error {
 	}
 	for _, entry := range append(append([]string{}, r.Allow...), r.Deny...) {
 		if entry == "" || len(entry) > 64 || containsTunnelControl(entry) {
+			return ErrUnsafeTunnelResponse
+		}
+	}
+	for _, note := range r.Notes {
+		if len(note) > 256 || containsTunnelControl(note) {
 			return ErrUnsafeTunnelResponse
 		}
 	}
