@@ -18,6 +18,7 @@ import {
   type BillingProduct,
   type BillingWorkspace,
   formatLimit,
+  hostedTraffic,
   planFacts,
 } from "@/lib/billing"
 import { Addons } from "@/components/billing/billing-addon"
@@ -178,7 +179,12 @@ function Plan({
       {resets && resets !== billing.period_end && billing.product_code && (
         <Row label="Bandwidth resets">{time.date(resets, "date")}</Row>
       )}
-      <Row label="Traffic included">{formatAllowance(billing)}</Row>
+      <Row label="Traffic included">
+        {formatAllowance(billing)}
+        {billing.allowance_bytes !== null && (
+          <span className="block text-xs text-wrap text-muted-foreground">Monthly, {hostedTraffic(billing.throttle_mbit)}</span>
+        )}
+      </Row>
       {billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
@@ -370,6 +376,7 @@ function BillingSkeleton() {
         ].map((label) => (
           <Row key={label} label={label}>
             {value("w-24")}
+            {label === "Traffic included" && <Skeleton className="my-1 ml-auto h-2.5 w-64 max-w-full" />}
           </Row>
         ))}
         <Row label="Billing period">{button("w-40")}</Row>

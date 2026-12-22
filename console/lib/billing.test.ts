@@ -22,14 +22,14 @@ const plan = (over: object, limits: object) =>
 
 test("a plan is described with the server's limits", () => {
   expect(planFacts(plan({}, {}))).toEqual([
-    "70.0 GB of traffic a month, then 512 kbit/s",
+    "70.0 GB a month through Paperboat’s edges and relays, then 512 kbit/s. Direct connections are free and unlimited.",
     "1,200 machines, 30 previews & tunnels, 40 browser terminals",
     "Public links open without signing in, and 5 public TCP tunnels",
     "50 Mbit/s through relays",
   ])
   const none = { machines: null, publications: null, browser_terminals: null }
   expect(planFacts(plan({ catalog_type: "team_subscription" }, none)).slice(0, 3)).toEqual([
-    "70.0 GB of traffic a month per seat, shared by the team, then 512 kbit/s",
+    "70.0 GB a month per seat, shared by the team, through Paperboat’s edges and relays, then 512 kbit/s. Direct connections are free and unlimited.",
     "Unlimited machines, unlimited previews & tunnels, unlimited browser terminals",
     "Public links open without signing in, and 5 public TCP tunnels per seat",
   ])
