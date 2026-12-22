@@ -8806,7 +8806,7 @@ export interface paths {
         put?: never;
         /**
          * Create a recipe
-         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only.
+         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403).
          */
         post: operations["post_v1_workspace_recipes"];
         delete?: never;
@@ -8824,7 +8824,10 @@ export interface paths {
         };
         /** Show a recipe with its machines */
         get: operations["get_v1_workspace_recipe"];
-        /** Update a recipe (new revision, same token) */
+        /**
+         * Update a recipe (new revision, same token)
+         * @description API tokens and sessions made from them are refused (403).
+         */
         put: operations["put_v1_workspace_recipe"];
         post?: never;
         delete?: never;
@@ -8844,7 +8847,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate a recipe's token
-         * @description Without the right confirm: 409 confirmation_required with {confirm, impact}.
+         * @description Without the right confirm: 409 confirmation_required with {confirm, impact}. API tokens and sessions made from them are refused (403).
          */
         post: operations["post_v1_workspace_recipe_rotate"];
         delete?: never;
