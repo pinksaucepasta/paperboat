@@ -20,6 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+
+	"github.com/spf13/cobra"
 )
 
 // serviceFake answers the machine list and the Services endpoints by method and path; each route answers
@@ -357,28 +359,35 @@ func TestExitOfferAndStop(t *testing.T) {
 	}
 }
 
-// pb service holds the unit's commands (start, stop, restart, status: administrator, local) and the Services
-// commands (the signed-in account's, in the selected workspace): sudo and --workspace treat them apart.
-func TestServiceGroupSeparatesTheUnitFromServices(t *testing.T) {
+// pb service holds only the Services commands (the signed-in account's, in the selected workspace); taking this
+// machine online or offline is pb daemon (administrator, local): sudo and --workspace treat them apart.
+func TestServicesAreTheAccountsAndDaemonIsTheMachines(t *testing.T) {
 	root := newRootCommand()
-	for _, tc := range []struct {
-		name     string
-		services bool
-	}{{"publish", true}, {"ls", true}, {"hosts", true}, {"rename", true}, {"unpublish", true}, {"ports add", true}, {"ports remove", true}, {"start", false}, {"stop", false}, {"restart", false}, {"status", false}} {
-		path := append([]string{"service"}, strings.Fields(tc.name)...)
+	find := func(path ...string) *cobra.Command {
 		command, _, err := root.Find(path)
 		if err != nil || command.Name() != path[len(path)-1] {
 			t.Fatalf("pb %s: %v", strings.Join(path, " "), err)
 		}
-		if got := isServicesCommand(command); got != tc.services {
-			t.Errorf("isServicesCommand(%s) = %v", tc.name, got)
+		return command
+	}
+	for _, path := range []string{"publish", "ls", "hosts", "rename", "unpublish", "ports add", "ports remove"} {
+		command := find(append([]string{"service"}, strings.Fields(path)...)...)
+		if adminCommand(command, nil) || workspaceIndependentCommand(command) || daemonLifecycle(command) {
+			t.Errorf("pb service %s is not the account's", path)
 		}
-		if got := adminCommand(command, nil); got == tc.services {
-			t.Errorf("adminCommand(%s) = %v: sudo must run the unit's commands as root and Services as the login user", tc.name, got)
+	}
+	for _, name := range []string{"start", "stop", "restart", "status"} {
+		if command := find("daemon", name); !adminCommand(command, nil) || !workspaceIndependentCommand(command) || !daemonLifecycle(command) {
+			t.Errorf("pb daemon %s is not the machine's", name)
 		}
-		if got := workspaceIndependentCommand(command); got == tc.services {
-			t.Errorf("workspaceIndependentCommand(%s) = %v", tc.name, got)
+		for _, command := range find("service").Commands() {
+			if command.Name() == name {
+				t.Errorf("pb service %s is still there", name)
+			}
 		}
+	}
+	if got := processComponent([]string{"daemon", "stop"}); got != "pb" {
+		t.Errorf("pb daemon stop reports as %s", got)
 	}
 }
 

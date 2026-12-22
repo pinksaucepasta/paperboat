@@ -69,7 +69,7 @@ func (i dynamicNativePrivateGrantIssuer) IssueNativePrivateGrant(ctx context.Con
 // NewCommand exposes the persistent endpoint lifecycle beneath pb daemon.
 func NewCommand() *cobra.Command {
 	root := localDaemonCommand()
-	root.Short = "Paperboat endpoint daemon"
+	root.Short = "Take this machine online or offline and show Paperboat's state"
 	root.Hidden = false
 	root.Version = buildinfo.Version
 	root.PersistentFlags().String("config", "", "configuration file")
@@ -103,7 +103,7 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(windowsSSHDServiceCommand())
 	root.AddCommand(consoleModeQueryCommand())
 	root.AddCommand(runDaemonCommand())
-	root.AddCommand(daemonStartCommand())
+	root.AddCommand(lifecycleCommands()...)
 	return root
 }
 

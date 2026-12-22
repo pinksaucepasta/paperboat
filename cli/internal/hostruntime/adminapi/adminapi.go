@@ -28,8 +28,8 @@ const (
 	// Anyone.
 	OpStatus Op = "status"
 	// Login user or administrator.
-	OpOnline            Op = "online"              // start the host child and clear root/offline (pb service start)
-	OpOffline           Op = "offline"             // stop the host child, write root/offline (pb service stop)
+	OpOnline            Op = "online"              // start the host child and clear root/offline (pb daemon start)
+	OpOffline           Op = "offline"             // stop the host child, write root/offline (pb daemon stop)
 	OpRestartHost       Op = "restart-host"        // stop and start the host child (doctor --repair, after sign-in)
 	OpReset             Op = "reset"               // stop host child, wipe user/ (keeps root/install.json), start again
 	OpRepair            Op = "repair"              // re-create directories/ownership, restart host child, repair managed sshd (Windows)

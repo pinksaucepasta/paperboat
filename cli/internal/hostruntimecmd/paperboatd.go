@@ -172,7 +172,7 @@ func (d *paperboatd) current() statedir.Install {
 	return d.record
 }
 
-// offline reports root/offline present: the login user chose to go offline (pb service stop).
+// offline reports root/offline present: the login user chose to go offline (pb daemon stop).
 func offline() bool {
 	_, err := os.Lstat(statedir.OfflineFile())
 	return err == nil
@@ -462,7 +462,7 @@ func boundedHostFailure(text string) string {
 	return text
 }
 
-// SetOnline is pb service start/stop: remove or write root/offline, then start or stop the host child.
+// SetOnline is pb daemon start/stop: remove or write root/offline, then start or stop the host child.
 func (d *paperboatd) SetOnline(ctx context.Context, online bool) error {
 	if online {
 		if err := os.Remove(statedir.OfflineFile()); err != nil && !errors.Is(err, os.ErrNotExist) {

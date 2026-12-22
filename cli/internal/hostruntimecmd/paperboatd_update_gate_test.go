@@ -12,7 +12,7 @@ import (
 // old awaitWindowsHostdServing gate (deleted with install_windows.go in the p6 rewrite, bcb3b983ee) refused a
 // serving hostd with no endpoint and accepted a candidate parked by its owner. The tip's equivalent gate is
 // updateReady (paperboatd.go:296): the host child reports ready, or the login user chose offline
-// (statedir.OfflineFile, `pb service stop`) and no host child runs at all (paperboatd.go:141 offline).
+// (statedir.OfflineFile, `pb daemon stop`) and no host child runs at all (paperboatd.go:141 offline).
 // An owner-stopped machine must confirm its update instead of rolling back
 // (update matrix 12-05 S2/S5); a machine that is neither offline nor serving must not pass the gate.
 func TestWindowsUpdateGateAcceptsParkedHostd(t *testing.T) {

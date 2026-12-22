@@ -60,7 +60,7 @@ def pause_sync(t, machine):
     """Stop the whole daemon, so both sides can be edited while nothing reconciles.
 
     Config sync runs in-process in the daemon's host child now (cli/internal/daemoncmd/host_child.go
-    runHostChildConfigSync): there is no separate worker unit to stop, and `pb service stop` (the driver's
+    runHostChildConfigSync): there is no separate worker unit to stop, and `pb daemon stop` (the driver's
     daemon_stop) is the one seam on every platform, containers included."""
     machine.daemon_stop()
 

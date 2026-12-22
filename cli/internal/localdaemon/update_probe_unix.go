@@ -187,7 +187,7 @@ func restartOwnDaemon(ctx context.Context, processID func(context.Context) (int,
 		}
 		select {
 		case <-waitCtx.Done():
-			return errors.Join(errors.New("the Paperboat local daemon did not start again; run sudo pb service start"), err, waitCtx.Err())
+			return errors.Join(errors.New("the Paperboat local daemon did not start again; run sudo pb daemon start"), err, waitCtx.Err())
 		case <-time.After(poll):
 		}
 	}

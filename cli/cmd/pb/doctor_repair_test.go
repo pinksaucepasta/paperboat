@@ -76,7 +76,7 @@ func TestDoctorRepairFailureKeepsTheServiceAnswerAndExitCode(t *testing.T) {
 	}
 }
 
-// doctor --repair is two admin requests: repair, then online (which also undoes pb service stop). Both go through
+// doctor --repair is two admin requests: repair, then online (which also undoes pb daemon stop). Both go through
 // the starting call, which starts a unit an administrator stopped (P-14; daemoncmd covers the start itself).
 func TestDoctorRepairAsksTheServiceToRepairThenGoOnline(t *testing.T) {
 	original := repairAdminDo

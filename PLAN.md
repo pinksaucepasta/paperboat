@@ -316,7 +316,7 @@ Prerequisite: the user has formatted deployment-host and said so.
 **What:** get Paperboat onto a machine, enrolled, and off it again.
 **Surfaces:** console "Add machine" one-liners from `get.pprbt.dev` (POSIX `curl … | bash`,
 Windows `powershell -c "iex (irm …)"`); `pb install`, `pb pair`, `pb setup`, `pb reset`,
-`pb uninstall`, `pb service …`; console install-command dialog for every platform.
+`pb uninstall`, `pb daemon …`; console install-command dialog for every platform.
 **Start:** `cli/cmd/pb/install_command.go`, `cli/internal/hostruntimecmd/bootstrap_unix.go`,
 `bootstrap_windows.go`, `one_shot_resume.go`, `purge_unix.go`, `cli/internal/hostruntime/hostinstall/`,
 `cli/internal/machineguard/`, `cli/cmd/pb/uninstall_product_*.go`, `fresh_reset.go`.
@@ -331,7 +331,7 @@ Windows `powershell -c "iex (irm …)"`); `pb install`, `pb pair`, `pb setup`, `
 - F1-08: Pair with no ENV assigned and with ENV pending: pair succeeds; pending is explained.
 - F1-09: `pb uninstall` (prompts, and `--confirmation 'UNINSTALL PAPERBOAT' --hostname <h>`) removes **everything** (services, processes, files, accounts, CA trust, nft/PF/WFP rules, scheduled tasks, PATH entries, credentials); Inbox preserved; works on a broken or half-installed machine; the smoke suite's uninstall inventory check reports zero leftovers on L, M, W.
 - F1-10: `pb reset` + pair again on the same machine works; the old machine record is replaced.
-- F1-11: `pb service install/start/stop/restart/status/uninstall` behave as documented; the daemon restarts itself after a crash and after a reboot.
+- F1-11: `pb install`, `pb daemon start/stop/restart/status` and `pb uninstall` behave as documented; the daemon restarts itself after a crash and after a reboot.
 - F1-12: Console install dialog shows correct commands for every platform and live-updates when the machine connects.
 
 ### F2. Account and machines

@@ -27,7 +27,7 @@ const (
 const doctorSnapshotWait = 3 * time.Second
 
 // readDoctorSnapshot reads the local service's state and never starts it: of pb doctor, only --repair may
-// (a doctor run after `pb service stop` started the service and reported its own start as "starting",
+// (a doctor run after `pb daemon stop` started the service and reported its own start as "starting",
 // 2026-11-30). Prior art: tailscale status and netbird status only read the daemon.
 func readDoctorSnapshot(command *cobra.Command) (localapi.Snapshot, error) {
 	paths, err := hostDependenciesOf(command.Context()).daemonPaths()
@@ -52,8 +52,8 @@ func readDoctorSnapshot(command *cobra.Command) (localapi.Snapshot, error) {
 	return localapi.Snapshot{}, err
 }
 
-// doctorInstalledService names the install command for a service that is not registered: pb service start cannot
-// start one. When the service manager cannot be asked, the check keeps pb service start.
+// doctorInstalledService names the install command for a service that is not registered: pb daemon start cannot
+// start one. When the service manager cannot be asked, the check keeps pb daemon start.
 func doctorInstalledService(ctx context.Context, check doctorpkg.Check) doctorpkg.Check {
 	if check.Summary != doctorNotRunningSummary {
 		return check
@@ -74,15 +74,15 @@ func doctorServiceDown(err error) (doctorpkg.Check, bool) {
 	if !errors.As(err, &connect) {
 		return doctorpkg.Check{}, false
 	}
-	check := doctorpkg.Check{Category: "local", Code: "daemon", Status: doctorpkg.StatusFail, Summary: doctorNotRunningSummary, Recovery: "Run `pb service start`.", Fix: "pb service start"}
+	check := doctorpkg.Check{Category: "local", Code: "daemon", Status: doctorpkg.StatusFail, Summary: doctorNotRunningSummary, Recovery: "Run `pb daemon start`.", Fix: "pb daemon start"}
 	if !localDaemonSocketUnavailable(connect.cause) {
-		check.Summary, check.Recovery, check.Fix = doctorNotAnsweringSummary, "Run `pb service restart`.", "pb service restart"
+		check.Summary, check.Recovery, check.Fix = doctorNotAnsweringSummary, "Run `pb daemon restart`.", "pb daemon restart"
 	}
 	return check, true
 }
 
 func doctorOwnerStoppedCheck() doctorpkg.Check {
-	return doctorpkg.Check{Category: "local", Code: "daemon", Status: doctorpkg.StatusFail, Summary: doctorOwnerStoppedSummary, Recovery: "Run `pb service start`.", Fix: "pb service start"}
+	return doctorpkg.Check{Category: "local", Code: "daemon", Status: doctorpkg.StatusFail, Summary: doctorOwnerStoppedSummary, Recovery: "Run `pb daemon start`.", Fix: "pb daemon start"}
 }
 
 // doctorDaemonCheck reports the running service's own state. What is wrong inside it is named by one
@@ -103,7 +103,7 @@ func doctorDaemonCheck(snapshot localapi.Snapshot) doctorpkg.Check {
 			return check
 		}
 		check.Status, check.Summary = doctorpkg.StatusWarning, "The background service is running but not ready."
-		check.Recovery, check.Fix = "Run `pb service restart`.", "pb service restart"
+		check.Recovery, check.Fix = "Run `pb daemon restart`.", "pb daemon restart"
 	}
 	return check
 }
@@ -135,9 +135,9 @@ func doctorOneCauseEach(checks []doctorpkg.Check) {
 		}
 	}
 	daemon := find("daemon")
-	// pb service start and restart cannot succeed against a dead host service (start asks it first): the one command
+	// pb daemon start and restart cannot succeed against a dead host service (start asks it first): the one command
 	// for both is the repair.
-	if hostd := find("hostd"); hostd.Status == doctorpkg.StatusFail && (daemon.Fix == "pb service start" || daemon.Fix == "pb service restart") && daemon.Summary != doctorOwnerStoppedSummary {
+	if hostd := find("hostd"); hostd.Status == doctorpkg.StatusFail && (daemon.Fix == "pb daemon start" || daemon.Fix == "pb daemon restart") && daemon.Summary != doctorOwnerStoppedSummary {
 		for i := range checks {
 			if checks[i].Code == "daemon" {
 				checks[i].Recovery, checks[i].Fix = "Run `"+hostd.Fix+"`.", hostd.Fix

@@ -219,8 +219,8 @@ class Device(abc.ABC):
         """Pair as `name`. The token goes on stdin or in a 0600 file, never in argv or logs. Sets self.name."""
 
     def service(self, action) -> dict:
-        """`pb service <action> --json`; a refused or incomplete action is CheckFailed."""
-        result = self.pb('service', action, '--json', timeout=240).ok()
+        """`pb daemon <action> --json`; a refused or incomplete action is CheckFailed."""
+        result = self.pb('daemon', action, '--json', timeout=240).ok()
         return result.json()
 
     def daemon_stop(self):
@@ -233,7 +233,7 @@ class Device(abc.ABC):
         self.service('restart')
 
     def clean_stop(self, then=None):
-        """The stop a user does: `pb service stop`. then(stopped_at) runs the moment it returns, so a bound measured
+        """The stop a user does: `pb daemon stop`. then(stopped_at) runs the moment it returns, so a bound measured
         from the stop is real. daemon_start() brings it back."""
         self.daemon_stop()
         self.stopped_at = time.monotonic()
@@ -244,7 +244,7 @@ class Device(abc.ABC):
     def go_offline(self, timeout=45, then=None):
         """Every Paperboat service, unit and process on this machine stops, as on a machine that is switched off (the
         host itself stays up). Verified by listing what still runs. come_online() brings the same set back; cleanup()
-        does so before uninstalling. daemon_stop() is something else: the user's `pb service stop`.
+        does so before uninstalling. daemon_stop() is something else: the user's `pb daemon stop`.
         then(stopped_at) runs the moment the stop command returns, before the verification here, so a bound measured
         from the stop is real."""
         if self._offline is not None:
@@ -273,7 +273,7 @@ class Device(abc.ABC):
     def host_state(self) -> dict:
         """paperboatd's host child (`pb daemon __host`) as the service manager and the process table see it:
         {'pid': its live process, 0 when paperboatd or the child does not run; 'detail': what was read}.
-        `pb service status` cannot say this: its `status` asks the daemon only, and discovery's G-25 macOS copy 2 said
+        `pb daemon status` cannot say this: its `status` asks the daemon only, and discovery's G-25 macOS copy 2 said
         running with host_services_running true while hostd had no process."""
         raise NotImplementedError
 

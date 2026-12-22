@@ -688,7 +688,7 @@ WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id)
 FOR UPDATE;
 
 -- name: MarkUserMachineOfflineByOwner :many
--- `pb service stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
+-- `pb daemon stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
 -- same write as the stale sweep, instead of waiting for OfflineAfter.
 UPDATE user_machines
 SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1

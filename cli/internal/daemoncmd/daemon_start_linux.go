@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,7 @@ import (
 func hasServiceManager() bool { return systemenv.Host(runtime.GOOS).Systemd() }
 
 // runDetachedDaemonStart: a Linux container without an init.
-func runDetachedDaemonStart(command *cobra.Command) error {
+func runDetachedDaemonStart(command *cobra.Command, progress io.Writer) error {
 	configPath, _ := command.Flags().GetString("config")
 	keyPath := configPath
 	if keyPath == "" {
@@ -33,12 +34,15 @@ func runDetachedDaemonStart(command *cobra.Command) error {
 	}
 	logPath := daemonStartLogPath(os.TempDir(), os.Geteuid())
 	env := systemenv.Host(runtime.GOOS)
-	return daemonStarter{
+	if err := (daemonStarter{
 		running: func() bool { return foregroundDaemonRunning("/proc", os.Getpid(), os.Geteuid()) },
 		spawn:   func() error { return spawnDetached(command, configPath, logPath) },
 		ready:   func() bool { return recipeEnvReady(keyPath, env) },
 		logPath: logPath,
-	}.start(command.Context(), command.ErrOrStderr(), daemonStartWait, 500e6)
+	}).start(command.Context(), progress, daemonStartWait, 500e6); err != nil {
+		return err
+	}
+	return StartContainerSupervisor(command.Context(), configPath) // its admin socket answers
 }
 
 // StartContainerSupervisor starts `pb daemon --foreground` (paperboatd, the container's one service) detached when

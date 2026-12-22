@@ -18,7 +18,7 @@ type Service int
 
 const (
 	ServiceMissing  Service = iota // paperboatd does not answer: not installed, or stopped by the OS
-	ServiceOff                     // paperboatd answers, the host runtime is turned off (pb service stop / Disconnect)
+	ServiceOff                     // paperboatd answers, the host runtime is turned off (pb daemon stop / Disconnect)
 	ServiceStarting                // turned on, the host runtime is not ready yet
 	ServiceReady                   // the host runtime answers its local API
 )

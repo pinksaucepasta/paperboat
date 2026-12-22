@@ -104,7 +104,7 @@ $CT_DOCKER exec $CLIENT ip6tables -I \$block 2>/dev/null || true
 sleep 10 # bytes in flight drain
 a=\$(tx); sleep 30; leaked=\$((\$(tx)-a))
 if [ \$leaked -lt 3000000 ] && ! \$C grep -q '^EXIT=' $CT_HOME/loss.log && ! arrived unlimited.bin \$sha; then echo LOSS_STOPPED; else echo LOSS_LEAKED \$leaked; \$C tail -c 300 $CT_HOME/loss.log; fi
-\$C /usr/local/bin/pb service restart >/dev/null 2>&1 # the paused send must survive its daemon restarting
+\$C /usr/local/bin/pb daemon restart >/dev/null 2>&1 # the paused send must survive its daemon restarting
 $CT_DOCKER exec $CLIENT iptables -D \$block
 $CT_DOCKER exec $CLIENT ip6tables -D \$block 2>/dev/null || true
 for i in \$(seq 1 900); do

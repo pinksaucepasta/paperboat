@@ -357,7 +357,7 @@ func (h *unixHost) Retire() error {
 // when ctx ends.
 func (h *unixHost) Stop(ctx context.Context) error {
 	// The child leads its own session and process group (Setsid). SIGTERM goes to the child alone: it stops its worker
-	// itself, after the goodbye marker the worker's last observation reads (`pb service stop`); a group SIGTERM
+	// itself, after the goodbye marker the worker's last observation reads (`pb daemon stop`); a group SIGTERM
 	// ended the worker before that. The kill below takes the whole group, so no sub-process (worker, carrier)
 	// keeps open files into user/ past a set-user, reset or uninstall.
 	group := -h.command.Process.Pid

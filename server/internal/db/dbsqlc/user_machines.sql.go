@@ -4942,7 +4942,7 @@ type MarkUserMachineOfflineByOwnerParams struct {
 	EnvironmentID string
 }
 
-// `pb service stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
+// `pb daemon stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
 // same write as the stale sweep, instead of waiting for OfflineAfter.
 func (q *Queries) MarkUserMachineOfflineByOwner(ctx context.Context, arg MarkUserMachineOfflineByOwnerParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, markUserMachineOfflineByOwner, arg.ID, arg.EnvironmentID)
