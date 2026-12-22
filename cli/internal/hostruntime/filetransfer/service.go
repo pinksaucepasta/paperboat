@@ -210,7 +210,7 @@ func (s *Service) Create(ctx context.Context, request CreateRequest) ([]store.Fi
 			return nil, storageFailure(err)
 		}
 		// An idle upload lease, renewed by progress and replaced by the retention period when the batch is complete
-		// (published here, or held for the client that collects it), so an abandoned upload frees its slot.
+		// (published here, or held for an app), so an abandoned upload frees its slot.
 		expiresAt := now.Add(time.Duration(policy.DeliveryTimeoutSeconds) * time.Second)
 		transfers[i] = store.FileTransfer{ID: id, BatchID: request.BatchID, SourceMachineID: request.SourceMachineID, DestinationMachineID: request.DestinationMachineID, InitiatingUserID: request.InitiatingUserID, SessionID: request.SessionID, DeliveryClientID: request.DeliveryClientID, Basename: file.Basename, Size: file.Size, SHA256: file.SHA256, State: "created", CreatedAt: now, ExpiresAt: expiresAt}
 	}

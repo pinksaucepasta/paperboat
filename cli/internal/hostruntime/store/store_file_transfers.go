@@ -239,8 +239,9 @@ func (s *Store) CompleteFileTransfer(ctx context.Context, id, localMachineID str
 	return nil
 }
 
-// CompleteFileTransferBatch publishes (or queues for delivery) a fully uploaded batch; published files are
-// kept until retainUntil, which replaces their upload lease.
+// CompleteFileTransferBatch publishes (or queues for delivery) a fully uploaded batch; published files, and files held
+// for an app to collect, are kept until retainUntil, which replaces their upload lease. Files for a terminal's client
+// keep the lease: it is there now, or the send fails.
 func (s *Store) CompleteFileTransferBatch(ctx context.Context, batchID, localMachineID string, retainUntil time.Time) (resultErr error) {
 	defer protectStoreError(&resultErr)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -262,7 +263,7 @@ func (s *Store) CompleteFileTransferBatch(ctx context.Context, batchID, localMac
 		}
 		return ErrConflict
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE file_transfers SET state=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,result_code=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,expires_at=? WHERE batch_id=? AND committed_offset=size AND state IN ('created','uploading')`, localMachineID, localMachineID, retainUntil.UnixNano(), batchID)
+	result, err := tx.ExecContext(ctx, `UPDATE file_transfers SET state=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,result_code=CASE destination_machine_id WHEN ? THEN 'published' ELSE 'pending' END,expires_at=CASE WHEN destination_machine_id IN (?,delivery_client_id) THEN ? ELSE expires_at END WHERE batch_id=? AND committed_offset=size AND state IN ('created','uploading')`, localMachineID, localMachineID, localMachineID, retainUntil.UnixNano(), batchID)
 	if err != nil {
 		return err
 	}
