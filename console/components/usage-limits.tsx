@@ -280,10 +280,7 @@ const paths: { mode: PathMode; label: string; color: string; dot: string }[] = [
   { mode: "direct", label: "Direct", color: "text-path-direct", dot: "bg-path-direct" },
   { mode: "relay", label: "Relay", color: "text-path-relay", dot: "bg-path-relay" },
   { mode: "edge", label: "Edge", color: "text-path-edge", dot: "bg-path-edge" },
-  { mode: "unknown", label: "Unknown", color: "text-muted-foreground", dot: "bg-muted-foreground/50" },
 ]
-/** What a placeholder draws: "Unknown" shows only when there is some. */
-const usualPaths = paths.filter((path) => path.mode !== "unknown")
 
 /**
  * Traffic Paperboat carried for the workspace's machines. "Combined" counts every path; the
@@ -293,9 +290,7 @@ function Bandwidth({ usage, source }: { usage: Usage; source: TrafficSource }) {
   const breakdown = trafficBreakdown(usage.totals.by_path, source)
   const up = source === "all" ? usage.totals.upload_bytes : breakdown.upload
   const down = source === "all" ? usage.totals.download_bytes : breakdown.download
-  const shown = paths.filter((path) =>
-    path.mode === "unknown" ? breakdown.byPath.unknown > 0 : source === "all" || path.mode !== "direct",
-  )
+  const shown = paths.filter((path) => source === "all" || path.mode !== "direct")
 
   return (
     <div className="flex flex-1 flex-col gap-3">
@@ -550,7 +545,7 @@ function AllowanceSkeleton() {
           {smallSkeleton("w-20")}
         </div>
         <div className="flex items-center gap-4 text-xs whitespace-nowrap text-muted-foreground">
-          {usualPaths
+          {paths
             .filter((path) => path.mode !== "direct")
             .map((path) => (
               <span key={path.mode} className="flex items-center gap-1.5">
@@ -581,7 +576,7 @@ function BandwidthSkeleton() {
             </Mark>
           </span>
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            {usualPaths.map((path) => (
+            {paths.map((path) => (
               <Mark key={path.mode} icon={<span className={cn("size-1.5 rounded-full", path.dot)} />}>
                 {path.label} <Skeleton className={cn("inline-block h-2.5 w-12 align-middle", onCard)} />
               </Mark>

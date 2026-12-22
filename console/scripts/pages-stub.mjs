@@ -345,7 +345,7 @@ const teamBilling = billing({
 const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })
 const series = Array.from({ length: 168 }, (_, i) => {
   const wave = 0.5 + 0.5 * Math.sin(i / 9) ** 2
-  const by_path = [pathBytes("direct", 40e6 * wave), pathBytes("relay", 18e6 * wave), pathBytes("edge", 26e6 * (1 - wave / 2)), { ...pathBytes("unknown", 6e6 * wave), hosting: "unknown" }]
+  const by_path = [pathBytes("direct", 40e6 * wave), pathBytes("relay", 18e6 * wave), pathBytes("edge", 26e6 * (1 - wave / 2))]
   return { start: ago((168 - i) * hour), upload_bytes: by_path.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: by_path.reduce((s, p) => s + p.download_bytes, 0), by_path }
 })
 const sumOf = (mode) => series.flatMap((p) => p.by_path).filter((p) => p.mode === mode).reduce((s, p) => ({ ...p, upload_bytes: s.upload_bytes + p.upload_bytes, download_bytes: s.download_bytes + p.download_bytes }))
@@ -354,7 +354,7 @@ const usage = {
   end: ago(0),
   updated_at: ago(0),
   coverage: { edge: true, native: true, note: "" },
-  totals: { upload_bytes: series.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: series.reduce((s, p) => s + p.download_bytes, 0), by_path: ["direct", "relay", "edge", "unknown"].map((m) => sumOf(m)) },
+  totals: { upload_bytes: series.reduce((s, p) => s + p.upload_bytes, 0), download_bytes: series.reduce((s, p) => s + p.download_bytes, 0), by_path: ["direct", "relay", "edge"].map((m) => sumOf(m)) },
   series,
   resources: machines.slice(0, 3).map((m, i) => {
     const paths = [pathBytes("direct", (4 - i) * GB), pathBytes("relay", i * 0.8 * GB), pathBytes("edge", 0.6 * GB)]

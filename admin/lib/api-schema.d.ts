@@ -13882,7 +13882,7 @@ export interface components {
                 machine_name: string;
                 paths: {
                     /** @enum {string} */
-                    mode: "direct" | "relay" | "edge" | "unknown";
+                    mode: "direct" | "relay" | "edge";
                     /** @enum {string} */
                     hosting: "managed" | "self_hosted" | "none" | "unknown";
                     node_id: string;
@@ -13916,7 +13916,7 @@ export interface components {
                 /** @enum {string} */
                 consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown";
+                mode: "direct" | "relay" | "edge";
                 node_id: string;
                 /** Format: date-time */
                 interval_start: string;
@@ -14366,7 +14366,7 @@ export interface components {
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
-            mode: "direct" | "relay" | "edge" | "unknown";
+            mode: "direct" | "relay" | "edge";
             /** @enum {string} */
             hosting: "managed" | "self_hosted" | "none" | "unknown";
             /** Format: int64 */
@@ -16145,7 +16145,7 @@ export interface components {
             protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown" | "server";
+                mode: "direct" | "relay" | "edge" | "server";
                 node_id: string;
             };
             bytes_up: number;
@@ -32950,7 +32950,7 @@ export interface operations {
                 end: string;
                 workspace?: string;
                 resource_id?: string;
-                mode?: "direct" | "relay" | "edge" | "unknown";
+                mode?: "direct" | "relay" | "edge";
                 hosting?: "managed" | "self_hosted" | "none" | "unknown";
                 limit?: number;
                 offset?: number;
