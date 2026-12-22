@@ -50,5 +50,5 @@ pb relay list [flags]
 
 ### SEE ALSO
 
-* [pb relay](pb_relay.md)	 - Inspect hosted and self-hosted relays
+* [pb relay](pb_relay.md)	 - List the relays your connections may use
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 )
@@ -26,7 +27,6 @@ type scopeState = vaultprotocol.VaultScopeState
 type request struct {
 	Records        []recordState   `json:"records"`
 	RecordSequence uint64          `json:"record_sequence"`
-	Record         *recordState    `json:"record"`
 	Deleted        bool            `json:"deleted"`
 	WorkspaceID    string          `json:"workspace_id"`
 	LayerRecipient *layerRecipient `json:"recipient_metadata"`
@@ -50,7 +50,6 @@ type request struct {
 	Owner          string       `json:"owner"`
 	Machine        string       `json:"machine"`
 	Name           string       `json:"name"`
-	Value          string       `json:"value"`
 	Password       string       `json:"password"`
 	Code           string       `json:"code"`
 	Inventory      []scopeState `json:"inventory"`
@@ -76,10 +75,17 @@ type request struct {
 	RecipePublicKey []byte               `json:"recipe_public_key"`
 	TokenID         string               `json:"token_id"`
 
-	// named-vault-values: the vault's sealed values, and the one variable to set or delete.
+	// named-vault-values: the vault's sealed values.
 	ValuesEnvelope []byte `json:"values_envelope"`
-	Variable       string `json:"variable"`
-	Delete         bool   `json:"delete"`
+
+	// What records-write and named-vault-values set (or, with `deleted`, remove): typed values, the text of a .env
+	// file, or variables copied from another place, whose values are opened and sealed again without leaving here.
+	Values    []dotenv.Variable `json:"values"`
+	Text      string            `json:"text"`
+	Copy      []recordState     `json:"copy"`
+	CopyVault *copyVault        `json:"copy_vault"`
+	// WindowsNames: the variables reach a Windows machine, where names that differ only by case are the same.
+	WindowsNames bool `json:"windows_names"`
 
 	// stored-names: stored team-inbox requests whose file names this account may read.
 	StoredManifests []storedManifest `json:"stored_manifests"`
@@ -130,7 +136,7 @@ func (e *engine) current(s vaultState) error {
 	}
 	h, _, err := s.verified()
 	if err != nil || h != e.head || len(e.raw) == 0 {
-		return errors.New("ENV vault changed or is locked. Unlock its current version before retrying.")
+		return errors.New("Your variables changed on another device or are locked. Unlock them and try again.")
 	}
 	if e.pendingRaw != nil {
 		return errors.New("An encrypted vault update is pending. Retry that publication or lock and unlock the current vault.")
@@ -158,14 +164,20 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return nil, ctx.Err()
 	}
 	switch r.Action {
-	case "record-id", "record-name", "record-write", "scope-create":
-		return e.recordOperation(ctx, r)
+	case "record-names":
+		return e.recordNames(ctx, r)
+	case "records-write":
+		return e.writeRecords(ctx, r)
+	case "scope-create":
+		return e.createScope(ctx, r)
+	case "dotenv":
+		return readDotenv(r)
 	case "scope-candidate", "scope-reconcile":
 		return e.reconcileScope(r)
 	case "personal-rotate", "personal-rotate-scope":
 		return e.rotatePersonal(ctx, r)
 	case "named-vault-wraps", "named-vault-recipe-wrap", "named-vault-values":
-		return e.namedVault(r)
+		return e.namedVault(ctx, r)
 	case "status":
 		account := e.head.AccountID
 		if e.pendingRaw != nil {
@@ -314,7 +326,7 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		}
 		defer clear(payload)
 		if err != nil {
-			return nil, errors.New("ENV unlock failed. Check the password or recovery code.")
+			return nil, errors.New("That password or recovery code isn’t right.")
 		}
 		keys, err := env.ParseVaultKeys(payload)
 		if err != nil {

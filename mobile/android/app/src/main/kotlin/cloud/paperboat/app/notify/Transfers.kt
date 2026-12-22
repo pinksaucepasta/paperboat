@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
-import cloud.paperboat.app.vpn.VpnNotification
 import org.json.JSONObject
 
 /**
@@ -75,7 +74,7 @@ object Transfers {
             .setContentTitle(title)
             .setContentText(if (size > 0) context.getString(R.string.transfer_percent, percent) else null)
             .setProgress(100, percent, size <= 0)
-            .setContentIntent(VpnNotification.openApp(context))
+            .setContentIntent(FilesOpenActivity.intent(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -99,7 +98,7 @@ object Transfers {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(text?.let { NotificationCompat.BigTextStyle().bigText(it) })
-            .setContentIntent(VpnNotification.openApp(context))
+            .setContentIntent(FilesOpenActivity.intent(context))
             .setAutoCancel(true)
             .setCategory(if (done) NotificationCompat.CATEGORY_STATUS else NotificationCompat.CATEGORY_ERROR)
             .build()

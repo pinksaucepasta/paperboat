@@ -24,6 +24,7 @@ type InboxAPI interface {
 	List(context.Context, inboxdispatch.Request) (inboxdispatch.Listing, error)
 	Open(context.Context, inboxdispatch.Request) (inboxdispatch.File, error)
 	Delete(context.Context, inboxdispatch.Request) error
+	Hold(context.Context, inboxdispatch.Request) (int64, error)
 }
 
 // inboxAuthority says whether an actor may manage a machine's Inbox (*usermachines.Service).
@@ -77,6 +78,8 @@ func writeInboxDispatchError(w http.ResponseWriter, r *http.Request, err error) 
 		writeError(w, r, http.StatusConflict, "inbox_unavailable", "The machine has turned off receiving files.")
 	case errors.Is(err, inboxdispatch.ErrFileTooLarge):
 		writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", "This file is too large to download here. Use pb on the machine or a transfer with pb send.")
+	case errors.Is(err, inboxdispatch.ErrNoRoom):
+		writeError(w, r, http.StatusConflict, "machine_storage_full", "The machine cannot hold more files for now. Open Paperboat on the device to receive what waits, or free some space on the machine.")
 	case errors.Is(err, inboxdispatch.ErrRouteUnavailable):
 		// previewdispatch's code for the same missing route.
 		writeError(w, r, http.StatusServiceUnavailable, "machine_unavailable", "The machine is connected, but Paperboat has no route to it right now. Try again in a minute.", err)
@@ -189,6 +192,47 @@ func userMachineInboxDelete(machines inboxAuthority, inbox InboxAPI) http.Handle
 		}
 		noStore(w)
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// inboxAppSender holds an Inbox file for one of the actor's apps (*usermachines.Service).
+type inboxAppSender interface {
+	inboxAuthority
+	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (string, error)
+	RecordInboxAppDelivery(ctx context.Context, userID, appID, machineID, deliveryID string, size int64) error
+}
+
+// inboxSendToApp sends one Inbox file to an app of the account: the machine that has the file holds a copy for the app,
+// which collects it from there. A copy whose record fails is never listed, and the machine drops it when it expires.
+func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := principalFromContext(r.Context())
+		if !ok || p.Client != nil {
+			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "A browser sign-in is required.")
+			return
+		}
+		limitEnvironmentJSON(w, r, 4096)
+		var body struct {
+			AppID string `json:"app_id"`
+		}
+		if !decodeStrictJSON(w, r, &body) || !authorizeInbox(w, r, machines, p.User.ID, true) {
+			return
+		}
+		request := inboxRequest(r, p.User.ID)
+		request.AppID = body.AppID
+		var err error
+		if request.DeliveryID, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID); writeAppDeliveryError(w, r, err) {
+			return
+		}
+		size, err := inbox.Hold(r.Context(), request)
+		if err != nil {
+			writeInboxDispatchError(w, r, err)
+			return
+		}
+		if writeAppDeliveryError(w, r, machines.RecordInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID, request.DeliveryID, size)) {
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: usermachines.BrowserAppDelivery{DeliveryID: request.DeliveryID, MachineID: request.MachineID}})
 	}
 }
 

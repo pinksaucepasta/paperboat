@@ -9,8 +9,8 @@ that email address, then accept the invitation. The invitation is for the member
 expires; change the role afterwards with pb team role.
 
 The team needs a spare seat, otherwise the invitation is refused and you must add seats first.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -22,13 +22,13 @@ pb team invite <team> <email> [flags]
 
 ```
   pb team get acme
-  pb team invite acme ana@example.test --generation 7
+  pb team invite acme ana@example.test
 ```
 
 ### Options
 
 ```
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for invite
       --json              print canonical JSON
 ```
@@ -44,5 +44,5 @@ pb team invite <team> <email> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

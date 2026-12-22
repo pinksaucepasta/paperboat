@@ -1,5 +1,5 @@
 // Command pb is the invisible terminal wrapper for the
-// Paperboat platform. `pb <environment>` attaches an enrolled machine
+// Paperboat platform. `pb <machine>` attaches an enrolled machine
 // through Paperboat auth and bridges local file pastes into
 // remote TUIs. Cross-service calls run behind interfaces so protocol behavior
 // remains independently testable.
@@ -357,27 +357,14 @@ func runWithReporter(ctx context.Context, args []string, stdout, stderr io.Write
 func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "pb [environment] [new]",
-		Short: "Open Paperboat or connect to an environment terminal",
-		Long: `Paperboat provides remote terminals, managed SSH and file transfers, previews,
-tunnels, environment configuration, team management, and local runtime controls.
+		Short: "Your machines, terminals, links and files",
+		Long: `Run pb alone in a terminal to see your machines and running sessions, share a port and send files.
+In scripts, use the commands below with --json: they never open a menu or ask a question.
 
-Run pb without arguments in a terminal to open the interactive home screen.
-Run pb new to open a fresh terminal on this enrolled device in the current directory.
-Use explicit subcommands in scripts; pb COMMAND --help describes each operation.
-Use pb COMMAND --help --json for machine-readable command discovery.
-
-The --json flag selects machine-readable output and suppresses interactive menus.
-Raw terminal and native transfer commands reject unsupported JSON output before
-execution. Streaming commands may emit multiple JSON records; consult their help.
-
-Local preferences can define shortcuts, command defaults and TUI appearance.
-Run pb config customize to edit them, or use --no-customization to bypass them.
-Explicit flags override saved defaults. Built-in command names remain reserved.
-Numeric invocations such as pb 3000 select the configured preview or tunnel action.
-
-Run pb doctor for diagnostics. Check command output for partial changes and
-recovery instructions before retrying an operation that may have created resources.`,
-		Example: "  pb\n  pb new\n  pb auth login\n  pb environments\n  pb connect Studio\n  pb ssh Studio\n  pb preview 3000\n  pb tunnel create demo --port 3000\n  pb config customize\n  pb --no-customization environments --json",
+pb 3000 shares that port. pb COMMAND --help explains a command; add --json for a structured version.
+Shortcuts and command defaults come from your settings (pb config customize); flags you type always win and
+--no-customization ignores them.`,
+		Example: "  pb                            open home\n  pb ls                         your machines and whether they are online\n  pb connect studio             a terminal on studio\n  pb 3000                       a link to port 3000 on this computer\n  pb send photo.jpg --to studio\n  pb exec studio -- uptime\n  pb doctor                     what is wrong and how to fix it",
 		Args: commandArgs(func(command *cobra.Command, args []string) error {
 			if command.ArgsLenAtDash() == 1 && len(args) >= 2 {
 				return nil
@@ -464,7 +451,19 @@ recovery instructions before retrying an operation that may have created resourc
 	}
 	addConnectFlags(root)
 
-	connect := &cobra.Command{Use: "connect <environment> [new]", Short: "Create and attach to an environment terminal session", Args: commandArgs(terminalArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	connect := &cobra.Command{Use: "connect <machine> [new]", Short: "Open a terminal on a machine", Args: commandArgs(func(command *cobra.Command, args []string) error {
+		if len(args) == 0 && hostDependenciesOf(command.Context()).isTerminal() {
+			return nil
+		}
+		return terminalArgs(1)(command, args)
+	}), RunE: func(command *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			name, err := chooseTerminalMachine(command, "Connect to")
+			if err != nil {
+				return err
+			}
+			args = []string{name}
+		}
 		if err := validateConnectInvocation(command); err != nil {
 			return err
 		}
@@ -481,7 +480,7 @@ recovery instructions before retrying an operation that may have created resourc
 				return err
 			}
 			if command.Flags().Changed("session") {
-				return invocationError(errors.New("pb new always creates a fresh session; use `pb session attach` to reconnect"))
+				return localArgumentError("pb new always creates a fresh session; use `pb session attach` to reconnect")
 			}
 			machineID, cwd, err := localTerminalTarget()
 			if err != nil {
@@ -493,7 +492,7 @@ recovery instructions before retrying an operation that may have created resourc
 	addConnectFlags(newTerminal)
 	_ = newTerminal.Flags().MarkHidden("session") // pb new always creates a fresh session; the flag is refused
 	root.AddCommand(newTerminal)
-	execCommand := &cobra.Command{Use: "exec <machine> [flags] -- <argv...>", Short: "Execute an exact command on a machine", Args: commandArgs(cobra.ArbitraryArgs), RunE: func(command *cobra.Command, args []string) error {
+	execCommand := &cobra.Command{Use: "exec <machine> [flags] -- <argv...>", Short: "Run one command on a machine", Args: commandArgs(cobra.ArbitraryArgs), RunE: func(command *cobra.Command, args []string) error {
 		return actionExecCobra(command, args, false)
 	}}
 	execCommand.Flags().String("cwd", "", "working directory on the machine: absolute in its own form, or relative to its workspace root (the default)")
@@ -543,7 +542,7 @@ recovery instructions before retrying an operation that may have created resourc
 	ping.Flags().Duration("timeout", 10*time.Second, "timeout for each sample, the first one including connection setup")
 	ping.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(ping)
-	relay := &cobra.Command{Use: "relay", Short: "Inspect hosted and self-hosted relays"}
+	relay := &cobra.Command{Use: "relay", Short: "List the relays your connections may use"}
 	relayList := &cobra.Command{Use: "list", Short: "List Paperboat relay regions and self-hosted relays", Args: commandArgs(cobra.NoArgs), RunE: actionRelayList}
 	relayList.Flags().Bool("json", false, "print JSON")
 	relay.AddCommand(relayList)
@@ -555,7 +554,7 @@ recovery instructions before retrying an operation that may have created resourc
 
 	root.AddCommand(authLoginCommand())
 	root.AddCommand(authCobraCommand())
-	logout := &cobra.Command{Use: "logout", Short: "Revoke and remove the active client session", Args: commandArgs(cobra.NoArgs), RunE: actionRun(authLogout)}
+	logout := &cobra.Command{Use: "logout", Short: "Sign out on this computer", Args: commandArgs(cobra.NoArgs), RunE: actionRun(authLogout)}
 	logout.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(logout)
 	root.AddCommand(configCobraCommand())
@@ -563,7 +562,7 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(tunnelCobraCommandV1())
 	root.AddCommand(domainCobraCommand())
 	root.AddCommand(portCobraCommand())
-	access := &cobra.Command{Use: "access", Short: "Open authenticated private access", Args: commandArgs(cobra.NoArgs)}
+	access := &cobra.Command{Use: "access", Short: "Open a private link or machine port on this computer", Args: commandArgs(cobra.NoArgs)}
 	access.AddCommand(accessTunnelCobraCommandV1())
 	access.AddCommand(accessMachineCobraCommandV1())
 	root.AddCommand(access)
@@ -571,6 +570,9 @@ recovery instructions before retrying an operation that may have created resourc
 	root.AddCommand(recordingsCobraCommand())
 	root.AddCommand(sessionCobraCommand())
 	root.AddCommand(userMachineCobraCommand())
+	machines := machineListCommand()
+	machines.Use, machines.Short = "ls", "List your machines (short for pb machine list)"
+	root.AddCommand(machines)
 	root.AddCommand(pairCommand())
 	root.AddCommand(setupCommand())
 	root.AddCommand(updateCommand())
@@ -616,6 +618,7 @@ recovery instructions before retrying an operation that may have created resourc
 	configureShellCompletion(root)
 	root.InitDefaultCompletionCmd()
 	configureBashCompletion(root)
+	groupRootCommands(root)
 	enrichCommandHelp(root)
 	installGroupCommandHandlers(root)
 	return root

@@ -34,7 +34,7 @@ pb policy [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb policy explain](pb_policy_explain.md)	 - Explain who can do what under the policy
 * [pb policy get](pb_policy_get.md)	 - Print the saved workspace policy
 * [pb policy restore](pb_policy_restore.md)	 - Restore an earlier policy version

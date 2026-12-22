@@ -81,7 +81,7 @@ export function RecordingSettings({
 
 const viewerStatus = (viewer: RecordingViewer, hasKey: boolean) =>
   !viewer.sharing_public_key
-    ? "No ENV vault yet"
+    ? "No environment password yet"
     : !hasKey
       ? "Gets a copy at setup"
       : viewer.has_grant
@@ -152,7 +152,7 @@ function KeySection({
         </p>
       )}
       {asked && !unlocked && (
-        <EnvUnlock title="Unlock your vault to change the recording key." />
+        <EnvUnlock title="Enter your environment password to change the recording key." />
       )}
       {replacing && state && (
         <ConfirmAction

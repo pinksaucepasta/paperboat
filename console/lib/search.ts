@@ -41,9 +41,9 @@ export function searchHref(type: SearchType, item: Pick<SearchItem, "id" | "name
     case "tunnel":
       return `/tunnels/${id(item.id)}`
     case "domain":
-      return "/network/addresses#domains"
+      return "/network/domains#domains"
     case "port_name":
-      return "/network/port-names"
+      return "/network"
     case "recording":
       return `/recordings/${id(item.id)}`
     case "recipe":

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { RowMenu, type RowAction } from "@/components/row-menu"
 import { DataTable } from "@/components/data-table"
-import { StatusBadge } from "@/components/filters"
+import { ListToolbar } from "@/components/list-toolbar"
+import { StatusBadge } from "@/components/values"
 import { TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -130,7 +131,11 @@ export function RegionsTab() {
   const list = useCursorList<Regions>("/v1/admin/regions", filters)
   return (
     <div className="flex flex-col gap-3">
-      {admin && <div className="flex justify-end"><CreateRegion /></div>}
+      {admin && (
+        <ListToolbar>
+          <CreateRegion />
+        </ListToolbar>
+      )}
       <DataTable
         what="regions"
         list={list}

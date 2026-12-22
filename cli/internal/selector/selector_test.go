@@ -212,9 +212,7 @@ func TestModelPrioritizesExactBasenameOverFuzzyPath(t *testing.T) {
 }
 
 func TestModelCanHideItemsUntilFilteringStarts(t *testing.T) {
-	m := NewModel([]Item{{ID: "one", Title: "report.pdf"}}, 3)
-	m.requireFilter = true
-	m.applyFilter()
+	m := NewModel([]Item{{ID: "one", Title: "report.pdf", Hidden: true}}, 3)
 	if _, ok := m.Selected(); ok || len(m.visible) != 0 {
 		t.Fatal("unfiltered model exposed choices")
 	}
@@ -225,12 +223,10 @@ func TestModelCanHideItemsUntilFilteringStarts(t *testing.T) {
 }
 
 func TestChooserUpdatesRequiredFilterFromTypedRunes(t *testing.T) {
-	choices := NewModel([]Item{{ID: "one", Title: "report.pdf"}, {ID: "two", Title: "notes.txt"}}, 3)
-	choices.requireFilter = true
-	choices.applyFilter()
+	choices := NewModel([]Item{{ID: "one", Title: "report.pdf", Hidden: true}, {ID: "two", Title: "notes.txt", Hidden: true}}, 3)
 	input := textinput.New()
 	input.Focus()
-	base := chooserModel{options: Options{RequireFilter: true}, choices: choices, input: input, width: 80, height: 24}
+	base := chooserModel{choices: choices, input: input, width: 80, height: 24}
 	updated, command := base.Update(tea.KeyPressMsg{Text: "rpt"})
 	result := updated.(chooserModel)
 	if result.choices.Filter() != "rpt" {
@@ -272,7 +268,7 @@ func TestChooserSupportsMouseWheelAndClick(t *testing.T) {
 	if selected, _ := scrolled.choices.Selected(); selected.ID != "two" {
 		t.Fatalf("wheel selected %q", selected.ID)
 	}
-	updated, command := base.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 7})
+	updated, command := base.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 5})
 	clicked := updated.(chooserModel)
 	if command != nil || clicked.confirmed {
 		t.Fatalf("a single click confirmed: confirmed=%t command=%v", clicked.confirmed, command)
@@ -280,13 +276,13 @@ func TestChooserSupportsMouseWheelAndClick(t *testing.T) {
 	if selected, _ := clicked.choices.Selected(); selected.ID != "two" {
 		t.Fatalf("a single click selected %q, want the clicked row", selected.ID)
 	}
-	updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 7})
+	updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 5})
 	double := updated.(chooserModel)
 	if command == nil || !double.confirmed || double.selected.ID != "two" {
 		t.Fatalf("double click confirmed=%t selected=%q command=%v", double.confirmed, double.selected.ID, command)
 	}
 	clicked.lastClickAt = time.Now().Add(-2 * doubleClickWindow)
-	if updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 7}); command != nil || updated.(chooserModel).confirmed {
+	if updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 5}); command != nil || updated.(chooserModel).confirmed {
 		t.Fatal("two slow clicks confirmed")
 	}
 	if updated, command = clicked.Update(tea.MouseClickMsg{Button: tea.MouseLeft, Y: 4}); command != nil || updated.(chooserModel).confirmed {
@@ -296,7 +292,7 @@ func TestChooserSupportsMouseWheelAndClick(t *testing.T) {
 
 func TestChooserMouseMotionUpdatesHoverSelection(t *testing.T) {
 	base := chooserModel{options: Options{Title: "Machines"}, choices: NewModel([]Item{{ID: "one"}, {ID: "two"}}, 8), width: 80, height: 24}
-	updated, command := base.Update(tea.MouseMotionMsg{X: 4, Y: 5})
+	updated, command := base.Update(tea.MouseMotionMsg{X: 4, Y: 3})
 	hovered := updated.(chooserModel)
 	if command != nil {
 		t.Fatalf("hover command=%v", command)
@@ -307,7 +303,7 @@ func TestChooserMouseMotionUpdatesHoverSelection(t *testing.T) {
 }
 
 func TestChooserReturnsConfiguredKeyAction(t *testing.T) {
-	base := chooserModel{options: Options{Title: "Machines", Actions: map[string]string{"ctrl+f": "favorite"}}, choices: NewModel([]Item{{ID: "one"}}, 8), width: 80, height: 24}
+	base := chooserModel{options: Options{Title: "Machines", Keys: []Key{{Key: "ctrl+f", Action: "favorite", Desc: "favorite"}}}, choices: NewModel([]Item{{ID: "one"}}, 8), width: 80, height: 24}
 	updated, command := base.Update(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
 	result := updated.(chooserModel)
 	if command == nil || !result.confirmed || result.action != "favorite" || result.selected.ID != "one" {
@@ -315,30 +311,25 @@ func TestChooserReturnsConfiguredKeyAction(t *testing.T) {
 	}
 }
 
-func TestChooserCanAcceptRecognizedPastedInput(t *testing.T) {
-	input := textinput.New()
-	input.Focus()
-	base := chooserModel{
-		options: Options{InputSelection: func(value string) (Item, bool) {
-			return Item{ID: "drop", Title: value}, value == "/tmp/report.pdf"
-		}},
-		choices: NewModel([]Item{{ID: "ordinary"}}, 8), input: input, width: 80, height: 24,
+func TestTypedTextBecomesTheFirstRow(t *testing.T) {
+	model := newChooser(Options{Title: "Share", Items: []Item{{ID: "ordinary", Title: "ordinary 8080 app"}}, Typed: func(value string) []Item {
+		if value != "8080" {
+			return nil
+		}
+		return []Item{{ID: "port:" + value, Title: "Share port " + value}}
+	}})
+	updated, _ := model.Update(tea.PasteMsg{Content: "8080"})
+	pasted := updated.(chooserModel)
+	if len(pasted.choices.visible) != 2 || pasted.confirmed {
+		t.Fatalf("rows=%d confirmed=%v, want the typed row and the match, nothing run", len(pasted.choices.visible), pasted.confirmed)
 	}
-	updated, command := base.Update(tea.KeyPressMsg{Text: "/tmp/report.pdf"})
-	result := updated.(chooserModel)
-	if !result.confirmed || result.selected.ID != "drop" || command == nil {
-		t.Fatalf("result=%#v command=%v", result, command)
+	updated, command := pasted.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if result := updated.(chooserModel); command == nil || result.selected.ID != "port:8080" {
+		t.Fatalf("Enter chose %q", result.selected.ID)
 	}
-}
-
-func TestChooserPreservesUnrecognizedPastedInputAsFilter(t *testing.T) {
-	input := textinput.New()
-	input.Focus()
-	base := chooserModel{options: Options{InputSelection: func(string) (Item, bool) { return Item{}, false }}, choices: NewModel([]Item{{ID: "ordinary"}}, 8), input: input, width: 80, height: 24}
-	updated, _ := base.Update(tea.KeyPressMsg{Text: "ordinary text"})
-	result := updated.(chooserModel)
-	if result.confirmed || result.input.Value() != "ordinary text" || result.choices.Filter() != "ordinary text" {
-		t.Fatalf("input=%q filter=%q confirmed=%v", result.input.Value(), result.choices.Filter(), result.confirmed)
+	updated, _ = pasted.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if left := updated.(chooserModel); left.choices.Filter() != "808" || len(left.choices.typed) != 0 {
+		t.Fatalf("filter=%q kept %d typed rows", left.choices.Filter(), len(left.choices.typed))
 	}
 }
 
@@ -377,7 +368,7 @@ func TestChooserRendersActionItemsDistinctly(t *testing.T) {
 
 func TestChooserViewFitsNarrowTerminal(t *testing.T) {
 	model := chooserModel{
-		options: Options{Header: strings.Repeat("header", 8), Title: strings.Repeat("title", 8), Subtitle: strings.Repeat("subtitle", 8), Footer: strings.Repeat("footer", 8)},
+		options: Options{Header: strings.Repeat("header", 8), Title: strings.Repeat("title", 8), Subtitle: strings.Repeat("subtitle", 8)},
 		choices: NewModel([]Item{{Title: strings.Repeat("item", 8), Description: strings.Repeat("description", 8)}}, 8),
 		width:   7,
 		height:  4,
@@ -515,10 +506,10 @@ func TestFilterLineHasNoTruncationMarker(t *testing.T) {
 
 func TestChooserTooSmallShowsHintAndNeverSelects(t *testing.T) {
 	items := []Item{{ID: "one", Title: "One"}}
-	for _, size := range [][2]int{{30, 24}, {80, 4}, {1, 1}} {
+	for _, size := range [][2]int{{23, 24}, {80, 4}, {1, 1}} {
 		model := chooserModel{options: Options{Title: "Machines"}, choices: NewModel(items, 8), width: size[0], height: size[1]}
 		view := ansi.Strip(model.View().Content)
-		if size[0] >= 30 && !strings.Contains(view, "Enlarge terminal") {
+		if size[0] > 1 && !strings.Contains(view, "Enlarge terminal") {
 			t.Errorf("%v: no hint in %q", size, view)
 		}
 		if ansi.StringWidth(view) > size[0] || strings.Contains(view, "\n") {
@@ -539,7 +530,7 @@ func TestChooserTooSmallShowsHintAndNeverSelects(t *testing.T) {
 			t.Errorf("%v: Ctrl+C must still interrupt", size)
 		}
 	}
-	model := chooserModel{options: Options{Title: "Machines"}, choices: NewModel(items, 8), width: 40, height: 5}
+	model := chooserModel{options: Options{Title: "Machines"}, choices: NewModel(items, 8), width: minWidth, height: minHeight}
 	if strings.Contains(model.View().Content, "Enlarge terminal") {
 		t.Fatal("the smallest supported size showed the hint")
 	}

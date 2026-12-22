@@ -27,7 +27,7 @@ void main() {
     await pumpApp(tester, FakeCore());
     await openSettings(tester);
     await tester.scrollUntilVisible(find.text('About Paperboat'), 200);
-    expect(find.text('Help'), findsOneWidget);
+    expect(find.text('Help and privacy'), findsOneWidget);
     expect(find.text('Permissions'), findsOneWidget);
     expect(find.text('Report a problem'), findsOneWidget);
     expect(
@@ -45,7 +45,7 @@ void main() {
       expect(find.text('0.1.0 (1)'), findsOneWidget);
       expect(find.text('4f9c2a1b7d'), findsOneWidget);
       expect(find.text('https://server.example.test'), findsOneWidget);
-      await tester.tap(find.byTooltip('Copy Version'));
+      await tester.tap(find.byTooltip('Copy version'));
       await settle(tester);
       expect(find.text('Copied version'), findsOneWidget);
       await tester.tap(find.text('Copy app details'));
@@ -176,7 +176,7 @@ void main() {
         find.text('support_01234567-89ab-4def-8123-456789abcdef'),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Copy Support reference'));
+      await tester.tap(find.byTooltip('Copy support reference'));
       await settle(tester);
       expect(find.text('Copied support reference'), findsOneWidget);
     });

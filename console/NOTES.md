@@ -233,20 +233,26 @@ Backend gaps against this (current behaviour in brackets):
 
 ## Environment
 
-The Environment page and a machine's Environment tab are a Vercel-style list: names, set, remove,
-never a value. Record ids are hashed and names live inside the encrypted record, so the vault is
-opened in the browser with its password (`lib/envvault/`): the CLI's own Go crypto
-(`cli/cmd/environmentvault-wasm`, built by `scripts/build-environment-vault-wasm.sh`) runs in a
-worker, keys exist only in its memory (terminating the worker is the lock; 10 minutes idle or page
-leave), and the page makes the same `/v1/environment-vault`, scope, record and layer calls as
-`pb env set`. After each set or remove it seals host layers for machines that have no key for the
-scope yet (the CLI's `refreshENVRecordScope` step), applying stricter recipient checks than the CLI.
+One list of variables; each value is **set for** one place: the team, all your machines, or one machine. The closest value
+wins on a machine (one machine, then all your machines, then the team), in the console, `pb env list` and the CLI's help
+alike. Tabs, a route each: **Variables**, **Vaults** (named sets that only machines set up by a recipe get; "vault" means
+nothing else) and **Settings** (the environment password, the recovery code, the keys, and who in the active team has
+access). A machine's Environment tab, or a machine picked in the header, shows each name once with the value that machine
+uses and what it replaces.
 
-- Scopes: Personal, the selected Team workspace's shared set, and a machine's own override (its tab).
-- Not in the browser: vault init, recovery code, password change, reset, Team key grants. The page
-  points to `pb env init` when no vault exists.
-- Delivery status per machine (`/v1/environment/layers`) is not shown yet.
-- Browser check: `scripts/check-environment.js` (F10-06).
+- Record ids are hashed and names live inside the encrypted record, so the variables are opened in the browser with the
+  environment password (`lib/envvault/`): the CLI's own Go crypto (`cli/cmd/environmentvault-wasm`, built by
+  `scripts/build-environment-vault-wasm.sh`) runs in a worker, and keys exist only in its memory (terminating the worker
+  is the lock; 10 minutes idle or page leave).
+- A saved value is never shown, on purpose (user decision 2026-12-22): the engine has no action that returns one. Copy,
+  move and .env import hand it sealed records or the typed text, and get sealed records back.
+- The list is one read (`GET /v1/environment/records`) and one engine call for every place; a change is one batch write
+  (`records-write`) however many variables it sets. Nothing polls.
+- After a change the browser seals a key for each machine that has none for that place yet (the CLI's
+  `refreshENVRecordScope`). A machine added later shows "Send them" on its own list.
+- A key someone gave the user for a team is taken in when the team's variables are opened, as the CLI does on unlock.
+- Browser checks: `scripts/check-env-places.mjs`, `check-environment.js`, `check-named-vaults.mjs`,
+  `check-env-vault-recovery.mjs`, `check-env-team-vault.mjs`, `check-env-form-and-rotate-error.mjs`.
 
 ## Machine capabilities
 
@@ -330,7 +336,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   `console_<random>` session ID).
 - **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
   (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
-- **Share a file (drop.new-style) lives on the Files page and waits for W24's server part (`inboxLive.share`).**
+- **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
   one dialog for both); the links are previews, so Previews keeps listing them. The server stays out of the file's
   path: a new file is uploaded into the chosen machine's Inbox over the terminal's encrypted connection
@@ -338,8 +344,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   Inbox file is found by the name the machine published, then `POST /v1/machines/{id}/inbox/{file_id}/share`
   (`access_mode`, `expires_at`; answers a preview lease or operation) shares it. "Share link…" on an existing Inbox
   file calls the same endpoint. The machine serves the one file as a preview (inline for HTML, Markdown, PDF, images
-  and text, `Content-Disposition: attachment` for the rest; the preview ends with the link). Both buttons and the menu
-  item stay hidden until `inboxLive.share` is switched on after that deploy. Where a new file is hosted is
+  and text, `Content-Disposition: attachment` for the rest; the preview ends with the link). Where a new file is hosted is
   `Destination` in the share dialog: machines now, "Team storage" later as one more kind.
 - **Public hostnames** are the console's name for a route plus, for your own domain, its domain
   binding; adding/removing one does both calls. Removing a domain then a route is two requests,
@@ -373,8 +378,16 @@ credential per call, bound to the machine, the operation and the file):
   Idempotency-Key and the CSRF token. Errors: 404 `inbox_file_not_found`, 409 `machine_offline`,
   413 `file_too_large`, 503 `machine_unreachable`.
 
-Download and Delete are behind `inboxLive` in `lib/files.ts` until verified against a real machine
-after the server and daemon deploys. Sending files from the console (`SendFilesDialog`, several machines at once) goes over the terminal's encrypted browser connection, not the server: `lib/inbox-upload.ts` opens a shell session per machine only to carry it (no terminal shown, nothing typed), uploads through the terminal's `FilePasteUploader`, and closes the session. It counts toward the plan's browser-terminal limit. Not in the contract (so off): Send to another machine (`inboxLive.send`).
+**Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
+files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine and every phone
+signed in with the app; what can't be sent to now is listed with the reason. To a machine, files go over the terminal's encrypted
+browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
+through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
+machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
+may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
+machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
+(`POST /v1/machines/{id}/inbox/{file_id}/send`), so its bytes pass through neither the browser nor the server; to another machine it
+is read into the browser and uploaded.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".
@@ -432,8 +445,8 @@ delivers domains to machines (see "Machine domains").
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx` composes `regions-section`, `routing-section`, `addresses`, the domain list
-and `port-names`; `/network/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
+`components/network/` (`network-page.tsx`: tabs Port names at `/network`, Domains at `/network/domains` (`default-domains` and
+the domain list) and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
 replaces the old flat server table: the
 regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
 and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
@@ -445,14 +458,12 @@ installation until it is ready. Check public access (`verify-ingress`), Drain, D
 Remove machine stay per installation. The two pools: relays `mixed | self-hosted-only` (account scope always),
 edges `managed-only | self-hosted-only` (workspace scope). **Users see regions, never Paperboat's nodes:** the Network page lists none of Paperboat's regions, edges or relays.
 The workspace's pair (`GET/PUT /v1/edges/pair`, Routing > Tunnels and previews) is two regions, both Paperboat's or both
-your own (`kind`); choosing Paperboat's sends the first two ready regions of `GET /v1/edges`, unnamed. Only the admin
+your own (`kind`); choosing Paperboat's sends the first two ready regions of `GET /v1/edges`, unnamed.
+Both regions of a pair serve at once and every machine stays connected to both, so nothing is called primary or backup. Only the admin
 panel lists nodes. Gaps:
 
 - Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
   `paperboat-private/dashboard-regions-plan.md`. The dialog's steps are command, pair, wait.
-- The installations list has no region filter: a region's page shows the machines on the list's current page
-  (50 per page, search narrows them); its count comes from the regions list.
-
 - Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
   takes the slug, not an internal ID.
 - Installations carry no region-level health, so the list can't show it; `ready`

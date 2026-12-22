@@ -33,7 +33,7 @@ class AppModels {
   }) : haptics = Haptics(settings),
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
-    files = FilesModel(core, haptics);
+    files = FilesModel(core, haptics, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
     terminals = TerminalHub(core);
@@ -68,6 +68,9 @@ class AppModels {
 
   /// Asks the opened lists to read again, quietly.
   final ListRefresh lists = ListRefresh();
+
+  /// A tapped file notification asks for the Files page; Home shows it and sets this back.
+  final filesWanted = ValueNotifier(false);
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
@@ -182,11 +185,11 @@ class AppModels {
     session.setServer(await core.setServer(url));
   }
 
-  /// The app came back to the foreground.
   /// The app left the screen: the core stops asking the server what changed.
   void backgrounded() =>
       unawaited(core.setForeground(false).catchError((Object _) {}));
 
+  /// The app came back to the foreground.
   void resumed() {
     unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
@@ -211,6 +214,8 @@ class AppModels {
         unawaited(files.loadInbox());
       case final ShareEvent e:
         files.addIncoming(e.files);
+      case OpenFilesEvent():
+        filesWanted.value = true;
       case final SessionEvent e:
         _reset();
         session.signedOut(notice: e.message);
@@ -222,6 +227,7 @@ class AppModels {
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
         }
+        if (e.kinds.contains('files')) unawaited(files.loadShared());
         if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }

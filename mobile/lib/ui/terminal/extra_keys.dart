@@ -362,11 +362,15 @@ class _KeyCellState extends State<_KeyCell> {
               fit: StackFit.expand,
               children: [
                 Center(
-                  child: Text(
-                    def.label,
-                    maxLines: 1,
-                    style: AppText.mono(weight: 500).copyWith(
-                      color: on || _down ? cs.onPrimary : cs.onSurface,
+                  // With large text "PgUp" is wider than its key.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      def.label,
+                      maxLines: 1,
+                      style: AppText.mono(weight: 500).copyWith(
+                        color: on || _down ? cs.onPrimary : cs.onSurface,
+                      ),
                     ),
                   ),
                 ),

@@ -83,7 +83,7 @@ func TestInteractiveForegroundCommandsKeepTheirTerminal(t *testing.T) {
 func TestSelectedDiagnosticsProvideRecovery(t *testing.T) {
 	for _, id := range []string{"setup", "identity", "credential", "inbox", "runtime", "workloads", "auth", "backend"} {
 		detail := homeDoctorDetail(selector.Item{ID: id, Description: "current state"})
-		if !strings.Contains(detail, "current state") || !strings.Contains(detail, "pb doctor --json") {
+		if !strings.Contains(detail, "current state") || !strings.Contains(detail, "pb doctor") {
 			t.Fatalf("missing detail/recovery for %s", id)
 		}
 	}

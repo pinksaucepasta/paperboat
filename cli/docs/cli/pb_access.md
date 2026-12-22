@@ -1,6 +1,6 @@
 ## pb access
 
-Open authenticated private access
+Open a private link or machine port on this computer
 
 ### Synopsis
 
@@ -42,7 +42,7 @@ pb access [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb access machine](pb_access_machine.md)	 - Forward a local port to an authorized machine service
 * [pb access tunnel](pb_access_tunnel.md)	 - Open private TCP access to a private tunnel route
 

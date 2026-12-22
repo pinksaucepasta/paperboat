@@ -12,6 +12,12 @@ This command does not support --json output; it rejects that mode before executi
 pb team activity export <team> [flags]
 ```
 
+### Examples
+
+```
+  pb team activity export acme --output activity.csv
+```
+
 ### Options
 
 ```

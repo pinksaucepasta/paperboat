@@ -20,7 +20,6 @@ type Meter struct {
 	Queue      *Queue
 	KeyID      string
 	PrivateKey ed25519.PrivateKey
-	Persist    func() error
 	Now        func() time.Time
 
 	mu    sync.Mutex
@@ -31,35 +30,11 @@ type Meter struct {
 
 	evictions int
 	lastEvict time.Time
-}
-
-// RestoreBaseline marks durable counters as already represented by the
-// restored pending queue or by an earlier acknowledged report.
-func (m *Meter) RestoreBaseline() error {
-	if m == nil || m.Counters == nil || m.Queue == nil {
-		return ErrMeterInvalid
-	}
-	m.mu.Lock()
-	if m.last == nil {
-		m.last = make(map[Key]uint64)
-	}
-	correction := false
-	for _, record := range m.Counters.Snapshot() {
-		baseline := m.Counters.baseline(record)
-		m.last[record.Key.counterIdentity()] = baseline
-		correction = correction || baseline < record.Bytes
-	}
-	m.mu.Unlock()
-	// Persist any merged-partition correction with its signed pending report
-	// before another component can save the normalized counter snapshot.
-	if correction {
-		return m.Flush()
-	}
-	return nil
+	lastFull  time.Time
 }
 
 func (m *Meter) Record(environment, route string, revision uint64, ingress, egress uint64, authorityID string) error {
-	if m == nil || m.Node == "" || m.Epoch == "" || environment == "" || route == "" || revision == 0 || m.Counters == nil || m.Queue == nil || m.KeyID == "" || len(m.PrivateKey) != ed25519.PrivateKeySize || m.Persist == nil {
+	if m == nil || m.Node == "" || m.Epoch == "" || environment == "" || route == "" || revision == 0 || m.Counters == nil || m.Queue == nil || m.KeyID == "" || len(m.PrivateKey) != ed25519.PrivateKeySize {
 		return ErrMeterInvalid
 	}
 	m.mu.Lock()
@@ -138,8 +113,15 @@ func (m *Meter) makeRoom() {
 	}
 }
 
-func (m *Meter) Flush() error {
-	if m == nil || m.Counters == nil || m.Queue == nil || m.Persist == nil {
+// Flush queues a report of everything counted and not yet reported.
+func (m *Meter) Flush() error { return m.flush(true) }
+
+// FlushDue queues the reports worth one now: every counter once per ReportEvery, and in between those that moved
+// ReportBytes. A report costs the control plane a transaction and two durable rows, however few bytes it carries.
+func (m *Meter) FlushDue() error { return m.flush(false) }
+
+func (m *Meter) flush(all bool) error {
+	if m == nil || m.Counters == nil || m.Queue == nil {
 		return ErrMeterInvalid
 	}
 	m.mu.Lock()
@@ -150,15 +132,13 @@ func (m *Meter) Flush() error {
 	if m.start == nil {
 		m.start = make(map[Key]time.Time)
 	}
-	now := time.Now().UTC()
-	if m.Now != nil {
-		now = m.Now().UTC()
+	now := m.now()
+	least := uint64(ReportBytes)
+	if all || now.Sub(m.lastFull) >= ReportEvery {
+		least, m.lastFull = 1, now
 	}
 	var enqueueErr error
-	for _, record := range m.Counters.Snapshot() {
-		if record.Bytes == 0 || record.Bytes <= m.last[record.Key.counterIdentity()] {
-			continue
-		}
+	for _, record := range m.Counters.unreported(m.last, least) {
 		end := record.ObservedAt
 		if end.IsZero() {
 			end = now
@@ -180,7 +160,7 @@ func (m *Meter) Flush() error {
 		m.last[record.Key.counterIdentity()] = record.Bytes
 		m.start[record.Key.counterIdentity()] = end
 	}
-	return errors.Join(enqueueErr, m.Persist())
+	return enqueueErr
 }
 
 func meterOperationID(key Key, absolute uint64) string {

@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb team bucket get <team> [flags]
 ```
 
+### Examples
+
+```
+  pb team bucket get acme
+```
+
 ### Options
 
 ```

@@ -107,14 +107,16 @@ func sendFragments(c *quic.Conn, sequence *atomic.Uint64, src key.NodePublic, ds
 		return ErrProtocol
 	}
 	id := sequence.Add(1)
-	keys, header := src.AppendTo(nil), fragmentHeader
+	var buf [meshFragmentHeader + MaxPacket]byte // SendDatagram copies what it is given, so one buffer on the stack serves every fragment
+	header := fragmentHeader
+	src.AppendTo(buf[:8])
 	if dst != nil {
-		keys, header = dst.AppendTo(keys), meshFragmentHeader
+		header = meshFragmentHeader
+		dst.AppendTo(buf[:40])
 	}
 	datagram := func(off, end int) []byte {
-		b := make([]byte, header+end-off)
+		b := buf[:header+end-off]
 		binary.BigEndian.PutUint64(b, id)
-		copy(b[8:], keys)
 		binary.BigEndian.PutUint16(b[header-3:], uint16(len(data)))
 		b[header-1] = byte(off / fragmentPayload)
 		if control {
@@ -159,6 +161,7 @@ func fragmentPeer(b []byte) key.NodePublic {
 	return key.NodePublicFromRaw32(mem.B(raw[:]))
 }
 
+// accept takes ownership of b: a packet that came whole is returned as a part of it.
 func (r *reassembler) accept(b []byte, now time.Time, authorize func(key.NodePublic) bool) (packet, bool, error) {
 	m, ok, err := r.acceptFragment(b, now, authorize)
 	return m.packet, ok, err
@@ -208,7 +211,7 @@ func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key
 	}
 	if whole {
 		r.completed[id%128] = id
-		return meshPacket{packet{peer, append([]byte(nil), b[header:]...), control}, dst}, true, nil
+		return meshPacket{packet{peer, b[header:], control}, dst}, true, nil
 	}
 	if r.pending == nil {
 		r.pending = make(map[uint64]*assembly)

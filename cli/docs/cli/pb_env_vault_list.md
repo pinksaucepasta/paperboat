@@ -1,12 +1,10 @@
 ## pb env vault list
 
-List the workspace's named ENV vaults
+List the workspace's vaults
 
 ### Synopsis
 
-List the named vaults of the active workspace with their key epoch, value revision and
-the recipes that read them. Values are never printed; pb env run shows them to a
-command on a machine that may read them.
+List the vaults of the active workspace and the recipes that read each. A vault holds variables that only machines set up by a recipe that lists it get. Values are never printed.
 
 JSON output is supported with --json.
 
@@ -32,5 +30,5 @@ pb env vault list [flags]
 
 ### SEE ALSO
 
-* [pb env vault](pb_env_vault.md)	 - Create, list and delete named ENV vaults that recipes read
+* [pb env vault](pb_env_vault.md)	 - Manage vaults: sets of variables for machines made from a recipe
 

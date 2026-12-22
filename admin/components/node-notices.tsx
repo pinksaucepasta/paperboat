@@ -17,8 +17,8 @@ const seenKey = "pb-admin-notices-seen"
  * or failed). Operators have no read receipts, so this browser remembers the newest notice it showed.
  */
 export function NoticesBell() {
-  const notices = useApiQuery<Data<"/v1/admin/node-notices">>(["admin-notices"], "/v1/admin/node-notices", 60_000).data?.notices ?? []
-  const reports = useApiQuery<Data<"/v1/admin/host-health">>(["admin-host-health"], "/v1/admin/host-health", 30_000).data?.reports
+  const notices = useApiQuery<Data<"/v1/admin/node-notices">>(["admin-notices"], "/v1/admin/node-notices", 300_000).data?.notices ?? []
+  const reports = useApiQuery<Data<"/v1/admin/host-health">>(["admin-host-health"], "/v1/admin/host-health", 60_000).data?.reports
   const alerts = openAlerts(reports, useNow())
   const [seen, setSeen] = useState(() => (typeof window === "undefined" ? "" : (localStorage.getItem(seenKey) ?? "")))
   const unread = notices.filter((notice) => notice.sent_at > seen).length + alerts.length
@@ -34,7 +34,7 @@ export function NoticesBell() {
         <Popover onOpenChange={open}>
           <PopoverTrigger render={<SidebarMenuButton data-admin-notices={unread} />}>
             <BellIcon />
-            <span>Notices</span>
+            <span>Alerts</span>
             {unread > 0 && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{unread}</span>}
           </PopoverTrigger>
           <PopoverContent side="right" align="end" className="w-80 p-0">
@@ -50,7 +50,7 @@ export function NoticesBell() {
               </ul>
             )}
             {notices.length === 0 ? (
-              alerts.length === 0 && <p className="p-4 text-sm text-muted-foreground">No notices.</p>
+              alerts.length === 0 && <p className="p-4 text-sm text-muted-foreground">Nothing to report.</p>
             ) : (
               <ul className="max-h-96 divide-y overflow-y-auto">
                 {notices.map((notice: Notice) => (

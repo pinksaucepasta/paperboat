@@ -233,10 +233,57 @@ void main() {
     core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.ended));
     await settle(tester);
     expect(find.text('Terminal closed'), findsOneWidget);
-    await tester.tap(find.text('Close terminal'));
+    await tester.tap(find.text('Close tab'));
     await settle(tester);
     expect(core.calls, contains('terminal.close h1'));
     expect(find.text('terminal h1'), findsNothing);
+  });
+
+  Future<void> more(WidgetTester tester, String item) async {
+    await tester.tap(find.byTooltip('More'));
+    await settle(tester);
+    await tester.tap(find.text(item));
+    await settle(tester);
+  }
+
+  testWidgets('Detach leaves the shell running and says so', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    await more(tester, 'Detach');
+    expect(core.calls, contains('terminal.close h1'));
+    expect(find.text('shell 1 keeps running on nas'), findsOneWidget);
+  });
+
+  testWidgets('Close terminal ends the shell for everyone, and asks first', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    await more(tester, 'Close terminal');
+    expect(find.text('Close shell 1?'), findsOneWidget);
+    expect(core.calls, isNot(contains('terminal.end h1')));
+    await tester.tap(find.widgetWithText(TextButton, 'Close terminal'));
+    await settle(tester);
+    expect(core.calls, contains('terminal.end h1'));
+  });
+
+  testWidgets('a lost terminal keeps its last output in view', (tester) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.failed));
+    await settle(tester);
+    final bar = tester.getRect(find.text('Connection lost'));
+    expect(
+      bar.top,
+      greaterThan(tester.getRect(find.text('terminal h1')).bottom),
+    );
+  });
+
+  testWidgets('a phone on its side gives the terminal the height', (
+    tester,
+  ) async {
+    await openTerminal(tester, size: const Size(800, 360));
+    expect(find.byTooltip('New terminal'), findsNothing); // in the menu
+    await more(tester, 'New terminal');
+    expect(find.text('shell 2'), findsOneWidget); // two: the tabs show
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('extra keys go to the native view by name', (tester) async {
@@ -246,6 +293,7 @@ void main() {
     }
     await settle(tester);
     expect(terminalControllers['h1']!.calls, [
+      'focus', // the keyboard opens with the first terminal
       'key esc',
       'key tab',
       'key up',
@@ -380,9 +428,7 @@ void main() {
         TerminalSession(id: 'work', name: 'work', attached: 1),
       ];
     await pumpApp(tester, core);
-    await tester.tap(find.byTooltip('Actions for nas'));
-    await settle(tester);
-    await tester.tap(find.text('Details'));
+    await tester.tap(find.text('nas'));
     await settle(tester);
     await tester.tap(find.text('New terminal'));
     await settle(tester);

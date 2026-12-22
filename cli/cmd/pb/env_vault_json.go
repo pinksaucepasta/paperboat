@@ -17,8 +17,8 @@ func addVaultJSONFlag(command *cobra.Command) {
 }
 
 func addVaultPasswordFlags(command *cobra.Command) {
-	command.Flags().String("password-file", "", "read the raw master password from an absolute owner-only file")
-	command.Flags().Bool("password-stdin", false, "read the raw master password from non-interactive stdin")
+	command.Flags().String("password-file", "", "read the raw environment password from an absolute owner-only file")
+	command.Flags().Bool("password-stdin", false, "read the raw environment password from non-interactive stdin")
 }
 
 func vaultPasswordSource(command *cobra.Command) (path string, stdin bool, err error) {
@@ -53,7 +53,7 @@ func readVaultPasswordSource(command *cobra.Command) ([]byte, bool, error) {
 	}
 	if path != "" {
 		if !filepath.IsAbs(path) {
-			return nil, true, invocationError(errors.New("--password-file requires an absolute path"))
+			return nil, true, localArgumentError("--password-file requires an absolute path")
 		}
 		value, err := readOwnerOnlyFile(path, vaultSecretMaximumBytes)
 		if err != nil {
@@ -122,7 +122,7 @@ func vaultPasswordForOperation(command *cobra.Command, title string, confirm boo
 	}
 	if len(password) == 0 {
 		clear(password)
-		return nil, localArgumentError("master password cannot be empty")
+		return nil, localArgumentError("the environment password cannot be empty")
 	}
 	if !confirm || explicit {
 		return password, nil
@@ -136,7 +136,7 @@ func vaultPasswordForOperation(command *cobra.Command, title string, confirm boo
 	clear(confirmation)
 	if !match {
 		clear(password)
-		return nil, localArgumentError("master passwords do not match; vault unchanged")
+		return nil, localArgumentError("the passwords do not match; nothing was changed")
 	}
 	return password, nil
 }
@@ -158,7 +158,7 @@ func readVaultRecoveryInput(command *cobra.Command) ([]byte, error) {
 		return envDependenciesOf(command.Context()).passwordPrompt(command, "Recovery code")
 	}
 	if !filepath.IsAbs(path) {
-		return nil, invocationError(errors.New("--recovery-input-file requires an absolute path"))
+		return nil, localArgumentError("--recovery-input-file requires an absolute path")
 	}
 	value, err := readOwnerOnlyFile(path, vaultSecretMaximumBytes)
 	if err != nil {

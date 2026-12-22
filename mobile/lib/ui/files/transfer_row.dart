@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/models.dart';
 import '../../state/app_models.dart';
 import '../../state/errors.dart';
+import '../../state/files_model.dart';
 import '../../theme/motion.dart';
 import '../../theme/space.dart';
 import '../../widgets/copy.dart';
+import '../../widgets/section_header.dart';
 import '../format.dart';
 import 'file_icon.dart';
 
@@ -17,6 +19,24 @@ String transferWord(Transfer t, {bool download = false}) => switch (t.phase) {
   TransferPhase.failed => 'Failed',
   TransferPhase.cancelled => 'Cancelled',
 };
+
+/// "Transfers", with a way to take the finished ones off the list.
+class TransfersHeader extends StatelessWidget {
+  const TransfersHeader({super.key, required this.files});
+
+  final FilesModel files;
+
+  @override
+  Widget build(BuildContext context) => SectionHeader(
+    'Transfers',
+    trailing: files.hasEnded
+        ? TextButton(
+            onPressed: files.clearEnded,
+            child: const Text('Clear finished'),
+          )
+        : null,
+  );
+}
 
 /// One transfer: file name, where it goes, a progress bar while it runs, Cancel or Retry.
 class TransferRow extends StatelessWidget {

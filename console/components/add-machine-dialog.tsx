@@ -257,7 +257,7 @@ function AddMachine({
 
   const finalName = name.replace(/-+$/, "")
   // Names are unique per workspace: a name another machine already has gets no command at all.
-  const { data: machines } = useApiQuery(machinesQuery(workspace))
+  const { data: machines } = useApiQuery({ ...machinesQuery(workspace), refetchInterval: false })
   const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
     ? installCommand(installUrl, shell)
@@ -336,11 +336,7 @@ function AddMachine({
               autoComplete="off"
               spellCheck={false}
             />
-            {problem ? (
-              <FieldError>{problem}</FieldError>
-            ) : (
-              <p className="text-xs text-muted-foreground">Lowercase letters, numbers and dashes.</p>
-            )}
+            {problem && <FieldError>{problem}</FieldError>}
           </Field>
         </div>
       )}

@@ -4,6 +4,12 @@ index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2
 diff --git a/dist/wterm.js b/dist/wterm.js
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
+@@ -1,4 +1,4 @@
+-import { WasmBridge, } from "@wterm/core";
++const WasmBridge = { load: async () => { throw new Error("[wterm] no core was given"); } }; // Paperboat: always Ghostty, so the built-in core (37 KB) is not bundled
+ import { Renderer } from "./renderer.js";
+ import { InputHandler } from "./input.js";
+ import { HistorySelection } from "./history-selection.js";
 @@ -117,9 +117,17 @@
          this._onWindowBlur = () => {
              this.element.classList.remove("link-modifier-active");

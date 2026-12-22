@@ -1,8 +1,8 @@
-// Browser check against the real server for Network > Port names (its own tab, /network/port-names) and the machine page's Front desk: add a name per scope
+// Browser check against the real server for Network > Port names (its first tab, /network) and the machine page's Front desk: add a name per scope
 // (the row shows the full address it opens, its scope and port), remove it, change the front desk and see it persist.
 // Needs an account with one machine it manages (the check restores the front desk and removes its names at the end).
 //   STATE=<storage state of that account> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> node check-port-names.mjs
-import { chromium } from "playwright-core"
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 
 const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))
@@ -26,7 +26,7 @@ const call = (method, path, body) =>
 const names = ["c8pnmachine", "c8pnall", "c8pntop", "c8pnshadow"]
 const row = (text) => page.locator("section:has(#port-names) tbody tr", { hasText: text })
 
-await page.goto(`${origin}/network/port-names`, { waitUntil: "networkidle" })
+await page.goto(`${origin}/network`, { waitUntil: "networkidle" })
 const machine = (await call("GET", "machines?limit=1")).data.items[0]
 if (!machine?.can_manage) throw new Error("the account needs one machine it manages")
 const originalDesk = (await call("GET", `machines/${machine.id}/front-desk`)).data
@@ -126,7 +126,7 @@ try {
       real.data.items = real.data.items.map((w) => (w.id === team.id ? { ...w, role: "member" } : w))
       return route.fulfill({ contentType: "application/json", body: JSON.stringify(real) })
     })
-    await member.goto(`${origin}/network/port-names`, { waitUntil: "networkidle" })
+    await member.goto(`${origin}/network`, { waitUntil: "networkidle" })
     await member.locator("section:has(#port-names)").getByText(`${names[1]}.`).first().waitFor({ timeout: 20000 })
     log((await member.getByRole("button", { name: /^Actions for c8pnall\./ }).count()) === 0, "a member sees an all-machines name without a remove menu")
     await member.getByRole("button", { name: "Add name" }).first().click()
@@ -149,7 +149,9 @@ try {
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) })
   })
   await readonly.goto(`${origin}/machines/${machine.id}`, { waitUntil: "networkidle" })
-  await readonly.getByText("Addresses that match no name go here.").waitFor({ timeout: 20000 })
+  await readonly.getByRole("button", { name: "About the front desk" }).click({ timeout: 20000 })
+  await readonly.getByText("Addresses that match no port name open this port.").waitFor({ timeout: 20000 })
+  await readonly.keyboard.press("Escape")
   const readonlyDesk = readonly.locator("section", { hasText: "Front desk" }).last()
   await readonlyDesk.getByText(/ on \d+$/).waitFor({ timeout: 20000 }).catch(() => {})
   const text = (await readonlyDesk.innerText()).replace(/\n+/g, " | ")

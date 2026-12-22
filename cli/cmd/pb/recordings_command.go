@@ -109,7 +109,7 @@ func recordingsKeyReset(c *command.Context) error {
 		return makeErr
 	})
 	if errors.Is(err, environmentmanager.ErrVaultLocked) {
-		return localArgumentError("your ENV vault is locked on this computer; run `pb env unlock`, then retry")
+		return localArgumentError("your variables are locked on this computer; run `pb env unlock`, then retry")
 	}
 	if err != nil {
 		return err
@@ -160,7 +160,7 @@ func recordingsKeyReplace(c *command.Context) error {
 		return makeErr
 	})
 	if errors.Is(err, environmentmanager.ErrVaultLocked) {
-		return localArgumentError("your ENV vault is locked on this computer; run `pb env unlock`, then retry")
+		return localArgumentError("your variables are locked on this computer; run `pb env unlock`, then retry")
 	}
 	if err != nil {
 		return err
@@ -555,7 +555,7 @@ func openRecordingKey(c *command.Context, parent *cobra.Command, replay wire.Rep
 	}
 	key, err := vault.RecordingKey(c.Context, replay.TeamID, replay.ViewerKey.Generation, replay.ViewerKey.Sealed, chain, replay.KeyGeneration)
 	if errors.Is(err, environmentmanager.ErrVaultLocked) {
-		return nil, localArgumentError("your ENV vault is locked on this computer (its keys live in memory and are gone after a restart or 15 idle minutes); run `pb env unlock`, then retry")
+		return nil, localArgumentError("your variables are locked on this computer (its keys live in memory and are gone after a restart or 15 idle minutes); run `pb env unlock`, then retry")
 	}
 	return key, err
 }

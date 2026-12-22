@@ -66,7 +66,7 @@ Future<bool?> _explain(BuildContext context) => showSheet<bool>(
           width: double.infinity,
           child: FilledButton(
             onPressed: () => Navigator.of(sheet).pop(true),
-            child: const Text('Connect'),
+            child: const Text('Turn on'),
           ),
         ),
       ],
@@ -244,6 +244,9 @@ class _Card extends StatelessWidget {
                             style: text.bodyMedium?.copyWith(color: cs.error),
                           ),
                           TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                            ),
                             onPressed: () => copyText(
                               context,
                               state.message!,

@@ -5,6 +5,7 @@ import { LaptopIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import {
+  MACHINE_PRESENCE_POLL_MS,
   useApiQuery,
   machineOwner,
   machineSummaryQuery,
@@ -64,8 +65,8 @@ export function MachineTable() {
   const pages = usePages(query, tab)
   // Every tab is listed with the same search and filters: the other tab's first page gives its count.
   const filters = Object.fromEntries(applied)
-  const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct")
-  const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe")
+  const direct = useMachineList(workspace?.id, parsed.text, filters, tab === "direct" ? pages.page : 1, "direct", tab === "direct")
+  const recipe = useMachineList(workspace?.id, parsed.text, filters, tab === "recipes" ? pages.page : 1, "recipe", tab === "recipes")
   const machines = tab === "recipes" ? recipe : direct
   const list = machines
   const recipeTab = tab === "recipes"
@@ -83,8 +84,8 @@ export function MachineTable() {
   }))
   const showTabs = tabs.length > 1
   const { isPending, isError, error, refetch } = list
-  // The cards' count (already loaded with them) sizes the loading rows.
-  const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
+  // The cards' count (already loaded with them, and refreshed by them) sizes the loading rows.
+  const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace), refetchInterval: false })
   const shown = machines.data?.items
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
@@ -93,6 +94,8 @@ export function MachineTable() {
     shown && shown.length + appRows.length,
   )
   const total = list.data?.total ?? 0
+  // Phones match a search too, so the count is of everything listed.
+  const shownTotal = totals[tab] ?? total
 
   return (
     <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
@@ -110,7 +113,7 @@ export function MachineTable() {
           options: key === "tag" ? tags : filterKeys[key].options,
           onChange: (value) => setQuery(withFilter(query, key, value)),
         }))}
-        summary={list.data && `${total} ${total === 1 ? "machine" : "machines"}`}
+        summary={list.data && `${shownTotal} ${shownTotal === 1 ? "device" : "devices"}`}
       >
         <AddMachineDialog />
       </ListToolbar>
@@ -124,11 +127,11 @@ export function MachineTable() {
             <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
             <col className="hidden w-[20%] lg:table-column" />
             <col className="hidden w-[15%] lg:table-column" />
-            <col className="w-12" />
+            <col className="w-20" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Machine</th>
+              <th>{recipeTab ? "Machine" : "Device"}</th>
               {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
               <th className="hidden md:table-cell">
                 <span className="inline-flex items-center gap-1">
@@ -140,13 +143,13 @@ export function MachineTable() {
               </th>
               <th className="hidden lg:table-cell">Running</th>
               <th className="hidden lg:table-cell">Version</th>
-              <th className="w-12" aria-label="Actions" />
+              <th aria-label="Actions" />
             </tr>
           </thead>
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
-                rows={lastRows ?? Math.min(summary.data?.total ?? 12, cursorPageSize)}
+                rows={lastRows ?? Math.min(summary.data?.total ?? 3, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
@@ -181,7 +184,7 @@ export function MachineTable() {
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
         {list.data && total === 0 && filtered && !appRows.length && (
-          <p className="py-12 text-center text-sm text-muted-foreground">No machines match these filters</p>
+          <p className="py-12 text-center text-sm text-muted-foreground">No devices match</p>
         )}
       </div>
     </section>
@@ -194,12 +197,23 @@ function useMachineList(
   filters: Filters,
   page: number,
   source: MachineSource,
+  open: boolean,
 ) {
-  return useApiQuery({ ...machineListQuery(workspace ?? "", text, filters, page, source), enabled: Boolean(workspace) })
+  return useApiQuery({
+    ...machineListQuery(workspace ?? "", text, filters, page, source),
+    enabled: Boolean(workspace),
+    // The other tab only shows its count.
+    ...(!open && { refetchInterval: 30_000 }),
+  })
 }
 
 function useAppList(workspace: string | undefined, text: string, enabled: boolean) {
-  const { data } = useApiQuery({ ...appListQuery(workspace ?? "", text), enabled: enabled && Boolean(workspace) })
+  const { data } = useApiQuery({
+    ...appListQuery(workspace ?? "", text),
+    enabled: enabled && Boolean(workspace),
+    // Most accounts have no phone: nothing to keep live, only a first sign-in to notice.
+    refetchInterval: (query) => (query.state.data?.total === 0 ? 30_000 : MACHINE_PRESENCE_POLL_MS),
+  })
   // A query that is off still returns what it loaded before: phones would stay under a filter they do not match.
   return enabled ? data : undefined
 }
@@ -234,7 +248,7 @@ function MachineRow({
               </Link>
               <MachineDot machine={machine} />
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
-              <TagChips tags={machine.tags} className="relative z-10 hidden min-w-0 sm:inline-flex" />
+              <TagChips tags={machine.tags} className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex" />
             </div>
             {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
           </td>

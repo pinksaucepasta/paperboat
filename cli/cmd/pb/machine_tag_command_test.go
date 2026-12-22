@@ -108,6 +108,15 @@ func TestMachineListShowsAndFiltersTags(t *testing.T) {
 	}
 }
 
+func TestMachineListShortName(t *testing.T) {
+	_, url := newTagServer(t)
+	_, long, _ := runPolicyCLI(t, url, "machine", "list")
+	code, short, errOut := runPolicyCLI(t, url, "ls")
+	if code != 0 || short != long || !strings.HasPrefix(short, "NAME") {
+		t.Fatalf("pb ls: code=%d out=%q err=%s, want what pb machine list prints", code, short, errOut)
+	}
+}
+
 func TestStatusShowsMachineTags(t *testing.T) {
 	var out strings.Builder
 	writeStatus(&out, localapi.Snapshot{DaemonState: "ready", Machines: []localapi.MachineStatus{{ID: "m1", Alias: "db", Tags: []string{"tag:ci", "tag:prod"}}, {ID: "m2", Alias: "web"}}}, false)

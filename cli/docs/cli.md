@@ -48,13 +48,15 @@ free disk space, then retry `pb update`. Partial page writes are repaired on ret
 
 ## Interactive use
 
-Run `pb` in a terminal for the home screen. Type to filter, move with arrow keys,
-select with Enter, and return with Escape. Every command in this reference also runs
-directly from the shell. Nested actions retain explicit
+Run `pb` in a terminal for home: running sessions and machines first, then everything else.
+Type to filter, move with arrow keys, select with Enter, list a row's actions with Tab, share
+a port with Ctrl+S, send files with Ctrl+T, see every key with `?`, and return with Escape.
+Every command in this reference also runs directly from the shell. Nested actions retain explicit
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 
-`pb preview` without a target opens guided setup. `pb preview 3000` starts a
+`pb preview` without a target opens the Share a port screen: the ports in use here and your
+links, new links private unless you change it. `pb preview 3000` starts a
 foreground preview console in a terminal. Its default keys are `o` to open the
 URL, `b` for background handoff, `t` for durable tunnel creation, and `s` or Ctrl+C
 to stop. Background handoff requires a matching updated daemon and preserves the

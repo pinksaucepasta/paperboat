@@ -1,14 +1,10 @@
 ## pb env set
 
-Set one environment variable through a hidden prompt or bounded stdin
+Set a variable; the value is typed hidden or read from stdin or a file
 
 ### Synopsis
 
-Set one environment variable through a hidden prompt or bounded stdin
-
-Set one exact ENV name using a hidden interactive prompt, a bounded stdin stream, or --value-file. Use --team in its matching workspace for Team values, or --machine for your device override in the active workspace; the value is never part of the command output. Global values and device overrides sync automatically to authorized devices.
-
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Set a variable for all your machines, one machine (--machine) or your team (--team). Setting a name again replaces its value. New terminals and commands get the change.
 
 JSON output is supported with --json.
 
@@ -16,16 +12,23 @@ JSON output is supported with --json.
 pb env set <name> [flags]
 ```
 
+### Examples
+
+```
+  pb env set API_URL --value-file api-url.txt
+  pb env set API_URL
+```
+
 ### Options
 
 ```
   -h, --help                help for set
-      --json                print redacted JSON metadata
-      --machine string      Private device override in the active workspace; omitted uses your global values
-      --team string         team scope; cannot be combined with --machine
-      --value-file string   read the raw value from an absolute file path
-      --value-stdin         read the raw value from non-interactive stdin
-      --vault string        set the value in this named vault (pb env vault list) instead of your ENV
+      --json                print the result as JSON, never the value
+      --machine string      one of your machines only
+      --team                everyone in the active team workspace
+      --value-file string   read the value from a file (absolute path), exactly as it is
+      --value-stdin         read the value from stdin, exactly as sent
+      --vault string        a vault that recipes read (pb env vault list)
 ```
 
 ### Options inherited from parent commands
@@ -39,5 +42,5 @@ pb env set <name> [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

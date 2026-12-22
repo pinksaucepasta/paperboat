@@ -13,7 +13,8 @@ Install with the command shown in the web console, then:
 
 ```sh
 pb login              # sign in and add this computer
-pb machine list       # list your machines
+pb                    # your machines, running sessions, links and files
+pb ls                 # list your machines
 pb <machine>          # open a terminal on one
 pb preview 3000       # share a local port as a preview link
 ```

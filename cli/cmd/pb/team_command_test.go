@@ -132,7 +132,7 @@ func TestTeamUnknownSubcommandReturnsInvocationError(t *testing.T) {
 		},
 		{
 			name:     "env team",
-			helpArgs: []string{"env", "team"}, helpText: "Manage encrypted ENV team scopes",
+			helpArgs: []string{"env", "team"}, helpText: "Share a team's variables",
 			unknownArgs: []string{"env", "team", "not-a-team-env-action"},
 			message:     "unknown ENV team action", helpCommand: "pb env team --help",
 		},
@@ -152,16 +152,62 @@ func TestTeamUnknownSubcommandReturnsInvocationError(t *testing.T) {
 	}
 }
 
-func TestTeamGrantRequiresGenerationAndValidPermission(t *testing.T) {
-	var out bytes.Buffer
-	code := run(context.Background(), []string{"team", "grant", "team_1", "acct_2", "env", "env_1", "manage"}, &out, &out)
-	if code != 2 || !strings.Contains(out.String(), "--generation") {
-		t.Fatalf("code=%d output=%q", code, out.String())
+func TestTeamGrantRequiresValidPermissionAndMember(t *testing.T) {
+	for _, args := range [][]string{{"acct_2", "env", "env_1", "manage"}, {"not an account", "env", "env_1", "read"}} {
+		var out bytes.Buffer
+		code := run(context.Background(), append([]string{"team", "grant", "team_1"}, args...), &out, &out)
+		if code != 2 || !strings.Contains(out.String(), "read/write") && !strings.Contains(out.String(), "email address or account ID") {
+			t.Fatalf("%v: code=%d output=%q", args, code, out.String())
+		}
 	}
-	out.Reset()
-	code = run(context.Background(), []string{"team", "grant", "team_1", "acct_2", "env", "env_1", "manage", "--generation", "2"}, &out, &out)
-	if code != 2 || !strings.Contains(out.String(), "read/write") {
-		t.Fatalf("code=%d output=%q", code, out.String())
+}
+
+// A change names the member by email address and needs no --generation: both are looked up. A given --generation is
+// sent as it is, so a script still cannot overwrite a change it has not seen.
+func TestTeamRoleLooksUpMemberAndGeneration(t *testing.T) {
+	for _, test := range []struct {
+		flags      []string
+		generation float64
+	}{{nil, 7}, {[]string{"--generation", "3"}, 3}} {
+		var got map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if teamFixtureUpdatePolicy(w, r) {
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/v1/teams/acme":
+				_, _ = w.Write([]byte(`{"data":{"team_id":"acme","generation":7}}`))
+			case "/v1/teams/acme/members":
+				_, _ = w.Write([]byte(`{"data":{"items":[{"account_id":"acct_2","email":"Ana@example.test","role":"member","active":true}],"total":1}}`))
+			case "/v1/teams/acme/actions":
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+					t.Error(err)
+				}
+				_, _ = w.Write([]byte(`{"data":{"team_id":"acme","generation":8}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		dir := t.TempDir()
+		configPath := filepath.Join(dir, "config.json")
+		writeTestProfile(t, dir, configPath, server.URL)
+		role := func(member string) (int, string) {
+			var out bytes.Buffer
+			args := append([]string{"team", "role", "acme", member, "auditor", "--config", configPath, "--server", server.URL}, test.flags...)
+			return run(t.Context(), args, &out, &out), out.String()
+		}
+		if code, out := role("ana@example.test"); code != 0 || out != "ana@example.test is now auditor in acme.\n" {
+			t.Fatalf("code=%d output=%q", code, out)
+		}
+		if got["account_id"] != "acct_2" || got["expected_generation"] != test.generation || got["role"] != "auditor" {
+			t.Errorf("sent %v", got)
+		}
+		got = nil
+		if code, out := role("bob@example.test"); code == 0 || got != nil || !strings.Contains(out, "not a member of acme") {
+			t.Errorf("unknown member: code=%d sent=%v output=%q", code, got, out)
+		}
 	}
 }
 
@@ -307,7 +353,7 @@ func TestTeamHumanOutputReturnsWriterFailures(t *testing.T) {
 		failAt int
 	}{
 		{name: "list row", args: []string{"team", "list"}, failAt: 1},
-		{name: "ENV status", args: []string{"team", "get", "team_1"}, failAt: 2},
+		{name: "ENV status", args: []string{"team", "get", "team_1"}, failAt: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -403,8 +449,8 @@ func TestTeamGetPreservesIdentitySuspensionAndResourcePermissions(t *testing.T) 
 			}
 			continue
 		}
-		for _, want := range []string{"NAME\tResearch crew", "STATE\tsuspended", "MEMBER\tacct_member\tadmin", "RESOURCE GRANT\tpreview\tpreview_1\tacct_member\tuse"} {
-			if !strings.Contains(output.String(), want) {
+		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "preview preview_1 acct_member use"} {
+			if !strings.Contains(strings.Join(strings.Fields(output.String()), " "), want) {
 				t.Errorf("missing %q in %s", want, &output)
 			}
 		}
@@ -475,7 +521,7 @@ func TestTeamCreateIsPaidFirstAndWaitsUntilTheTeamExists(t *testing.T) {
 	if code := run(ctx, args, &output, &output); code != 0 {
 		t.Fatalf("exit=%d output=%s", code, output.String())
 	}
-	if opened != "https://checkout.example.test/c/pay_1" || !strings.Contains(output.String(), "https://checkout.example.test/c/pay_1") || !strings.Contains(output.String(), "TEAM\tacme") || polls != 3 {
+	if opened != "https://checkout.example.test/c/pay_1" || !strings.Contains(output.String(), "https://checkout.example.test/c/pay_1") || !strings.Contains(strings.Join(strings.Fields(output.String()), " "), "Team: acme") || polls != 3 {
 		t.Fatalf("opened=%q polls=%d output=%s", opened, polls, output.String())
 	}
 	// The same command again reuses the same order.

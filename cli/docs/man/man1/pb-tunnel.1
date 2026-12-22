@@ -2,7 +2,7 @@
 .TH "PB-TUNNEL" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-tunnel - Manage durable tunnels or start an ephemeral tunnel
+pb-tunnel - Share a port on an address that stays the same
 
 
 .SH SYNOPSIS
@@ -12,7 +12,8 @@ pb-tunnel - Manage durable tunnels or start an ephemeral tunnel
 .SH DESCRIPTION
 Manage durable tunnels, or start a temporary preview. A durable tunnel keeps its address,
 routes, domains and access rules across sessions and restarts; manage it with create, list,
-show, route, domain, policy, pause, resume and delete. pb tunnel with no subcommand prints help.
+show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
+with no subcommand opens the share screen: the apps on this computer and every link.
 
 .PP
 With --ephemeral and a target (a port, URL or path) the command behaves exactly like pb preview:
@@ -83,7 +84,7 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb tunnel create web --port 8080
+  pb tunnel create web 8080
   pb tunnel list
   pb tunnel --ephemeral 3000 --private
   pb tunnel stop preview_abc123

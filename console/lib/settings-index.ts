@@ -52,16 +52,16 @@ export const settingsIndex: SettingEntry[] = [
   { title: "Test access", page: "Access", href: "/access?tab=test", words: "policy try explain who can" },
   { title: "Policy history", page: "Access", href: "/access?tab=history", words: "versions restore" },
 
-  { title: "Regions", page: "Network", href: "/network", words: "edges relays self-host" },
-  { title: "Routing", page: "Network", href: "/network#routing", words: "relay edge primary backup" },
-  { title: "Default addresses", page: "Network", href: "/network/addresses#default-addresses", words: "subdomain" },
+  { title: "Port names", page: "Network", href: "/network", words: "local addresses" },
+  { title: "Default domains", page: "Network", href: "/network/domains#default-domains", words: "addresses subdomain" },
   {
     title: "Your domains",
     page: "Network",
-    href: "/network/addresses#domains",
+    href: "/network/domains#domains",
     words: "custom hostname dns certificate",
   },
-  { title: "Port names", page: "Network", href: "/network/port-names", words: "local addresses" },
+  { title: "Regions", page: "Network", href: "/network/regions", words: "edges relays self-host" },
+  { title: "Routing", page: "Network", href: "/network/regions#routing", words: "relay edge primary backup" },
 
   { title: "Plan", page: "Billing", href: "/billing#plan", words: "subscription upgrade invoice card payment" },
   { title: "Seats", page: "Billing", href: "/billing#seats", words: "members", team: true },

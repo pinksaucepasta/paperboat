@@ -97,6 +97,8 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
+	// device is what the app runs on (SetDevice), reported to the server with each session opened.
+	device atomic.Pointer[api.AppDevice]
 	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
 	background atomic.Bool
 	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
@@ -154,6 +156,12 @@ func New(dataDir, serverURL, deviceName string, platform Platform) (*Core, error
 	useInterfacesFrom(platform)
 	c.startDiagnostics()
 	return c, nil
+}
+
+// SetDevice says what the app runs on ("Google Pixel 6a", "16", "1.4.0"): the console shows it on the device's page.
+// Called once, right after New.
+func (c *Core) SetDevice(model, osVersion, appVersion string) {
+	c.device.Store(&api.AppDevice{Model: model, OSVersion: osVersion, AppVersion: appVersion})
 }
 
 // Call runs one JSON method of the contract and returns its JSON result. Errors are JSON {"code","message"} so the

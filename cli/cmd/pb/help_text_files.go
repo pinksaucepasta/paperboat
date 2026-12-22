@@ -70,7 +70,8 @@ receipt email, leave it out to turn receipt email off.`,
 	"pb send": {
 		Long: `Send files or folders to a machine's Paperboat Inbox. Name the machine with --to. Without
 --to the command uses the saved default (pb send destination set) or, inside a terminal
-session, that session's destination; it refuses to guess when more than one machine fits.
+session, that session's destination. When neither is set, a terminal asks which machine; a script
+must name it. In a terminal, pb send without a path opens a file picker.
 
 A link named on the command line sends what it points to. A folder arrives as a folder of the
 same name; links and special files inside it are not sent and are counted as skipped. A name
@@ -85,6 +86,7 @@ and recorded the files. --unlimited lifts the size limit by sending only directl
 two machines or through your own relay, and waits while neither is available; without it your
 account's transfer mode applies.`,
 		Example: `
+  pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
   pb send notes.txt

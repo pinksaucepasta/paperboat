@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
@@ -25,17 +28,21 @@ const (
 	inboxReadCapability   = "inbox.read.v1"
 	inboxDeleteCapability = "inbox.delete.v1"
 	inboxListCapability   = "inbox.list.v1"
+	inboxHoldCapability   = "inbox.hold.v1"
 )
 
 type InboxHandlerConfig struct {
-	Authorizer   AuthorizerFactory
-	MachineID    string
-	InboxPath    func() (string, error)
+	Authorizer AuthorizerFactory
+	MachineID  string
+	InboxPath  func() (string, error)
+	// Transfers is the spool a file is held in for an app; without it the machine holds none.
+	Transfers    *filetransfer.Service
 	Capabilities CapabilityGate
 }
 
 // NewInboxHandler serves the control plane's live view of the Paperboat Inbox: GET /v1/inbox-files
-// lists it, GET /v1/inbox-files/{id} streams one file, DELETE removes it. Each call carries a
+// lists it, GET /v1/inbox-files/{id} streams one file, DELETE removes it, POST holds a copy in the
+// file-transfer spool for the app the credential names. Each call carries a
 // single-use credential bound to this machine and one operation (and one file); the file is found
 // by its id in the Inbox folder, never by a path the caller supplies. Nothing is kept anywhere else.
 func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
@@ -57,6 +64,8 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 		case request.Method == http.MethodGet:
 		case request.Method == http.MethodDelete && !listing:
 			capability, class = inboxDeleteCapability, "inbox_delete"
+		case request.Method == http.MethodPost && !listing && config.Transfers != nil:
+			capability, class = inboxHoldCapability, "inbox_hold"
 		default:
 			rejectInbox(writer, http.StatusMethodNotAllowed, "method_not_allowed", "method")
 			return
@@ -90,6 +99,7 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 			wantKind, wantResource = "inbox", config.MachineID
 		}
 		if !ok || claims.CredentialClass != class || claims.ResourceKind != wantKind || claims.ResourceID != wantResource || claims.OperationID != operationID ||
+			class == "inbox_hold" && (claims.SessionID == "" || claims.DeliveryClientID == "" || claims.DeliveryClientID == config.MachineID) ||
 			claims.AccountID == "" || claims.ActorID == "" || claims.Subject != claims.ActorID || claims.MachineID != config.MachineID || claims.ExpiresAt <= 0 {
 			rejectInbox(writer, http.StatusForbidden, "forbidden", "claims")
 			return
@@ -109,6 +119,10 @@ func NewInboxHandler(config InboxHandlerConfig) (http.Handler, error) {
 		}
 		if request.Method == http.MethodDelete {
 			serveInboxDelete(writer, root, id)
+			return
+		}
+		if request.Method == http.MethodPost {
+			serveInboxHold(writer, request, config, root, id, claims)
 			return
 		}
 		serveInboxRead(writer, request, root, id)
@@ -169,6 +183,69 @@ func serveInboxDelete(writer http.ResponseWriter, root, id string) {
 		log.Printf("inbox delete failed: %v", err)
 		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "delete")
 	}
+}
+
+// serveInboxHold copies one Inbox file into the file-transfer spool, held for one app, exactly as an upload for that app
+// is (browser_file_transfer.go): the delivery is the batch's session and only the app may collect it. It answers the
+// size held, which the control plane declares to the app.
+func serveInboxHold(writer http.ResponseWriter, request *http.Request, config InboxHandlerConfig, root, id string, claims auth.Claims) {
+	handle, file, err := inbox.Open(root, id)
+	if errors.Is(err, inbox.ErrFileNotFound) {
+		rejectInbox(writer, http.StatusNotFound, "inbox_file_not_found", "hold")
+		return
+	}
+	if err != nil {
+		log.Printf("inbox hold failed: %v", err)
+		rejectInbox(writer, http.StatusInternalServerError, "inbox_unavailable", "hold")
+		return
+	}
+	defer handle.Close()
+	if err := holdInboxFile(request.Context(), config, handle, file, claims); err != nil {
+		log.Printf("inbox hold failed: %v", err)
+		status, code := http.StatusInternalServerError, "inbox_unavailable"
+		var refused *filetransfer.Error
+		if errors.As(err, &refused) {
+			switch refused.Code {
+			case filetransfer.InvalidSize, filetransfer.BatchLimit:
+				status, code = http.StatusRequestEntityTooLarge, "file_too_large"
+			case filetransfer.ResourceLimit, filetransfer.StorageUnavailable, filetransfer.InsufficientStorage:
+				status, code = http.StatusInsufficientStorage, "storage_unavailable"
+			}
+		}
+		rejectInbox(writer, status, code, "hold")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(writer).Encode(map[string]int64{"size": file.Size})
+}
+
+func holdInboxFile(ctx context.Context, config InboxHandlerConfig, handle io.ReaderAt, file inbox.File, claims auth.Claims) error {
+	// The file as it was when opened, for both reads: Complete checks the copy against the digest, so a file that
+	// changes in between fails instead of being delivered half old, half new.
+	content := func() io.Reader {
+		return io.NewSectionReader(contextReaderAt{ctx: ctx, reader: handle}, 0, file.Size)
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, content()); err != nil {
+		return err
+	}
+	transfers, err := config.Transfers.Create(ctx, filetransfer.CreateRequest{
+		BatchID: "inbox_batch_" + claims.SessionID, SourceMachineID: config.MachineID, DestinationMachineID: claims.DeliveryClientID, DeliveryClientID: claims.DeliveryClientID,
+		InitiatingUserID: claims.ActorID, SessionID: claims.SessionID, TransferMode: "automatic", MaxBytes: file.Size,
+		Files: []filetransfer.File{{Basename: file.Name, Size: file.Size, SHA256: hex.EncodeToString(hash.Sum(nil))}},
+	})
+	if err != nil {
+		return err
+	}
+	if _, err = config.Transfers.Append(ctx, transfers[0].ID, 0, content()); err == nil {
+		_, err = config.Transfers.Complete(ctx, transfers[0].ID)
+	}
+	if err != nil {
+		// The caller may be gone (its context ended): the half copy still leaves the spool.
+		return errors.Join(err, config.Transfers.Cancel(context.WithoutCancel(ctx), transfers[0].ID))
+	}
+	return nil
 }
 
 func serveInboxRead(writer http.ResponseWriter, request *http.Request, root, id string) {

@@ -19,6 +19,7 @@ import {
 import { cn } from "@/lib/utils"
 import { DnsHealth, DnsRecords } from "@/components/domains/dns-records"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { SectionHeading } from "@/components/section"
@@ -88,13 +89,13 @@ const columns = (
       <col className="w-[24%]" />
       <col className="w-12" />
     </colgroup>
-    <thead className="sr-only">
-      <tr>
+    <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+      <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
         <th>Domain</th>
-        <th>Access</th>
-        <th>Used by</th>
+        <th className="hidden sm:table-cell">Access</th>
+        <th className="hidden md:table-cell">Used by</th>
         <th>Status</th>
-        <th>Actions</th>
+        <th aria-label="Actions" />
       </tr>
     </thead>
   </>
@@ -125,7 +126,7 @@ export function DomainList() {
       {(list.isPending || (list.data && list.data.length > 0)) && (
         <table className="w-full table-fixed text-sm">
           {columns}
-          <tbody className="divide-y divide-divider border-y border-divider">
+          <tbody className="divide-y divide-divider border-b border-divider">
             {list.isPending ? (
               <TableRowsSkeleton
                 rows={lastRows || 1}
@@ -145,11 +146,7 @@ export function DomainList() {
           </tbody>
         </table>
       )}
-      {list.isError && (
-        <p className="py-3 text-sm text-muted-foreground">
-          Couldn’t load domains. <ErrorMessage error={list.error} />
-        </p>
-      )}
+      {list.isError && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Add your own domain once, then use any name under it for your tunnels and previews.

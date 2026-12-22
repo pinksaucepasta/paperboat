@@ -970,6 +970,25 @@ func TestInboxCredentialsBindOneFileOneOperationAndAreNotInterchangeable(t *test
 	if _, err := provider.SignCredential(readAsList); err == nil {
 		t.Error("inbox_read with the listing resource accepted")
 	}
+	hold := read
+	hold.CredentialClass, hold.Scopes, hold.JTI, hold.SessionID, hold.DeliveryClientID = "inbox_hold", []string{"inbox:hold"}, "jti_inbox_4", "delivery_1", "app_1"
+	holdToken, err := provider.SignCredential(hold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims, err := provider.VerifyCredential(holdToken, hold.Issuer, "inbox_hold", now); err != nil || claims.SessionID != "delivery_1" || claims.DeliveryClientID != "app_1" || claims.ResourceID != read.ResourceID {
+		t.Fatalf("hold claims = %#v err=%v", claims, err)
+	}
+	for name, mutate := range map[string]func(*CredentialInput){
+		"hold for no app":        func(in *CredentialInput) { in.DeliveryClientID = "" },
+		"hold under no delivery": func(in *CredentialInput) { in.SessionID = "" },
+	} {
+		invalid := hold
+		mutate(&invalid)
+		if _, err := provider.SignCredential(invalid); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
 	noKey := remove
 	noKey.IdempotencyKey = ""
 	if _, err := provider.SignCredential(noKey); err == nil {

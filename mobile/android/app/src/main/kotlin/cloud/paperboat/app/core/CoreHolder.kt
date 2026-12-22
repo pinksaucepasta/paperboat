@@ -36,6 +36,8 @@ object CoreHolder {
         Mobile.startErrorReporting(reportingDsn, release, app.filesDir.absolutePath)
         secrets = KeystoreSecrets(app)
         val opened = Mobile.new_(app.filesDir.absolutePath, serverUrl, deviceName(app), platform)
+        val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+        opened.setDevice("${Build.MANUFACTURER} ${Build.MODEL}".trim(), Build.VERSION.RELEASE, version)
         core = opened
         return opened
     }
