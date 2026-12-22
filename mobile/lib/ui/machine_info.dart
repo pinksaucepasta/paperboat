@@ -13,29 +13,71 @@ import 'rename_dialog.dart';
 
 /// Everything about [machine], from the ⋮ menu and its page: status, owner, addresses, OS, version, ids, as the console's
 /// Details. A field the core did not send is left out.
-Future<void> showMachineDetails(
-  BuildContext context,
-  Machine machine,
-) => showListSheet<void>(
+Future<void> showMachineDetails(BuildContext context, Machine machine) {
+  final models = AppScope.of(context);
+  return _showDetails(
+    context,
+    listenable: Listenable.merge([models.machines, models.vpn]),
+    details: (sheet) {
+      final m = models.machines.byId(machine.id) ?? machine;
+      return [
+        _Title(m.alias),
+        ..._details(sheet, m, vpnOn: models.vpn.state.phase == VpnPhase.on),
+      ];
+    },
+  );
+}
+
+/// The same for the phone in hand.
+Future<void> showPhoneDetails(BuildContext context) {
+  final models = AppScope.of(context);
+  return _showDetails(
+    context,
+    listenable: Listenable.merge([models.session, models.vpn]),
+    details: (sheet) {
+      final session = models.session;
+      final address = models.vpn.state.address;
+      final info = session.appInfo;
+      return [
+        _Title(session.deviceName),
+        _Field(
+          'Status',
+          session.online ? 'Connected' : 'Offline',
+          dot: session.online,
+        ),
+        const _Field('Owner', 'You'),
+        if (address != null) CopyRow(label: 'VPN address', value: address),
+        const _Field('OS', 'Android'),
+        if (info != null) ...[
+          _Field('Model', info.deviceName),
+          CopyRow(label: 'Version', value: '${info.version} (${info.build})'),
+        ],
+        NavRow(
+          icon: Icons.edit_outlined,
+          title: 'Rename',
+          opens: false,
+          onTap: () => showRenameDevice(sheet),
+        ),
+      ];
+    },
+  );
+}
+
+/// The name heads the list and not the sheet, whose title is fixed: a rename shows at once.
+Future<void> _showDetails(
+  BuildContext context, {
+  required Listenable listenable,
+  required List<Widget> Function(BuildContext sheet) details,
+}) => showListSheet<void>(
   context,
-  builder: (sheet, controller) {
-    final models = AppScope.of(context);
-    return ListenableBuilder(
-      listenable: Listenable.merge([models.machines, models.vpn]),
-      builder: (sheet, _) {
-        final m = models.machines.byId(machine.id) ?? machine;
-        return ListView(
-          controller: controller,
-          padding: Space.list(sheet),
-          children: [
-            // In the list, not the sheet's fixed title: a rename shows here at once.
-            _Title(m.alias),
-            ..._details(sheet, m, vpnOn: models.vpn.state.phase == VpnPhase.on),
-          ],
-        );
-      },
-    );
-  },
+  builder: (_, controller) => ListenableBuilder(
+    listenable: listenable,
+    builder: (sheet, _) => ListView(
+      controller: controller,
+      padding: Space.list(sheet),
+      children: details(sheet),
+    ),
+  ),
 );
 
 /// "Linux arm64"; empty when the machine did not say.
