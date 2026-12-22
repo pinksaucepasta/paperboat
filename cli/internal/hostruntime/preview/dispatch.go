@@ -790,9 +790,10 @@ func isPublishedLease(lease Lease) bool {
 	return lease.State == "origin_unavailable" && lease.AllocationState == "ready" && lease.EdgeState == "ready" && (lease.OriginState == "unavailable" || lease.OriginState == "down") && lease.EndpointState == "ready" && validPreviewHTTPSURL(lease.Endpoint)
 }
 
-// sameLeaseIdentity ignores the access mode: its owner may change who can open a running preview.
+// sameLeaseIdentity ignores the access mode (its owner may change who can open a running preview) and, once right was
+// made permanent, the time limit it lost.
 func sameLeaseIdentity(left, right Lease) bool {
-	return right.Schema == left.Schema && right.Kind == left.Kind && right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.Persistent == left.Persistent && right.CreatedAt.Equal(left.CreatedAt) && equalOptionalTime(right.UserDeadline, left.UserDeadline)
+	return right.Schema == left.Schema && right.Kind == left.Kind && right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.Persistent == left.Persistent && right.CreatedAt.Equal(left.CreatedAt) && (right.TunnelID != "" || equalOptionalTime(right.UserDeadline, left.UserDeadline))
 }
 
 func equalOptionalTime(left, right *time.Time) bool {

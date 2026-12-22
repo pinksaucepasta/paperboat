@@ -144,7 +144,7 @@ def run(t):
                             ('priv', ['--port', str(http_port), '--private'])):
             live.append(names[kind])
             made[kind] = common.pb_json(t, origin, 'tunnel', 'create', names[kind], *extra,
-                                        '--duration', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
+                                        '--ttl', '1h', '--wait', '--timeout', '90s', '--json', timeout=180)
         common.pb_json(t, origin, 'tunnel', 'route', 'add', names['tcp'], '--name', 'pass', '--protocol', 'tls',
                        '--to', f'tcp://127.0.0.1:{tls_port}', '--idle-timeout', f'{ROUTE_IDLE}s',
                        '--wait', '--timeout', '90s', '--json', timeout=180)

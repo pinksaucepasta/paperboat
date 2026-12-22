@@ -50,6 +50,7 @@ type Service struct {
 // domain, connector, events, and logs remain separate follow-up boundaries.
 type API interface {
 	CreateTunnel(context.Context, previewtunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
+	MakePreviewPermanent(ctx context.Context, request previewtunnelapi.RequestContext, previewID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, previewtunnelapi.RequestContext, string, int) (TunnelPage, error)
 	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, previewtunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
@@ -636,7 +637,7 @@ func projectHealth(tunnel dbsqlc.Tunnel, correlationID string, now time.Time) He
 		overallCode = "tunnel_expired"
 		summary = "Tunnel expiry has passed; new traffic must be rejected."
 		retrying = false
-		repairAction = "Run `pb tunnel extend <tunnel> --duration 24h`, or delete the tunnel."
+		repairAction = "Run `pb tunnel extend <tunnel> --ttl 24h`, or delete the tunnel."
 		dimensions.Service = HealthDimension{Status: "down", Code: "tunnel_expired"}
 		dimensions.Edge = HealthDimension{Status: "down", Code: "tunnel_expired"}
 		dimensions.Route = HealthDimension{Status: "down", Code: "route_expired"}

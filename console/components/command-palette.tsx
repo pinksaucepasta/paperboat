@@ -48,7 +48,7 @@ import { copyText } from "@/lib/clipboard"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups } from "@/lib/sections"
+import { apiTokensPage, navigationGroups, sections } from "@/lib/sections"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
 import { useHelp } from "@/components/help-links"
@@ -114,7 +114,10 @@ const copyable: SearchType[] = ["machine", "preview", "tunnel", "port_name"]
 const widest = 50
 
 const pages = [
-  ...navigationGroups.flatMap((group) => group.items),
+  // Previews is a tab of Tunnels, found by its own name too.
+  ...navigationGroups
+    .flatMap((group) => group.items)
+    .flatMap((page) => (page === sections.tunnels ? [page, sections.previews] : [page])),
   apiTokensPage,
   { href: "/account" as const, title: "Account", icon: UserCircleIcon },
 ]

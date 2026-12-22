@@ -6,72 +6,34 @@ pb-tunnel - Share a port on an address that stays the same
 
 
 .SH SYNOPSIS
-\fBpb tunnel [--ephemeral] [<port|url|path>] [flags]\fP
+\fBpb tunnel [flags]\fP
 
 
 .SH DESCRIPTION
-Manage durable tunnels, or start a temporary preview. A durable tunnel keeps its address,
-routes, domains and access rules across sessions and restarts; manage it with create, list,
+Manage durable tunnels. A durable tunnel keeps its address, routes, domains and access rules across sessions and restarts; manage it with create, list,
 show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
 with no subcommand opens the share screen: the apps on this computer and every link.
 
 .PP
-With --ephemeral and a target (a port, URL or path) the command behaves exactly like pb preview:
-a temporary preview with its own lifecycle. pb tunnel stop stops only previews; a durable tunnel
-is paused or deleted.
+For a link that ends by itself use pb preview; pb preview make-permanent turns it into a tunnel
+at the same address.
 
 .PP
-JSON output is supported with --json.
+With --json, this command group lists its available commands.
 
 
 .SH OPTIONS
-\fB--allow\fP=[]
-	let these people open the private preview too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
-
-.PP
-\fB--background\fP[=false]
-	hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
-
-.PP
-\fB--domain\fP=[]
-	attach a verified custom domain (repeatable)
-
-.PP
-\fB--ephemeral\fP[=false]
-	use the temporary preview lifecycle
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for tunnel
-
-.PP
-\fB--host-header\fP=""
-	send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
-
-.PP
-\fB--json\fP[=false]
-	print the canonical preview resource as JSON
-
-.PP
-\fB--private\fP[=false]
-	only you can open it
-
-.PP
-\fB--public\fP[=false]
-	let anyone with the link open it (on Free, browser visitors sign in)
-
-.PP
-\fB--team\fP[=false]
-	teammates you grant access can open it
-
-.PP
-\fB--ttl\fP=0s
-	preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
+
+.PP
+\fB--json\fP[=false]
+	print machine-readable JSON
 
 .PP
 \fB--no-customization\fP[=false]
@@ -90,10 +52,9 @@ JSON output is supported with --json.
 .EX
   pb tunnel create web 8080
   pb tunnel list
-  pb tunnel --ephemeral 3000 --private
-  pb tunnel stop preview_abc123
+  pb tunnel status web
 .EE
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-tunnel-access(1)\fP, \fBpb-tunnel-address(1)\fP, \fBpb-tunnel-create(1)\fP, \fBpb-tunnel-delete(1)\fP, \fBpb-tunnel-doctor(1)\fP, \fBpb-tunnel-domain(1)\fP, \fBpb-tunnel-extend(1)\fP, \fBpb-tunnel-inspect(1)\fP, \fBpb-tunnel-ip-rules(1)\fP, \fBpb-tunnel-list(1)\fP, \fBpb-tunnel-logs(1)\fP, \fBpb-tunnel-pause(1)\fP, \fBpb-tunnel-policy(1)\fP, \fBpb-tunnel-rename(1)\fP, \fBpb-tunnel-replay(1)\fP, \fBpb-tunnel-resume(1)\fP, \fBpb-tunnel-route(1)\fP, \fBpb-tunnel-show(1)\fP, \fBpb-tunnel-status(1)\fP, \fBpb-tunnel-stop(1)\fP
+\fBpb(1)\fP, \fBpb-tunnel-access(1)\fP, \fBpb-tunnel-address(1)\fP, \fBpb-tunnel-create(1)\fP, \fBpb-tunnel-delete(1)\fP, \fBpb-tunnel-doctor(1)\fP, \fBpb-tunnel-domain(1)\fP, \fBpb-tunnel-extend(1)\fP, \fBpb-tunnel-inspect(1)\fP, \fBpb-tunnel-ip-rules(1)\fP, \fBpb-tunnel-list(1)\fP, \fBpb-tunnel-logs(1)\fP, \fBpb-tunnel-pause(1)\fP, \fBpb-tunnel-policy(1)\fP, \fBpb-tunnel-rename(1)\fP, \fBpb-tunnel-replay(1)\fP, \fBpb-tunnel-resume(1)\fP, \fBpb-tunnel-route(1)\fP, \fBpb-tunnel-show(1)\fP, \fBpb-tunnel-status(1)\fP

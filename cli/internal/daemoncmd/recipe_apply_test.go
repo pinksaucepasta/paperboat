@@ -43,13 +43,13 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
-	r := recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true}},
+	r := recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true, TTL: "7d"}},
 		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
 	sections, err := a.apply(context.Background(), 1, r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private",
+	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private --ttl 168h0m0s",
 		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --yes", "env hook --install --system"}
 	if strings.Join(ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))

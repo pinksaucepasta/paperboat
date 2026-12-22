@@ -55,7 +55,9 @@ export function Navigation({ pathname }: { pathname: string | null }) {
   const { setOpenMobile } = useSidebar()
   const isActive = (href: string) =>
     pathname !== null &&
-    (href === "/" ? pathname === "/" || pathname.startsWith("/machines/") : pathname.startsWith(href))
+    (href === "/"
+      ? pathname === "/" || pathname.startsWith("/machines/")
+      : pathname.startsWith(href) || (href === "/tunnels" && pathname.startsWith("/previews")))
 
   const item = ({ href, title, icon: Icon }: Section) => (
     <SidebarMenuItem key={href}>

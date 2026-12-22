@@ -369,6 +369,17 @@ never replaces exact-resource authorization, revocation or readiness.
   Domain rows are created in the same transaction as the lease. The managed
   Paperboat preview endpoint remains immediately usable while DNS and TLS for
   custom aliases reconcile independently.
+- `POST /v1/previews/{preview_id}/make-permanent` (`{"name"?}`, `Idempotency-Key`) turns
+  a live preview into a tunnel on the same machine and in the same workspace. The tunnel
+  takes over the address, access mode, allowed people, IP rules, custom domains and team
+  shares; only the time limit goes. One transaction checks everything creating a tunnel
+  checks (the preview's place in the plan passes to the tunnel) and changes nothing on a
+  refusal: the plan limit error, `tunnel_name_conflict`, `preview_ended`,
+  `preview_owner_required`, `preview_not_permanent` (a shared file, or a TCP
+  preview with a list of people). The preview serves next to the tunnel until every edge
+  serves the tunnel, and streams open on it get 15 more minutes; a later change to the
+  tunnel's access, routes or domains ends it at once. It is in no list any more, and a
+  read of it names the `tunnel_id`.
 - `GET|POST /v1/previews/{preview_id}/domains`,
   `GET|DELETE /v1/previews/{preview_id}/domains/{domain_id}`,
   `POST /v1/previews/{preview_id}/domains/{domain_id}/verify`, and

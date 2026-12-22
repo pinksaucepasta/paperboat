@@ -2413,6 +2413,16 @@ type PreviewDomain struct {
 	WorkspaceDomainID             sql.NullString
 }
 
+type PreviewHandover struct {
+	PreviewID              string
+	TunnelID               string
+	PolicyGeneration       int64
+	TunnelPolicyGeneration int64
+	CreatedXid             int64
+	CreatedAt              time.Time
+	EndsAt                 sql.NullTime
+}
+
 type PreviewLease struct {
 	ID               string
 	Endpoint         string

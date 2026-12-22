@@ -60,7 +60,7 @@ def main():
                     and item['desired_state'] != 'deleted']
 
         try:
-            created = call('create', name, '--port', str(port), '--duration', '30m', '--wait', '--timeout', '90s')
+            created = call('create', name, '--port', str(port), '--ttl', '30m', '--wait', '--timeout', '90s')
             identifier = created['tunnel']['id']
             old = created['tunnel']['stable_endpoint']
             _, base = old.removeprefix('https://').split('.', 1)

@@ -383,6 +383,7 @@ func countSQL(kind Kind) (string, error) {
 		// stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
 		return `((SELECT count(*) FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
   WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
+  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
   AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
   CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
  (SELECT count(*) FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id

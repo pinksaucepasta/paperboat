@@ -17,6 +17,7 @@ import (
 )
 
 type fakeTunnelRepository struct {
+	preview          PreviewSource
 	countCalls       int
 	managementOwner  string
 	managementShared bool
@@ -116,6 +117,12 @@ func (f *fakeTunnelRepository) Patch(_ context.Context, input PatchRecord) (Muta
 func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettleRecord) error {
 	return nil
 }
+
+func (f *fakeTunnelRepository) PreviewSource(context.Context, string, string) (PreviewSource, error) {
+	return f.preview, nil
+}
+
+func (f *fakeTunnelRepository) SettlePreviewHandovers(context.Context, time.Time) error { return nil }
 
 func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (ViewFacts, error) {
 	return ViewFacts{AddressChanges: f.addressChanges}, nil

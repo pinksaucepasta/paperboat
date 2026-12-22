@@ -7,19 +7,16 @@ status.`
 
 var tunnelHelpTexts = map[string]helpText{
 	"pb tunnel": {
-		Long: `Manage durable tunnels, or start a temporary preview. A durable tunnel keeps its address,
-routes, domains and access rules across sessions and restarts; manage it with create, list,
+		Long: `Manage durable tunnels. A durable tunnel keeps its address, routes, domains and access rules across sessions and restarts; manage it with create, list,
 show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
 with no subcommand opens the share screen: the apps on this computer and every link.
 
-With --ephemeral and a target (a port, URL or path) the command behaves exactly like pb preview:
-a temporary preview with its own lifecycle. pb tunnel stop stops only previews; a durable tunnel
-is paused or deleted.`,
+For a link that ends by itself use pb preview; pb preview make-permanent turns it into a tunnel
+at the same address.`,
 		Example: `
   pb tunnel create web 8080
   pb tunnel list
-  pb tunnel --ephemeral 3000 --private
-  pb tunnel stop preview_abc123`},
+  pb tunnel status web`},
 	"pb tunnel create": {
 		Long: `Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
@@ -34,26 +31,26 @@ flood other people: pb asks once before it shares one, and --yes answers it.
 A tunnel is public unless your workspace's policy sets another default (default_access). On the
 Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
 webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
-tunnel, --allow adds people by email, and pb tunnel access changes it later. --domain adds a custom hostname after creation. By default the tunnel never expires; --duration sets a
-lifetime, and pb tunnel extend moves it later.
+tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
+link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+--domain serves it at a verified custom domain too. --host-header sends a different Host to the app, for
+servers that allow-list one (a bare name without a port).
 
 ` + waitNote,
 		Example: `
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
   pb tunnel create docs 3000 --domain docs.example.com --wait
-  pb tunnel create temp 8080 --duration 24h
+  pb tunnel create temp 8080 --ttl 24h
   pb tunnel create minecraft --udp 19132`},
 	"pb tunnel list": {
 		Long: `List durable tunnels you can see: name, link, access, state and ID. Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
---cursor and --limit (1-200, default 100). With --ephemeral the list shows temporary previews
-instead, and --all adds ones that ended in the last 30 days.`,
+--cursor and --limit (1-200, default 100). Previews are in pb preview list.`,
 		Example: `
   pb tunnel list
   pb tunnel list --state active --limit 50
-  pb tunnel list --owner mine --json
-  pb tunnel --ephemeral list --all`},
+  pb tunnel list --owner mine --json`},
 	"pb tunnel show": {
 		Long: `Show one durable tunnel's identity, address, access mode and desired state. Name it by ID or
 exact name; if a name is ambiguous, retry with the tunnel's ID. --json prints the whole
@@ -89,17 +86,17 @@ uses it. Routes, connectors and access rules stay with the tunnel. Address chang
   pb tunnel address web helloworld
   pb tunnel address tunnel_abc123 helloworld --wait`},
 	"pb tunnel extend": {
-		Long: `Move a durable tunnel's expiry to now plus --duration, for example 24h. Use it when
+		Long: `Move a durable tunnel's time limit to now plus --ttl, for example 24h. Use it when
 pb tunnel status says the tunnel expired; it serves again once the change applies.
 
 ` + waitNote,
 		Example: `
-  pb tunnel extend web --duration 720h
-  pb tunnel extend tunnel_abc123 --duration 24h --wait`},
+  pb tunnel extend web --ttl 720h
+  pb tunnel extend tunnel_abc123 --ttl 24h --wait`},
 	"pb tunnel status": {
 		Long: `Show current health for one durable tunnel, by ID or name. A route that is configured is not
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
-until interrupted. With --ephemeral it shows a temporary preview's status instead.`,
+until interrupted.`,
 		Example: `
   pb tunnel status web
   pb tunnel status web --watch --interval 5s
@@ -166,19 +163,12 @@ machine is offline or the origin is down it will still fail; check pb tunnel sta
   pb tunnel resume web --wait`},
 	"pb tunnel delete": {
 		Long: `Delete a durable tunnel with its endpoints, routes and domain bindings. DNS records you keep
-at your own provider are not touched, and audit history stays. With --ephemeral, stop a
-temporary preview instead.
+at your own provider are not touched, and audit history stays.
 
 ` + confirmNote,
 		Example: `
   pb tunnel delete web
   pb tunnel delete web --yes --json`},
-	"pb tunnel stop": {
-		Long: `Stop a temporary preview (the ephemeral lifecycle) by its preview ID. A durable tunnel's ID
-(tunnel_...) is refused: use pb tunnel pause or pb tunnel delete for those.`,
-		Example: `
-  pb tunnel stop preview_abc123
-  pb tunnel --ephemeral stop preview_abc123`},
 	"pb tunnel route": {
 		Long: `List, add, update or remove the routes of a durable tunnel. A route ties a protocol, a match
 (a hostname and an optional path prefix) and an origin together, and a tunnel can have several.
@@ -319,14 +309,14 @@ unix:///path).
 A preview is public unless your workspace's policy sets another default (default_access). On the
 Free plan browser visitors of a public preview sign in: you, and the people you add; APIs and
 webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
-preview, --allow adds people by email, and pb preview access changes it later. --ttl limits its lifetime to at most 24h; 0
-keeps it until stopped. --host-header sends a different Host to the origin, for servers that
-allow-list one (a bare name without a port). --domain attaches a verified custom domain
-and waits up to 15 minutes for its DNS and certificate.
+preview, --allow adds people by email, and pb preview access changes it later. --ttl sets how long the
+link stays up, at most 24h; without it the preview stays until you stop it. --domain serves it at a
+verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
+different Host to the app, for servers that allow-list one (a bare name without a port).
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. Use a tunnel (pb tunnel) for something permanent.
+restarts. pb preview make-permanent keeps the same link for good, as a tunnel.
 
 In a terminal, pb preview without a target opens the share screen: it lists the apps listening
 on this computer, and Enter makes a link and copies it.`,
@@ -352,6 +342,14 @@ until your app starts.`,
 		Example: `
   pb preview status preview_abc123
   pb preview status preview_abc123 --json`},
+	"pb preview make-permanent": {
+		Long: `Turn a running preview into a durable tunnel in place. The link stays the same, and so do who can
+open it, the people you allowed, its IP rules, custom domains and team sharing; only the time limit
+goes, and it keeps working after a restart. --name names the tunnel (1 to 63 letters, digits, ".",
+"_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent. Afterwards manage it with pb tunnel.`,
+		Example: `
+  pb preview make-permanent preview_abc123
+  pb preview make-permanent preview_abc123 --name web --json`},
 	"pb preview stop": {
 		Long: `Stop one temporary preview, selected by its ID or name, and withdraw its published access. Other
 previews and durable tunnels are not affected. The command prints the stopped preview, or with

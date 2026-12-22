@@ -78,6 +78,8 @@ type TunnelRepository interface {
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
 	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, and the teams it is attached to.
 	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
+	PreviewSource(ctx context.Context, actor, previewID string) (PreviewSource, error)
+	SettlePreviewHandovers(ctx context.Context, now time.Time) error
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)
 	HealthFacts(ctx context.Context, accountID, tunnelID string, now time.Time) (HealthFacts, error)
@@ -107,6 +109,8 @@ type CreateRecord struct {
 	PublicTCPPortMin    int32
 	PublicTCPPortMax    int32
 	NewID               func(prefix string) (string, error)
+	// Preview is the preview this tunnel takes over (repository_permanent.go), nil for a new address.
+	Preview *PreviewSource
 }
 
 type PatchRecord struct {
@@ -335,6 +339,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		return MutationRecord{}, err
 	}
 	var result MutationRecord
+	if input.Preview != nil { // the preview may be shared with other teams, and the tunnel counts against each
+		ctx = context.WithValue(ctx, everyTeamKey{}, true)
+	}
 	err := r.inMachineTx(ctx, input.HostID, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -396,6 +403,11 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true}
 			return nil
 		}
+		if input.Preview != nil {
+			if err := claimPreviewTx(ctx, tx, input); err != nil {
+				return err
+			}
+		}
 		// A new tunnel counts with previews against the plan's active publications limit.
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
@@ -429,17 +441,24 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err != nil {
 			return err
 		}
+		if input.Preview != nil {
+			if err := movePreviewAccessTx(ctx, tx, input.Preview.ID, tunnel, route, now); err != nil {
+				return err
+			}
+		}
 		if err := createInitialConfigGeneration(ctx, queries, input, tunnel, route, now); err != nil {
 			return err
 		}
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
 			return err
 		}
+		metadata := map[string]any{"access_mode": input.AccessMode, "generation": tunnel.Generation}
+		if input.Preview != nil {
+			metadata["from_preview"] = input.Preview.ID
+		}
 		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
 			"tunnel.created", "create", "changed", tunnel.ID, input.IdempotencyKey, input.RequestID,
-			input.CorrelationID, input.SourceMachineID, now, map[string]any{
-				"access_mode": input.AccessMode, "generation": tunnel.Generation,
-			}); err != nil {
+			input.CorrelationID, input.SourceMachineID, now, metadata); err != nil {
 			return err
 		}
 		operation, err = advanceOperation(ctx, queries, operation.ID, tunnel.ID, "connecting", 40, now)
@@ -1045,6 +1064,9 @@ func snapshotRoute(route dbsqlc.TunnelRoute) connectorprotocol.ConfigRoute {
 	}
 }
 
+// everyTeamKey makes inMachineTx lock every team's writers, not only the workspace's.
+type everyTeamKey struct{}
+
 // inMachineTx orders tunnel writes against attaches and checks authority after taking the
 // team and machine fences. READ COMMITTED then lets assignment writes wait for an edge
 // observation without replaying the whole tunnel mutation.
@@ -1062,6 +1084,9 @@ func (r *SQLRepository) inMachineTx(ctx context.Context, machine string, fn func
 				return err
 			}
 		} else if scope, selected := workspace.FromContext(ctx); selected {
+			if ctx.Value(everyTeamKey{}) != nil {
+				scope.TeamID = ""
+			}
 			if err := teams.LockFor(ctx, tx, scope.TeamID); err != nil {
 				return err
 			}
