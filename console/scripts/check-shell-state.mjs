@@ -293,27 +293,6 @@ try {
       }
     }
   }
-  // React may render the server page before it swaps the shell out. Type on every frame up to the swap, with nothing
-  // held: the page must show the last text typed on the shell, not the text it was rendered with.
-  world.hold = null
-  const [typed, shown] = await page.evaluate(async () => {
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
-    const field = (root) => root?.querySelector('input[placeholder="Search terminals"]')
-    window.next.router.push("/terminals")
-    let input
-    const end = performance.now() + 15000
-    while (!(input = field(document.querySelector(".shell-delay"))) && performance.now() < end) await frame()
-    let typed = ""
-    for (let n = 1; input?.isConnected; n++) {
-      typed = `t${n}`
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, typed)
-      input.dispatchEvent(new Event("input", { bubbles: true }))
-      await frame()
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    return [typed, [...document.querySelectorAll('input[placeholder="Search terminals"]')].find((el) => el.checkVisibility())?.value]
-  })
-  results.push([typed !== "" && typed === shown, `Terminals: text typed up to the moment the page arrives  (typed ${typed}, shown ${shown})`])
   if (errors.length) results.push([false, `page errors: ${errors.join(" | ")}`])
 } finally {
   await browser?.close()

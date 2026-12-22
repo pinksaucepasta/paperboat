@@ -163,7 +163,8 @@ type Store struct {
 	mu                  sync.Mutex
 	now                 func() time.Time
 	policies            map[string]ResourcePolicy
-	policyPath          string // set by RestorePolicies; empty keeps policies in memory only
+	policyPath          string      // set by RestorePolicies; empty keeps policies in memory only
+	running             func() bool // set by SaveWhile; nil saves always
 	policyEpochs        map[string]uint64
 	pending             map[string]*Pending
 	records             map[string]*Record
