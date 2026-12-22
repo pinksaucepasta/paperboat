@@ -6611,7 +6611,9 @@ sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
 search
+search_burst
 search_path
+search_per_minute
 seat
 seat_required
 seat_state

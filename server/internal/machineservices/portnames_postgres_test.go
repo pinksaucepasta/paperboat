@@ -139,6 +139,11 @@ func TestPortNamesOnPostgres(t *testing.T) {
 	if len(records) != 4 || !shadowed["top_level/jelly"] || shadowed["all_machines/db"] {
 		t.Fatalf("records %+v", records)
 	}
+	for q, want := range map[string]int{"": 3, "JELLY": 1, "Office": 1, "3000": 2, "nothing": 0} { // the database matches and limits
+		if found, e := s.SearchPortNames(ctx, owner, personal, q, 3); e != nil || len(found) != want {
+			t.Fatalf("search %q = %+v %v, want %d", q, found, e, want)
+		}
+	}
 	if e = s.DeletePortName(ctx, member, personal, records[0].ID); !errors.Is(e, machineservices.ErrPortNameNotFound) {
 		t.Fatalf("delete from another workspace: %v", e)
 	}
