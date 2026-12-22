@@ -4,7 +4,7 @@ import { CircleNotchIcon, PlusIcon, WarningCircleIcon } from "@phosphor-icons/re
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { createPreview, isRouting, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
+import { createPreview, isRouting, previewPoll, previewQuery } from "@/lib/tunnels"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
 import { Choice } from "@/components/choice"

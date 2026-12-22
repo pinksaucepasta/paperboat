@@ -30,7 +30,14 @@ func TestOnlyMarkupCountsAsAPage(t *testing.T) {
 		{"json", "GET", "application/json", "", `{"a":"<b>"}`, 200, false},
 		{"script", "GET", "text/javascript", "", "<!-- x", 200, false},
 		{"webhook answer", "POST", "text/html", "", "<p>ok", 200, false},
-		{"not found", "GET", "text/html", "", "<p>no such record", 404, false},
+		{"page read with another method", "OPTIONS", "text/html", "", "<html>", 200, true},
+		{"compressed, no content type", "GET", "", "gzip", "\x1f\x8b", 200, true},
+		{"part of something untyped", "GET", "", "", "tail</html>", 206, true},
+		{"UTF-16", "GET", "text/html", "", "\xff\xfe<\x00h\x00", 200, true},
+		{"single-page app served as its 404", "GET", "text/html", "", "<!doctype html>", 404, true},
+		{"API error", "GET", "application/json", "", `{"error":"none"}`, 404, false},
+		{"redirect", "GET", "text/html", "", `<a href="/x">Found</a>`, 302, false},
+		{"the app's own sign-in challenge", "GET", "text/html", "", "<h1>401", 401, false},
 	} {
 		request := httptest.NewRequest(c.method, "https://app.example.test/", nil)
 		response := &http.Response{StatusCode: c.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(c.body))}
@@ -75,7 +82,14 @@ func TestPublicLinkListGatesPagesAndLeavesAPIsPublic(t *testing.T) {
 		if request.Header.Get("Cookie") != "" || request.Header.Get("Paperboat-Access-Token") != "" {
 			t.Errorf("the app got the visitor's Paperboat credential")
 		}
-		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+		if request.URL.Path == "/late" {
+			listed = true // the owner saves the list while the app is answering
+		}
+		status := http.StatusOK
+		if request.URL.Path == "/missing" {
+			status = http.StatusNotFound
+		}
+		return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
 	})
 	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess: &BrowserAccess{Authority: authority},
@@ -98,6 +112,9 @@ func TestPublicLinkListGatesPagesAndLeavesAPIsPublic(t *testing.T) {
 		{"page asked for as an API client", "GET", "/", map[string]string{"Accept": "application/json"}, false, http.StatusUnauthorized, 1},
 		{"page asked for by curl with Accept html", "GET", "/", map[string]string{"Accept": "text/html"}, false, http.StatusUnauthorized, 0},
 		{"page part fetched by a signed-in page", "GET", "/", fetch, true, http.StatusOK, 1},
+		{"page asked for as a WebSocket", "GET", "/", map[string]string{"Connection": "Upgrade", "Upgrade": "websocket"}, false, http.StatusUnauthorized, 1},
+		{"page asked for with DELETE", "DELETE", "/", nil, false, http.StatusUnauthorized, 1},
+		{"page behind a 404", "GET", "/missing", nil, false, http.StatusNotFound, 1},
 		{"API", "GET", "/api", nil, false, http.StatusOK, 1},
 		{"webhook", "POST", "/", map[string]string{"Content-Type": "application/json"}, false, http.StatusOK, 1},
 	} {
@@ -134,5 +151,13 @@ func TestPublicLinkListGatesPagesAndLeavesAPIsPublic(t *testing.T) {
 	policy.ServeHTTP(got, request)
 	if got.Code != http.StatusOK {
 		t.Fatalf("without a list: %d", got.Code)
+	}
+	// a list saved while the request was on its way already holds for its answer
+	request = httptest.NewRequest("GET", "https://"+host+"/late", nil)
+	request.Host, request.RemoteAddr = host, "198.51.100.7:4000"
+	got = httptest.NewRecorder()
+	policy.ServeHTTP(got, request)
+	if got.Code != http.StatusUnauthorized || strings.Contains(got.Body.String(), "secret page") {
+		t.Fatalf("a list saved meanwhile: %d %q", got.Code, got.Body.String())
 	}
 }

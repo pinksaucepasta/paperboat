@@ -217,7 +217,7 @@ func (s *Store) VerifyPreviewLeaseOwnerV1(ctx context.Context, accountID, ownerM
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return s.verifyWorkspacePreviewMachine(ctx, accountID, ownerMachineID, accessMode, true)
+	return verifyWorkspacePreviewMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, true)
 }
 
 // VerifyPreviewLeaseRenewOwnerV1 is the renewal check for a lease that already exists: the owner machine
@@ -227,7 +227,7 @@ func (s *Store) VerifyPreviewLeaseRenewOwnerV1(ctx context.Context, accountID, o
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return s.verifyWorkspacePreviewMachine(ctx, accountID, ownerMachineID, accessMode, false)
+	return verifyWorkspacePreviewMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, false)
 }
 
 // ResolvePreviewLeaseMachineAccountV1 proves the enrollment issuer and exact

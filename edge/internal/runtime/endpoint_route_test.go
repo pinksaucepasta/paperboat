@@ -117,6 +117,10 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	source.admissions = []runtimewire.Admission{runtimeRoute, endpointAdmission(runtimeRoute, "public")}
 	source.mu.Unlock()
 	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(route.Hostname); return ok && r.AccessMode == "public" })
+	source.mu.Lock()
+	source.admissions = []runtimewire.Admission{runtimeRoute, endpointAdmission(runtimeRoute, "private")}
+	source.mu.Unlock()
+	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(route.Hostname); return ok && r.AccessMode == "private" })
 
 	// The server withdraws the endpoint (preview stopped): the route leaves, the runtime route stays.
 	source.mu.Lock()

@@ -216,8 +216,8 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 			return originFailure(code)
 		}
 		if request != nil {
-			if signedIn, ok := request.Context().Value(withholdPageKey{}).(func() bool); ok && isPage(request, response) && !signedIn() {
-				return errPageWithheld
+			if err := withheldPage(config.RouteListed, request, response); err != nil {
+				return err
 			}
 			// the route's response-header rules; the edge's own headers are set after, in ModifyResponse
 			if match, ok := RouteMatchFromContext(request.Context()); ok && match.Rule.RewriteRules != nil && match.Rule.Kind == route.TunnelHTTPSWSS {
@@ -433,8 +433,9 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 			writeErrorPage(writer, status, message)
 			return
 		}
-		if errors.Is(err, errPageWithheld) {
-			writeErrorPage(writer, http.StatusUnauthorized, listedSignInMessage)
+		var withheld pageWithheld
+		if errors.As(err, &withheld) {
+			writeErrorPage(writer, int(withheld), listedSignInMessage)
 			return
 		}
 		if errors.Is(err, errOriginRedirectLoop) {
@@ -871,8 +872,10 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			assertion = decision.VisitorAssertion
 		}
 		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), browserDecisionKey{}, nil), gateVisitorAssertionKey{}, assertion))
-	} else if listed && !websocket {
+	} else if listed {
 		r = r.WithContext(context.WithValue(r.Context(), withholdPageKey{}, p.signedInCheck(r, matched)))
+	} else if openApp && p.config.RouteListed != nil {
+		r = r.WithContext(context.WithValue(r.Context(), openAppKey{}, true))
 	}
 	privateRoute := !browserAuthorized && matched.Rule.AccessMode == "private" && (expectedKind == dataCarrierPreviewPrivateRouteKind || expectedKind == string(route.TunnelHTTPSWSS))
 	if privateRoute {

@@ -2,6 +2,7 @@ package previewtunnelstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
+
+// ErrPreviewAccessOwnerOnly: someone who manages a preview for its account may close it, not open it to more people.
+var ErrPreviewAccessOwnerOnly = errors.New("only the preview's own account may open it to more people")
 
 type SetPreviewAccessV1Input struct {
 	// ManagementAccountID is who asks; AccountID is whose preview it is.
@@ -45,10 +49,10 @@ func (s *Store) SetPreviewAccessV1(ctx context.Context, input SetPreviewAccessV1
 				return err
 			}
 		}
-		var previous, state string
-		err := tx.QueryRow(ctx, `SELECT access_mode,terminal_state FROM preview_leases WHERE id=$1 AND account_id=$2
+		var previous, state, machine string
+		err := tx.QueryRow(ctx, `SELECT access_mode,terminal_state,owner_machine_id FROM preview_leases WHERE id=$1 AND account_id=$2
 AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_management_allowed($3,$5,id)) FOR UPDATE`,
-			input.PreviewID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&previous, &state)
+			input.PreviewID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&previous, &state, &machine)
 		if err != nil {
 			return translate(err)
 		}
@@ -56,6 +60,15 @@ AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_managemen
 			return ErrPreviewLeaseTerminal
 		}
 		q := tx.Queries()
+		if previous != input.AccessMode && input.AccessMode != "private" {
+			// Under the locks: a mode somebody else set meanwhile, or a machine that changed hands, counts.
+			if input.ManagementAccountID != input.AccountID {
+				return ErrPreviewAccessOwnerOnly
+			}
+			if _, err := verifyWorkspacePreviewMachine(ctx, tx, input.AccountID, machine, input.AccessMode, false); err != nil {
+				return err
+			}
+		}
 		if previous != input.AccessMode {
 			for _, statement := range []string{
 				`UPDATE preview_leases SET access_mode=$2 WHERE id=$1`,

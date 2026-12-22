@@ -97,10 +97,10 @@ When a team owns it, or owns its machine, a listed viewer must also have that te
 to it, so the list only narrows. A team resource takes only `owner`. A lazy preview has no viewer policy.
 
 On a public preview or public HTTP tunnel route a saved list decides who may open its pages in
-a browser, on every plan. Page loads sign in, and a GET answer that is a page is withheld (`401`)
-from any request that did not, whatever headers it sends. Everything else passes without signing in: APIs,
-webhooks, WebSockets, scripts and files, and every answer to a POST. Make the resource private to
-close those too. On the Free plan page loads sign in without a list as well (its owner only), and
+a browser, on every plan. Page loads sign in, and an answer that is a page is withheld (`401`, or the
+app's own error status) from any request that did not, whatever headers or method it sends. Everything else
+passes without signing in: APIs, webhooks, WebSockets, scripts and files, and every answer to a POST. Make
+the resource private to close those too. On the Free plan page loads sign in without a list as well (its owner only), and
 `public` is refused with `409 browser_public_needs_pro`. A public preview on a paid plan takes
 `specific_emails`, `email_domain` or `public`. A policy also narrows machine
 credentials, and never adds one.

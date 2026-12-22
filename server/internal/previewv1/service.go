@@ -58,7 +58,7 @@ const (
 var (
 	ErrInvalidInput       = previewtunnelstore.ErrInvalidInput
 	ErrOwnerDenied        = errors.New("preview lease ownership denied")
-	ErrAccessOwnerOnly    = errors.New("only the preview's own account may open it to more people")
+	ErrAccessOwnerOnly    = previewtunnelstore.ErrPreviewAccessOwnerOnly
 	ErrAttachmentNotReady = errors.New("preview carrier attachment is not ready")
 	ErrDomainProjection   = errors.New("preview domain projection exceeds its limit")
 )

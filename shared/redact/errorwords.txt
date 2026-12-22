@@ -1075,7 +1075,6 @@ choose_different_hostname
 choose_different_match
 choose_private_or_team
 choose_repository
-chose
 chosen
 chown
 chunks
@@ -7839,6 +7838,7 @@ tunnel_config_generations
 tunnel_config_snapshot
 tunnel_conflict
 tunnel_create
+tunnel_create_failed
 tunnel_create_partial
 tunnel_created
 tunnel_deleted
@@ -7882,6 +7882,7 @@ tunnel_transport
 tunnel_unavailable
 tunnelcert
 tunnelcreatejournal
+tunneldispatch
 tunnelendpoint
 tunnelmanager
 tunnelrouterules

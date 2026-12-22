@@ -41,7 +41,7 @@ export function AccessValue({ link }: { link: Preview | Tunnel }) {
   // A TCP preview is only ever private; an on-demand one takes its access from its policy.
   const fixed = preview?.target.scheme === "tcp" || preview?.owner_session_kind === "lazy_runtime"
   const name = tunnel?.name ?? "this preview"
-  const host = hostOf(tunnel ? tunnel.stable_endpoint : preview?.endpoint)
+  const host = hostOf((tunnel ? tunnel.stable_endpoint : preview?.endpoint) ?? "")
   return (
     <>
       <AudienceRow
