@@ -7,6 +7,7 @@ import '../state/app_models.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/drawer_swipe.dart';
 import '../widgets/fade_on_change.dart';
 import '../widgets/states.dart';
 import 'app_drawer.dart';
@@ -360,11 +361,16 @@ class _HomeShellState extends State<HomeShell> {
           ),
           if (_models.session.updateRequired) const UpdateBanner(),
           Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: Space.page),
-                // A new key per workspace: the lists fetch again instead of keeping the last one's rows.
-                child: KeyedSubtree(key: ValueKey(_generation), child: _body()),
+            child: DrawerSwipe(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: Space.page),
+                  // A new key per workspace: the lists fetch again instead of keeping the last one's rows.
+                  child: KeyedSubtree(
+                    key: ValueKey(_generation),
+                    child: _body(),
+                  ),
+                ),
               ),
             ),
           ),
