@@ -45,7 +45,8 @@ owns it.
 - **Adding machines to a team** (interim, see "Teams" below) shares one of your personal
   machines: `POST /v1/teams/{team}/machines` `{operation_id, expected_generation, machine_id,
   action: "share"}`, fenced by `generation` from `GET /v1/teams/{team}`. Sharing alone grants
-  no access (`team_machine_grants` decide it), so this dialog is not the final flow.
+  no access (`team_machine_grants` decide it): the confirmation's "Set access" opens the team's Machine access. "Share" on the
+  machine and "Share a machine you already have" in the team are one dialog (`components/share-machine-dialog.tsx`).
 - **Sign-in return path.** The server only signs `return_to` values under `/dashboard`
   (`validDashboardReturnTo` in `internal/auth/auth.go`). The console keeps its own
   `pb-return` cookie instead.
@@ -138,26 +139,11 @@ tunnels and previews only.
 
 ## Bandwidth card
 
-Shows all traffic Paperboat carried for the workspace's machines in the chosen period (24 hours,
-7 or 30 days): direct, relayed and via edges, managed and self-hosted,
-from `GET /v1/usage`, with the server's series as a trend line and a Direct / Relay / Edge split
-summed from `resources[].paths`. The split is hidden when the response is paged (`next_offset`),
-since totals include everything but the per-path detail would be partial. Limitations: the
-server says these are application byte observations, separate from billing, so the card is not
-a bill; direct (peer-to-peer) bytes depend on machines reporting them (`coverage.native`), which
-the card does not surface yet.
-
-- **Source menu** (Combined / Managed / Self-hosted) filters by the `hosting` of each
-  path in `resources[].paths`. Direct traffic has no relay or edge (`hosting: none`), so it
-  counts only for Combined. Managed and self-hosted totals come from the path detail, so they
-  are unavailable when that detail is paged; there is no series per hosting either, so outside
-  development the chart shows only for Combined.
-- **Backend gap: no series per path.** `series` is one combined line; the direct / relay / edge
-  split exists only as period totals in `resources[].paths`. Overlaid lines per path (wanted on
-  this card) need `series` entries with a `mode` (or per-mode series) from `GET /v1/usage`.
-  Until then, under `next dev` only, the chart draws sample Direct / Relay / Edge lines
-  (`samplePathSeries` in `components/usage-limits.tsx`, shaped from the real combined series);
-  production draws the single combined line. Path colours are `--path-direct/relay/edge`.
+The Machines page's card shows the total Paperboat carried for the workspace's machines in a period (the billing period by
+default), up and down, by path and when it flowed, from `GET /v1/usage`. The Usage page opens on the same period
+(`?period=`) and adds the tables and the Combined / Managed / Self-hosted menu (`?hosting=`, by the `hosting` of each path; direct traffic uses no relay or edge, so it counts only for Combined). Both use
+`useTraffic` and `TrafficChart` (`components/usage/traffic.tsx`). `trafficBreakdown` (`lib/api.ts`) shows what the paths leave
+of the total as "Other", so the parts never add up to less without saying so. These are measurements, not a bill.
 
 ## Running column
 
@@ -495,12 +481,11 @@ opens `/access?allow=<action>@<target>` with the rule written into the file, uns
 
 ## Usage and Activity
 
-**Usage** (`components/usage/usage-page.tsx`) is on the existing `GET /v1/usage`: period (24 hours,
-7 or 30 days), `machine_id` for a machine (header picker or its tab), totals with up/down, the
-direct / relay / edge split summed from `resources[].paths` (shown as "—" when the server pages
-that detail), the combined series as a chart with hover, and a table by resource with each one's
-path mix. It notes when `coverage.native` is false. Same server gaps as the bandwidth card: one
-combined series (no per-path lines), and these are measurements, not billing.
+**Usage** (`components/usage/usage-page.tsx`) is on the existing `GET /v1/usage`: the included traffic with its relay and
+edge split, then under one period (the billing period, 24 hours, 7 or 30 days) and one source menu the total with up/down, the
+split by path, the chart (see "Bandwidth card") and a table by machine, or by resource on a machine's tab, with each one's
+path mix. It notes when `coverage.native` is false. These are measurements, not billing. `scripts/check-share-and-cards.mjs`
+checks this page's controls, the cards and sharing on `pages-stub.mjs`.
 
 **Logs** (`components/logs/`, `lib/logs.ts`) reads `GET /v1/activity` (events carry the server's `area` and
 `phrase` from its event catalog; the page carries `retention_days`) and `GET /v1/flows` (network connections;

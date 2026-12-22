@@ -129,6 +129,9 @@ export const features: Feature[] = [
   },
 ]
 
+/** Not built yet: listed with the features, always marked "Coming soon". */
+export const upcoming = { name: "MCP gateway", line: "One place to give AI agents approved access to your MCP servers." }
+
 export const featureGroups = ["Work on your machines", "Put things online", "Set up and share"] as const
 export const feature = (slug: string) => {
   const found = features.find((item) => item.slug === slug)

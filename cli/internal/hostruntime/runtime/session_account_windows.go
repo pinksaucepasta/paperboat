@@ -18,3 +18,12 @@ func validateIndependentAccount(d sessionowner.Descriptor) error {
 	}
 	return nil
 }
+
+// listenSeed names the account whose runtime port range hostd uses: its SID.
+func listenSeed() (string, error) {
+	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	return user.User.Sid.String(), nil
+}
