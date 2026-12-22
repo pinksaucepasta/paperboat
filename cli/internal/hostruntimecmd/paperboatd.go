@@ -144,7 +144,9 @@ type paperboatd struct {
 
 	// keepAwake is the last policy applied (paperboatd_keepawake.go); keepAwakeMu serializes applying it.
 	keepAwakeMu sync.Mutex
-	keepAwake   keepAwakeRecord
+	// scanning is held by the one LAN scan that runs at a time (paperboatd_lanscan.go).
+	scanning  sync.Mutex
+	keepAwake keepAwakeRecord
 
 	// gate is the host child's update gate (rootupdate.HostGate): repair drains file transfers before its restart.
 	gate rootupdate.GateFunc

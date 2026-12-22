@@ -323,6 +323,12 @@ func (h *unixHost) Ready() <-chan struct{}    { return h.ready }
 func (h *unixHost) Sessions() <-chan struct{} { return h.sessions }
 func (h *unixHost) Done() <-chan struct{}     { return h.done }
 
+// Leads reports whether pid is in the host child's process group.
+func (h *unixHost) Leads(pid int) bool {
+	group, err := unix.Getpgid(pid)
+	return err == nil && group == h.command.Process.Pid
+}
+
 // AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within
 // sessionsAnswerLimit does not hold paperboatd. The deadline is cleared after the write: left set, it failed the
 // "retire" line of the next install (canary-t 2026-12-17: "telling the host child to hand over failed: write unix

@@ -1,0 +1,93 @@
+//go:build darwin || linux
+
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/netip"
+	goruntime "runtime"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
+)
+
+// lanThroughRoot: on a Mac this process, the login user's, sees no neighbours and may be kept from its own network, so
+// paperboatd (root) scans and opens the sockets. Without a root paperboatd (user mode) there is nobody to ask.
+var lanThroughRoot = goruntime.GOOS == "darwin" && !usermode.Enabled()
+
+// openLAN is adminapi.OpenLAN (a test seam).
+var openLAN = adminapi.OpenLAN
+
+// scanLAN runs one scan: on a Mac paperboatd's (root) does it, because macOS shows this process no neighbours.
+func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
+	if !lanThroughRoot {
+		return lanscan.Scan(ctx, warm)
+	}
+	args, err := json.Marshal(adminapi.LANScanArgs{Warm: warm})
+	if err != nil {
+		return nil, err
+	}
+	response, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpLANScan, Args: args})
+	if err != nil {
+		return nil, fmt.Errorf("scan this Mac's network: %w", err)
+	}
+	var found adminapi.LANScan
+	if err := json.Unmarshal(response.Result, &found); err != nil {
+		return nil, fmt.Errorf("read the scan of this Mac's network: %w", err)
+	}
+	return found.Items, nil
+}
+
+// dialLAN connects to an address its caller admitted and checked. Only hosts of this machine's own networks need root: the
+// rest, this machine itself included, is dialed here.
+func dialLAN(ctx context.Context, network, address string) (net.Conn, error) {
+	target, err := netip.ParseAddrPort(address)
+	if err != nil || !lanThroughRoot {
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	own, err := lanscan.InterfacePrefixes()
+	if err != nil {
+		return nil, err
+	}
+	if lanscan.Refused(target.Addr(), own) != "" || !lanscan.OnOwnNetwork(target.Addr(), own) {
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	return dialThroughRoot(ctx, network, target)
+}
+
+func dialThroughRoot(ctx context.Context, network string, target netip.AddrPort) (net.Conn, error) {
+	failed := func(err error) error {
+		return &net.OpError{Op: "dial", Net: network, Addr: net.TCPAddrFromAddrPort(target), Err: err}
+	}
+	file, err := openLAN(ctx, adminapi.LANOpenArgs{TCP: target})
+	if err != nil {
+		return nil, failed(err)
+	}
+	conn, err := lanscan.Connected(ctx, file)
+	if err != nil {
+		return nil, failed(err)
+	}
+	return conn, nil
+}
+
+// wakeLAN sends one Wake-on-LAN packet.
+func wakeLAN(mac net.HardwareAddr, target netip.Addr) error {
+	if !lanThroughRoot {
+		return lanscan.Wake(mac, target)
+	}
+	file, err := openLAN(context.Background(), adminapi.LANOpenArgs{Wake: target})
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	conn, err := net.FileConn(file)
+	if err != nil {
+		return err
+	}
+	return lanscan.SendWake(conn, mac)
+}
