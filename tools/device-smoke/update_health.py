@@ -3,7 +3,7 @@ component runs the expected version (the coordinator's 11-27 order; the physical
 the guard on .21).
 
 Versions: `pb --version` and `pb update status` (cli_version, runtime_version) name the expected version. Components:
-every running Paperboat service process (Linux: paperboatd.service; macOS: the com.pinksaucepasta.paperboatd launchd
+every running Paperboat service process (Linux: paperboatd.service; macOS: the paperboatd launchd
 job; Windows: the services Paperboat and PaperboatSshd) runs the same bytes as the installed pb. paperboatd is the one
 service: the host, worker, sessions and updater are its processes, and the machine guard runs inside it (doctor's
 machine_guard_version covers it). The RUNNING image is checked: Linux hashes /proc/PID/exe; macOS hashes the
@@ -28,7 +28,7 @@ if command -v systemctl >/dev/null 2>&1; then
   if [ "${pid:-0}" -gt 0 ]; then echo "paperboatd $(h /proc/$pid/exe || true)"; else echo "paperboatd MISSING"; fi
 else
   sudo -n launchctl list >/dev/null 2>&1 || echo "launchctl MISSING"
-  listed=$(sudo -n launchctl list 2>/dev/null | awk '$3 ~ /^com\.pinksaucepasta\.paperboat/ && $1 ~ /^[0-9]+$/ {print $1, $3}' | sort -u)
+  listed=$(sudo -n launchctl list 2>/dev/null | awk '$3 ~ /^paperboat(d$|\.)/ && $1 ~ /^[0-9]+$/ {print $1, $3}' | sort -u)
   printf '%s\n' "$listed" | while read -r pid label; do
     [ -n "$pid" ] || continue
     path=$(ps -o comm= -p "$pid"); running=$(sudo -n lsof -a -p "$pid" -d txt -Fi 2>/dev/null | sed -n 's/^i//p' | head -1)
@@ -50,8 +50,7 @@ Get-CimInstance Win32_Service -Filter "Name like 'Paperboat%%'" | Where-Object S
   } catch { "$($_.Name) MISSING" } }
 '''
 
-# The service the check must see running: its name after the last dot (paperboatd; the label
-# com.pinksaucepasta.paperboatd) or the Windows service Paperboat.
+# The service the check must see running: paperboatd, or the Windows service Paperboat.
 REQUIRED = ('paperboatd', 'paperboat')
 
 
@@ -96,7 +95,7 @@ def problems(expected, doctor_report, status, version, parts):
     if not cli:
         wrong.append('no hash of the installed pb')
     others = sorted(k for k in parts if k != 'cli')
-    if not any(name.lower().rsplit('.', 1)[-1] in REQUIRED for name in others):
+    if not any(name.lower() in REQUIRED for name in others):
         wrong.append('no running paperboatd service')
     unread = ['%s %s' % (name, parts[name]) for name in others if parts[name] in ('STALE', 'MISSING')]
     if unread:

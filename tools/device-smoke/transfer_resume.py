@@ -94,7 +94,7 @@ if sys.platform == 'linux':
     ticks = int(open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[19])  # field 22: start, in ticks since boot
     print(time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) + ticks / os.sysconf('SC_CLK_TCK'), 0.05)
 else:  # macOS: ps gives the start to the whole second
-    job = subprocess.check_output(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'], text=True)
+    job = subprocess.check_output(['sudo', '-n', 'launchctl', 'print', 'system/paperboatd'], text=True)
     pid = re.search(r'^[ \t]*pid = ([0-9]+)$', job, re.MULTILINE).group(1)
     started = subprocess.check_output(['ps', '-o', 'lstart=', '-p', pid], env=dict(os.environ, LC_ALL='C'), text=True)
     print(time.mktime(time.strptime(started.strip(), '%a %b %d %H:%M:%S %Y')), 1.0)

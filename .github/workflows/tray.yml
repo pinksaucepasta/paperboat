@@ -71,7 +71,7 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-          <key>CFBundleIdentifier</key><string>com.pinksaucepasta.paperboat-menu</string>
+          <key>CFBundleIdentifier</key><string>paperboat.menubar</string>
           <key>CFBundleName</key><string>Paperboat</string>
           <key>CFBundleExecutable</key><string>Paperboat</string>
           <key>CFBundleShortVersionString</key><string>1.0</string>

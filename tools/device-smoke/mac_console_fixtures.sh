@@ -14,7 +14,7 @@ set -uo pipefail
 export PATH="/opt/homebrew/opt/python@3.12/libexec/bin:/opt/homebrew/bin:$PATH"
 PB=/usr/local/bin/pb
 D=$HOME/.pb-console-fixtures; mkdir -p "$D"
-DAEMON_LABEL=com.pinksaucepasta.paperboatd
+DAEMON_LABEL=paperboatd
 PORT_P=8080 PORT_T=45992
 
 jf() { python3 -c 'import json,sys;d=json.loads(sys.stdin.read());d=d.get("data",d);print(eval(sys.argv[1],{},{"d":d}))' "$1"; }

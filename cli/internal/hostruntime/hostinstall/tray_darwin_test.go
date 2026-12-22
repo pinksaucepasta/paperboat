@@ -128,7 +128,7 @@ func TestEnsureTrayPlacesTheBundleItsIconAndTheLoginItem(t *testing.T) {
 	wellFormedXML(t, agent)
 	for _, want := range []string{
 		"<key>LSUIElement</key>\n\t<true/>",
-		"<key>CFBundleIdentifier</key>\n\t<string>com.pinksaucepasta.paperboat-menu</string>",
+		"<key>CFBundleIdentifier</key>\n\t<string>paperboat.menubar</string>",
 		"<key>CFBundleExecutable</key>\n\t<string>Paperboat</string>",
 		"<key>CFBundleIconFile</key>\n\t<string>Paperboat</string>",
 		"<key>CFBundlePackageType</key>\n\t<string>APPL</string>",
@@ -143,7 +143,7 @@ func TestEnsureTrayPlacesTheBundleItsIconAndTheLoginItem(t *testing.T) {
 		t.Errorf("Paperboat.icns is not the app icon (%d bytes)", len(icon))
 	}
 	for _, want := range []string{
-		"<key>Label</key>\n\t<string>com.pinksaucepasta.paperboat-menu</string>",
+		"<key>Label</key>\n\t<string>paperboat.menubar</string>",
 		"<string>" + trayDarwinExecutable() + "</string>\n\t\t<string>--login</string>",
 		"<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>",
 		"<key>RunAtLoad</key>\n\t<true/>",
@@ -313,7 +313,7 @@ func TestRemoveTrayUnloadsTheLoginItemThenRemovesTheAgentAndTheBundle(t *testing
 	if err := removeTray(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	bootout := "/bin/launchctl bootout gui/501/com.pinksaucepasta.paperboat-menu"
+	bootout := "/bin/launchctl bootout gui/501/paperboat.menubar"
 	if len(f.commands) != 1 || f.commands[0] != bootout {
 		t.Fatalf("commands %q, want only %q", f.commands, bootout)
 	}

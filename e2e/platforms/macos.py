@@ -19,7 +19,7 @@ class MacDevice(LinuxDevice):
     os = 'macos'
     BINARIES = {'Darwin arm64': 'pb-darwin-arm64'}
     PREP = 'export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"; '  # sshd's own PATH has no /usr/local/bin
-    AGENT = 'com.pinksaucepasta.paperboatd'
+    AGENT = 'paperboatd'
 
     def service_manager_state(self):
         """What launchd says about the daemon: {'label', 'pid', 'domain'}; empty when it is not loaded."""
@@ -50,7 +50,7 @@ class MacDevice(LinuxDevice):
     JOBS = r"""
 uid=$(id -u)
 for d in "gui/$uid" "user/$uid" system; do
-  for label in $(sudo -n launchctl print "$d" 2>/dev/null | grep -oE 'com\.pinksaucepasta\.[A-Za-z0-9._-]+' | sort -u); do
+  for label in $(sudo -n launchctl print "$d" 2>/dev/null | grep -oE 'paperboat(d|\.[A-Za-z0-9._-]+)' | sort -u); do
     out=$(sudo -n launchctl print "$d/$label" 2>/dev/null) || continue
     path=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*path = \(\/.*\)$/\1/p' | head -n 1)
     echo "$d $label $path"
@@ -88,7 +88,7 @@ true
             self._start_failed(result, ''.join(f'echo "=== {label}"; sudo -n launchctl print {domain}/{label} 2>&1 | head -n 40; '
                                                for domain, label, _ in map(self._job, services))
                                + '/usr/bin/log show --last 5m --style compact --predicate \'process CONTAINS[c] "paperboat" OR '
-                                 'eventMessage CONTAINS[c] "com.pinksaucepasta"\' 2>&1 | tail -n 200; true')
+                                 'eventMessage CONTAINS[c] "paperboat"\' 2>&1 | tail -n 200; true')
 
     def _not_started(self, services):
         loaded = {self._job(entry)[1] for entry in self._services()}

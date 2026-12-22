@@ -15,7 +15,7 @@ def mac(script, timeout=120):
     if 'pgrep' in script:
         return '555 888 999\n'
     if 'launchctl print' in script:
-        return 'system/com.pinksaucepasta.paperboatd = {\n\tstate = running\n\tpid = 555\n}\n'
+        return 'system/paperboatd = {\n\tstate = running\n\tpid = 555\n}\n'
     return ''
 
 

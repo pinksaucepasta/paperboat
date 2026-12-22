@@ -372,7 +372,7 @@ syntax differs: use `device.is_windows`); `echo(text)`, `exit_with(code)`; `work
 `pair(name, token) -> Result`; `collect(directory, since)`; `cleanup()`.
 A row that says a service is running or the daemon is back proves paperboatd's host child (`pb daemon __host`: hostd, the work socket, config sync) too, with
 `lifecycle.host_up(t, device)` (`lifecycle.service_running` includes it): `pb daemon status` asks the daemon only. It
-reads `host_state()` (paperboatd.service, the LaunchDaemon `com.pinksaucepasta.paperboatd` or the `Paperboat` service
+reads `host_state()` (paperboatd.service, the LaunchDaemon `paperboatd` or the `Paperboat` service
 running, and one `pb daemon __host` process of it; containers: the `daemon __host` process) and
 needs the same process 12 s later. Not for states where the host child is not meant to run: unpaired (`--no-setup`, signed
 out), stopped by the owner (`pb daemon stop`) or switched off, a container without `pb daemon --foreground`,

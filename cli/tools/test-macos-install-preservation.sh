@@ -77,8 +77,8 @@ set -eu
 printf '%s\n' "$*" >> "$PAPERBOAT_TEST_LAUNCHCTL_LOG"
 for argument do
   case "$argument" in
-    system/com.pinksaucepasta.paperboat.hostd) /bin/rm -f "$PAPERBOAT_TEST_STATE/hostd.plist" ;;
-    system/com.pinksaucepasta.paperboat.updated) /bin/rm -f "$PAPERBOAT_TEST_STATE/updated.plist" ;;
+    system/paperboatd) /bin/rm -f "$PAPERBOAT_TEST_STATE/paperboatd.plist" ;;
+    gui/*/paperboat.menubar) /bin/rm -f "$PAPERBOAT_TEST_STATE/menubar.plist" ;;
   esac
 done
 exit 0
@@ -90,7 +90,7 @@ printf '%s\n' "$*" >> "$PAPERBOAT_TEST_RM_LOG"
 protected=false
 for argument do
   case "$argument" in
-    /Library/LaunchDaemons/com.pinksaucepasta.paperboat.hostd.plist|/Library/LaunchDaemons/com.pinksaucepasta.paperboat.updated.plist|/Library/PrivilegedHelperTools/Paperboat|/Library/Application\ Support/Paperboat|/usr/local/bin/pb|/var/run/paperboat-hostd/hostd.sock|/var/run/paperboat-updated/control.sock)
+    /Library/LaunchDaemons/paperboatd.plist|/Library/LaunchAgents/paperboat.menubar.plist|/Library/PrivilegedHelperTools/Paperboat|/Library/Application\ Support/Paperboat|/usr/local/bin/pb|/var/run/paperboat-hostd/hostd.sock|/var/run/paperboat-updated/control.sock)
       protected=true
       ;;
   esac
@@ -98,8 +98,8 @@ done
 if [ "$protected" = true ]; then
   for argument do
     case "$argument" in
-      /Library/LaunchDaemons/com.pinksaucepasta.paperboat.hostd.plist) /bin/rm -f "$PAPERBOAT_TEST_STATE/hostd.plist" ;;
-      /Library/LaunchDaemons/com.pinksaucepasta.paperboat.updated.plist) /bin/rm -f "$PAPERBOAT_TEST_STATE/updated.plist" ;;
+      /Library/LaunchDaemons/paperboatd.plist) /bin/rm -f "$PAPERBOAT_TEST_STATE/paperboatd.plist" ;;
+      /Library/LaunchAgents/paperboat.menubar.plist) /bin/rm -f "$PAPERBOAT_TEST_STATE/menubar.plist" ;;
       /Library/PrivilegedHelperTools/Paperboat) /bin/rm -rf "$PAPERBOAT_TEST_STATE/helper" ;;
       /Library/Application\ Support/Paperboat) /bin/rm -rf "$PAPERBOAT_TEST_STATE/application-support" ;;
       /usr/local/bin/pb) /bin/rm -f "$PAPERBOAT_TEST_STATE/cli" ;;
@@ -138,7 +138,7 @@ export PAPERBOAT_TEST_RELEASE="$temporary/release/$version"
 seed_managed_state() {
   /bin/rm -rf "$PAPERBOAT_TEST_STATE"
   mkdir -p "$PAPERBOAT_TEST_STATE/helper/bin" "$PAPERBOAT_TEST_STATE/application-support"
-  touch "$PAPERBOAT_TEST_STATE/hostd.plist" "$PAPERBOAT_TEST_STATE/updated.plist" \
+  touch "$PAPERBOAT_TEST_STATE/paperboatd.plist" "$PAPERBOAT_TEST_STATE/menubar.plist" \
     "$PAPERBOAT_TEST_STATE/helper/bin/pb" "$PAPERBOAT_TEST_STATE/application-support/config" \
     "$PAPERBOAT_TEST_STATE/cli" \
     "$PAPERBOAT_TEST_STATE/hostd.sock" "$PAPERBOAT_TEST_STATE/updated.sock"
@@ -172,7 +172,7 @@ assert_rejected_product() {
   grep -q "$expected_error" "$temporary/$mode-error"
   test ! -s "$temporary/$mode-pkgutil.log" || { echo "$mode product reached package extraction" >&2; exit 1; }
   test ! -e "$PAPERBOAT_TEST_PB_LOG" || { echo "$mode product was executed before verification" >&2; exit 1; }
-  for marker in hostd.plist updated.plist cli hostd.sock updated.sock; do
+  for marker in paperboatd.plist menubar.plist cli hostd.sock updated.sock; do
     test -e "$PAPERBOAT_TEST_STATE/$marker" || { echo "$mode product removed $marker" >&2; exit 1; }
   done
 }
@@ -182,7 +182,7 @@ if run_installer install-only; then
   echo 'install-only test expected the supplied installer to fail' >&2
   exit 1
 fi
-for marker in hostd.plist updated.plist cli hostd.sock updated.sock; do
+for marker in paperboatd.plist menubar.plist cli hostd.sock updated.sock; do
   test -e "$PAPERBOAT_TEST_STATE/$marker" || { echo "install-only removed $marker" >&2; exit 1; }
 done
 test -d "$PAPERBOAT_TEST_STATE/helper"
@@ -192,7 +192,7 @@ test -f "$PAPERBOAT_TEST_STATE/application-support/config"
 grep -Fx "$expected_product_url" "$temporary/install-only-curl.log"
 test "$(grep -c '/pb-darwin-arm64$' "$temporary/install-only-curl.log")" -eq 1 || { echo 'installer did not fetch exactly one product asset' >&2; exit 1; }
 test ! -s "$temporary/install-only-pkgutil.log" || { echo 'direct binary used obsolete package extraction' >&2; exit 1; }
-if grep -Eq 'launchctl bootout|com\.pinksaucepasta\.paperboat\.(hostd|updated)|/Library/PrivilegedHelperTools/Paperboat|/Library/Application Support/Paperboat|/var/run/paperboat-(hostd|updated)|/usr/local/bin/pb' "$temporary/install-only-sudo.log" "$temporary/install-only-rm.log" "$temporary/install-only-launchctl.log" 2>/dev/null; then
+if grep -Eq 'launchctl bootout|paperboatd|paperboat\.menubar|/Library/PrivilegedHelperTools/Paperboat|/Library/Application Support/Paperboat|/var/run/paperboat-(hostd|updated)|/usr/local/bin/pb' "$temporary/install-only-sudo.log" "$temporary/install-only-rm.log" "$temporary/install-only-launchctl.log" 2>/dev/null; then
   echo 'install-only called macOS service cleanup' >&2
   exit 1
 fi
@@ -203,7 +203,7 @@ if run_installer explicit-setup --setup; then
   exit 1
 fi
 grep -q '^install --json$' "$PAPERBOAT_TEST_PB_LOG"
-for marker in hostd.plist updated.plist cli hostd.sock updated.sock; do
+for marker in paperboatd.plist menubar.plist cli hostd.sock updated.sock; do
   test -e "$PAPERBOAT_TEST_STATE/$marker" || { echo "failed install removed $marker" >&2; exit 1; }
 done
 

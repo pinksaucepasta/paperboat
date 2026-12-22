@@ -99,7 +99,7 @@ is the logical service name. Platform package/layout qualification and packaged 
 recovery remain the following migration gates.
 
 `pb status` and `pb wait` use the machine's one local daemon. It is a system service
-(`paperboatd.service` on Linux, the `com.pinksaucepasta.paperboatd` LaunchDaemon on macOS, a
+(`paperboatd.service` on Linux, the `paperboatd` LaunchDaemon on macOS, a
 LocalSystem service on Windows); on Linux and macOS it runs as the operator, the account that installed
 `pb`. When its owner-only Unix socket is already healthy, commands only read the local API. If the socket
 is absent or refusing connections, the CLI makes one attempt to start the service, then waits

@@ -47,7 +47,7 @@ def daemon_pids():
     finds the user's own `pb daemon ...` commands."""
     if WIN:
         return WIN.daemon_pids()
-    match = re.search(r'^\s*pid = (\d+)$', mac('sudo -n launchctl print system/com.pinksaucepasta.paperboatd'), re.MULTILINE)
+    match = re.search(r'^\s*pid = (\d+)$', mac('sudo -n launchctl print system/paperboatd'), re.MULTILINE)
     return [match.group(1)] if match else []
 
 

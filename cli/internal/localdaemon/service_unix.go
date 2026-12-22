@@ -146,7 +146,7 @@ func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
 		return hostservice.Config{}, hostservice.ErrUnsupportedPlatform
 	}
 	return hostservice.Config{
-		Platform: config.Platform, Kind: hostservice.DaemonKind, ConfigRoot: serviceRoot(config),
+		Platform: config.Platform, ConfigRoot: serviceRoot(config),
 		Executable: config.Executable, User: config.Username, Group: config.Group,
 		Arguments: arguments, Environment: config.Environment, Controller: controller,
 	}, nil

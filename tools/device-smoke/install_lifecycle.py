@@ -143,7 +143,7 @@ def main():
                          '--property=MainPID', '--value']
                 result = subprocess.run(query, capture_output=True, text=True, timeout=5)
                 return int(result.stdout.strip() or '0')
-            query = ['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd']
+            query = ['sudo', '-n', 'launchctl', 'print', 'system/paperboatd']
             result = subprocess.run(query, capture_output=True, text=True, timeout=5)
             match = re.search(r'^\s*pid = (\d+)$', result.stdout, re.MULTILINE)
             return int(match.group(1)) if match else 0

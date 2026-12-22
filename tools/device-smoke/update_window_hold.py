@@ -62,7 +62,7 @@ def updater_pid():
         out = subprocess.run(['systemctl', 'show', '-p', 'MainPID', '--value', 'paperboatd.service'],
                              capture_output=True, text=True, timeout=30).stdout.strip()
     else:
-        out = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'],
+        out = subprocess.run(['sudo', '-n', 'launchctl', 'print', 'system/paperboatd'],
                              capture_output=True, text=True, timeout=30).stdout
         out = next((line.split('=', 1)[1].strip() for line in out.splitlines() if line.strip().startswith('pid =')), '')
     assert out.isdigit() and out != '0', 'no running updater'
@@ -85,7 +85,7 @@ def updater(action, pid=None):
         if shutil.which('systemctl'):
             command = ['sudo', '-n', 'systemctl', 'restart', 'paperboatd.service']
         else:
-            command = ['sudo', '-n', 'launchctl', 'kickstart', '-k', 'system/com.pinksaucepasta.paperboatd']
+            command = ['sudo', '-n', 'launchctl', 'kickstart', '-k', 'system/paperboatd']
         subprocess.run(command, check=True, capture_output=True, text=True, timeout=120)
         return
     if action == 'freeze':

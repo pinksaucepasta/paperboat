@@ -111,7 +111,7 @@ def daemon_active(platform):
     if platform == 'Linux':
         return subprocess.run(['systemctl', 'is-active', 'paperboatd'], capture_output=True, text=True,
                               timeout=30).stdout.strip() == 'active'
-    return subprocess.run(['launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'],
+    return subprocess.run(['launchctl', 'print', 'system/paperboatd'],
                           capture_output=True, timeout=30).returncode == 0
 
 

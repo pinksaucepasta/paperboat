@@ -16,7 +16,7 @@ import (
 // aside and the temporary link to the binary. Anything else there, and a file or foreign link of the same name, stays.
 func TestUninstallRemovesPbLeftoversBesideTheCommand(t *testing.T) {
 	h, _ := testHost(t, "darwin")
-	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	h.link = filepath.Join(filepath.Dir(filepath.Dir(h.unitPath)), "usr-local", "bin", "pb")
 	installed(t, h)
 	linkDir := filepath.Dir(h.link)
@@ -26,7 +26,7 @@ func TestUninstallRemovesPbLeftoversBesideTheCommand(t *testing.T) {
 	}
 	asides := []string{
 		filepath.Join(filepath.Dir(h.binary), ".pb.pb-install-previous"),
-		filepath.Join(filepath.Dir(h.unitPath), ".com.pinksaucepasta.paperboatd.plist.pb-install-previous"),
+		filepath.Join(filepath.Dir(h.unitPath), ".paperboatd.plist.pb-install-previous"),
 		filepath.Join(linkDir, ".pb.pb-install-previous"),
 	}
 	for _, path := range asides {
