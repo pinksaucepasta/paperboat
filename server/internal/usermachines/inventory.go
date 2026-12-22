@@ -309,7 +309,7 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 	// OFFSET 0 keeps the candidates a fence: without it the planner scanned every machine in the database and ran
 	// the access functions on each before applying the candidate list (1 s per unscoped list on prod at ~300
 	// machines in total, 2026-11-12; the edges' and daemons' control calls queued behind it).
-	predicate = ` FROM (SELECT * FROM live_user_machines WHERE id IN (SELECT id FROM candidates) OFFSET 0) m WHERE (
+	predicate = ` FROM (SELECT l.* FROM candidates c CROSS JOIN LATERAL (SELECT * FROM live_user_machines WHERE id=c.id OFFSET 0) l OFFSET 0) m WHERE (
  (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))
   OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($1,b.team_id,m.id))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
