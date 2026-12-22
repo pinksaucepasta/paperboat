@@ -361,7 +361,7 @@ def main(argv=None):
     modes.choices["record"].add_argument("--run-id", required=True)
     for name in ("plan", "mark"):
         modes.add_parser(name).add_argument("--sha", required=True)
-    modes.choices["plan"].add_argument("groups", nargs="*", choices=sorted(GROUPS))
+    modes.choices["plan"].add_argument("groups", nargs="*")  # no choices: the old Python of CircleCI's setup image (3.8) refuses an empty list then
     modes.choices["mark"].add_argument("group", choices=sorted(GROUPS))
     args = parser.parse_args(argv)
     keys = decode(os.environ.get("REUSE_KEYS"))  # handed over by the job that planned the run
