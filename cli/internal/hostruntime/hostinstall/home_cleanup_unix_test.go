@@ -15,6 +15,7 @@ import (
 	"time"
 
 	documentation "github.com/pinksaucepasta/paperboat/cli/docs"
+	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
@@ -31,8 +32,14 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, "Paperboat", "Inbox", "from-laptop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if folders, _, err := agentskill.Sync(home, true); err != nil || len(folders) != 1 {
+		t.Fatalf("skill: %v, %v", folders, err)
+	}
 	if err := CleanUserHome(); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".agents")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the skill for AI agents stayed: %v", err)
 	}
 	if data, _ := os.ReadFile(rc); string(data) != "export KEEP=1\n" {
 		t.Fatalf("hook line not removed or other lines touched: %q", data)

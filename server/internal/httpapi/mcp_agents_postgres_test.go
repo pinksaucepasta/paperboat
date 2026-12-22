@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -359,7 +360,7 @@ func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 	// The person sees what they approve; the agent's credentials cannot approve, deny or read it.
 	status, out := f.api(http.MethodGet, "/v1/mcp-approvals/"+id, "", true, "")
 	approval, _ := out["data"].(map[string]any)["approval"].(map[string]any)
-	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] || !strings.Contains(fmt.Sprint(approval["question"]), "Remove the machine mcp-host") ||
+	if status != 200 || approval["tool"] != "machine_revoke" || approval["state"] != "pending" || approval["mcp_client_id"] != f.claims["sid"] || !strings.Contains(fmt.Sprint(approval["question"]), `Remove the machine "mcp-host" from`) ||
 		approval["arguments"].(map[string]any)["machine"] != "mcp-host" {
 		t.Fatalf("approval = %d %v", status, out)
 	}
@@ -384,6 +385,26 @@ func TestHostedMCPRiskyCallsNeedThePersonsApproval(t *testing.T) {
 
 	if status, out = f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != 200 {
 		t.Fatalf("approve = %d %v", status, out)
+	}
+	// An agent that can open the link shows the same words in its own window, with the name of what it gave an ID for.
+	shown := ""
+	opener, err := mcp.NewClient(&mcp.Implementation{Name: "Test Agent", Version: "1"}, &mcp.ClientOptions{
+		Capabilities: &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}},
+		ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			shown = r.Params.Message
+			return &mcp.ElicitResult{Action: "decline"}, nil
+		},
+	}).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: f.server.URL + mcpPath, HTTPClient: &http.Client{Transport: bearerTransport{f.mcpToken}}, MaxRetries: -1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opener.Close()
+	named := `Remove the machine "mcp-host" (` + f.machine + `) from`
+	if _, text = f.call(opener, "machine_revoke", map[string]any{"machine": f.machine}); !strings.Contains(shown, named) {
+		t.Fatalf("the agent's window shows %q (%s), want %q", shown, text, named)
+	}
+	if _, out = f.api(http.MethodGet, "/v1/mcp-approvals/"+f.approvalID(text), "", true, ""); !strings.Contains(fmt.Sprint(out["data"].(map[string]any)["approval"].(map[string]any)["question"]), named) {
+		t.Fatalf("the console shows %v, want %q", out, named)
 	}
 	if status, _ = f.api(http.MethodPost, "/v1/mcp-approvals/"+id+"/approve", "", true, ""); status != http.StatusConflict {
 		t.Fatalf("approving twice = %d, want 409", status)

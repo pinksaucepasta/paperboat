@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/tailscale/hujson"
+	"go.yaml.in/yaml/v3"
 )
 
 // edit sets (entry) or removes (nil) the server name in an agent's file and returns the new file, what happened and the
@@ -19,8 +21,11 @@ import (
 func (a mcpAgent) edit(old []byte, name string, entry map[string]any) (next []byte, action, shown string, err error) {
 	read, write := mcpReadJSON, a.writeJSON
 	keys := a.keys
-	if a.toml {
+	switch a.format {
+	case mcpTOML:
 		read, write, keys = mcpReadTOML, mcpWriteTOML, []string{"mcp_servers"}
+	case mcpYAML:
+		read, write = mcpReadYAML, a.writeYAML
 	}
 	before, err := read(old)
 	if err != nil {
@@ -333,4 +338,81 @@ func mcpTOMLString(value string) string {
 		}
 	}
 	return out.String() + `"`
+}
+
+func mcpReadYAML(data []byte) (map[string]any, error) {
+	root := map[string]any{}
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return nil, fmt.Errorf("it is not valid YAML (%w)", err)
+	}
+	plain, err := mcpPlain(root) // numbers as the wanted entry has them
+	if err != nil {
+		return nil, fmt.Errorf("it has a key that is not text (%w)", err)
+	}
+	if plain == nil {
+		plain = map[string]any{}
+	}
+	return plain, nil
+}
+
+// writeYAML replaces the block <name>: under the agent's top-level key (Goose's extensions:). A layout it does not
+// expect, such as a quoted name or an inline map, fails edit's comparison and is refused.
+func (a mcpAgent) writeYAML(data []byte, name string, entry map[string]any) ([]byte, string, error) {
+	section := a.keys[0] + ":"
+	lines := strings.SplitAfter(string(data), "\n")
+	start := slices.IndexFunc(lines, func(line string) bool {
+		rest, ok := strings.CutPrefix(line, section)
+		rest, _, _ = strings.Cut(rest, " #")
+		return ok && slices.Contains([]string{"", "{}", "null", "~"}, strings.TrimSpace(rest))
+	})
+	if start < 0 {
+		if text := strings.TrimRight(string(data), "\r\n"); text != "" {
+			lines = []string{text + "\n"}
+		} else {
+			lines = nil
+		}
+		start = len(lines)
+		lines = append(lines, section+"\n")
+	}
+	if rest := strings.TrimSpace(strings.TrimPrefix(lines[start], section)); rest != "" && !strings.HasPrefix(rest, "#") {
+		lines[start] = section + "\n"
+	}
+	if !strings.HasSuffix(lines[start], "\n") {
+		lines[start] += "\n"
+	}
+	indent, skipping, inside := "", false, true
+	var kept []string
+	for _, line := range lines[start+1:] {
+		text := strings.TrimSpace(line)
+		if inside && text != "" {
+			margin := line[:len(line)-len(strings.TrimLeft(line, " "))]
+			comment := strings.HasPrefix(text, "#")
+			if indent == "" && !comment {
+				indent = margin
+			}
+			if margin == "" && !comment {
+				skipping, inside = false, false
+			} else if len(margin) <= len(indent) {
+				skipping = !comment && margin == indent && strings.HasPrefix(text, name+":")
+			}
+		}
+		if !skipping {
+			kept = append(kept, line)
+		}
+	}
+	if indent == "" {
+		indent = "  "
+	}
+	block := ""
+	if entry != nil {
+		block = indent + name + ":\n"
+		for _, key := range slices.Sorted(maps.Keys(entry)) {
+			value, err := json.Marshal(entry[key]) // JSON is YAML
+			if err != nil {
+				return nil, "", err
+			}
+			block += indent + indent + key + ": " + string(value) + "\n"
+		}
+	}
+	return []byte(strings.Join(lines[:start+1], "") + block + strings.Join(kept, "")), block, nil
 }

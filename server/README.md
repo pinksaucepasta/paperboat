@@ -324,7 +324,8 @@ Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/se
 
 ## Hosted MCP
 
-Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
+MCP clients that sign in with OAuth (claude.ai, ChatGPT, Claude Code, Codex, Cursor, VS Code and the others listed in
+`console/lib/mcp-agents.ts`) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
 is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
 the shared catalog (`shared/mcpcatalog`), the same names and inputs `pb mcp` serves. Commands, terminals, files, local
 apps and ENV stay in `pb mcp` on the person's computer, and so does what a terminal shows: hosted, `session_list` answers
