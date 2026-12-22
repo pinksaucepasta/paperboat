@@ -280,11 +280,11 @@ func sdkScopeError(e error) error {
 // networkCurrent is MachineServiceCurrent for a LAN service or exit grant: the session's own authority is still current
 // (published, ports, policy, fences), the machine's announcement fences are the binding's, and the binding's target is
 // still a target of that service (or, for an exit, an address an exit may dial).
-func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session string, expected Target) (time.Time, error) {
+func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session string, expected Target) (Current, error) {
 	port, e := wire.ParseRoute(in.RouteID)
 	_, targetPort, splitErr := net.SplitHostPort(expected.TargetAddress)
 	if e != nil || splitErr != nil || in.RouteID != "tcp:"+targetPort || !mint.ValidNativeTarget(in.ResourceKind, expected.TargetAddress) {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	sourceKind := "exit"
 	if in.ResourceKind == "machine_lan_service" {
@@ -300,16 +300,20 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	 AND m.environment_id=$8 AND m.installation_generation=$9 AND s.installation_generation=$9 AND s.boot_id=$10 AND s.generation>=$11`,
 		session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, sourceKind, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &online, &kind, &target)
 	if pureNativeRejection(e, sql.ErrNoRows) {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	if e != nil {
-		return time.Time{}, e
+		return Current{}, e
 	}
 	if !current || (sourceKind == "lan_service" && !serviceTargetHolds(kind, target, expected.TargetAddress)) || expected.ResourceID != in.ResourceID || expected.RouteID != in.RouteID || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != "tcp" || expected.TargetScheme != "tcp" {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	if !online || !expiry.After(r.now()) {
-		return time.Time{}, ErrAuthorityUnavailable
+		return Current{}, ErrAuthorityUnavailable
 	}
-	return expiry, nil
+	out := Current{ExpiresAt: expiry}
+	if sourceKind == "lan_service" {
+		out.Service = &PublishedService{Kind: kind, Target: target}
+	}
+	return out, nil
 }

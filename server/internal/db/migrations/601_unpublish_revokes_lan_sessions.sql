@@ -8,12 +8,18 @@ SET LOCAL lock_timeout = '5s';
 CREATE FUNCTION paperboat.revoke_ended_network_access() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
+DECLARE
+ machine text := OLD.id;
+ source text := 'exit';
+ service text;
 BEGIN
+ -- One table's columns are only read in its own branch: the other row type has no such field.
+ IF TG_TABLE_NAME='machine_port_names' THEN
+  machine := OLD.machine_id; source := 'lan_service'; service := OLD.id;
+ END IF;
  UPDATE paperboat.user_machine_access_sessions a SET state='revoked',revoked_at=now(),updated_at=now(),revocation_reason='machine_permission_revoked',
   helper_revoked_at=CASE WHEN a.credential_kind='control_plane_signed' THEN now() ELSE a.helper_revoked_at END
- WHERE a.state='active' AND CASE TG_TABLE_NAME
-  WHEN 'machine_port_names' THEN a.user_machine_id=OLD.machine_id AND a.machine_service_source_kind='lan_service' AND a.machine_service_source_id=OLD.id
-  ELSE a.user_machine_id=OLD.id AND a.machine_service_source_kind='exit' END;
+ WHERE a.state='active' AND a.user_machine_id=machine AND a.machine_service_source_kind=source AND (service IS NULL OR a.machine_service_source_id=service);
  RETURN NULL;
 END $$;
 -- +goose StatementEnd

@@ -2,10 +2,12 @@ package nativeprivateaccess
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,7 +118,10 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := func(target Target) error {
-		_, err := resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
+		answer, err := resolver.MachineServiceCurrent(ctx, Request{AccountID: target.UserID, UserID: target.UserID, CLIClientSessionID: target.UserID, ResourceKind: target.ResourceKind, ResourceID: machine, RouteID: target.RouteID, Protocol: "tcp"}, target.AccessSessionID, target)
+		if raw, _ := json.Marshal(answer); err == nil && strings.Contains(string(raw), `"service":{"kind":"host","target":"192.168.1.10"}`) != (target.ResourceKind == "machine_lan_service") {
+			t.Fatalf("the publishing machine is told %s for a %s grant", raw, target.ResourceKind)
+		}
 		return err
 	}
 	if err := current(target); err != nil {

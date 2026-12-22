@@ -177,21 +177,34 @@ func isExactSQLTransactionDone(err error) bool {
 	return err == sql.ErrTxDone
 }
 
+// Current is what the publishing machine is told about a live grant: until when the answer holds and, for a LAN service,
+// what is published, which the machine checks the target against itself before it dials.
+type Current struct {
+	ExpiresAt time.Time         `json:"expires_at"`
+	Service   *PublishedService `json:"service,omitempty"`
+}
+
+// PublishedService is a LAN service's kind ("host" or "subnet") and target (IP, DNS name or CIDR).
+type PublishedService struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+}
+
 // MachineServiceCurrent never creates access sessions or probes a target. The
 // authenticated runtime presents the verified caller and exact signed binding (any native kind).
-func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, session string, expected Target) (time.Time, error) {
+func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, session string, expected Target) (Current, error) {
 	if in.UserID == "" || in.AccountID != in.UserID || session == "" {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	if in.ResourceKind == "machine_lan_service" || in.ResourceKind == "machine_exit" {
 		return r.networkCurrent(ctx, in, session, expected)
 	}
 	if in.ResourceKind != "machine_service" {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	port, e := wire.ParseRoute(in.RouteID)
 	if e != nil {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	// The announcement generation only has to be no older than the one the binding was issued under:
 	// an unrelated service starting or stopping on the machine advances it, and must not end access
@@ -201,17 +214,17 @@ func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, ses
 	var services []byte
 	e = r.database.QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed(a.id),s.expires_at,s.services,m.online FROM paperboat.user_machine_access_sessions a JOIN paperboat.user_machines m ON m.id=a.user_machine_id JOIN paperboat.machine_service_snapshots s ON s.machine_id=m.id WHERE a.id=$1 AND a.user_id=$2 AND a.cli_client_session_id=$3 AND a.user_machine_id=$4 AND a.machine_service_port=$5 AND a.machine_service_source_generation=$6 AND m.environment_id=$7 AND m.installation_generation=$8 AND s.installation_generation=$8 AND s.boot_id=$9 AND s.generation>=$10`, session, in.UserID, in.CLIClientSessionID, in.ResourceID, port, expected.PolicyGeneration, expected.EnvironmentID, expected.InstallationGeneration, expected.BootID, expected.AnnouncementGeneration).Scan(&current, &expiry, &services, &online)
 	if pureNativeRejection(e, sql.ErrNoRows) {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	if e != nil {
-		return time.Time{}, e
+		return Current{}, e
 	}
 	if !current {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 	var ports []wire.Port
 	if e = json.Unmarshal(services, &ports); e != nil {
-		return time.Time{}, e
+		return Current{}, e
 	}
 	found := false
 	for _, p := range ports {
@@ -220,11 +233,11 @@ func (r *SQLResolver) MachineServiceCurrent(ctx context.Context, in Request, ses
 		}
 	}
 	if !found || expected.ResourceID != in.ResourceID || expected.RouteID != "tcp:"+strconv.Itoa(port) || expected.ResourceGeneration != expected.InstallationGeneration || expected.RouteGeneration != expected.PolicyGeneration || expected.TargetGeneration != expected.AnnouncementGeneration || expected.Protocol != "tcp" || expected.TargetScheme != "tcp" {
-		return time.Time{}, ErrDenied
+		return Current{}, ErrDenied
 	}
 
 	if !online || !expiry.After(r.now()) {
-		return time.Time{}, ErrAuthorityUnavailable
+		return Current{}, ErrAuthorityUnavailable
 	}
-	return expiry, nil
+	return Current{ExpiresAt: expiry}, nil
 }

@@ -136,15 +136,15 @@ func runtimeMachineServiceAuthorize(identities machineRequestVerifier, s *native
 			machineServiceError(w, r, errors.New("resolver unavailable"))
 			return
 		}
-		expiry, e := resolver.MachineServiceCurrent(r.Context(), nativeprivateaccess.Request{AccountID: in.UserID, UserID: in.UserID, CLIClientSessionID: in.CLIClientSessionID, ResourceKind: x.ResourceKind, ResourceID: in.ResourceID, RouteID: x.RouteID, Protocol: x.Protocol}, in.AccessSessionID, nativeprivateaccess.Target{EnvironmentID: in.EnvironmentID, ResourceID: x.ResourceID, ResourceGeneration: x.ResourceGeneration, RouteID: x.RouteID, RouteGeneration: x.RouteGeneration, TargetGeneration: x.TargetGeneration, Protocol: x.Protocol, TargetScheme: x.TargetScheme, TargetAddress: x.TargetAddress, InstallationGeneration: x.InstallationGeneration, BootID: x.BootID, PolicyGeneration: x.PolicyGeneration, AnnouncementGeneration: x.AnnouncementGeneration})
+		current, e := resolver.MachineServiceCurrent(r.Context(), nativeprivateaccess.Request{AccountID: in.UserID, UserID: in.UserID, CLIClientSessionID: in.CLIClientSessionID, ResourceKind: x.ResourceKind, ResourceID: in.ResourceID, RouteID: x.RouteID, Protocol: x.Protocol}, in.AccessSessionID, nativeprivateaccess.Target{EnvironmentID: in.EnvironmentID, ResourceID: x.ResourceID, ResourceGeneration: x.ResourceGeneration, RouteID: x.RouteID, RouteGeneration: x.RouteGeneration, TargetGeneration: x.TargetGeneration, Protocol: x.Protocol, TargetScheme: x.TargetScheme, TargetAddress: x.TargetAddress, InstallationGeneration: x.InstallationGeneration, BootID: x.BootID, PolicyGeneration: x.PolicyGeneration, AnnouncementGeneration: x.AnnouncementGeneration})
 		if e != nil {
 			machineServiceError(w, r, e)
 			return
 		}
 		cap := time.Now().UTC().Add(machineservices.SnapshotLifetime)
-		if expiry.After(cap) {
-			expiry = cap
+		if current.ExpiresAt.After(cap) {
+			current.ExpiresAt = cap
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"expires_at": expiry}})
+		writeJSON(w, 200, SuccessResponse{Data: current})
 	}
 }
