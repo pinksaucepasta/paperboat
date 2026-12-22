@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -38,9 +40,10 @@ type workspacesAnswer struct {
 }
 
 // askWorkspaces starts the list of the account's workspaces beside the lookup in the selected one, so a teammate's
-// machine costs no round trip more; end drops it when the machine was found.
-func askWorkspaces(ctx context.Context, client *api.Client) (answer <-chan workspacesAnswer, end func()) {
-	if workspaceExplicit(ctx) {
+// machine costs no round trip more; end drops it when the machine was found. answer is nil when the running service
+// knows a machine of that name: the selected workspace has it, and the list would be asked for nothing.
+func askWorkspaces(ctx context.Context, client *api.Client, requested string) (answer <-chan workspacesAnswer, end func()) {
+	if workspaceExplicit(ctx) || knownMachineName(ctx, requested) {
 		return nil, func() {}
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -59,6 +62,17 @@ func askWorkspaces(ctx context.Context, client *api.Client) (answer <-chan works
 	return answers, cancel
 }
 
+func knownMachineName(ctx context.Context, requested string) bool {
+	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
+	if err != nil {
+		return false
+	}
+	machines, _ := workspaceSnapshotMachines(ctx, snapshot.Machines)
+	return slices.ContainsFunc(machines, func(m localapi.MachineStatus) bool {
+		return m.ID == requested || strings.EqualFold(m.Alias, requested)
+	})
+}
+
 // resolveInOtherWorkspaces is the decision of 2026-10-23 (coordinator, for the user): a name not found
 // in the selected workspace, when the user did not choose a workspace explicitly, is looked up in every
 // other workspace the account can use. One match is used: client is rebound to its workspace and one
@@ -72,10 +86,15 @@ func resolveInOtherWorkspaces(ctx context.Context, client *api.Client, requested
 	lookup, cancel := context.WithTimeout(ctx, machineOtherWorkspacesBudget)
 	defer cancel()
 	var page workspacesAnswer
-	select {
-	case page = <-workspaces:
-	case <-lookup.Done():
-		page.err = lookup.Err()
+	if workspaces == nil {
+		listed, err := client.ListWorkspaces(lookup)
+		page = workspacesAnswer{listed.Items, err}
+	} else {
+		select {
+		case page = <-workspaces:
+		case <-lookup.Done():
+			page.err = lookup.Err()
+		}
 	}
 	if page.err != nil {
 		return api.UserMachine{}, notFound

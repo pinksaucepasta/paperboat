@@ -370,7 +370,14 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			}
 			var lookup func(context.Context)
 			if declared.Mode == "automatic" {
-				lookup = func(ctx context.Context) { output.reportBandwidth(ctx, client, destination.OwnerTeamID) }
+				lookup = func(ctx context.Context) {
+					// A send that is over before anyone could wonder why it is slow does not ask.
+					select {
+					case <-ctx.Done():
+					case <-time.After(slowSendNotice):
+						output.reportBandwidth(ctx, client, destination.OwnerTeamID)
+					}
+				}
 			}
 			stopOutput := output.start(ctx.Context, lookup)
 			nativeClient.DestinationName = destination.Alias
@@ -556,6 +563,9 @@ func destinationRefusal(destination api.UserMachine, sessionID string) error {
 	}
 	return nil
 }
+
+// slowSendNotice is how long a send runs before the plan's reduced speed is looked up.
+const slowSendNotice = 3 * time.Second
 
 // The transfer's result is independent of releasing its short-lived credentials.
 func releaseTransferAccess(ctx context.Context, client *api.Client, ids []string) {

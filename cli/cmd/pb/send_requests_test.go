@@ -195,14 +195,6 @@ func TestSendToAKnownMachineWhosePolicyTurnedFilesOffSaysSo(t *testing.T) {
 	}
 }
 
-// A teammate's machine is asked how it takes a send (its list is sealed for its owner), and nothing else first.
-func TestSendToATeammateAsksOnlyHowItIsTaken(t *testing.T) {
-	reached, err := sendToKnownMachine(t, "account_teammate", map[string]http.HandlerFunc{})
-	if err == nil || !slices.Equal(reached, []string{"GET /v1/team-inbox/send-mode", "GET /v1/machines/machine_destination"}) {
-		t.Fatalf("requests=%q err=%v", reached, err)
-	}
-}
-
 // A send to a machine that has been off for hours asked the server about it some forty times over 15 s before it said
 // so. One that went silent a moment ago may be restarting: it is still waited for.
 func TestSendToAnOfflineMachineAnswersAtOnce(t *testing.T) {
@@ -253,12 +245,13 @@ func TestATeammatesMachineIsFoundInTwoRoundTrips(t *testing.T) {
 		"GET /v1/machines": func(w http.ResponseWriter, r *http.Request) {
 			items := []api.UserMachine{}
 			if r.URL.Query().Get("workspace") == "team-b" {
-				items = append(items, api.UserMachine{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: "account_teammate", State: "revoked", InstallationGeneration: 1})
+				items = append(items, api.UserMachine{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: "account_teammate", State: "online", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true}}})
 			}
 			writeAPIData(t, w, map[string]any{"items": items, "pagination": api.Pagination{Limit: 200, Total: len(items)}})
 		},
 	}, "send", file, "--to", "destination")
-	if err == nil || !strings.Contains(err.Error(), "revoked") || inRow != 2 {
-		t.Fatalf("%d in a row (%q), err=%v, want 2 and the machine named revoked", inRow, names, err)
+	// Then how the machine takes a send (its list is sealed for its owner), which this server does not answer.
+	if err == nil || inRow != 3 || len(names) != 6 || names[5] != "GET /v1/team-inbox/send-mode" {
+		t.Fatalf("%d in a row (%q), err=%v, want the machine found in 2 and asked how it takes a send", inRow, names, err)
 	}
 }
