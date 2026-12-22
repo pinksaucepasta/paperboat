@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/health"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"net"
+	"net/http"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -33,6 +34,7 @@ type DaemonConfig struct {
 	// PeerDiagnostics asks hostd or its worker for a profile or its drop counts.
 	PeerDiagnostics  procdiag.Peer
 	MachineEvents    func(context.Context, localapi.MachineEventPush) error
+	ServerRelay      http.Handler // localapi.ServerConfig.ServerRelay
 	Paths            localapi.Paths
 	Source           MachineSource
 	OwnerUID         int

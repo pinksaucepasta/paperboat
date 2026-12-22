@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
 	"github.com/spf13/cobra"
@@ -67,7 +69,7 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	client := api.New(cfg.ServerURL, credential, nil)
+	client := api.New(cfg.ServerURL, credential, serverHTTPClient(ctx.Context))
 	var workspaces []clientapi.Workspace
 	list := func(listCtx context.Context) error {
 		page, err := client.ListWorkspaces(listCtx)
@@ -335,10 +337,21 @@ func newWorkspaceAPIClient(commandContext *command.Context, server string, sourc
 	return newWorkspaceAPIClientWith(commandContext, server, source, credential)
 }
 
+// serverHTTPClient sends a command's server requests over the running daemon's open connection, else over its own.
+func serverHTTPClient(ctx context.Context) *http.Client {
+	paths, err := hostDependenciesOf(ctx).daemonPaths()
+	if err != nil {
+		return nil // api.New's own client
+	}
+	return api.HTTPClientOver(func(direct http.RoundTripper) http.RoundTripper {
+		return localapi.ServerRelayTransport(paths.SocketPath, direct)
+	})
+}
+
 // newWorkspaceAPIClientWith is newWorkspaceAPIClient for a caller that already holds the credential (or knows Paperboat
 // is unreachable and holds none): it makes no token refresh of its own.
 func newWorkspaceAPIClientWith(commandContext *command.Context, server string, source config.AuthSource, credential config.Credential) (*api.Client, error) {
-	client := api.New(server, credential, nil)
+	client := api.New(server, credential, serverHTTPClient(commandContext.Context))
 	client.SetCredentialSource(source)
 	selected, err := workspaceForCommandContext(commandContext)
 	if err != nil {

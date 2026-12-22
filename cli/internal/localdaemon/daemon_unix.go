@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/causetext"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,6 +28,7 @@ type DaemonConfig struct {
 	// PeerDiagnostics asks hostd or its worker for a profile or its drop counts.
 	PeerDiagnostics  procdiag.Peer
 	MachineEvents    func(context.Context, localapi.MachineEventPush) error
+	ServerRelay      http.Handler // localapi.ServerConfig.ServerRelay
 	Paths            localapi.Paths
 	Source           MachineSource
 	OwnerUID         int
@@ -186,6 +188,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 	defer func() { runErr = daemonCleanupFailure(runErr, vaultCustody.Close()) }()
 	server, err := localapi.NewServer(localapi.ServerConfig{
 		MachineEvents: config.MachineEvents,
+		ServerRelay:   config.ServerRelay,
 		RecordCause: func(operation, supportReference string, causeErr error) {
 			_ = causetext.Record(filepath.Join(config.Paths.StateRoot, "diagnostics"), "last-daemon-failure.txt", operation, supportReference, causeErr)
 		},
