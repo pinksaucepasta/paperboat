@@ -11,11 +11,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
@@ -39,6 +43,9 @@ type revocationRefreshService struct {
 	interval    time.Duration
 	// events wakes a refresh when access changed on the server; nil means interval polling only.
 	events *machineevents.Subscription
+	// held is the runtime's file transfers once it runs: the server also answers which files held for apps nobody can
+	// collect any more, so they do not stay until their retention ends.
+	held   atomic.Pointer[filetransfer.Service]
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -55,39 +62,71 @@ func newRevocationRefreshService(endpoint string, tokens revocationTokenSource, 
 // and replaces the cache with the union so every revoked live operation ends.
 func (s *revocationRefreshService) refresh(ctx context.Context) error {
 	live := s.cache.Live()
+	var held []operationrevocation.HeldDelivery
+	var heldErr error
+	transfers := s.held.Load()
+	if transfers != nil {
+		held, heldErr = transfers.HeldDeliveries(ctx)
+	}
 	revoked := make([]string, 0)
-	for start := 0; start == 0 || start < len(live); start += operationrevocation.MaxLiveJTIs {
-		chunk, err := s.fetch(ctx, live[start:min(start+operationrevocation.MaxLiveJTIs, len(live))])
+	ended := map[string]bool{}
+	for page := 0; page == 0 || page*operationrevocation.MaxLiveJTIs < len(live) || page*operationrevocation.MaxHeldDeliveries < len(held); page++ {
+		answer, err := s.fetch(ctx, pageOf(live, page, operationrevocation.MaxLiveJTIs), pageOf(held, page, operationrevocation.MaxHeldDeliveries))
 		if err != nil {
 			return err
 		}
-		revoked = append(revoked, chunk...)
+		revoked = append(revoked, answer.JTIs...)
+		for _, id := range answer.EndedDeliveries {
+			ended[id] = true
+		}
 	}
-	return s.cache.Replace(revoked)
+	if err := s.cache.Replace(revoked); err != nil {
+		return err
+	}
+	if len(ended) > 0 {
+		held = slices.DeleteFunc(held, func(d operationrevocation.HeldDelivery) bool { return !ended[d.DeliveryID] })
+		heldErr = errors.Join(heldErr, transfers.EndHeld(ctx, held))
+	}
+	if heldErr != nil { // never delays the next revocation check; the files are asked about again then
+		log.Printf("files held for apps were not cleaned up: %v", heldErr)
+	}
+	return nil
 }
 
-func (s *revocationRefreshService) fetch(ctx context.Context, live []string) ([]string, error) {
+// pageOf is the page'th size elements of all, empty (never nil: the server wants a list) past the end.
+func pageOf[T any](all []T, page, size int) []T {
+	start := min(page*size, len(all))
+	return append([]T{}, all[start:min(start+size, len(all))]...)
+}
+
+type revocationAnswer struct {
+	JTIs            []string `json:"jtis"`
+	EndedDeliveries []string `json:"ended_deliveries"`
+}
+
+func (s *revocationRefreshService) fetch(ctx context.Context, live []string, held []operationrevocation.HeldDelivery) (revocationAnswer, error) {
 	operationID, err := s.operationID()
 	if err != nil || len(operationID) < 8 || len(operationID) > 128 {
-		return nil, errors.Join(ErrProductionInvalid, err)
+		return revocationAnswer{}, errors.Join(ErrProductionInvalid, err)
 	}
 	body, err := json.Marshal(struct {
-		ActiveJTIs []string `json:"active_jtis"`
-	}{ActiveJTIs: live})
+		ActiveJTIs     []string                           `json:"active_jtis"`
+		HeldDeliveries []operationrevocation.HeldDelivery `json:"held_deliveries,omitempty"`
+	}{ActiveJTIs: live, HeldDeliveries: held})
 	if err != nil {
-		return nil, err
+		return revocationAnswer{}, err
 	}
 	token, err := s.tokens.Token(ctx)
 	if err != nil || token == "" || len(token) > 16<<10 {
-		return nil, errors.Join(ErrProductionInvalid, err)
+		return revocationAnswer{}, errors.Join(ErrProductionInvalid, err)
 	}
 	proof, err := s.proofs.Proof(ctx, operationID, http.MethodPost, s.endpoint.Path, body)
 	if err != nil || len(proof) == 0 || len(proof) > 16<<10 {
-		return nil, errors.Join(ErrProductionInvalid, err)
+		return revocationAnswer{}, errors.Join(ErrProductionInvalid, err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return revocationAnswer{}, err
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString(proof))
@@ -95,20 +134,18 @@ func (s *revocationRefreshService) fetch(ctx context.Context, live []string) ([]
 	request.Header.Set("Accept", "application/json")
 	response, err := s.client.Do(request)
 	if err != nil {
-		return nil, err
+		return revocationAnswer{}, err
 	}
 	defer response.Body.Close()
 	encoded, err := io.ReadAll(io.LimitReader(response.Body, 1<<20+1))
 	if err != nil || response.StatusCode < 200 || response.StatusCode >= 300 || len(encoded) > 1<<20 {
-		return nil, errors.Join(ErrProductionInvalid, err)
+		return revocationAnswer{}, errors.Join(ErrProductionInvalid, err)
 	}
-	var document struct {
-		JTIs []string `json:"jtis"`
-	}
+	var document revocationAnswer
 	if wirejson.Decode(encoded, &document) != nil {
-		return nil, ErrProductionInvalid
+		return revocationAnswer{}, ErrProductionInvalid
 	}
-	return document.JTIs, nil
+	return document, nil
 }
 
 // revocationMaximumRetry caps the wait between failed revocation refreshes.

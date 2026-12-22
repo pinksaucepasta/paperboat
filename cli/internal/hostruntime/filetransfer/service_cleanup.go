@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -85,6 +86,23 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 		}
 	}
 	return classifyCleanupFailure(result)
+}
+
+// HeldDeliveries names what this machine keeps for apps to collect.
+func (s *Service) HeldDeliveries(ctx context.Context) ([]operationrevocation.HeldDelivery, error) {
+	return s.config.Store.HeldFileTransfers(ctx)
+}
+
+// EndHeld deletes deliveries nobody can collect any more. During an update the files go with the next cleanup.
+func (s *Service) EndHeld(ctx context.Context, ended []operationrevocation.HeldDelivery) error {
+	if len(ended) == 0 {
+		return nil
+	}
+	var result error
+	for _, d := range ended {
+		result = errors.Join(result, s.config.Store.EndHeldFileTransfers(ctx, d, s.config.Now()))
+	}
+	return errors.Join(result, s.CleanupExpired(ctx))
 }
 
 func expirationState(state string) bool {

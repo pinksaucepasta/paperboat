@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store/storesqlc"
+	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 )
 
 type FileTransfer struct {
@@ -317,6 +318,30 @@ func (s *Store) PendingFileTransfers(ctx context.Context, clientID, sessionID st
 		transfers = append(transfers, fileTransferFromSQLC(row))
 	}
 	return transfers, nil
+}
+
+// HeldFileTransfers names the complete batches kept for a device to collect that is addressed by its own session (an app).
+func (s *Store) HeldFileTransfers(ctx context.Context) (held []operationrevocation.HeldDelivery, resultErr error) {
+	defer protectStoreError(&resultErr)
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT delivery_client_id,session_id FROM file_transfers WHERE state='pending' AND destination_machine_id=delivery_client_id AND session_id IS NOT NULL ORDER BY 1,2`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var d operationrevocation.HeldDelivery
+		if err := rows.Scan(&d.AppID, &d.DeliveryID); err != nil {
+			return nil, storeFailure("runtime state query failed", err, rows.Close())
+		}
+		held = append(held, d)
+	}
+	return held, storeFailure("runtime state query failed", rows.Err(), rows.Close())
+}
+
+// EndHeldFileTransfers makes one held batch expire now, for the next cleanup to delete.
+func (s *Store) EndHeldFileTransfers(ctx context.Context, d operationrevocation.HeldDelivery, now time.Time) (resultErr error) {
+	defer protectStoreError(&resultErr)
+	_, err := s.db.ExecContext(ctx, `UPDATE file_transfers SET expires_at=? WHERE session_id=? AND delivery_client_id=? AND destination_machine_id=delivery_client_id AND state='pending' AND expires_at>?`, now.UnixNano(), d.DeliveryID, d.AppID, now.UnixNano())
+	return err
 }
 
 func (s *Store) ExpiredFileTransfers(ctx context.Context, now time.Time) (transferResults []FileTransfer, resultErr error) {

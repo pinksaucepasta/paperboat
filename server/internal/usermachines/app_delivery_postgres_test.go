@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/operationrevocation"
 )
 
 // A send to an app is held on the sender's own machine for exactly that app; only that app lists and collects
@@ -431,5 +433,65 @@ func TestAppDeliveriesEndWithAccessToTheirMachinePostgres(t *testing.T) {
 	var left int
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE app_session_id=$1`, app).Scan(&left); err != nil || left != 0 {
 		t.Errorf("%d deliveries are left, %v", left, err)
+	}
+}
+
+// A machine that names what it holds for apps hears which of it nobody can collect: an app that signed out, a person who
+// lost the machine, and a copy whose send was never recorded. What still waits, and what is not an app's, stays.
+func TestMachineHearsWhichHeldDeliveriesEndedPostgres(t *testing.T) {
+	f, _, _ := newWorkspaceDescriptorFixture(t)
+	mate := addTeammate(t, f)
+	teamstest.SetMachineAccess(t, f.store, f.teamOne, f.machine, "", "terminal", "files")
+	app, removed, leaver, desktop := "app_keep_"+f.suffix, "app_gone_"+f.suffix, "app_left_"+f.suffix, "desktop_held_"+f.suffix
+	addCLISession(t, f, app, f.account, "app")
+	addCLISession(t, f, removed, f.account, "app")
+	addCLISession(t, f, leaver, mate, "app")
+	addCLISession(t, f, desktop, f.account, "desktop")
+	hold := func(account, app string) operationrevocation.HeldDelivery {
+		t.Helper()
+		id, err := f.service.holdAppDelivery(f.ctx, account, app, f.machine, "fb_"+app, 1, 1, time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return operationrevocation.HeldDelivery{AppID: app, DeliveryID: id}
+	}
+	kept, gone, left := hold(f.account, app), hold(f.account, removed), hold(mate, leaver)
+	unrecorded := operationrevocation.HeldDelivery{AppID: app, DeliveryID: "delivery_unrecorded"}
+	held := []operationrevocation.HeldDelivery{kept, gone, left, unrecorded, {AppID: desktop, DeliveryID: "ses_terminal"}, {AppID: "app_unknown", DeliveryID: "delivery_unknown"}}
+	edge := controlplane.NewEdgeService(f.store, "")
+	ask := func(environment string) []string {
+		t.Helper()
+		ended, err := edge.UncollectableDeliveries(f.ctx, environment, held)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(ended)
+		return ended
+	}
+	if ended := ask("env_" + f.suffix); !slices.Equal(ended, []string{unrecorded.DeliveryID}) {
+		t.Fatalf("while everyone has access: %v", ended)
+	}
+	for query, args := range map[string][]any{
+		`UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`: {removed},
+		`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`:     {f.teamOne, mate},
+	} {
+		if _, err := f.store.SQL().ExecContext(f.ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ended := ask("env_nobody"); len(ended) != 0 {
+		t.Fatalf("another machine heard %v", ended)
+	}
+	want := []string{gone.DeliveryID, left.DeliveryID, unrecorded.DeliveryID}
+	slices.Sort(want)
+	if ended := ask("env_" + f.suffix); !slices.Equal(ended, want) {
+		t.Fatalf("ended = %v, want %v", ended, want)
+	}
+	var rows int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.app_deliveries WHERE source_machine_id=$1`, f.machine).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d deliveries are left, %v; want the kept one", rows, err)
+	}
+	if _, err := edge.UncollectableDeliveries(f.ctx, "env_"+f.suffix, make([]operationrevocation.HeldDelivery, operationrevocation.MaxHeldDeliveries+1)); err == nil {
+		t.Fatal("an unbounded list was accepted")
 	}
 }
