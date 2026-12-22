@@ -1076,11 +1076,8 @@ SELECT * FROM control_routes WHERE id = $1 FOR UPDATE;
 -- runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 -- edge process that serves tunnel endpoints is told.
 WITH valid_carrier AS MATERIALIZED (
- -- runtime_carrier_valid and the account's edge eligibility run once per carrier and per account on this edge, not
- -- once per route (~1 ms per call each: 1,000 routes took 2 s).
- SELECT a.route_id FROM runtime_carrier_attachments a
- WHERE a.edge_node_id = sqlc.arg(edge_node_id) AND a.edge_process_epoch = sqlc.arg(edge_process_epoch)
-   AND paperboat.runtime_carrier_valid(a.route_id, a.edge_node_id, a.edge_process_epoch, false)
+ -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
+ SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false)::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
