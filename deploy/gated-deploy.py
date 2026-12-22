@@ -42,7 +42,7 @@ PBH_STATE = "/var/lib/paperboat-selfhost"
 # The server host runs pbh (helper/README.md "Server"): the image of the server container in its serving slot, as it
 # runs (server.json is what pbh wants, which an unfinished upgrade has already changed).
 SERVER_IMAGE = ("s=$(sudo -n cat " + PBH_STATE + "/server/slot 2>/dev/null || echo a); "
-                "sudo -n docker ps --filter label=io.paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
+                "sudo -n docker ps --filter label=paperboat.pbh-owner --format '{{.Names}} {{.Image}}' | "
                 "awk -v s=\"-server-$s\" 'substr($1, length($1) - length(s) + 1) == s {print $2}'")
 REVISION = "docker image inspect --format '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' {}"
 SCHEMA_REFUSED = 3  # pbh: no going back across a post-deployment migration without a schema-skew pass

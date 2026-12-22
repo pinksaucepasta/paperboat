@@ -146,7 +146,7 @@ fi
 
 step "uninstall keeps data, reinstall reuses it, confirmed removal deletes it"
 inside 'pbh uninstall' >/dev/null 2>&1 || fail "uninstall failed"
-inside '! test -e /etc/systemd/system/paperboat-selfhost.service && ! test -e /usr/local/bin/pbh && test -z "$(docker ps -aq --filter label=io.paperboat.pbh-owner)"' || fail "uninstall left service, command or containers"
+inside '! test -e /etc/systemd/system/paperboat-selfhost.service && ! test -e /usr/local/bin/pbh && test -z "$(docker ps -aq --filter label=paperboat.pbh-owner)"' || fail "uninstall left service, command or containers"
 inside 'test -f /var/lib/paperboat-selfhost/tls.crt' || fail "uninstall removed data without confirmation"
 inside "$installer $mode_flag $endpoint" > "$work/out3" 2>&1 || fail "reinstall failed"
 [ "$before" = "$(inside 'sha256sum /var/lib/paperboat-selfhost/tls.crt')" ] || fail "reinstall did not reuse the retained identity"

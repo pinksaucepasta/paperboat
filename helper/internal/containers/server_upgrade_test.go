@@ -32,7 +32,7 @@ run)
     case "$*" in *--pre-deploy*) exit "${MIGRATE_PRE_EXIT:-0}" ;; esac
     exit "${MIGRATE_EXIT:-0}"
   fi
-  echo "$(label io.paperboat.pbh-owner "$@") $(label io.paperboat.pbh-spec "$@")" > "$st/$(after --name "$@").run" ;;
+  echo "$(label paperboat.pbh-owner "$@") $(label paperboat.pbh-spec "$@")" > "$st/$(after --name "$@").run" ;;
 container)
   n=$(echo "$*" | sed -n 's|.*name=^/\([^$]*\)\$.*|\1|p')
   if [ -e "$st/$n.run" ] || [ -e "$st/$n.stopped" ]; then echo "$n"; fi ;;

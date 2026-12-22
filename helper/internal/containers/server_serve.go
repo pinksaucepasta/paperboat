@@ -31,7 +31,7 @@ var ErrMigrate = errors.New("the database migration failed; the server was not s
 // specLabel holds a digest of everything a container was started with (its arguments, the settings file, the secrets
 // and the DSN it reads). A restarted service adopts a running container whose digest matches instead of replacing it,
 // and starts an upgrade beside it when it does not.
-const specLabel = "io.paperboat.pbh-spec"
+const specLabel = "paperboat.pbh-spec"
 
 func serverContainer(owner, role string) string { return "paperboat-pbh-" + owner + "-" + role }
 
