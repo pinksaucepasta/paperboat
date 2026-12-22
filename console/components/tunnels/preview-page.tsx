@@ -80,7 +80,6 @@ function Loaded({ preview }: { preview: Preview }) {
   const host = hostOf(preview.endpoint)
   const isPublic = preview.access_mode === "public"
   const [stopping, setStopping] = useShellState("tunnels/preview-page.tsx:stopping", false)
-  const ends = preview.user_deadline ?? (preview.owner_session_kind === "foreground" ? null : preview.lease_deadline)
   const domains = preview.domains.length > 0 && (
     <Section title="Domains">
       {preview.domains.map((domain) => (
@@ -125,12 +124,12 @@ function Loaded({ preview }: { preview: Preview }) {
               <>
                 <span aria-hidden>·</span>
                 <span>
-                  {ends ? (
+                  {preview.user_deadline ? (
                     <>
-                      ends <Time iso={ends} relative />
+                      ends <Time iso={preview.user_deadline} relative />
                     </>
                   ) : (
-                    "until its command stops"
+                    "until stopped"
                   )}
                 </span>
               </>
@@ -189,10 +188,10 @@ function Loaded({ preview }: { preview: Preview }) {
           <Detail label={over ? "Ended" : "Ends"}>
             {over ? (
               <Time iso={preview.last_renewed_at ?? preview.user_deadline ?? preview.lease_deadline} />
-            ) : ends ? (
-              <Time iso={ends} />
+            ) : preview.user_deadline ? (
+              <Time iso={preview.user_deadline} />
             ) : (
-              "When its command stops"
+              "When stopped"
             )}
           </Detail>
           <Detail label="Preview ID" mono copy={preview.id}>

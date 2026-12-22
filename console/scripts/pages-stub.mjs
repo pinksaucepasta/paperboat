@@ -123,7 +123,7 @@ const preview = (id, label, over = {}) =>
   })
 const previews = [
   preview("p1", "brave-otter-41"),
-  preview("p2", "quiet-lake-07", { owner_machine_id: "m2", access_mode: "private", target: { scheme: "http", address: "localhost:5173" }, user_deadline: null, owner_session_kind: "foreground" }),
+  preview("p2", "quiet-lake-07", { owner_machine_id: "m2", access_mode: "private", target: { scheme: "http", address: "localhost:5173" }, user_deadline: null }),
   preview("p3", "misty-harbor-88", { owner_machine_id: "m3", state: "origin_unavailable", origin_state: "unavailable", target: { scheme: "http", address: "localhost:8080" }, user_deadline: ahead(7 * hour) }),
 ]
 const endedPreviews = Array.from({ length: 6 }, (_, i) =>
