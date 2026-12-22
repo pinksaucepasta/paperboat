@@ -28,7 +28,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,9 +80,9 @@ export function TerminalShareDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-5 sm:max-w-lg">
+      <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share {session.name}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">Share {session.name}</DialogTitle>
           <DialogDescription>
             Everyone who joins sees this terminal live, including any secrets shown in it.
           </DialogDescription>
@@ -171,7 +171,7 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
     save.mutate({ audience: emails.length ? "specific_emails" : "owner", emails, typists })
 
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-4">
       {team && (
         <label className="flex items-center justify-between gap-4 text-sm">
           <span>
@@ -214,26 +214,23 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
           />
       )}
 
-      <div className="flex items-center justify-between gap-2 border-t pt-4">
-        {shown.audience !== "owner" || codeIsLive(access.data, now) ? (
+      <DialogFooter>
+        {(shown.audience !== "owner" || codeIsLive(access.data, now)) && (
           <Button
             variant="ghost"
-            className="-ml-2.5 text-destructive"
+            size="lg"
+            className="text-destructive sm:mr-auto sm:-ml-2.5"
             disabled={stop.isPending}
             onClick={() => stop.mutate()}
           >
             {stop.isPending ? "Stopping…" : "Stop sharing"}
           </Button>
-        ) : (
-          <span />
         )}
-        <div className="flex gap-2">
-          {shown.audience !== "owner" && <InviteButton session={session} />}
-          <Button variant="secondary" onClick={onDone}>
-            Done
-          </Button>
-        </div>
-      </div>
+        <Button variant="secondary" size="lg" onClick={onDone}>
+          Done
+        </Button>
+        <InviteButton session={session} access={shown.audience === "owner" ? access.data : undefined} now={now} />
+      </DialogFooter>
 
       <AlertDialog open={!!confirm} onOpenChange={(next) => !next && setConfirm(null)}>
         <AlertDialogContent>
@@ -414,14 +411,6 @@ function JoiningInfo({
       {guests > 0 && (
         <p className="text-xs text-muted-foreground">Changing the link or code disconnects current guests.</p>
       )}
-      <Button
-        className="mt-3 self-start"
-        disabled={!code || !live}
-        onClick={() => copy("invite", inviteText(session, code, access.expires_at), "Invite copied")}
-      >
-        {copied === "invite" ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-        Copy invite
-      </Button>
     </div>
   )
 }
@@ -448,11 +437,16 @@ function Field({
   )
 }
 
-/** Named people and teams sign in, so the link is all their invite needs. */
-function InviteButton({ session }: { session: TerminalSession }) {
+/** The dialog's one main action. With `access` anyone may join, so the invite carries the code; named people and teams sign in, so the link is all they need. */
+function InviteButton({ session, access, now }: { session: TerminalSession; access?: CodeAccess; now: number }) {
   const { copied, copy } = useCopy()
+  const code = useKnownCode(session.id, access)
   return (
-    <Button onClick={() => copy("invite", inviteText(session), "Invite copied")}>
+    <Button
+      size="lg"
+      disabled={access && (!code || !codeIsLive(access, now))}
+      onClick={() => copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")}
+    >
       {copied === "invite" ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
       Copy invite
     </Button>

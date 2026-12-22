@@ -11,17 +11,20 @@ import (
 	"errors"
 	"io"
 	"net"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/bandwidth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"tailscale.com/envknob"
 	"tailscale.com/tailcfg"
@@ -96,7 +99,15 @@ func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clientOwner.Close()
-	serverOwner, err := native.NewOwner(native.Config{Authority: serverAuthority, TLS: serverTLS})
+	sink := &usageSink{}
+	usage, err := bandwidth.Open(filepath.Join(shorttemp.Dir(t), "usage.json"), sink, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostClosed := make(chan struct{}, 1)
+	serverOwner, err := native.NewOwner(native.Config{Authority: serverAuthority, TLS: serverTLS, MeterIncoming: func(conn net.Conn, binding native.MeterBinding) net.Conn {
+		return closeSignalConn{Conn: usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer}, binding.Carriage), closed: hostClosed}
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +138,14 @@ func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 		t.Fatalf("relay application bytes differ: %v", err)
 	}
 	_ = stream.Close()
-	if relay.Snapshot().Forwarded == 0 {
-		t.Fatal("native session did not forward through authenticated DERP")
+	select {
+	case <-hostClosed:
+	case <-ctx.Done():
+		t.Fatal("the host never finished serving the stream")
+	}
+	assertAllRelayed(t, usage, sink, nodeID, int64(len(payload)))
+	if forwarded := relay.Snapshot().BytesForwarded; forwarded < uint64(2*len(payload)) {
+		t.Fatalf("usage counts %d relayed bytes, the relay itself forwarded %d", 2*len(payload), forwarded)
 	}
 	if path, err := clientAuthority.PeerPath("machine_relay"); err != nil || path != "regional_relay" {
 		t.Fatalf("forced DERP peer path=%q err=%v", path, err)
@@ -199,6 +216,27 @@ func TestNativeSessionOverAuthenticatedDERPQUIC(t *testing.T) {
 		t.Fatalf("relay reconnect bytes=%q err=%v", reconnectReply, err)
 	}
 	_ = reconnectStream.Close()
+}
+
+// assertAllRelayed closes the recorder and checks that every byte, the session's first ones included, is counted as
+// what node carried.
+func assertAllRelayed(t *testing.T, usage *bandwidth.Recorder, sink *usageSink, node string, each int64) {
+	t.Helper()
+	if err := usage.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	var up, down int64
+	for _, r := range sink.reports {
+		if r.Mode != "relay" || r.NodeID != node {
+			t.Errorf("bytes only the relay carried are counted as %+v", r)
+		}
+		up, down = up+r.UploadBytes, down+r.DownloadBytes
+	}
+	if up != each || down != each {
+		t.Fatalf("usage %d up / %d down, want %d each way", up, down, each)
+	}
 }
 
 func startRelayEchoServer(t *testing.T, owner *native.Owner, authority *tailnet.Authority, region *tailcfg.DERPRegion) mesh.Addr {

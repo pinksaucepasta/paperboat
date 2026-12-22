@@ -13,10 +13,10 @@ import { LoadError } from "@/components/load-error"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
+import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { PhonePage } from "@/components/phone-page"
 import { PageTabs } from "@/components/page-tabs"
-import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -40,8 +40,8 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   const router = useRouter()
   const pathname = usePathname()
   const { data: machine, isPending, isError, error, refetch } = useMachine(machineId)
-  // In Personal, sharing your machine with people is a Teams feature: the button explains it.
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
+  const readTeams = useReadTeams()
   const me = useApiQuery(meQuery).data
   const personalOwner = useWorkspaceId() === "personal" && Boolean(me) && machine?.owner_account === me?.id
 
@@ -109,7 +109,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
           </div>
           <div className="flex gap-4">
             {personalOwner && (
-              <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
+              <Button variant="outline" size="lg" onPointerEnter={readTeams} onFocus={readTeams} onClick={() => setSharing(true)}>
                 <ShareNetworkIcon data-icon="inline-start" />
                 Share
               </Button>
@@ -127,7 +127,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     <MachineContext value={machine}>
       {header}
       <div className="min-h-0 flex-1">{content}</div>
-      <TeamsUpgradeDialog open={sharing} onOpenChange={setSharing} />
+      {personalOwner && <ShareMachineDialog machine={machine} open={sharing} onOpenChange={setSharing} />}
     </MachineContext>
   )
 }

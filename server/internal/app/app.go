@@ -97,6 +97,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -284,6 +285,16 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure inbox dispatcher: %w", err)
+	}
+	tunnelDispatcher, err := tunneldispatch.New(tunneldispatch.Config{
+		DB:     store,
+		Signer: mintKeys,
+		Issuer: normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
+		Client: helperHTTPClient(store, opts.Config.HTTP.RequestTimeout),
+	})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure tunnel dispatcher: %w", err)
 	}
 	draining := new(atomic.Bool)
 	warmed := new(atomic.Bool)
@@ -842,6 +853,7 @@ func New(opts Options) (*App, error) {
 		RuntimeIdentity:          enrollmentService,
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
+		MachineTunnels:           tunnelDispatcher,
 		Workspaces:               workspace.New(store),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,

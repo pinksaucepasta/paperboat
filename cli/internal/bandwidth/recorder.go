@@ -68,6 +68,9 @@ type Recorder struct {
 	// encodes and hashes the counter's identity. Cleared when the minute changes, so it stays small.
 	ids       map[counterIdentity]string
 	idsMinute time.Time
+	// held are the bytes of the current flushInterval, due those of the one before: a byte is attributed to what carried
+	// it only after it had time to leave (settle).
+	held, due map[heldKey]heldBytes
 	flows     flowTable
 	// The flow log's own state file; flowsSent is when an upload last got through, flowsSaved the bytes last
 	// written, flowsRefused whether the server refused flows in this upload. Only the flush loop (then Close) uses them.
@@ -80,6 +83,22 @@ type Recorder struct {
 	flowsSaved    []byte
 	flowsReport   errorreport.Streak
 }
+
+// heldKey is one stream, direction and usage minute.
+type heldKey struct {
+	conn   *meteredConn
+	upload bool
+	minute time.Time
+}
+type heldBytes struct {
+	n    int64
+	at   time.Time // the last of them
+	path Path      // where the peer's data went then
+}
+
+// relayedSlack is how many bytes of a stream the relays did not count still are the relay's while the peer is on one: a host
+// meters private HTTP as the origin's HTTP/1, whose headers are larger than the HTTP/3 the relay carries.
+const relayedSlack = 64 << 10
 
 type counterIdentity struct {
 	accessSessionID, streamID, consumer, mode, nodeID, peerAccountID string
@@ -143,6 +162,7 @@ func Open(path string, sink Sink, observeError func(error)) (*Recorder, error) {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
+				r.settle(false)
 				if !r.idle(now) {
 					request, stop := context.WithTimeout(ctx, 5*time.Second)
 					err := r.Flush(request)
@@ -180,11 +200,50 @@ func key(report api.NativeUsageReport) string {
 	return fmt.Sprintf("%x", sha256.Sum256(value))
 }
 
-func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time, flow *flowEntry) {
+// hold keeps n bytes a stream moved until settle attributes them; path is where the peer's data goes now (the flow log).
+func (r *Recorder) hold(c *meteredConn, n int64, upload bool, path Path, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	observeFlowLocked(c.flow, path, now)
+	id := heldKey{c, upload, now.Truncate(time.Minute)}
+	if r.held == nil {
+		r.held = make(map[heldKey]heldBytes)
+	}
+	r.held[id] = heldBytes{r.held[id].n + n, now, path}
+}
+
+// settle attributes the bytes held since before the last call to what carried them; all settles every held byte, when
+// the recorder ends.
+func (r *Recorder) settle(all bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	due := []map[heldKey]heldBytes{r.due}
+	r.due, r.held = r.held, nil
+	if all {
+		due, r.due = append(due, r.due), nil
+	}
+	for _, batch := range due {
+		for id, bytes := range batch {
+			path, direct := Path{Mode: "direct"}, bytes.n
+			if id.conn.carriage == (Edge{}) {
+				path.Mode = "edge"
+			}
+			for node, n := range id.conn.carriage.Relayed(id.upload, bytes.n) {
+				r.addLocked(id.conn.binding, Path{Mode: "relay", NodeID: node}, n, id.upload, bytes.at)
+				direct -= n
+			}
+			if bytes.path.Mode == "relay" && direct <= relayedSlack {
+				path = bytes.path
+			}
+			if direct > 0 {
+				r.addLocked(id.conn.binding, path, direct, id.upload, bytes.at)
+			}
+		}
+	}
+}
+
+func (r *Recorder) addLocked(binding Binding, path Path, n int64, upload bool, now time.Time) {
 	r.revision++
-	observeFlowLocked(flow, path, now)
 	start := now.Truncate(time.Minute)
 	report := api.NativeUsageReport{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, Mode: path.Mode, NodeID: path.NodeID, IntervalStart: start, IntervalEnd: now, PeerAccountID: binding.PeerAccountID}
 	if !r.idsMinute.Equal(start) {
@@ -380,6 +439,7 @@ func (r *Recorder) CheckpointAndClose(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	r.settle(true)
 	r.mu.Lock()
 	r.state.CleanShutdown = true
 	snapshot := r.persistenceSnapshotLocked()
@@ -398,6 +458,7 @@ func (r *Recorder) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	r.settle(true)
 	r.closeFlows()
 	return r.flush(ctx, true)
 }

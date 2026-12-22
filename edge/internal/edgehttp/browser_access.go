@@ -474,19 +474,13 @@ func (b *BrowserAccess) begin(w http.ResponseWriter, r *http.Request, host strin
 // audience, policy, carrier and tunnel must match exactly, so it widens nothing. An older decision never serves a newer rule.
 func browserDecisionMatches(d connectorprotocol.IngressDecision, m route.RouteMatch) bool {
 	r := m.Rule
-	id := r.RouteID
-	if id == "" {
-		id = r.ID
-	}
+	id := ruleRouteID(r)
 	generation := r.RouteGeneration
 	if generation == 0 {
 		generation = r.Revision
 	}
 	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && ((r.ResourceKind == "preview" && d.Binding.PublicationID == r.TunnelID) || (r.ResourceKind != "preview" && d.Binding.TunnelID == r.TunnelID)) && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
 }
-
-// navigationGateKey marks a request whose authorize is the Free plan's page-load gate on a public route.
-type navigationGateKey struct{}
 
 // authorize owns one request's refresh loop. Context cancellation closes the
 // transport's body and upgraded stream; permission is never cached across users.
@@ -532,10 +526,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 			kind = "preview"
 		}
 	}
-	id := m.Rule.RouteID
-	if id == "" {
-		id = m.Rule.ID
-	}
+	id := ruleRouteID(m.Rule)
 	input := control.BrowserAuthorizeRequest{Token: token, Host: m.Host, ResourceKind: kind, ResourceID: browserResourceID(m.Rule), RouteID: id}
 	if machine {
 		input.CredentialKind = "machine"
@@ -557,7 +548,7 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		if machine || !browserNavigation(r) {
 			writeErrorPage(w, http.StatusForbidden, "")
 		} else {
-			b.noAccessPage(r.Context(), w, m.Host, r.Context().Value(navigationGateKey{}) != nil)
+			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(m.Host))
 		}
 		return r, func() {}, false
 	}
@@ -618,6 +609,14 @@ func crossSiteSubresource(r *http.Request, host string) bool {
 	}
 	ref, err := url.Parse(r.Header.Get("Referer"))
 	return err != nil || ref.Scheme != "https" || !strings.EqualFold(ref.Host, host)
+}
+
+// ruleRouteID is the server's id of the route a rule serves.
+func ruleRouteID(rule route.RouteRule) string {
+	if rule.RouteID != "" {
+		return rule.RouteID
+	}
+	return rule.ID
 }
 
 // browserResourceID is the resource a browser session is bound to: the tunnel for a route that rides a

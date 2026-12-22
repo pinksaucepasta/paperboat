@@ -10,7 +10,7 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
-import { NewTunnelButton } from "@/components/tunnels/new-tunnel"
+import { NewTunnelButton, NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { TunnelStatus } from "@/components/tunnels/tunnel-status"
@@ -34,6 +34,19 @@ export function MachineTunnels() {
  * in the list; they keep everything and only stop taking traffic.
  */
 export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
+  const { machine } = useListScope(tabMachine)
+  const [creating, setCreating] = useShellState("tunnels/tunnel-list.tsx:creating", false)
+  // Beside the page, not inside it: the first tunnel turns the empty state into the list, which would otherwise
+  // unmount the dialog that is following that tunnel (as in PreviewList).
+  return (
+    <>
+      <TunnelListBody machine={tabMachine} onNew={() => setCreating(true)} />
+      {creating && <NewTunnelDialog machine={machine} onClose={() => setCreating(false)} />}
+    </>
+  )
+}
+
+function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onNew: () => void }) {
   const workspace = useWorkspace()
   const { scope, machine } = useListScope(tabMachine)
   const aliasOf = useMachineAlias()
@@ -66,7 +79,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <NewTunnelButton machine={machine} />
+        <NewTunnelButton onOpen={onNew} />
       </EmptyContent>
     </Empty>
   )
@@ -76,7 +89,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   const list = (
     <section className="flex flex-col gap-3">
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search tunnels" }}>
-        <NewTunnelButton machine={machine} />
+        <NewTunnelButton onOpen={onNew} />
       </ListToolbar>
 
       <div>

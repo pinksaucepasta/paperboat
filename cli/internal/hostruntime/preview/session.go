@@ -282,6 +282,7 @@ type Session struct {
 	ctx                context.Context
 	cancel             context.CancelFunc
 	stopIdempotencyKey string
+	renewNow           chan struct{} // see renewSoon
 
 	mutationMu sync.Mutex
 	mu         sync.RWMutex
@@ -342,7 +343,11 @@ func Start(ctx context.Context, config SessionConfig) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSessionLease(lease, config, config.Now()); err != nil {
+	err = validateSessionLease(lease, config, config.Now())
+	if err == nil && config.AccessMode != "" && lease.AccessMode != config.AccessMode { // empty takes the workspace's default
+		err = fmt.Errorf("%w: server changed the lease access mode", ErrSessionInvalid)
+	}
+	if err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), config.ShutdownTimeout)
 		cleanupErr := stopLease(cleanupCtx, config.LeaseClient, lease, config.StopIdempotencyKey)
 		cancel()
@@ -382,9 +387,6 @@ func prepareSessionConfig(config SessionConfig) (SessionConfig, error) {
 	config.Target.HostHeader = strings.ToLower(strings.TrimSpace(config.Target.HostHeader))
 	config.IdempotencyKey = strings.TrimSpace(config.IdempotencyKey)
 	config.StopIdempotencyKey = strings.TrimSpace(config.StopIdempotencyKey)
-	if config.AccessMode == "" {
-		config.AccessMode = "public"
-	}
 	config.AccessMode = strings.ToLower(strings.TrimSpace(config.AccessMode))
 	if err := validateSessionConfig(config); err != nil {
 		return SessionConfig{}, err
@@ -431,7 +433,7 @@ func startSession(ctx context.Context, config SessionConfig, lease Lease) *Sessi
 	runCtx, cancel := context.WithCancel(ctx)
 	session := &Session{
 		config: config, ctx: runCtx, cancel: cancel, parent: ctx, stopIdempotencyKey: config.StopIdempotencyKey, lease: lease,
-		readyDone: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}), managers: make(map[*SessionManager]struct{}),
+		renewNow: make(chan struct{}, 1), readyDone: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}), managers: make(map[*SessionManager]struct{}),
 	}
 	if config.OwnerDone != nil {
 		go session.watchOwner(config.OwnerDone)
@@ -496,7 +498,7 @@ func validateSessionLease(lease Lease, config SessionConfig, now time.Time) erro
 	if lease.Target != config.Target {
 		return fmt.Errorf("%w: server changed the lease target", ErrSessionInvalid)
 	}
-	if lease.AccessMode != config.AccessMode || lease.Persistent {
+	if lease.AccessMode != "public" && lease.AccessMode != "private" && lease.AccessMode != "team" || lease.Persistent {
 		return fmt.Errorf("%w: lease mode or persistence is invalid", ErrSessionInvalid)
 	}
 	switch lease.EndpointState {

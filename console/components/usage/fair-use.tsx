@@ -46,7 +46,7 @@ export function FairUse() {
       data-fair-use
       data-throttled={fair.throttled}
       data-own-edges={fair.ownEdges}
-      aria-label="Hosted allowance"
+      aria-label="Included traffic"
       className="flex flex-col gap-2 surface px-4 py-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
@@ -97,7 +97,7 @@ export function FairUse() {
 /** The card with its fixed words, and placeholders for the figures. */
 function FairUseSkeleton() {
   return (
-    <section aria-label="Hosted allowance" className="flex flex-col gap-2 surface px-4 py-3">
+    <section aria-label="Included traffic" className="flex flex-col gap-2 surface px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
         <Skeleton className="my-1 h-3 w-36" />
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -107,7 +107,7 @@ function FairUseSkeleton() {
           </span>
         </span>
       </div>
-      <div className="h-1.5 rounded-full bg-muted" />
+      <div className="h-1.5 rounded-full bg-foreground/10" />
     </section>
   )
 }

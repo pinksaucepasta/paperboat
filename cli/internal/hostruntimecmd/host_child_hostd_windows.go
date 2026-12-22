@@ -64,11 +64,37 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := pinWindowsHostdShell(); err != nil {
 		return err
 	}
+	// The generation this one replaces (after paperboatd restarted for an update or reinstall) still serves the
+	// worker's loopback address; it gives it up only once this generation's worker is ready to take it (hostdproto
+	// handover_windows.go). Without one, start fresh. Ported from 5de27f71b6 worker_windows.go.
+	var handover *hostdproto.Handover
+	if previous, secret, readErr := readWindowsHandover(stateDir); readErr == nil {
+		handover, err = hostdproto.DialHandover(ctx, previous, secret)
+		if errors.Is(err, hostdproto.ErrNoHandover) {
+			handover, err = nil, nil
+		}
+		if err != nil {
+			return runtimeFailure("hostd could not take over from the running generation", err)
+		}
+		if handover != nil {
+			// Closing before the commit leaves the old generation serving.
+			defer handover.Close()
+			// It still holds its address, so that one is kept instead of choosing a free one.
+			if address := hostruntime.RecordedListenAddress(filepath.Dir(stateDir)); address != "" {
+				if err := os.Setenv(hostruntime.ListenAddressEnv, address); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	host, err := newHost(ctx, buildinfo.Version, os.Getenv)
 	if err != nil {
 		return runtimeFailure("hostd initialization failed", err)
 	}
 	if err := host.StartHostd(ctx); err != nil {
+		return err
+	}
+	if err := announceRuntimeAddress(host); err != nil {
 		return err
 	}
 
@@ -117,23 +143,6 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	go func() { defer safego.Report(); defer close(serverDone); serverDone <- server.Run(serverCtx) }()
 	if err := waitForWindowsHostdPipe(ctx, socket, sid, token, serverDone); err != nil {
 		return err
-	}
-	// The generation this one replaces (after paperboatd restarted for an update or reinstall) still serves the
-	// worker's loopback address; it gives it up only once this generation's worker is ready to take it (hostdproto
-	// handover_windows.go). Without one, start fresh. Ported from 5de27f71b6 worker_windows.go.
-	var handover *hostdproto.Handover
-	if previous, secret, readErr := readWindowsHandover(stateDir); readErr == nil {
-		handover, err = hostdproto.DialHandover(ctx, previous, secret)
-		if errors.Is(err, hostdproto.ErrNoHandover) {
-			handover, err = nil, nil
-		}
-		if err != nil {
-			return runtimeFailure("hostd could not take over from the running generation", err)
-		}
-		if handover != nil {
-			// Closing before the commit leaves the old generation serving.
-			defer handover.Close()
-		}
 	}
 	_, err = owned.HandleWorkerControl(ctx, hostdproto.WorkerControlRequest{Operation: "start", WorkerID: template.WorkerID, Executable: executable, Version: template.Version, APIMin: 1, APIMax: 1})
 	if err == nil {

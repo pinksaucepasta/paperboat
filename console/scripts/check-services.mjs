@@ -1,4 +1,4 @@
-// Browser check for Network > Services, a machine's Services tab and its front desk, against scripts/network-stub.mjs
+// Browser check for the Machines page's Services tab, a machine's Services tab and its front desk, against scripts/network-stub.mjs
 // (run-network-checks.mjs starts it): the 127.100 address first and copied by a click or a key, ready commands, ports,
 // publishing a port, host and subnet, a taken name, change port, rename, unpublish, a subnet's hosts, scan and one-click
 // publish, wake, exit node, access, search, a phone's width, and how many requests a screen makes.
@@ -42,8 +42,8 @@ const menu = async (name, item) => {
 
 try {
   // The list: what the server rendered is not asked for again.
-  await goto("/network")
-  log(await seen(row("nas")), "Network opens on Services")
+  await goto("/?tab=services")
+  log(await seen(row("nas")), "the Services tab opens from its address")
   log(!reads.some((r) => /^GET services/.test(r)), "the first page of services comes with the HTML", reads.join(", "))
   const nas = await row("nas").innerText()
   log(nas.indexOf("127.100.128.7") > 0 && nas.indexOf("127.100.128.7") < nas.indexOf("nas.homelab.boats.example.test"), "the 127.100 address is shown before the name", nas)
@@ -70,7 +70,7 @@ try {
   await closePanel()
 
   // Publish a port; the same name for something else is refused in place.
-  await button(page, "Publish a service").click()
+  await button(page, "New service").click()
   await dialog.getByLabel("Port", { exact: true }).fill("8124")
   await dialog.getByLabel("Name").fill("app")
   await dialog.getByRole("button", { name: /All machines/ }).click()
@@ -88,6 +88,21 @@ try {
   await menu("app2", "Unpublish…")
   await page.getByRole("alertdialog").getByRole("button", { name: "Unpublish" }).click()
   log(await gone(row("app2")), "Unpublish removes it")
+
+  // Browsing through a machine is offered from the tab too, and listed there with how to use it.
+  await button(page, "Offer a machine").click()
+  await dialog.getByRole("button", { name: /Choose|machine/i }).last().click()
+  await page.getByRole("option", { name: /homelab/ }).click()
+  await dialog.getByRole("switch", { name: "Offer this machine as an exit node" }).click()
+  log((await seen(dialog.getByText("pb exit use homelab"))) && (await seen(dialog.getByText("pb exit off"))), "New service offers a machine to browse through and says how")
+  await page.keyboard.press("Escape")
+  await gone(dialog)
+  await button(page, "How to use homelab").click()
+  log(await seen(dialog.getByText("SOCKS5")), "the tab lists it, with how to use it")
+  await dialog.getByRole("switch", { name: "Offer this machine as an exit node" }).click()
+  log(await seen(page.getByText("Browse through a machine")), "and it can stop being offered there")
+  await page.keyboard.press("Escape")
+  await gone(dialog)
 
   // A subnet: its hosts, one that was not found yet, and ssh to any of them.
   await button(row("office"), "office").click()
@@ -115,7 +130,7 @@ try {
   const exit = page.getByRole("switch", { name: "Offer this machine as an exit node" })
   await exit.click()
   log(await seen(page.getByText("pb exit use homelab")), "offering the exit node shows how to use it")
-  log(!/VPN|all traffic/i.test(await page.locator("main").innerText()), "without calling it a VPN or all traffic")
+  log(!/all traffic/i.test(await page.locator("main").innerText()), "without claiming all traffic goes through it")
   await exit.click()
   log(await gone(page.getByText("pb exit use homelab")), "and it can stop being offered")
   await menu("office-printer", "Unpublish…")
@@ -128,6 +143,15 @@ try {
   await page.waitForTimeout(7000)
   log(!reads.some((r) => /services|discovered/.test(r)), "an idle tab does not ask for services", reads.join(", "))
 
+  // A scan that finds nobody says what was tried and what to do, with no table headers above nothing.
+  await page.route("**/machines/m1/discovered", (route) =>
+    route.fulfill({ json: { data: { state: "done", warm: true, finished_at: new Date().toISOString(), items: [] } } }),
+  )
+  await button(page, "Scan again").click()
+  log(await seen(page.getByText(/^No hosts found\. .*use Publish a service/)), "an empty scan says what was tried and what to do")
+  log((await page.getByRole("columnheader", { name: "On its network" }).count()) === 0, "without table headers above nothing")
+  await page.unroute("**/machines/m1/discovered")
+
   // Search lands in the right place.
   const land = async (words, option, check, step) => {
     await page.keyboard.press("Control+k")
@@ -135,10 +159,10 @@ try {
     await page.getByRole("option", { name: option }).first().click()
     log(await check(), step)
   }
-  const onNetwork = async () => (await page.waitForURL(/\/network$/).then(() => true, () => false)) && seen(row("nas"))
-  await land("port names", /^Services/, onNetwork, "searching port names opens Services")
-  await land("subnet", /^Services/, onNetwork, "searching subnet opens Services")
-  await land("publish", /^Publish a service/, () => seen(dialog.getByText("Publish a service")), "searching publish opens the dialog")
+  const onServices = async () => (await page.waitForURL(/\/\?tab=services$/).then(() => true, () => false)) && seen(row("nas"))
+  await land("port names", /^Services/, onServices, "searching port names opens Services")
+  await land("subnet", /^Services/, onServices, "searching subnet opens Services")
+  await land("publish", /^New service/, () => seen(dialog.getByText("New service")), "searching publish opens the dialog")
   await page.keyboard.press("Escape")
   await gone(dialog)
   for (const words of ["LAN", "wake"]) {
@@ -167,7 +191,7 @@ try {
   // A team: someone else's service you may not reach, and the way to the rule.
   const { hostname } = new URL(origin)
   await page.context().addCookies([{ name: "pb-workspace", value: "acme", domain: hostname, path: "/" }])
-  await goto("/network")
+  await goto("/?tab=services")
   log((await seen(row("db").getByText("No access"))) && (await row("nas").count()) === 0, "a team sees its own services, and which it can't reach")
   await button(row("db"), "db").click()
   await button(panel, "Allow access").click()
@@ -177,11 +201,17 @@ try {
 
   // A phone: nothing is wider than the screen.
   const phone = await open({ width: 390, height: 844 })
-  for (const path of ["/network", "/machines/m1/services"]) {
+  for (const path of ["/?tab=services", "/machines/m1/services"]) {
     await phone.goto(origin + path, { waitUntil: "networkidle", timeout: 60000 })
     const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
   }
+  // Machines, From recipes and Services in one row, and the search and the tab's action in one line below.
+  await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
+  const bar = await phone.getByRole("tablist").evaluate((el) => ({ hidden: el.scrollWidth - el.clientWidth, tabs: el.children.length }))
+  log(bar.hidden <= 0, "the tabs fit a phone", JSON.stringify(bar))
+  const [search, action] = await Promise.all([phone.getByPlaceholder("Search services").boundingBox(), button(phone, "New service").boundingBox()])
+  log(Math.abs(search.y + search.height / 2 - action.y - action.height / 2) < 4, "search and New service share a line on a phone", JSON.stringify({ search, action }))
 } catch (error) {
   log(false, "the check ran to its end", String(error).slice(0, 600))
 } finally {

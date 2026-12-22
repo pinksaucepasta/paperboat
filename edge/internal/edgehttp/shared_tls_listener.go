@@ -354,24 +354,14 @@ func hostInDecisions(decisions []connectorprotocol.IngressDecision, host string)
 	return false
 }
 
-// previewSignIn reports whether the authority's snapshot marks host a public preview whose owner saved a list of
-// viewers (IngressAuthority.PreviewSignIn): it has no public decision, only signed-in viewers' browser decisions.
-func (l *SharedTLSListener) previewSignIn(host string) bool {
-	marked, ok := l.authority.(interface{ PreviewSignIn(string) bool })
-	return ok && marked.PreviewSignIn(host)
-}
-
 // previewDecision is nil when the public preview's exact authority refreshes and the current snapshot holds its valid
-// http decision (or marks it sign-in only); otherwise why not (ErrPreviewPending while the snapshot lacks it).
+// http decision; otherwise why not (ErrPreviewPending while the snapshot lacks it).
 func (l *SharedTLSListener) previewDecision(ctx context.Context, host string) error {
 	if l.previewHTTPSAuthority == nil {
 		return connectorprotocol.ErrIngressDenied
 	}
 	if err := l.previewHTTPSAuthority(ctx, host); err != nil {
 		return err
-	}
-	if l.previewSignIn(host) {
-		return nil
 	}
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
 	if err != nil {

@@ -18,68 +18,70 @@ type Binding struct {
 	// Session ends the stream's flow when it ends (the peer's native session closed); nil when the caller closes it.
 	Session context.Context
 }
-type Observer func(string) Path
+
+// Carriage says what carried a peer's bytes (tailnet.PeerCarriage).
+type Carriage interface {
+	// Relayed claims n bytes of one direction and returns how many each relay node carried; the rest went directly.
+	Relayed(upload bool, n int64) map[string]int64
+	// LastRelay is the relay node the peer's data crosses now, or false when it goes directly.
+	LastRelay() (string, bool)
+}
+
+// Edge is the Carriage of a stream that reaches the host through its edge.
+type Edge struct{}
+
+func (Edge) Relayed(bool, int64) map[string]int64 { return nil }
+func (Edge) LastRelay() (string, bool)            { return "", false }
+
+func pathNow(carriage Carriage) Path {
+	if carriage == (Edge{}) {
+		return Path{Mode: "edge"}
+	}
+	if node, relayed := carriage.LastRelay(); relayed {
+		return Path{Mode: "relay", NodeID: node}
+	}
+	return Path{Mode: "direct"}
+}
 
 type meteredConn struct {
 	net.Conn
 	recorder *Recorder
 	binding  Binding
-	observe  Observer
+	carriage Carriage
 	flow     *flowEntry  // nil when the stream is not in the flow log
 	stop     func() bool // stops the session watch
 }
 
 // Wrap meters conn's I/O and opens its flow in the flow log; closing the returned conn ends the flow.
-func (r *Recorder) Wrap(conn net.Conn, binding Binding, observe Observer) net.Conn {
-	if r == nil || conn == nil || observe == nil {
+func (r *Recorder) Wrap(conn net.Conn, binding Binding, carriage Carriage) net.Conn {
+	if r == nil || conn == nil || carriage == nil {
 		return conn
 	}
-	c := &meteredConn{Conn: conn, recorder: r, binding: binding, observe: observe}
-	c.flow = r.openFlow(binding)
+	c := &meteredConn{Conn: conn, recorder: r, binding: binding, carriage: carriage}
+	c.flow = r.openFlow(binding, pathNow(carriage))
 	if c.flow != nil && binding.Session != nil {
 		c.stop = context.AfterFunc(binding.Session, func() { r.endFlow(c.flow, c.closeReason()) })
 	}
 	return c
 }
 
-func samePath(before, after Path) Path {
-	if before != after {
-		return Path{Mode: "unknown"}
-	}
-	if before.Mode != "direct" && before.Mode != "relay" && before.Mode != "edge" {
-		return Path{Mode: "unknown"}
-	}
-	if before.Mode == "direct" {
-		before.NodeID = ""
-	}
-	return before
-}
-
 func (c *meteredConn) Read(p []byte) (int, error) {
-	direction := "upload"
-	if c.binding.Reverse {
-		direction = "download"
-	}
-	before := c.observe(direction)
 	n, err := c.Conn.Read(p)
-	if n > 0 {
-		c.count(int64(n), !c.binding.Reverse)
-		c.recorder.add(c.binding, samePath(before, c.observe(direction)), int64(n), !c.binding.Reverse, flowClock(), c.flow)
-	}
+	c.meter(n, !c.binding.Reverse)
 	return n, err
 }
 func (c *meteredConn) Write(p []byte) (int, error) {
-	direction := "download"
-	if c.binding.Reverse {
-		direction = "upload"
-	}
-	before := c.observe(direction)
 	n, err := c.Conn.Write(p)
-	if n > 0 {
-		c.count(int64(n), c.binding.Reverse)
-		c.recorder.add(c.binding, samePath(before, c.observe(direction)), int64(n), c.binding.Reverse, flowClock(), c.flow)
-	}
+	c.meter(n, c.binding.Reverse)
 	return n, err
+}
+
+func (c *meteredConn) meter(n int, upload bool) {
+	if n <= 0 {
+		return
+	}
+	c.count(int64(n), upload)
+	c.recorder.hold(c, int64(n), upload, pathNow(c.carriage), flowClock())
 }
 
 // count adds n to the flow's own cumulative counter: one atomic add, no lock (the flow outlives the per-minute

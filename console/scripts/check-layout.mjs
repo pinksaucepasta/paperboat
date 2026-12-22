@@ -25,9 +25,9 @@ const hrefs = await nav.evaluateAll((els) => els.map((a) => new URL(a.href).path
 log(hrefs.includes("/network"), "the sidebar has Network")
 log(!hrefs.includes("/domains") && !hrefs.includes("/recordings"), "the sidebar has no Domains or Recordings entry")
 
-// Network has tabs, like a machine page: Services, Domains, Regions (each a route).
+// Network has tabs, like a machine page: Domains, Regions (each a route); /network shows the first.
 const tabLinks = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
-log(JSON.stringify(tabLinks) === JSON.stringify([["Services", "/network"], ["Domains", "/network/domains"], ["Regions", "/network/regions"]]), "Network has the tabs Services, Domains and Regions", JSON.stringify(tabLinks))
+log(JSON.stringify(tabLinks) === JSON.stringify([["Domains", "/network/domains"], ["Regions", "/network/regions"]]), "Network has the tabs Domains and Regions", JSON.stringify(tabLinks))
 
 // The default domains name each kind: Private (the machine domain) or Public (previews, tunnels). Your own domains follow them.
 await open("/network/domains")

@@ -1201,7 +1201,11 @@ export interface paths {
         delete: operations["delete_v1_previews_preview_id"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change who can open a running preview
+         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
+         */
+        patch: operations["patch_v1_previews_preview_id"];
         trace?: never;
     };
     "/v1/previews/{preview_id}/lease/renew": {
@@ -1356,6 +1360,26 @@ export interface paths {
          * @description Creates durable desired state only from a verified host-scoped machine identity. The signed machine proof is bound to the exact body and Idempotency-Key; connector credentials are never returned.
          */
         post: operations["post_v1_tunnels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a tunnel through one of your online machines
+         * @description For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.
+         */
+        post: operations["post_v1_machines_machine_id_tunnels"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11223,10 +11247,10 @@ export interface components {
                 address: string;
             };
             /**
-             * @default public
+             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             expires_at?: string | null;
             domains: string[];
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -11306,10 +11330,10 @@ export interface components {
         TunnelCreateRequest: {
             name: string;
             /**
-             * @default public
+             * @description Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team.
              * @enum {string}
              */
-            access_mode: "public" | "private";
+            access_mode?: "public" | "private" | "team";
             origin: components["schemas"]["TunnelOriginRequest"];
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
@@ -12826,6 +12850,22 @@ export interface components {
             unit_bytes?: number | null;
             /** @description Configured integer purchase limit; default 100. Null for subscriptions. */
             max_quantity?: number | null;
+            /** @description What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list. */
+            plan?: {
+                /** @description Traffic included each month, per seat for a team. Null when the catalog names none. */
+                allowance_bytes: number | null;
+                /** @description Relay speed in Mbit/s. */
+                relay_mbit: number;
+                /** @description Speed in Mbit/s once the included traffic is used up. */
+                throttle_mbit: number;
+                /** @description Count limits; null is unlimited. public_tcp is per seat for a team. */
+                limits: {
+                    machines: number | null;
+                    publications: number | null;
+                    browser_terminals: number | null;
+                    public_tcp: number | null;
+                };
+            };
         };
         MachineServicePort: {
             port: number;
@@ -13820,6 +13860,13 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
+            /** @description Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
+            default_access: {
+                /** @enum {string} */
+                previews: "public" | "private" | "team";
+                /** @enum {string} */
+                tunnels: "public" | "private" | "team";
+            };
         };
         ResourceBandwidthHistory: {
             /** Format: date-time */
@@ -13852,7 +13899,7 @@ export interface components {
                 machine_name: string;
                 paths: {
                     /** @enum {string} */
-                    mode: "direct" | "relay" | "edge" | "unknown";
+                    mode: "direct" | "relay" | "edge";
                     /** @enum {string} */
                     hosting: "managed" | "self_hosted" | "none" | "unknown";
                     node_id: string;
@@ -13886,7 +13933,7 @@ export interface components {
                 /** @enum {string} */
                 consumer: "terminal" | "exec" | "ssh" | "file_transfer" | "private_http" | "private_tcp" | "inspector" | "config_compare" | "recording";
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown";
+                mode: "direct" | "relay" | "edge";
                 node_id: string;
                 /** Format: date-time */
                 interval_start: string;
@@ -14350,7 +14397,7 @@ export interface components {
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
-            mode: "direct" | "relay" | "edge" | "unknown";
+            mode: "direct" | "relay" | "edge";
             /** @enum {string} */
             hosting: "managed" | "self_hosted" | "none" | "unknown";
             /** Format: int64 */
@@ -16129,7 +16176,7 @@ export interface components {
             protocol: "terminal" | "exec" | "ssh" | "file_transfer" | "private_tcp" | "private_http" | "inspector" | "recording" | "config_compare" | "unknown";
             path: {
                 /** @enum {string} */
-                mode: "direct" | "relay" | "edge" | "unknown" | "server";
+                mode: "direct" | "relay" | "edge" | "server";
                 node_id: string;
             };
             bytes_up: number;
@@ -18784,6 +18831,44 @@ export interface operations {
             428: components["responses"]["Error"];
         };
     };
+    patch_v1_previews_preview_id: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                preview_id: components["parameters"]["PreviewID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    access_mode: "public" | "private" | "team";
+                };
+            };
+        };
+        responses: {
+            /** @description The preview with its new access mode. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewLeaseResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     post_v1_previews_preview_id_lease_renew: {
         parameters: {
             query?: {
@@ -19289,6 +19374,40 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    post_v1_machines_machine_id_tunnels: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The tunnel the machine created. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_tunnels_tunnel_id: {
@@ -32870,7 +32989,7 @@ export interface operations {
                 end: string;
                 workspace?: string;
                 resource_id?: string;
-                mode?: "direct" | "relay" | "edge" | "unknown";
+                mode?: "direct" | "relay" | "edge";
                 hosting?: "managed" | "self_hosted" | "none" | "unknown";
                 limit?: number;
                 offset?: number;

@@ -99,17 +99,18 @@ func buildMesh(ctx context.Context, tx *sql.Tx, account string, now time.Time) (
 	return out, earliest, rows.Err()
 }
 
-// meshSignal is the account's change signal: its peer_network and inventory topic generations (migration 150) plus
-// the relay revocation generations of its identities, which only the peer-network triggers advance (a reinstall,
-// certificate issuance, a CLI session or environment ending publish no topic). Read-only: no hot row is written
-// in the triggers' transactions, and the identities' part is an index-only scan (migration 152).
+// meshSignal is the accounts' change signal: a digest of every peer_network and inventory topic generation (migration
+// 150) and of every identity's relay revocation generation, which only the peer-network triggers advance (a reinstall,
+// certificate issuance, a CLI session or environment ending publish no topic). Each value is hashed with its key: a sum
+// lost a revocation when a removed machine's identity took as much away as the revocation added. Read-only: no hot row
+// is written in the triggers' transactions.
 func meshSignal(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, account string) (int64, error) {
+}, accounts ...string) (int64, error) {
 	var signal int64
-	err := q.QueryRowContext(ctx, `SELECT
- coalesce((SELECT sum(generation) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ('peer_network','inventory')),0)::bigint
- + coalesce((SELECT sum(relay_revocation_generation) FROM paperboat.peer_network_identities WHERE user_id=$1),0)::bigint`, account).Scan(&signal)
+	err := q.QueryRowContext(ctx, `SELECT hashtextextended(
+ coalesce((SELECT string_agg(account_id||' '||topic||' '||generation, ',' ORDER BY account_id,topic) FROM paperboat.account_topic_generations WHERE account_id=ANY($1::text[]) AND topic IN ('peer_network','inventory')),'')
+ ||'|'||coalesce((SELECT string_agg(endpoint_id||' '||relay_revocation_generation, ',' ORDER BY user_id,endpoint_id) FROM paperboat.peer_network_identities WHERE user_id=ANY($1::text[])),''),0)`, accounts).Scan(&signal)
 	return signal, err
 }
 

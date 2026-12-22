@@ -8,7 +8,7 @@ import { machineSearchQuery, useApiQuery, useMachine, useWorkspace, type Machine
 import { isPhone } from "@/lib/phones"
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
-import { CrumbPickerTrigger, pickerOption } from "@/components/crumb-picker"
+import { CrumbPickerTrigger, FieldPickerTrigger, pickerOption } from "@/components/crumb-picker"
 import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
 import {
   Command,
@@ -28,12 +28,14 @@ type Props = {
   onChange: (machineId: string | null) => void
   /** Offer "All machines"; otherwise a machine must be chosen. */
   allowAll?: boolean
+  /** In a form or dialog: a full-width field instead of a breadcrumb. */
+  field?: boolean
 }
 
 /** Without a search the picker shows a short list; typing searches every machine on the server. */
 const suggestionLimit = 6
 
-export function MachinePicker({ value, onChange, allowAll = false }: Props) {
+export function MachinePicker({ value, onChange, allowAll = false, field = false }: Props) {
   const [open, setOpen] = useShellState("machine-picker.tsx:open", false)
   const [search, setSearch] = useShellState("machine-picker.tsx:search", "")
   const query = useDebounced(search.trim(), 200)
@@ -54,11 +56,13 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
     [page.data, value, workspace, open],
   )
 
-  if (value && isPending) return <Skeleton className="my-1.5 h-4 w-28" />
+  if (value && isPending) return <Skeleton className={field ? "h-7 w-full" : "my-1.5 h-4 w-28"} />
 
   const searching = query.length > 0
   const machines = searching ? (results.data?.items ?? []) : suggestions
   const total = page.data?.total ?? 0
+
+  const Trigger = field ? FieldPickerTrigger : CrumbPickerTrigger
 
   const choose = (id: string | null) => {
     setOpen(false)
@@ -75,21 +79,21 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
         if (!next) setSearch("")
       }}
     >
-      <CrumbPickerTrigger>
+      <Trigger>
         {selected ? (
           <>
-            <span className="max-w-48 min-w-0 truncate-x text-foreground trim-cap">{selected.alias}</span>
+            <span className={cn("min-w-0 truncate-x text-foreground trim-cap", !field && "max-w-48")}>{selected.alias}</span>
             <StatusDot online={selected.online} />
           </>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.
-          <span className="trim-cap">
+          <span className={cn("trim-cap", field && "text-muted-foreground")}>
             {allowAll ? "All" : "Choose"}
-            <span className="max-sm:sr-only"> {allowAll ? "machines" : "machine"}</span>
+            <span className={cn(!field && "max-sm:sr-only")}> {allowAll ? "machines" : "machine"}</span>
           </span>
         )}
-      </CrumbPickerTrigger>
-      <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">
+      </Trigger>
+      <PopoverContent align="start" className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}>
         <Command shouldFilter={false} defaultValue={value ?? (allowAll ? "all" : undefined)}>
           <CommandInput
             placeholder={total > suggestionLimit ? `Search ${total} machines` : "Search machines"}

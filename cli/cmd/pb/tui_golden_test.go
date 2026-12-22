@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 var updateTUIGolden = flag.Bool("update-tui", false, "rewrite testdata/tui/*.golden")
@@ -40,7 +41,7 @@ func TestTUIScreensGolden(t *testing.T) {
 	root.SetContext(ctx)
 	view := testHomeView()
 	view.inbox = 1
-	form := &shareForm{options: shareOptions{target: "3000", access: "private"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
+	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Previews: "public", Tunnels: "public"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
 	link := shareLink{kind: "preview", id: "preview_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", state: "ready", here: true}
 	shares := shareData{services: []machineservices.Service{{Port: 3000}, {Port: 5432}}, names: map[uint16]string{3000: "node", 5432: "postgres"}, links: []shareLink{link, {kind: "tunnel", id: "tun_1", name: "docs", access: "public", state: "paused"}}}
 	home := &homeData{command: root, view: view}

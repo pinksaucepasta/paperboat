@@ -121,11 +121,7 @@ func (c *Client) CreateTunnelV1(ctx context.Context, in TunnelCreateInput, key s
 		if out.Tunnel.Name != in.Name {
 			return out, ErrUnsafeTunnelResponse
 		}
-		wantAccessMode := in.AccessMode
-		if wantAccessMode == "" {
-			wantAccessMode = "public"
-		}
-		if out.Tunnel.AccessMode != wantAccessMode {
+		if in.AccessMode != "" && out.Tunnel.AccessMode != in.AccessMode { // empty takes the workspace's default
 			return out, ErrUnsafeTunnelResponse
 		}
 	}

@@ -159,11 +159,12 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
   const page = (path: string, params: Record<string, string>) =>
     get<{ items: unknown[]; total: number }>(`${path}?${new URLSearchParams({ workspace, ...params, limit: "50" })}`)
-  const [data, direct, recipe, tags, overview, summary] = await Promise.all([
+  const [data, direct, recipe, services, tags, overview, summary] = await Promise.all([
     session(),
     // Each tab's first page (lib/machine-list.ts), not every machine.
     page("machines", { source: "direct" }),
     page("machines", { source: "recipe" }),
+    page("services", {}),
     get(`workspaces/${encodeURIComponent(workspace)}/tags`),
     get("machines/overview"),
     get(`machines/summary?${new URLSearchParams({ workspace })}`),
@@ -178,5 +179,6 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
     list && queryClient.setQueryData(key, { items: list.items, total: list.total, page: 1 })
   first(queryKeys.machineList(workspace, "", {}, 1, "direct"), direct)
   first(queryKeys.machineList(workspace, "", {}, 1, "recipe"), recipe)
+  first(queryKeys.services(workspace, undefined, "", 1), services)
   return { state: dehydrate(queryClient), workspace }
 }

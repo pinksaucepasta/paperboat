@@ -36,6 +36,12 @@ type fakePreviewLeaseAPI struct {
 	createRequest previewv1.CreateRequest
 	mutation      previewv1.MutationRequest
 	listCalls     int
+	accessMode    string
+}
+
+func (f *fakePreviewLeaseAPI) SetAccess(_ context.Context, _ previewtunnelapi.RequestContext, _, mode string) (previewv1.PreviewResult, error) {
+	f.accessMode = mode
+	return f.get, f.err
 }
 
 func (f *fakePreviewLeaseAPI) Create(_ context.Context, _ previewtunnelapi.RequestContext, request previewv1.CreateRequest) (previewv1.CreateResult, error) {

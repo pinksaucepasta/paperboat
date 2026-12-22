@@ -562,3 +562,17 @@ func TestScopedAPITokenNarrowsItsCreator(t *testing.T) {
 		t.Fatalf("creating a token with an unknown tag is refused: %v", errs)
 	}
 }
+
+// A workspace that sets nothing gets public; each kind is set on its own.
+func TestDefaultAccess(t *testing.T) {
+	for src, want := range map[string]DefaultAccess{
+		`{}`: {Previews: AccessPublic, Tunnels: AccessPublic},
+		`{"default_access": {"previews": "private"}}`:                    {Previews: AccessPrivate, Tunnels: AccessPublic},
+		`{"default_access": {"previews": "team", "tunnels": "private"}}`: {Previews: AccessTeam, Tunnels: AccessPrivate},
+	} {
+		d, errs := Parse([]byte(src))
+		if len(errs) > 0 || d.Defaults() != want {
+			t.Errorf("%s: %+v %v, want %+v", src, d.Defaults(), errs, want)
+		}
+	}
+}

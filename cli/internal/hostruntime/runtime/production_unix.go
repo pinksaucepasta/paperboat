@@ -54,7 +54,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeattachment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	hosttelemetry "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
@@ -337,7 +336,10 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err := validateMachineWorkspace(workspaceRoot); err != nil {
 		return nil, err
 	}
-	listen := valueOrRuntime(environ("PAPERBOAT_RUNTIME_LISTEN_ADDRESS"), runtimeport.Primary)
+	listen := strings.TrimSpace(environ(ListenAddressEnv))
+	if !LoopbackAddress(listen) {
+		return nil, errors.Join(ErrProductionInvalid, errors.New("hostd passed no runtime loopback address"))
+	}
 	localControlToken, err := writeLocalControlToken(runtimeConfig.StateRoot)
 	if err != nil {
 		return nil, err
@@ -360,6 +362,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		LocalControlToken: localControlToken, Transport: transport, RunContext: ctx,
 		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry, InspectorHTTP: inspectorService, InboxPath: inboxPath,
 		PrivateRoutesEvents: machineEvents.Subscribe(machineevents.TopicPrivateRoutes),
+		PreviewsChanged:     machineEvents.Subscribe(machineevents.TopicPreviews).Changed(),
 	})
 	if err != nil {
 		return nil, err
@@ -385,7 +388,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return server.BrowserTerminalIdentity{}, err
 		}
 		return productionBrowserTerminalIdentity(runtimeConfig.StateRoot, machineID, uint64(machineRegistration.InstallationGeneration))
-	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PreviewDispatcher: previewAssembly, PreviewRecovery: previewAssembly, PreviewOwnerSessions: previewAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
+	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PreviewDispatcher: previewAssembly, CreateTunnel: previewAssembly.createTunnel, PreviewRecovery: previewAssembly, PreviewOwnerSessions: previewAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
 	if descriptor := environ("PAPERBOAT_RUNTIME_LISTEN_FD"); descriptor != "" {
 		dependencies.Listener = inheritedRuntimeListener(descriptor, listen)
 	}

@@ -31,6 +31,13 @@ func RequireWorkspacePublisherEntitlementTx(ctx context.Context, tx *db.Tx, team
 	return nil
 }
 
+// DefaultPreviewAccessV1 is who can open a new preview that names no access mode: the selected workspace's policy.
+func (s *Store) DefaultPreviewAccessV1(ctx context.Context, account string) (string, error) {
+	ws, _ := workspace.FromContext(ctx)
+	access, err := teams.DefaultAccess(ctx, s.db, teams.Workspace{TeamID: ws.TeamID, Owner: account})
+	return access.Previews, err
+}
+
 func nullableText(value string) sql.NullString {
 	return sql.NullString{String: value, Valid: value != ""}
 }
@@ -48,12 +55,12 @@ func BindWorkspacePublisherTx(ctx context.Context, tx *db.Tx, team, kind, id, ac
 	return err
 }
 
-func (s *Store) verifyWorkspacePreviewMachine(ctx context.Context, actor, machine, mode string, requireOnline bool) (bool, error) {
+func verifyWorkspacePreviewMachine(ctx context.Context, q workspaceQuerier, actor, machine, mode string, requireOnline bool) (bool, error) {
 	ws, selected := workspace.FromContext(ctx)
 	if !selected {
-		return verifyPreviewMachineAuthority(s.db.Pool().QueryRow(ctx, previewMachineAuthoritySQL, actor, machine, requireOnline), mode)
+		return verifyPreviewMachineAuthority(q.QueryRow(ctx, previewMachineAuthoritySQL, actor, machine, requireOnline), mode)
 	}
-	return verifyPreviewMachineAuthority(s.db.Pool().QueryRow(ctx, `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL FROM paperboat.user_machines m WHERE m.id=$3 AND (NOT $4::boolean OR (m.state='online' AND m.online)) AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.configured_capabilities @> ARRAY['preview_launch']::text[] AND paperboat.workspace_publisher_host_capability_allowed($1,$2,m.id,'preview_manage')`, actor, nullableText(ws.TeamID), machine, requireOnline), mode)
+	return verifyPreviewMachineAuthority(q.QueryRow(ctx, `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL FROM paperboat.user_machines m WHERE m.id=$3 AND (NOT $4::boolean OR (m.state='online' AND m.online)) AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.configured_capabilities @> ARRAY['preview_launch']::text[] AND paperboat.workspace_publisher_host_capability_allowed($1,$2,m.id,'preview_manage')`, actor, nullableText(ws.TeamID), machine, requireOnline), mode)
 }
 
 // ResolveWorkspaceResourceAccount authorizes the exact selected resource before

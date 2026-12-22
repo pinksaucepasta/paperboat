@@ -123,7 +123,7 @@ class _BrowserSheet extends StatelessWidget {
                     action: Align(
                       alignment: Alignment.centerLeft,
                       child: OutlinedButton(
-                        onPressed: () => openConsole(context, '/network'),
+                        onPressed: () => openConsole(context, '/?tab=services'),
                         child: const Text('Open console'),
                       ),
                     ),

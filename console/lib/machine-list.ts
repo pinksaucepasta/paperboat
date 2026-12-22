@@ -27,7 +27,7 @@ export type MachineSource = "direct" | "recipe"
 export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number, source?: MachineSource) =>
   queryOptions({
     queryKey: queryKeys.machineList(workspace, text, filters, page, source),
-    queryFn: ({ signal }) =>
+    queryFn: async ({ signal }) =>
       cursorPage<Machine>(
         "machines",
         { workspace, ...(text && { q: text }), ...serverFilters(filters), ...(source && { source }) },

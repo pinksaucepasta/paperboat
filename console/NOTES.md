@@ -45,7 +45,8 @@ owns it.
 - **Adding machines to a team** (interim, see "Teams" below) shares one of your personal
   machines: `POST /v1/teams/{team}/machines` `{operation_id, expected_generation, machine_id,
   action: "share"}`, fenced by `generation` from `GET /v1/teams/{team}`. Sharing alone grants
-  no access (`team_machine_grants` decide it), so this dialog is not the final flow.
+  no access (`team_machine_grants` decide it): the confirmation's "Set access" opens the team's Machine access. "Share" on the
+  machine and "Share a machine you already have" in the team are one dialog (`components/share-machine-dialog.tsx`).
 - **Sign-in return path.** The server only signs `return_to` values under `/dashboard`
   (`validDashboardReturnTo` in `internal/auth/auth.go`). The console keeps its own
   `pb-return` cookie instead.
@@ -138,26 +139,11 @@ tunnels and previews only.
 
 ## Bandwidth card
 
-Shows all traffic Paperboat carried for the workspace's machines in the chosen period (24 hours,
-7 or 30 days): direct, relayed and via edges, managed and self-hosted,
-from `GET /v1/usage`, with the server's series as a trend line and a Direct / Relay / Edge split
-summed from `resources[].paths`. The split is hidden when the response is paged (`next_offset`),
-since totals include everything but the per-path detail would be partial. Limitations: the
-server says these are application byte observations, separate from billing, so the card is not
-a bill; direct (peer-to-peer) bytes depend on machines reporting them (`coverage.native`), which
-the card does not surface yet.
-
-- **Source menu** (Combined / Managed / Self-hosted) filters by the `hosting` of each
-  path in `resources[].paths`. Direct traffic has no relay or edge (`hosting: none`), so it
-  counts only for Combined. Managed and self-hosted totals come from the path detail, so they
-  are unavailable when that detail is paged; there is no series per hosting either, so outside
-  development the chart shows only for Combined.
-- **Backend gap: no series per path.** `series` is one combined line; the direct / relay / edge
-  split exists only as period totals in `resources[].paths`. Overlaid lines per path (wanted on
-  this card) need `series` entries with a `mode` (or per-mode series) from `GET /v1/usage`.
-  Until then, under `next dev` only, the chart draws sample Direct / Relay / Edge lines
-  (`samplePathSeries` in `components/usage-limits.tsx`, shaped from the real combined series);
-  production draws the single combined line. Path colours are `--path-direct/relay/edge`.
+The Machines page's card shows the total Paperboat carried for the workspace's machines in a period (the billing period by
+default), up and down, by path and when it flowed, from `GET /v1/usage`. The Usage page opens on the same period
+(`?period=`) and adds the tables and the Combined / Managed / Self-hosted menu (`?hosting=`, by the `hosting` of each path; direct traffic uses no relay or edge, so it counts only for Combined). Both use
+`useTraffic` and `TrafficChart` (`components/usage/traffic.tsx`). `trafficBreakdown` (`lib/api.ts`) shows what the paths leave
+of the total as "Other", so the parts never add up to less without saying so. These are measurements, not a bill.
 
 ## Running column
 
@@ -329,11 +315,10 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
   daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for
   the CLI's own hostd lease; the console must send `foreground`.
-- **Tunnels are created with `pb tunnel create` on the machine.** The control plane requires the
-  machine's signed identity and local connector, so New tunnel builds the exact command (name, port,
-  `--private`, `--workspace` for a team) with a copy button instead of a form; the tunnel then appears
-  in the list. Previews are created from the console (`owner_session_kind: "foreground"`, a fresh
-  `console_<random>` session ID).
+- **Tunnels are created from the console** with `POST /v1/machines/{id}/tunnels`: the server checks that the machine is the
+  person's own, online and allowed to publish in the workspace, then asks it with a single-use credential; the machine
+  makes the tunnel with its own signed `POST /v1/tunnels`, as `pb tunnel create` on it does. A machine of someone else is
+  listed as "Not yours".
 - **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
   (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
 - **Share a file (drop.new-style) lives on the Files page.**
@@ -445,8 +430,8 @@ delivers domains to machines (see "Machine domains").
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Services at `/network`, Domains at `/network/domains` (`default-domains` and
-the domain list) and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
+`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
+the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
 replaces the old flat server table: the
 regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
 and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
@@ -478,7 +463,7 @@ panel lists nodes. Gaps:
 
 ## Services
 
-`components/services/` (`services-view.tsx` is the list on Network and on a machine's Services tab; `service-panel.tsx` what a row
+`components/services/` (`services-view.tsx` is the list on the Machines page's Services tab, `/?tab=services`, and on a machine's Services tab; `service-panel.tsx` what a row
 opens; `discovery.tsx` the scan; `publish-dialog.tsx`), `lib/services.ts` on `/v1/services`. The model every text teaches: a published
 host has a 127.100.128.x address that works in every app, shown first; `https://<name>.<machine>.<domain>` is the same in the browser;
 the LAN address is information and is never offered to copy. The ready commands (`lib/service-commands.ts`) are the CLI's
@@ -493,12 +478,11 @@ opens `/access?allow=<action>@<target>` with the rule written into the file, uns
 
 ## Usage and Activity
 
-**Usage** (`components/usage/usage-page.tsx`) is on the existing `GET /v1/usage`: period (24 hours,
-7 or 30 days), `machine_id` for a machine (header picker or its tab), totals with up/down, the
-direct / relay / edge split summed from `resources[].paths` (shown as "—" when the server pages
-that detail), the combined series as a chart with hover, and a table by resource with each one's
-path mix. It notes when `coverage.native` is false. Same server gaps as the bandwidth card: one
-combined series (no per-path lines), and these are measurements, not billing.
+**Usage** (`components/usage/usage-page.tsx`) is on the existing `GET /v1/usage`: the included traffic with its relay and
+edge split, then under one period (the billing period, 24 hours, 7 or 30 days) and one source menu the total with up/down, the
+split by path, the chart (see "Bandwidth card") and a table by machine, or by resource on a machine's tab, with each one's
+path mix. It notes when `coverage.native` is false. These are measurements, not billing. `scripts/check-share-and-cards.mjs`
+checks this page's controls, the cards and sharing on `pages-stub.mjs`.
 
 **Logs** (`components/logs/`, `lib/logs.ts`) reads `GET /v1/activity` (events carry the server's `area` and
 `phrase` from its event catalog; the page carries `retention_days`) and `GET /v1/flows` (network connections;
@@ -548,6 +532,7 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 | `machine_paired` | console | the server reports the enrollment `ready` with a machine | `workspace_kind`, `via` |
 | `cli_approved` | console | the server accepted the approval on `/cli/authorize` | `enroll` |
 | `preview_created` | console | the server accepted a preview from the console | `workspace_kind`, `access`, `own_address` |
+| `tunnel_created` | console | the server answered a tunnel created from the console | `workspace_kind`, `access` |
 | `invitation_accepted` | console | the server accepted a team invitation | `role` |
 | `checkout_completed` | console | billing shows the plan after the page waited for Stripe's webhook | `workspace_kind`, `product` |
 | `signed_up` | server | an account was created (the first sign-in of a new person, in `auth.VerifyCallback`) | |

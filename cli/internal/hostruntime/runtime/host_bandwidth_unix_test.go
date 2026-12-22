@@ -19,7 +19,7 @@ type finalUsageNativeService struct{ recorder *bandwidth.Recorder }
 func (s finalUsageNativeService) Start(context.Context) error { return nil }
 func (s finalUsageNativeService) Shutdown(context.Context) error {
 	local, remote := net.Pipe()
-	connection := s.recorder.Wrap(local, bandwidth.Binding{AccessSessionID: "access", StreamID: "final-native-stream", Consumer: "terminal"}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "direct"} })
+	connection := s.recorder.Wrap(local, bandwidth.Binding{AccessSessionID: "access", StreamID: "final-native-stream", Consumer: "terminal"}, bandwidth.Edge{})
 	read := make(chan error, 1)
 	go func() { var p [1]byte; _, err := remote.Read(p[:]); read <- err }()
 	_, writeErr := connection.Write([]byte{1})

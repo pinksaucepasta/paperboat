@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
 func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
@@ -17,7 +19,7 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 	account := "usr_prices_" + suffix
 	prefix := "plans_" + suffix + "_"
 	insertUser(t, store, account, account+"@example.test")
-	_, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) SELECT $1||lpad(n::text,3,'0'),$1||lpad(n::text,3,'0'),'stripe','prod_'||$1||n,'price_'||$1||n,'personal_subscription','{"display_name":"Test subscription"}',true,CASE WHEN n=202 THEN NULL ELSE 2500 END,CASE WHEN n=202 THEN NULL ELSE 'usd' END,CASE WHEN n=202 THEN NULL ELSE 'month' END FROM generate_series(0,202) n`, prefix)
+	_, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) SELECT $1||lpad(n::text,3,'0'),$1||lpad(n::text,3,'0'),'stripe','prod_'||$1||n,'price_'||$1||n,'personal_subscription','{"display_name":"Test subscription","allowance_bytes":7000000000}',true,CASE WHEN n=202 THEN NULL ELSE 2500 END,CASE WHEN n=202 THEN NULL ELSE 'usd' END,CASE WHEN n=202 THEN NULL ELSE 'month' END FROM generate_series(0,202) n`, prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +32,7 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 	})
 	fake := &workspaceStripeFake{}
 	service := billing.NewWorkspaceService(store, fake, "price-test-key")
+	service.SetThrottleRates(config.Default().Billing.FairUse)
 	seen := map[string]bool{}
 	total := 0
 	for offset := 0; ; {
@@ -56,6 +59,9 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 			if product.Code == prefix+"000" {
 				if !product.PriceVerified || product.UnitAmount == nil || *product.UnitAmount != 2500 || product.Currency != "usd" || product.Interval != "month" || product.Version != 1 || product.CatalogType != "personal_subscription" {
 					t.Fatal("verified price metadata missing")
+				}
+				if plan := product.Plan; plan == nil || plan.AllowanceBytes == nil || *plan.AllowanceBytes != 7e9 || plan.RelayMbit != 100 || plan.ThrottleMbit != 1 || plan.Limits[planlimits.PublicTCP] == nil {
+					t.Fatalf("what the plan gives is missing: %+v", plan)
 				}
 			}
 		}

@@ -19,7 +19,7 @@ type Flow struct {
 	AccessSessionID string     `json:"access_session_id,omitempty"` // allowed online streams
 	PeerAccountID   string     `json:"peer_account_id,omitempty"`
 	PeerEndpointID  string     `json:"peer_endpoint_id,omitempty"`
-	Mode            string     `json:"mode"` // direct | relay | edge | unknown (last observed)
+	Mode            string     `json:"mode"` // direct | relay | edge (last observed)
 	NodeID          string     `json:"node_id,omitempty"`
 	StartedAt       time.Time  `json:"started_at"`
 	LastSeen        time.Time  `json:"last_seen"`

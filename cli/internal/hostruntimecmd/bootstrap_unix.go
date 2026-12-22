@@ -192,7 +192,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	if err != nil {
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
 	}
-	if err := prepareBootstrapListener(*stateRoot, &material, &resume, strconv.Itoa(uid)); err != nil {
+	if err := checkpointBootstrapMaterial(*stateRoot, material, &resume); err != nil {
 		return err
 	}
 	if resume.RuntimeReady {

@@ -71,7 +71,7 @@ const answers = (path, method, body) => {
   const found = machines.find((m) => path === `machines/${m.id}`)
   return found ?? ({
     me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }] },
+    workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
     announcements: { banner: null, notices: [], unread: 0 },
     "auth/csrf": { csrf_token: "stub" },
     machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },

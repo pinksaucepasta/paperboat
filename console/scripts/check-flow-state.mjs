@@ -22,7 +22,10 @@ const origin = process.env.CONSOLE_ORIGIN
 if (!origin) throw new Error("CONSOLE_ORIGIN is required")
 const host = new URL(origin).hostname
 const steps = []
-const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
+const pass = (step, ok, detail = "") => {
+  steps.push({ step, ok, detail })
+  console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
+}
 
 // Static rule: a route directory with two or more child routes (its page counts) has a template.tsx
 // that resets a hidden child (components/reset-when-hidden.tsx), or its flows come back on return.
@@ -55,7 +58,8 @@ const here = () => new URL(page.url()).pathname + new URL(page.url()).search
 
 async function goto(path) {
   await page.goto(origin + path, { waitUntil: "domcontentloaded" })
-  await page.waitForLoadState("networkidle").catch(() => {})
+  // The page's event stream can keep the network busy for good, so quiet is waited for only briefly.
+  await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => {})
   await sleep(1500)
 }
 // A sidebar link: first in the DOM is the sidebar's (breadcrumbs repeat some names later).
@@ -322,16 +326,12 @@ for (const way of ["back", "forward"]) {
   }
 }
 
-// 10) Add domain dialog on /network/domains (Network's Domains tab; the sidebar lands on Services, so the way home picks the tab).
+// 10) Add domain dialog on /network/domains (Network's Domains tab, where the sidebar's Network lands too).
 for (const way of ["back", "forward", "esc", "close"])
   await dialogRound("add-domain", "/network/domains", "Network", way, "Add domain", "Add a domain", async () => {
     const box = dlg("Add a domain").locator("input").filter({ visible: true })
     if ((await box.count()) > 0) await box.first().fill("flow.example.test")
     await sleep(500)
-  }, null, null, async () => {
-    await side("Network")
-    await page.getByRole("link", { name: "Domains", exact: true }).filter({ visible: true }).first().click({ timeout: 12000 })
-    await sleep(1500)
   })
 
 // 11) Cheap extras: recipe rotate, tags edit, access ChangesDialog.
@@ -359,7 +359,6 @@ for (const way of ["back", "close"]) {
   else await dialogRound("access-changes", "/access", "Access", way, "Review changes", "Review changes", null, null, prep)
 }
 
-for (const s of steps) console.log(`${s.ok ? "PASS" : "FAIL"}  ${s.step}${s.detail ? `  (${s.detail})` : ""}`)
 console.log(`${steps.filter((s) => s.ok).length}/${steps.length} passed`)
 await browser.close()
 process.exit(steps.every((s) => s.ok) ? 0 : 1)
