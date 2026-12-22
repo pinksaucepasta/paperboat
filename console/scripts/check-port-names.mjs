@@ -24,7 +24,7 @@ const call = (method, path, body) =>
     [method, path, body && JSON.stringify(body)],
   )
 const names = ["c8pnmachine", "c8pnall", "c8pntop", "c8pnshadow"]
-const row = (text) => page.locator("section#port-names tbody tr", { hasText: text })
+const row = (text) => page.locator("section:has(#port-names) tbody tr", { hasText: text })
 
 await page.goto(`${origin}/network`, { waitUntil: "networkidle" })
 const machine = (await call("GET", "machines?limit=1")).data.items[0]
@@ -43,7 +43,7 @@ const cleanup = async () => {
 try {
   await cleanup()
   await page.reload({ waitUntil: "networkidle" })
-  await page.locator("section#port-names").waitFor()
+  await page.locator("section:has(#port-names)").waitFor()
 
   const add = async (scopeLabel, name, port, pickMachine) => {
     await page.getByRole("button", { name: "Add name" }).first().click()
@@ -127,7 +127,7 @@ try {
       return route.fulfill({ contentType: "application/json", body: JSON.stringify(real) })
     })
     await member.goto(`${origin}/network`, { waitUntil: "networkidle" })
-    await member.locator("section#port-names").getByText(`${names[1]}.`).first().waitFor({ timeout: 20000 })
+    await member.locator("section:has(#port-names)").getByText(`${names[1]}.`).first().waitFor({ timeout: 20000 })
     log((await member.getByRole("button", { name: /^Actions for c8pnall\./ }).count()) === 0, "a member sees an all-machines name without a remove menu")
     await member.getByRole("button", { name: "Add name" }).first().click()
     const dialog = member.getByRole("dialog")
@@ -149,7 +149,9 @@ try {
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) })
   })
   await readonly.goto(`${origin}/machines/${machine.id}`, { waitUntil: "networkidle" })
-  await readonly.getByText("Addresses that match no name go here.").waitFor({ timeout: 20000 })
+  await readonly.getByRole("button", { name: "About the front desk" }).click({ timeout: 20000 })
+  await readonly.getByText("Addresses that match no port name open this port.").waitFor({ timeout: 20000 })
+  await readonly.keyboard.press("Escape")
   const readonlyDesk = readonly.locator("section", { hasText: "Front desk" }).last()
   await readonlyDesk.getByText(/ on \d+$/).waitFor({ timeout: 20000 }).catch(() => {})
   const text = (await readonlyDesk.innerText()).replace(/\n+/g, " | ")

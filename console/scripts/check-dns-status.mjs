@@ -131,7 +131,7 @@ try {
       if (s === "wrong") {
         check(`${name}/${s}: it names the stray IP and says to remove it`, notes.some((n) => n.includes(STRAY) && /not one of your region machines/.test(n) && /remove it/.test(n) && !n.includes(A)), notes.join(" | "))
       } else if (s === "missing") {
-        check(`${name}/${s}: it says the missing machine only costs the backup`, notes.length === 1 && /still work/.test(notes[0]) && /backup/.test(notes[0]), notes.join(" | "))
+        check(`${name}/${s}: it says names still work, with one fewer address`, notes.length === 1 && /still work/.test(notes[0]) && /one fewer address/.test(notes[0]), notes.join(" | "))
       } else {
         check(`${name}/${s}: no problem notes`, notes.length === 0, notes.join(" | "))
       }

@@ -74,9 +74,9 @@ export function MachineTable() {
   // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
   const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
   const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
-  const appRows = !recipeTab && lastPage ? (apps.data?.items ?? []) : []
+  const appRows = !recipeTab && lastPage ? (apps?.items ?? []) : []
   const titles = { direct: "Devices", recipes: "Recipe machines" }
-  const totals = { direct: direct.data && direct.data.total + (apps.data?.total ?? 0), recipes: recipe.data?.total }
+  const totals = { direct: direct.data && direct.data.total + (apps?.total ?? 0), recipes: recipe.data?.total }
   const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
     id,
     title: titles[id],
@@ -180,7 +180,7 @@ export function MachineTable() {
         </table>
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
-        {list.data && total === 0 && !filtered && !apps.data?.total && (
+        {list.data && total === 0 && !filtered && !apps?.total && (
           <NoMachinesInTab tab={tab} otherTotal={(recipeTab ? direct : recipe).data?.total ?? 0} />
         )}
         {list.data && total === 0 && filtered && !appRows.length && (
@@ -208,12 +208,14 @@ function useMachineList(
 }
 
 function useAppList(workspace: string | undefined, text: string, enabled: boolean) {
-  return useApiQuery({
+  const { data } = useApiQuery({
     ...appListQuery(workspace ?? "", text),
     enabled: enabled && Boolean(workspace),
     // Most accounts have no phone: nothing to keep live, only a first sign-in to notice.
     refetchInterval: (query) => (query.state.data?.total === 0 ? 30_000 : MACHINE_PRESENCE_POLL_MS),
   })
+  // A query that is off still returns what it loaded before: phones would stay under a filter they do not match.
+  return enabled ? data : undefined
 }
 
 const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }

@@ -124,6 +124,8 @@ try {
         await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
         const phone = page.locator("#machines-table tbody tr", { hasText: "Pixel 6a" })
         await phone.waitFor()
+        // Times are written in UTC until the browser takes over.
+        if (size === "desktop") await phone.getByText(/ago/).first().waitFor({ timeout: 30_000 }).catch(() => {})
         const icon = await phone.locator("[data-device-type]").getAttribute("data-device-type")
         const text = (await phone.innerText()).replace(/\s+/g, " ")
         check(`${tag}: the phone row has the Android icon`, icon === "android", icon)

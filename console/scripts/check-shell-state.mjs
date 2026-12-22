@@ -171,12 +171,12 @@ const cases = [
     "Command palette: open with its text",
     "/tunnels",
     async (p) => {
-      if (!(await p.getByPlaceholder("Search pages and machines").count())) await p.keyboard.press("Control+k")
-      if (await p.getByPlaceholder("Search pages and machines").count()) await p.getByPlaceholder("Search pages and machines").fill("netw")
+      if (!(await p.getByPlaceholder("Search or run a command").count())) await p.keyboard.press("Control+k")
+      if (await p.getByPlaceholder("Search or run a command").count()) await p.getByPlaceholder("Search or run a command").fill("netw")
     },
-    async (p) => (await p.getByPlaceholder("Search pages and machines").count()) > 0 && (await p.getByPlaceholder("Search pages and machines").inputValue()) === "netw",
+    async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
     undefined,
-    async (p) => (await p.getByPlaceholder("Search pages and machines").count()) > 0 && (await p.getByPlaceholder("Search pages and machines").inputValue()) === "netw",
+    async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
   ],
   [
     "Machine page: the Ended view and search text on its previews tab",

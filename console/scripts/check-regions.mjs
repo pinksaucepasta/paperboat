@@ -160,7 +160,7 @@ try {
 
   const tabs = await page.locator("main nav a").evaluateAll((els) => els.map((a) => [a.textContent?.trim(), new URL(a.href).pathname]))
   check("tabs: Port names, Domains, Regions (a route each)", JSON.stringify(tabs) === JSON.stringify([["Port names", "/network"], ["Domains", "/network/domains"], ["Regions", "/network/regions"]]), JSON.stringify(tabs))
-  check("tabs: the Regions tab has no domains or port names on it", (await page.getByText("Default domains").count()) === 0 && (await page.locator("section#port-names").count()) === 0)
+  check("tabs: the Regions tab has no domains or port names on it", (await page.getByText("Default domains").count()) === 0 && (await page.locator("#port-names").count()) === 0)
 
   // 2. New region "Home lab".
   await page.getByRole("button", { name: "New region" }).first().click()
