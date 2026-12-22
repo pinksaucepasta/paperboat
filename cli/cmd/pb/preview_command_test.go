@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,12 +95,12 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 			t.Fatalf("removed command %q is discoverable: command=%v remaining=%v err=%v", removed, entry, remaining, err)
 		}
 	}
-	for _, flagName := range []string{"private", "team", "ttl", "background", "domain", "json"} {
+	for _, flagName := range []string{"public", "private", "team", "allow", "ttl", "background", "domain", "json"} {
 		if previewCommand.Flags().Lookup(flagName) == nil {
 			t.Fatalf("preview missing --%s", flagName)
 		}
 	}
-	for _, removed := range []string{"public", "name", "machine", "indefinite", "detach", "listen-port"} {
+	for _, removed := range []string{"name", "machine", "indefinite", "detach", "listen-port"} {
 		if previewCommand.Flags().Lookup(removed) != nil {
 			t.Fatalf("preview exposes removed --%s", removed)
 		}
@@ -114,12 +115,12 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := help.String()
-	for _, want := range []string{"pb preview <port|url|path>", "--private", "--team", "--ttl", "--background", "--domain", "--json", "list", "status", "stop", "delete"} {
+	for _, want := range []string{"pb preview <port|url|path>", "--public", "--private", "--team", "--ttl", "--background", "--domain", "--json", "list", "status", "stop", "delete"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help missing %q: %s", want, text)
 		}
 	}
-	for _, removed := range []string{"--public", "--name", "create", "revoke"} {
+	for _, removed := range []string{"--name", "create", "revoke"} {
 		if strings.Contains(text, removed) {
 			t.Fatalf("help contains removed %q: %s", removed, text)
 		}
@@ -132,37 +133,23 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 }
 
 // --host-header names the Host the origin receives: a bare host name (a pasted http(s):// URL gives its host).
-func TestPreviewHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
+func TestHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 	for name, args := range map[string][]string{
 		"with a port": {"3000", "--host-header", "app.example.test:8080"},
 		"a URL path":  {"3000", "--host-header", "https://app.example.test/x"},
 		"white space": {"3000", "--host-header", "a b"},
+		"tcp target":  {"tcp://127.0.0.1:22", "--host-header", "app.example.test"},
 	} {
-		command := previewCobraCommandV1()
-		command.SetOut(io.Discard)
-		command.SetErr(io.Discard)
-		command.SetArgs(args)
-		err := command.Execute()
-		if err == nil || !errors.Is(err, ErrPreviewInvalidTarget) || !strings.Contains(err.Error(), "--host-header") {
-			t.Errorf("%s: err = %v, want ErrPreviewInvalidTarget naming --host-header", name, err)
+		for _, start := range [][]string{{"preview"}, {"tunnel", "create", "demo"}} {
+			command := newRootCommand()
+			command.SetOut(io.Discard)
+			command.SetErr(io.Discard)
+			command.SetArgs(append(slices.Clone(start), args...))
+			err := command.Execute()
+			if err == nil || !errors.Is(err, ErrPreviewInvalidTarget) || !strings.Contains(err.Error(), "--host-header") {
+				t.Errorf("%v, %s: err = %v, want ErrPreviewInvalidTarget naming --host-header", start, name, err)
+			}
 		}
-	}
-}
-
-func TestPreviewAndEphemeralTunnelUseEquivalentLaunchValidation(t *testing.T) {
-	previewCommand := previewCobraCommandV1()
-	previewCommand.SetOut(io.Discard)
-	previewCommand.SetErr(io.Discard)
-	previewCommand.SetArgs([]string{"3000", "--background", "--ttl", "24h1s"})
-	previewErr := previewCommand.Execute()
-
-	tunnelCommand := tunnelCobraCommandV1()
-	tunnelCommand.SetOut(io.Discard)
-	tunnelCommand.SetErr(io.Discard)
-	tunnelCommand.SetArgs([]string{"--ephemeral", "3000", "--background", "--ttl", "24h1s"})
-	tunnelErr := tunnelCommand.Execute()
-	if previewErr == nil || tunnelErr == nil || previewErr.Error() != tunnelErr.Error() {
-		t.Fatalf("preview error=%v, tunnel error=%v", previewErr, tunnelErr)
 	}
 }
 
@@ -205,11 +192,13 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 			if !ok || target["scheme"] != "http" || target["address"] != "127.0.0.1:3000" {
 				t.Fatalf("create target = %#v", body["target"])
 			}
-			if body["access_mode"] != "public" {
+			if body["access_mode"] != nil { // the workspace's default applies
 				t.Fatalf("create access_mode = %#v", body["access_mode"])
 			}
 			ownerSessionID = body["owner_session_id"].(string)
 			return previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
+		case http.MethodGet + " /v1/previews/prv_cli_1": // was it made permanent?
+			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/previews/prv_cli_1":
 			value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"] = "released"
@@ -277,7 +266,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	requestsMu.Lock()
 	gotRequests := append([]string(nil), requests...)
 	requestsMu.Unlock()
-	if strings.Join(gotRequests, ",") != "POST /v1/previews,DELETE /v1/previews/prv_cli_1" {
+	if strings.Join(gotRequests, ",") != "POST /v1/previews,DELETE /v1/previews/prv_cli_1,GET /v1/previews/prv_cli_1" {
 		t.Fatalf("requests = %v", gotRequests)
 	}
 }
@@ -293,6 +282,8 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 			}
 			leaseOwner = owner
 			return previewCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X293bmVyXzE:1"`, http.StatusOK
+		case http.MethodGet + " /v1/previews/prv_owner_1": // was it made permanent?
+			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/previews/prv_owner_1":
 			value := previewCommandLease("prv_owner_1", "machine_cli", leaseOwner, "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
@@ -555,6 +546,8 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 			value := previewCommandLease("prv_owner_2", "machine_cli", "session_unused", "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
 			return value, `"ptv1:preview_lease:cHJ2X293bmVyXzI:2"`, http.StatusOK
+		case http.MethodGet + " /v1/previews/prv_owner_2": // was it made permanent?
+			return nil, "", http.StatusNotFound
 		default:
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -868,7 +861,7 @@ func previewCommandLease(id, machine, session, ownerSessionKind, scheme, address
 }
 
 func TestTeamAndPrivateAudienceFlagsAreMutuallyExclusive(t *testing.T) {
-	for _, args := range [][]string{{"preview", "3000", "--team", "--private"}, {"tunnel", "--ephemeral", "3000", "--team", "--private"}, {"tunnel", "create", "demo", "--port", "3000", "--team", "--private"}} {
+	for _, args := range [][]string{{"preview", "3000", "--team", "--private"}, {"tunnel", "create", "demo", "--port", "3000", "--team", "--private"}} {
 		command := newRootCommand()
 		command.SetArgs(args)
 		command.SetOut(io.Discard)
@@ -1004,7 +997,7 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 	command.SetContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps))
 	command.SetOut(io.Discard)
 	command.SetErr(&previewDomainFailWriter{err: progressErr})
-	err := runPreviewWithDomains(command, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, false, time.Minute, false, false, nil, nil)
+	err := runPreviewWithDomains(command, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "", time.Minute, false, false, nil, nil)
 	if !errors.Is(err, progressErr) || !errors.Is(err, closeErr) {
 		t.Fatalf("progress failure = %v, want writer and carrier-close causes", err)
 	}

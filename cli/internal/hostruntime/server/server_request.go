@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"sync"
 	"time"
 
@@ -108,9 +110,10 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 		}
 		var outcome operation.Outcome
 		var replay bool
-		// Inspector results carry captured traffic and a resume attach carries its secret: neither is journaled.
+		// Inspector results carry captured traffic, machine channel results file names, terminal details what a shell shows, and a resume attach its secret:
+		// none is journaled.
 		resuming := authorization.Resume != nil && !authorization.Resume.resumed.Load()
-		if frame.Capability == "config.compare.v1" || frame.Capability == "inspector.v1" || frame.Capability == recording.Capability || terminalCleanupRequest(frame) || resuming {
+		if frame.Capability == "config.compare.v1" || frame.Capability == "inspector.v1" || frame.Capability == recording.Capability || frame.Capability == machinechannel.Capability || frame.Capability == terminaldetails.Capability || terminalCleanupRequest(frame) || resuming {
 			outcome = execute(opCtx)
 		} else if repeatableTerminalRequest(frame) {
 			outcome, replay, err = s.repeatable.Execute(opCtx, journalOperationID, journalRequest, execute)

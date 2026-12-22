@@ -146,7 +146,7 @@ func causeTexts(err error) []string {
 }
 
 // The host child ending cancels the context the worker was started with; the worker must outlive it until hostd
-// stops it, or it never sends the offline goodbye of `pb service stop` (G-09).
+// stops it, or it never sends the offline goodbye of `pb daemon stop` (G-09).
 func TestWindowsWorkerSurvivesTheCancellationOfItsStartContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	command := windowsWorkerCommand(ctx, os.Args[0], "-test.run=^TestWindowsWorkerOutputHelper$")

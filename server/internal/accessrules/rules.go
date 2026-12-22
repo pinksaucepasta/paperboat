@@ -87,6 +87,39 @@ func ParsePrefix(entry string) (netip.Prefix, error) {
 	return prefix.Masked(), nil
 }
 
+// Notes says what lists that name only one kind of address do to a visitor who arrives over the other: links answer on
+// both, and one visitor often has both. r is normalized.
+func (r Rules) Notes() []string {
+	notes := []string{}
+	allow4, allow6 := families(r.Allow)
+	deny4, deny6 := families(r.Deny)
+	switch {
+	case allow4 && !allow6:
+		notes = append(notes, "Visitors who arrive over IPv6 are refused.")
+	case allow6 && !allow4:
+		notes = append(notes, "Visitors who arrive over IPv4 are refused.")
+	}
+	open := !allow4 && !allow6 // with an allow list, a family it does not name is refused anyway
+	switch {
+	case deny4 && !deny6 && (open || allow6):
+		notes = append(notes, "The deny list does not stop the same visitor over IPv6.")
+	case deny6 && !deny4 && (open || allow4):
+		notes = append(notes, "The deny list does not stop the same visitor over IPv4.")
+	}
+	return notes
+}
+
+func families(entries []string) (v4, v6 bool) {
+	for _, entry := range entries {
+		if strings.Contains(entry, ":") {
+			v6 = true
+		} else {
+			v4 = true
+		}
+	}
+	return v4, v6
+}
+
 // Store reads and writes the rules; callers authorize the actor's scope first (API token scopes).
 type Store struct{ db *db.DB }
 
@@ -99,7 +132,7 @@ func manageable(kind string) (string, error) {
 	case "tunnel":
 		return `SELECT paperboat.tunnel_management_allowed($1,$2)`, nil
 	case "preview":
-		return `SELECT paperboat.preview_management_allowed($1,$2)`, nil
+		return `SELECT paperboat.preview_management_allowed($1,$2) AND NOT EXISTS(SELECT 1 FROM preview_handovers WHERE preview_id=$2)`, nil
 	}
 	return "", ErrInvalid
 }
@@ -144,6 +177,13 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
 			return err
+		}
+		if kind == "preview" {
+			// "Make permanent" holds this row while it copies the rules to the tunnel: the rules are saved before it copies
+			// them, or this transaction starts over and finds the preview gone.
+			if _, err := tx.Exec(ctx, `SELECT FROM preview_leases WHERE id=$1 FOR SHARE`, id); err != nil {
+				return err
+			}
 		}
 		if len(rules.Allow) == 0 && len(rules.Deny) == 0 {
 			_, err := tx.Exec(ctx, `DELETE FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2`, kind, id)

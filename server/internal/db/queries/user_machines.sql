@@ -688,7 +688,7 @@ WHERE id = sqlc.arg(id) AND environment_id = sqlc.arg(environment_id)
 FOR UPDATE;
 
 -- name: MarkUserMachineOfflineByOwner :many
--- `pb service stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
+-- `pb daemon stop` on the machine: its signed goodbye observation marks it offline at once (tailscale down), the
 -- same write as the stale sweep, instead of waiting for OfflineAfter.
 UPDATE user_machines
 SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1
@@ -1182,8 +1182,8 @@ WHERE m.id=sqlc.arg(user_machine_id) AND m.deleted_at IS NULL
 FOR UPDATE;
 
 -- name: CreateUserMachineTerminalSession :execrows
-INSERT INTO user_machine_terminal_sessions (id,user_machine_id,owner_account,owner_team_id,name,idempotency_key,launch_cwd)
-VALUES (sqlc.arg(id),sqlc.arg(user_machine_id),sqlc.arg(owner_account),sqlc.narg(owner_team_id),sqlc.arg(name),sqlc.arg(idempotency_key),sqlc.arg(launch_cwd))
+INSERT INTO user_machine_terminal_sessions (id,user_machine_id,owner_account,owner_team_id,name,idempotency_key)
+VALUES (sqlc.arg(id),sqlc.arg(user_machine_id),sqlc.arg(owner_account),sqlc.narg(owner_team_id),sqlc.arg(name),sqlc.arg(idempotency_key))
 ON CONFLICT DO NOTHING;
 
 -- name: RenameUserMachineTerminalSession :execrows
@@ -1210,14 +1210,14 @@ WHERE user_machine_id=sqlc.arg(user_machine_id) AND id=sqlc.arg(id)
 
 -- name: DeleteUserMachineTerminalSession :execrows
 UPDATE user_machine_terminal_sessions
-SET desired_state='deleted',deleted_at=now(),title=NULL,launch_cwd='',last_activity_at=NULL,
+SET desired_state='deleted',deleted_at=now(),last_activity_at=NULL,
     last_runtime_sequence=NULL,transfer_destination_machine_id=NULL,version=version+1,updated_at=now()
 WHERE user_machine_id=sqlc.arg(user_machine_id) AND id=sqlc.arg(id)
   AND deleted_at IS NULL AND NOT is_default;
 
 -- name: DeleteUserMachineTerminalSessionInWorkspace :execrows
 UPDATE user_machine_terminal_sessions
-SET desired_state='deleted',deleted_at=now(),title=NULL,launch_cwd='',last_activity_at=NULL,
+SET desired_state='deleted',deleted_at=now(),last_activity_at=NULL,
     last_runtime_sequence=NULL,transfer_destination_machine_id=NULL,version=version+1,updated_at=now()
 WHERE user_machine_id=sqlc.arg(user_machine_id) AND id=sqlc.arg(id)
   AND owner_team_id IS NOT DISTINCT FROM sqlc.narg(workspace_team_id)::text
@@ -1236,7 +1236,7 @@ WITH expired AS (
   FOR UPDATE SKIP LOCKED
 ), updated AS (
 UPDATE user_machine_terminal_sessions AS session
-SET desired_state='deleted',deleted_at=now(),title=NULL,launch_cwd='',last_activity_at=NULL,
+SET desired_state='deleted',deleted_at=now(),last_activity_at=NULL,
     last_runtime_sequence=NULL,transfer_destination_machine_id=NULL,version=session.version+1,updated_at=now()
 FROM expired
 WHERE session.id=expired.id AND session.deleted_at IS NULL
@@ -1249,6 +1249,12 @@ SELECT id,user_machine_id FROM updated;
 INSERT INTO user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation)
 VALUES (sqlc.arg(id),sqlc.arg(user_machine_id),sqlc.arg(terminal_session_id),sqlc.arg(operation))
 ON CONFLICT (terminal_session_id,operation) WHERE state='pending' DO NOTHING;
+
+-- name: DelayUserMachineTerminalSessionCreate :exec
+-- The client that made the session starts its shell itself, in a folder only it and the machine know; the server's own
+-- start waits so that it cannot come first, and does it after all when the client never attached.
+UPDATE user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 minute',updated_at=now()
+WHERE terminal_session_id=sqlc.arg(terminal_session_id) AND operation='create' AND state='pending';
 
 -- name: UserMachineTerminalSessionOperationPending :one
 SELECT EXISTS (
@@ -1292,8 +1298,8 @@ SELECT o.id,o.user_machine_id,o.terminal_session_id,o.operation,o.attempts,
 FROM user_machine_terminal_session_operations o
 JOIN user_machines m ON m.id=o.user_machine_id
 JOIN user_machine_terminal_sessions s ON s.id=o.terminal_session_id
-WHERE o.user_machine_id=sqlc.arg(user_machine_id) AND o.state='pending'
-ORDER BY o.created_at LIMIT sqlc.arg(batch_size);
+WHERE o.user_machine_id=sqlc.arg(user_machine_id) AND o.terminal_session_id=sqlc.arg(terminal_session_id) AND o.state='pending'
+ORDER BY o.created_at;
 
 -- name: MarkUserMachineTerminalSessionOperationApplied :exec
 UPDATE user_machine_terminal_session_operations
@@ -1331,7 +1337,8 @@ AND machine_capability_allowed(sqlc.arg(user_id),m.id,sqlc.arg(capability));
 SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL
 AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
  SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
- WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability)));
+ WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))
+ OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached(sqlc.arg(user_id),b.team_id,m.id)));
 
 -- name: ListUserMachinesByIDs :many
 -- The inventory has already decided which machines the caller may see; this loads exactly those rows in one query.
@@ -1341,7 +1348,8 @@ SELECT m.* FROM user_machines m WHERE m.id=ANY(sqlc.arg(ids)::text[]) AND m.dele
 SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL AND (
   (NOT sqlc.arg(workspace_set)::boolean AND (machine_management_allowed(sqlc.arg(user_id),m.id) OR EXISTS(
     SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
-    WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))))
+    WHERE machine_capability_allowed(sqlc.arg(user_id),m.id,capability))
+    OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached(sqlc.arg(user_id),b.team_id,m.id))))
   OR (sqlc.arg(workspace_set)::boolean AND sqlc.narg(workspace_team_id)::text IS NULL
     AND m.user_id=sqlc.arg(user_id) AND m.owner_team_id IS NULL)
   OR (sqlc.arg(workspace_set)::boolean AND sqlc.narg(workspace_team_id)::text IS NOT NULL
@@ -1350,7 +1358,8 @@ SELECT m.* FROM user_machines m WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL
         AND member.account_id=sqlc.arg(user_id) AND member.active)
     AND ((m.owner_team_id=sqlc.narg(workspace_team_id)::text AND machine_management_allowed(sqlc.arg(user_id),m.id))
       OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
-        WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,capability)))));
+        WHERE team_machine_capability_allowed(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id,capability))
+      OR team_machine_reached(sqlc.arg(user_id),sqlc.narg(workspace_team_id)::text,m.id))));
 
 -- name: GetUserMachineForCapabilityInWorkspace :one
 SELECT m.* FROM user_machines m

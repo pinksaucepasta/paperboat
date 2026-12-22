@@ -1,7 +1,9 @@
 package lanscan
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -18,6 +20,34 @@ import (
 // ProbePorts is the fixed short list a published host is checked on (CONTRACT v1.2): common services only, never a
 // sweep.
 var ProbePorts = []int{22, 80, 443, 445, 554, 631, 1883, 3000, 3306, 3389, 5000, 5001, 5432, 5900, 8000, 8080, 8123, 8443, 9000, 9100, 32400}
+
+// udpQuestions are the UDP services a host can be asked about with one harmless question of their own protocol: an open
+// UDP port says nothing by itself.
+var udpQuestions = []struct {
+	port     int
+	question func() []byte
+	answers  func(question, answer []byte) bool
+}{
+	{53, func() []byte { // DNS: the name servers of the root, RFC 1035
+		return append(randomBytes(2), 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1)
+	}, func(question, answer []byte) bool {
+		return len(answer) >= 12 && bytes.Equal(answer[:2], question[:2]) && answer[2]&0x80 != 0
+	}},
+	{123, func() []byte { // NTP: a client's request, RFC 5905
+		packet := make([]byte, 48)
+		packet[0] = 4<<3 | 3
+		copy(packet[40:], randomBytes(8))
+		return packet
+	}, func(question, answer []byte) bool {
+		return len(answer) >= 48 && answer[0]&7 == 4 && bytes.Equal(answer[24:32], question[40:48])
+	}},
+}
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return b
+}
 
 const (
 	probeConcurrency = 16
@@ -43,7 +73,7 @@ func Refused(addr netip.Addr, own []netip.Prefix) string {
 	return ""
 }
 
-// Prober checks which ProbePorts accept a TCP connection on one published host.
+// Prober checks which ProbePorts accept a TCP connection on one published host, and which udpQuestions it answers.
 type Prober struct {
 	Lookup     func(ctx context.Context, host string) ([]netip.Addr, error)
 	Interfaces func() ([]netip.Prefix, error)
@@ -60,8 +90,8 @@ func NewProber() Prober {
 
 // Probe resolves host (an IP literal or the DNS name of a published host service) on this machine, refuses it when
 // any answer fails the LAN dialer's checks, then tries every port in ProbePorts on the first answer: at most 16 at a
-// time, 1.5 s per port, 10 s in all. It returns the open ports in ascending order.
-func (p Prober) Probe(ctx context.Context, host string) ([]int, error) {
+// time, 1.5 s per port, 10 s in all. It returns the open TCP and UDP ports in ascending order.
+func (p Prober) Probe(ctx context.Context, host string) (open, udp []int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTotal)
 	defer cancel()
 	var addrs []netip.Addr
@@ -72,26 +102,25 @@ func (p Prober) Probe(ctx context.Context, host string) ([]int, error) {
 		addrs, err = p.Lookup(resolveCtx, host)
 		stop()
 		if err != nil || len(addrs) == 0 {
-			return nil, fmt.Errorf("resolve %s on this machine: %w", host, errors.Join(err, ErrRefusedTarget))
+			return nil, nil, fmt.Errorf("resolve %s on this machine: %w", host, errors.Join(err, ErrRefusedTarget))
 		}
 	} else {
-		return nil, fmt.Errorf("%w: %q is not an IP address or a host name", ErrRefusedTarget, host)
+		return nil, nil, fmt.Errorf("%w: %q is not an IP address or a host name", ErrRefusedTarget, host)
 	}
 	own, err := p.Interfaces()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, addr := range addrs {
 		if reason := Refused(addr, own); reason != "" {
-			return nil, fmt.Errorf("%w: %s is %s", ErrRefusedTarget, addr, reason)
+			return nil, nil, fmt.Errorf("%w: %s is %s", ErrRefusedTarget, addr, reason)
 		}
 	}
 	target := addrs[0].Unmap()
 	var mu sync.Mutex
-	var open []int
 	slots := make(chan struct{}, probeConcurrency)
 	var wg sync.WaitGroup
-	for _, port := range ProbePorts {
+	try := func(found *[]int, port int, check func(context.Context, string) bool) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -103,19 +132,43 @@ func (p Prober) Probe(ctx context.Context, host string) ([]int, error) {
 			defer func() { <-slots }()
 			dialCtx, stop := context.WithTimeout(ctx, probePortTimeout)
 			defer stop()
-			conn, err := p.Dial(dialCtx, "tcp", netip.AddrPortFrom(target, uint16(port)).String())
-			if err != nil {
+			if !check(dialCtx, netip.AddrPortFrom(target, uint16(port)).String()) {
 				return
 			}
-			_ = conn.Close()
 			mu.Lock()
-			open = append(open, port)
+			*found = append(*found, port)
 			mu.Unlock()
 		}()
 	}
+	for _, port := range ProbePorts {
+		try(&open, port, func(ctx context.Context, address string) bool {
+			conn, err := p.Dial(ctx, "tcp", address)
+			return err == nil && conn.Close() == nil
+		})
+	}
+	for _, ask := range udpQuestions {
+		try(&udp, ask.port, func(ctx context.Context, address string) bool {
+			conn, err := p.Dial(ctx, "udp", address)
+			if err != nil {
+				return false
+			}
+			defer conn.Close()
+			question := ask.question()
+			if deadline, ok := ctx.Deadline(); !ok || conn.SetDeadline(deadline) != nil {
+				return false
+			}
+			if _, err = conn.Write(question); err != nil {
+				return false
+			}
+			answer := make([]byte, 1500)
+			n, err := conn.Read(answer)
+			return err == nil && ask.answers(question, answer[:n])
+		})
+	}
 	wg.Wait()
 	slices.Sort(open)
-	return open, nil
+	slices.Sort(udp)
+	return open, udp, nil
 }
 
 // OnOwnNetwork reports whether addr, or the IPv4 address it reaches, is on a network this machine is attached to.

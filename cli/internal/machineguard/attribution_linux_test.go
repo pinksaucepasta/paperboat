@@ -142,9 +142,9 @@ func TestGatewayAttributionRefusesAmbiguousAndInconsistentAnswers(t *testing.T) 
 		answer []socketOwner
 		want   error
 	}{
-		"ambiguous":    {[]socketOwner{{tuple, 1000, true, true}, {tuple, 1001, true, true}}, errAttributionAmbiguous},
-		"inconsistent": {[]socketOwner{{other, 1000, true, true}}, errAttributionInconsistent},
-		"time_wait":    {[]socketOwner{{tuple, 0, false, false}}, errAttributionNotFound},
+		"ambiguous":    {[]socketOwner{{tuple, 1000, true, true, 0}, {tuple, 1001, true, true, 0}}, errAttributionAmbiguous},
+		"inconsistent": {[]socketOwner{{other, 1000, true, true, 0}}, errAttributionInconsistent},
+		"time_wait":    {[]socketOwner{{tuple, 0, false, false, 0}}, errAttributionNotFound},
 		"missing":      {nil, errAttributionNotFound},
 	}
 	for name, tc := range cases {

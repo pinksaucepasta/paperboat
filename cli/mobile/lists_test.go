@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // Every list takes the same page size, search and machine, and refuses what the server refuses (limit 1-200, q at most
@@ -42,9 +43,10 @@ func TestListFiltersBoundThePage(t *testing.T) {
 func TestListsRefuseBadArgumentsAndSignedOut(t *testing.T) {
 	c := testCore(t)
 	for method, args := range map[string]string{
-		"terminals.list": `{"offset":-1}`,
-		"previews.list":  `{"state":"bogus"}`,
-		"tunnels.list":   `{"limit":500}`,
+		"terminals.list":    `{"offset":-1}`,
+		"previews.list":     `{"state":"bogus"}`,
+		"tunnels.list":      `{"limit":500}`,
+		"terminals.details": `{"ids":[1]}`,
 	} {
 		if _, err := c.Call(method, args); err == nil || !strings.Contains(err.Error(), "invalid_request") {
 			t.Errorf("%s %s = %v, want invalid_request", method, args, err)
@@ -60,16 +62,32 @@ func TestListsRefuseBadArgumentsAndSignedOut(t *testing.T) {
 
 func TestTerminalRowsKeepWhatTheListShows(t *testing.T) {
 	var s api.SharedTerminalSession
-	s.ID, s.Name, s.Machine, s.State, s.StartedIn, s.ForegroundProcess = "ts_1", "swift-fox", "Homelab", "running", "/home/dev", "vim"
+	s.ID, s.Name, s.Machine, s.State = "ts_1", "swift-fox", "Homelab", "running"
 	s.Target.MachineID = "mch_1"
 	s.CreatedAt = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	rows := terminalRows([]api.SharedTerminalSession{s})
 	row := rows[0]
-	if row["machineId"] != "mch_1" || row["folder"] != "/home/dev" || row["running"] != "vim" || row["shared"] != true || row["createdAt"] != "2026-12-01T10:00:00Z" {
+	if row["machineId"] != "mch_1" || row["shared"] != true || row["createdAt"] != "2026-12-01T10:00:00Z" {
 		t.Fatalf("row = %v", row)
 	}
 	if _, ok := row["lastActiveAt"]; ok {
 		t.Fatal("a session never used got a last-used time")
+	}
+}
+
+func TestTerminalDetailRowsSayWhatTheMachineSaid(t *testing.T) {
+	rows := terminalDetailRows(map[string]terminaldetails.Session{
+		"ts_1": {Title: "notes", CurrentDirectory: "/srv", ForegroundProcess: "vim", Participants: &[]terminaldetails.Participant{{AttachmentID: "a"}}},
+		"ts_2": {ForegroundProcess: "bash", StartedIn: "/home/dev"},
+	})
+	if row := rows["ts_1"].(map[string]any); row["title"] != "notes" || row["folder"] != "/srv" || row["running"] != "vim" || row["attached"] != 1 {
+		t.Fatalf("row = %v", row)
+	}
+	if rows["ts_2"].(map[string]any)["folder"] != "/home/dev" {
+		t.Fatal("a terminal that did not say where it is does not show where it started")
+	}
+	if _, told := rows["ts_2"].(map[string]any)["attached"]; told {
+		t.Fatal("a machine that did not say who is attached was read as nobody")
 	}
 }
 

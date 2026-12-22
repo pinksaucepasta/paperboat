@@ -3,9 +3,9 @@ package api
 import (
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -65,7 +65,7 @@ func apiErrorMessage(code string, status int) string {
 
 // apiErrorMessageFor is apiErrorMessage plus the one server-provided detail a recovery message
 // may carry: the plan limit and the console Billing page for the plan-limit refusals.
-var updateFloorVersion = regexp.MustCompile(`^[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,6}$`)
+var updateFloorVersion = lazyre.New(`^[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,6}$`)
 
 func apiErrorMessageFor(code string, status int, details map[string]any) string {
 	if message, ok := recipeErrorMessage(code, details); ok {
@@ -73,7 +73,7 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 	}
 	billing := billingURL(details)
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached":
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
 		return planLimitMessage(code, details, billing)
 	case "update_required":
 		// The server's own refusal names the floor like the CLI's cached-policy check does (cmd/pb/update_policy.go):
@@ -117,10 +117,11 @@ func transferBytes(bytes int64) string {
 	return strings.TrimSuffix(value, ".0") + " GB"
 }
 
-// PublicTCPNeedsPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
+// PublicTCPNeedsPro, PublicUDPNeedsPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
 // names Pro, the self-hosted edge that lifts the limit, and the private way.
 const (
-	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+	PublicUDPNeedsPro     = "Public UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
@@ -129,7 +130,7 @@ const (
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
 func PlanLimitRefusal(status int, code string, details map[string]any) *APIError {
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached":
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
 		return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 	}
 	return nil
@@ -139,9 +140,11 @@ func PlanLimitRefusal(status int, code string, details map[string]any) *APIError
 func planLimitMessage(code string, details map[string]any, billing string) string {
 	limit, _ := details["limit"].(float64)
 	message := apiErrorMessage(code, http.StatusConflict)
-	if plan, _ := details["plan"].(string); code == "public_tcp_limit_reached" && plan == "free" && limit == 0 {
-		if _, ok := details["limit"]; ok {
+	if plan, _ := details["plan"].(string); plan == "free" && limit == 0 {
+		if _, ok := details["limit"]; ok && code == "public_tcp_limit_reached" {
 			message = PublicTCPNeedsPro
+		} else if ok && code == "public_udp_limit_reached" {
+			message = PublicUDPNeedsPro
 		}
 	}
 	if limit >= 1 && limit == float64(int64(limit)) {
@@ -152,6 +155,8 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 			message = fmt.Sprintf("This workspace's plan allows %d running previews and tunnels. Stop one you no longer need, or upgrade.", int64(limit))
 		case "public_tcp_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d public TCP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
+		case "public_udp_limit_reached":
+			message = fmt.Sprintf("This workspace's plan allows %d public UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:
 			message = fmt.Sprintf("This workspace's plan allows %d open browser terminals. Close one you no longer need, or upgrade.", int64(limit))
 		}
@@ -168,7 +173,7 @@ func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
 	if effectiveAccess != "signin_required_free" {
 		return ""
 	}
-	line := "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro"
+	line := "On Free, browser visitors sign in first: you, and the people you add. APIs and webhooks still pass. Fully public on Pro"
 	if upgrade := httpURL(upgradeURL); upgrade != "" {
 		return line + ": " + upgrade
 	}
@@ -228,7 +233,11 @@ var publicAPIMessages = map[string]string{
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"public_tcp_limit_reached":        "This workspace's plan limit for public TCP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
+	"public_udp_limit_reached":        "This workspace's plan limit for public UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
 	"preview_limit_reached":           "This workspace's plan limit for running previews and tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
+	"preview_ended":                   "This preview has ended or is already permanent (`pb tunnel list`). Share the app again with `pb preview`, or make a tunnel with `pb tunnel create`.",
+	"preview_not_permanent":           "This preview cannot be made permanent: a tunnel does not serve a shared file, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
+	"tunnel_name_conflict":            "A tunnel with this name already exists. Choose another name.",
 	"conflict":                        "The resource state changed. Refresh it and try again.",
 	"send_mode_changed":               "The recipient's team changed how it receives files during this send. Retry the transfer.",
 	"enrollment_token_used":           "This install command was already used to add a machine. Create a new one with Add machine in the Paperboat console (or `pb machine add`).",
@@ -265,7 +274,9 @@ var publicAPIMessages = map[string]string{
 	"policy_version_conflict":         "The policy was changed by someone else since you read it. Run the command again to work from the latest version.",
 	"policy_changes_unconfirmed":      "This save changes who has access and was not confirmed. Review the access changes and confirm them.",
 	"invalid_policy":                  "The policy file is not valid. Fix the listed errors and try again.",
+	"policy_refuses_change":           "The team's access policy refuses this change, so nothing changed. Change its rules or tests first with `pb policy set`, or ask an owner or admin.",
 	"policy_edit_forbidden":           "You cannot save this policy change. Owners and admins edit the policy; members may only change rules for their own machines.",
+	"policy_read_forbidden":           "Only owners, admins and auditors can see the access policy. Run `pb policy explain` to see what you can reach.",
 	"policy_explain_forbidden":        "Only team owners and admins can explain another member's access.",
 	"api_token_name_taken":            "You already have an API token with this name in this workspace. Choose another name or revoke the old token.",
 	"invalid_api_token_scope":         "The API token scope is not valid. Fix the listed errors and try again.",

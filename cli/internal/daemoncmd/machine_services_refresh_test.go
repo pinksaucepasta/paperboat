@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,8 +20,15 @@ func (a *countingServiceApplier) ApplyServices(context.Context, []api.MachineSer
 	return nil
 }
 
-// An idle daemon fetches the service list once and then only on the machine_services topic or a
-// nudge, not before every short server lease ends (one GET every ~7 s per idle machine).
+// woken is a machine_services topic that has already moved.
+func woken() chan struct{} {
+	changed := make(chan struct{}, 1)
+	changed <- struct{}{}
+	return changed
+}
+
+// A daemon fetches the service list only on the machine_services topic or a nudge: not at start, where the first
+// inventory reads it, and not before every short server lease ends (one GET every ~7 s per idle machine).
 func TestMachineServicesAreFetchedOnlyOnTopicOrNudge(t *testing.T) {
 	var fetches atomic.Int32
 	fetch := func(context.Context) ([]api.MachineServicesMachine, error) {
@@ -47,15 +55,18 @@ func TestMachineServicesAreFetchedOnlyOnTopicOrNudge(t *testing.T) {
 			t.Fatalf("applied %d lists, want %d", got, want)
 		}
 	}
+	time.Sleep(300 * time.Millisecond)
+	if got := fetches.Load(); got != 0 {
+		t.Fatalf("a starting daemon fetched machine services %d times beside its first inventory, want 0", got)
+	}
+	changed <- struct{}{}
 	waitFor(1)
 	time.Sleep(2500 * time.Millisecond)
 	if got := fetches.Load(); got != 1 {
 		t.Fatalf("an idle daemon fetched machine services %d times in 2.5 s, want 1", got)
 	}
-	changed <- struct{}{}
-	waitFor(2)
 	nudge <- struct{}{}
-	waitFor(3)
+	waitFor(2)
 	cancel()
 	<-done
 }
@@ -77,7 +88,7 @@ func TestMachineServicesFailureRetriesAndReportsUntilItRecovers(t *testing.T) {
 	steps := health.New("test", nil, nil)
 	applier := &countingServiceApplier{}
 	done := make(chan struct{})
-	go func() { refreshMachineServices(ctx, steps, applier, fetch, nil, nil); close(done) }()
+	go func() { refreshMachineServices(ctx, steps, applier, fetch, woken(), nil); close(done) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for fetches.Load() < 2 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -98,6 +109,31 @@ func TestMachineServicesFailureRetriesAndReportsUntilItRecovers(t *testing.T) {
 	<-done
 }
 
+// A machine that starts announces its ports one after the other: the first move is read at once, the rest together.
+func TestMachineServicesBurstIsReadTwice(t *testing.T) {
+	var fetches atomic.Int32
+	fetch := func(context.Context) ([]api.MachineServicesMachine, error) { fetches.Add(1); return nil, nil }
+	ctx, cancel := context.WithCancel(t.Context())
+	changed, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		refreshMachineServices(ctx, health.New("test", nil, nil), &countingServiceApplier{}, fetch, changed, nil)
+		close(done)
+	}()
+	for range 10 {
+		changed <- struct{}{}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("%d reads during the burst, want the first move read at once and the others waiting", got)
+	}
+	time.Sleep(machineServicesSpacing + 500*time.Millisecond)
+	cancel()
+	<-done
+	if got := fetches.Load(); got != 2 {
+		t.Fatalf("%d reads after ten moves in 200 ms, want 2", got)
+	}
+}
+
 type failingServiceApplier struct{ err error }
 
 func (a failingServiceApplier) ApplyServices(context.Context, []api.MachineServicesMachine) error {
@@ -113,7 +149,7 @@ func TestMachineServicesApplyFailureNamesTheLocalAccessStep(t *testing.T) {
 	applier := failingServiceApplier{coordinatorOperationFailure("machine_snapshot", localAccessReason("a machine's address is outside the machine block"))}
 	done := make(chan struct{})
 	go func() {
-		refreshMachineServices(ctx, steps, applier, func(context.Context) ([]api.MachineServicesMachine, error) { return nil, nil }, nil, nil)
+		refreshMachineServices(ctx, steps, applier, func(context.Context) ([]api.MachineServicesMachine, error) { return nil, nil }, woken(), nil)
 		close(done)
 	}()
 	want := "applying them to local machine access: the machine snapshot step failed (a machine's address is outside the machine block)"
@@ -123,6 +159,49 @@ func TestMachineServicesApplyFailureNamesTheLocalAccessStep(t *testing.T) {
 	}
 	if got := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; got.Reason != want {
 		t.Fatalf("step = %+v, want reason %q", got, want)
+	}
+	cancel()
+	<-done
+}
+
+// flakyGuardApplier fails like a restarting machine-name service until up is set.
+type flakyGuardApplier struct {
+	up    atomic.Bool
+	calls atomic.Int32
+}
+
+func (a *flakyGuardApplier) ApplyServices(context.Context, []api.MachineServicesMachine) error {
+	a.calls.Add(1)
+	if a.up.Load() {
+		return nil
+	}
+	return coordinatorOperationFailure("guard_connect", syscall.ECONNREFUSED)
+}
+
+// A Mac's update restarts the machine-name service: the menu bar showed the refused connection as an error.
+func TestMachineServicesGuardRestartIsNotAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	steps := health.New("test", nil, nil)
+	applier := &flakyGuardApplier{}
+	done := make(chan struct{})
+	go func() {
+		refreshMachineServices(ctx, steps, applier, func(context.Context) ([]api.MachineServicesMachine, error) { return nil, nil }, woken(), nil)
+		close(done)
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for applier.calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got, reported := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; reported {
+		t.Fatalf("a restarting machine-name service is reported: %+v", got)
+	}
+	applier.up.Store(true)
+	for steps.Snapshot().Capabilities[localdaemon.StepMachineServices].State != health.Ready && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; got.State != health.Ready {
+		t.Fatalf("after the restart: %+v, want ready", got)
 	}
 	cancel()
 	<-done

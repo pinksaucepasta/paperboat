@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func TestTerminalSharingCleanupUsesStrictMutationEnvelope(t *testing.T) {
@@ -44,5 +46,14 @@ func TestTerminalSharingCleanupUsesStrictMutationEnvelope(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatal("cleanup requests not delivered")
+	}
+}
+
+// The machine says who is attached by account ID; the names come from the server, to the owner only.
+func TestDescribeNamesTheAttachedGuest(t *testing.T) {
+	session := SharedTerminalSession{State: "running", People: []SharedTerminalParticipant{{AccountID: "guest_1", Kind: "guest", DisplayName: "Ana"}}}
+	session.Describe(terminaldetails.Session{Participants: &[]terminaldetails.Participant{{AttachmentID: "at_1", AccountID: "guest_1", Role: "viewer"}, {AttachmentID: "at_2", AccountID: "usr_1", Role: "owner"}}})
+	if got := session.Participants; len(got) != 2 || got[0].Kind != "guest" || got[0].DisplayName != "Ana" || got[1].Kind != "" {
+		t.Fatalf("participants = %+v", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -118,8 +119,11 @@ type Claims struct {
 	// "receive" is an app's collection of files held for it: it may download, never create a batch.
 	TransferDirection string `json:"transfer_direction,omitempty"`
 	MaxBytes          int64  `json:"max_bytes,omitempty"`
-	CounterEpoch      string `json:"counter_epoch,omitempty"`
-	Confirmation      *struct {
+	// ApprovedFiles and ApprovedBytes are the number of files and total size a teammate approved; RequestHash names their list.
+	ApprovedFiles int    `json:"approved_files,omitempty"`
+	ApprovedBytes int64  `json:"approved_bytes,omitempty"`
+	CounterEpoch  string `json:"counter_epoch,omitempty"`
+	Confirmation  *struct {
 		JKT string `json:"jkt"`
 	} `json:"cnf,omitempty"`
 }
@@ -193,7 +197,7 @@ func (v Verifier) Verify(ctx context.Context, token string, policy Policy) (Clai
 	if !validTransferModeClaims(claims) || claims.TransferDirection != "" && claims.TransferDirection != "send" && claims.TransferDirection != "receive" {
 		return Claims{}, &Error{Code: Malformed}
 	}
-	if claims.CredentialClass == "browser_terminal_operation" || claims.CredentialClass == "browser_inspector_operation" || claims.CredentialClass == recording.CredentialClass && claims.BrowserAttachmentID != "" {
+	if claims.CredentialClass == "browser_terminal_operation" || claims.CredentialClass == "browser_inspector_operation" || claims.CredentialClass == machinechannel.CredentialClass || claims.CredentialClass == recording.CredentialClass && claims.BrowserAttachmentID != "" {
 		if !validBrowserPublicKeyDigest(claims.BrowserPublicKeySHA256) {
 			return Claims{}, &Error{Code: BindingInvalid}
 		}

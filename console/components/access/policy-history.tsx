@@ -1,22 +1,17 @@
 "use client"
 
-import { useInfiniteQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
-import {
-  lineDiff,
-  policyVersionQuery,
-  policyVersionsQuery,
-  restorePolicy,
-  type Policy,
-  type PolicyVersion,
-} from "@/lib/policy"
-import { cn } from "@/lib/utils"
+import { policyVersionQuery, policyVersionsQuery, restorePolicy, type Policy, type PolicyVersion } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { LoadError } from "@/components/load-error"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 const kinds: Record<PolicyVersion["kind"], string> = {
   saved: "Saved",
@@ -102,32 +97,48 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
 
 function VersionDiff({ workspace, version, current }: { workspace: string; version: number; current: Policy }) {
   const old = useApiQuery(policyVersionQuery(workspace, version))
-  if (old.isPending) return <Skeleton className="mb-3 h-24 w-full" />
-  if (old.isError)
-    return (
-      <p className="pb-3 text-sm text-destructive">
-        <ErrorMessage error={old.error} />
-      </p>
-    )
-  const lines = lineDiff(old.data.policy, current.policy)
+  const before = old.data?.policy
+  const phone = useIsMobile()
+  const [style, setStyle] = useState("unified")
+  // The diff library and the JSONC grammar arrive with the first diff opened, not with the page.
+  const view = useQuery({
+    queryKey: ["policy-diff", workspace, version, current.version],
+    queryFn: async ({ signal }) => {
+      const code = await import("@/components/access/policy-diff")
+      return { PolicyDiff: code.PolicyDiff, diff: await code.loadDiff(before!, current.policy, signal) }
+    },
+    enabled: before !== undefined && before !== current.policy,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+  const failed = old.isError ? old : view.isError ? view : null
+  if (failed)
+    return <LoadError what="the diff" error={failed.error} retry={() => void failed.refetch()} className="py-3" />
+  if (before === current.policy) return <p className="pb-3 text-sm text-muted-foreground">Same as the current file.</p>
+  if (!view.data) return <Skeleton className="mb-3 h-24 w-full" />
+  const { PolicyDiff, diff } = view.data
   return (
-    <div className="mb-3 overflow-x-auto surface rounded-lg py-2 font-mono text-xs leading-5">
-      <p className="px-3 pb-1 font-sans text-muted-foreground">
-        v{version} → v{current.version} (current)
-      </p>
-      {lines.map((line, index) => (
-        <div
-          key={index}
-          className={cn(
-            "px-3 whitespace-pre",
-            line.kind === "+" && "bg-success/10",
-            line.kind === "-" && "bg-destructive/10",
-            line.kind === " " && "text-muted-foreground",
-          )}
-        >
-          {line.kind} {line.text}
-        </div>
-      ))}
+    <div className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
+        <span>
+          v{version} → v{current.version} (current)
+        </span>
+        {!phone && (
+          <ToggleGroup
+            value={[style]}
+            onValueChange={(next) => next[0] && setStyle(next[0])}
+            variant="outline"
+            spacing={0}
+            size="sm"
+            aria-label="Diff layout"
+          >
+            <ToggleGroupItem value="unified">Unified</ToggleGroupItem>
+            <ToggleGroupItem value="split">Split</ToggleGroupItem>
+          </ToggleGroup>
+        )}
+      </div>
+      <PolicyDiff diff={diff} split={!phone && style === "split"} />
     </div>
   )
 }

@@ -68,3 +68,57 @@ FROM generate_series(1,$4::int) g`, prefix, label, age.Seconds(), count); err !=
 		t.Fatalf("receipts inside the window were deleted: inside %d of 3, fresh %d of 2", left("inside"), left("fresh"))
 	}
 }
+
+// An edge's running total goes once its admission is gone and the replay window has passed; until both, it stays.
+func TestRetentionRemovesUsageCountersOfEndedAdmissions(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	node := fmt.Sprintf("ret_count_%d", time.Now().UnixNano())
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.usage_accounting_authorities WHERE edge_node_id=$1`, node)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE id=$1`, node)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, node)
+	})
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, node)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id) VALUES($1,$1)`, node)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch) VALUES($1,'test','1.0','e')`, node)
+	cfg := config.Default().Retention
+	exec(`INSERT INTO paperboat.usage_accounting_authorities(authority_id,edge_node_id,environment_id,route_id,route_revision,workspace_id,admitted_at,admission_expires_at,retain_until)
+VALUES($1||'_held',$1,'env','route',1,$1,now()-interval '30 days',now()-interval '29 days',now()+interval '1 day')`, node)
+	for authority, age := range map[string]time.Duration{"_held": cfg.UsageReceipts + time.Hour, "_ended": cfg.UsageReceipts + time.Hour, "_recent": cfg.UsageReceipts - time.Hour} {
+		exec(`INSERT INTO paperboat.control_usage_counters(edge_node_id,counter_epoch,environment_id,route_id,route_revision,direction,bytes,observed_at,authority_id)
+VALUES($1,'epoch','env','route',1,'ingress',5,now()-make_interval(secs=>$3::float8),$1::text||$2::text)`, node, authority, age.Seconds())
+	}
+	if _, err := Run(ctx, store, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT string_agg(replace(authority_id,$1,''),' ' ORDER BY authority_id) FROM paperboat.control_usage_counters WHERE edge_node_id=$1`, node).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "_held _recent" {
+		t.Fatalf("counters left = %q, want those of a held admission and inside the window", left)
+	}
+}

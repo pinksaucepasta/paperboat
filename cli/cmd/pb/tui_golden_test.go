@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 var updateTUIGolden = flag.Bool("update-tui", false, "rewrite testdata/tui/*.golden")
@@ -28,7 +29,7 @@ func TestTUIScreensGolden(t *testing.T) {
 	selector.ObserveBackground(tea.BackgroundColorMsg{Color: color.Black})
 	ctx := preferences.WithContext(context.Background(), preferences.Default())
 	draft := &preferenceDraft{original: preferences.Default(), doc: preferences.Default()}
-	machine := api.UserMachine{ID: "m1", Alias: "studio"}
+	machine := api.UserMachine{ID: "m1", Alias: "studio", CanManage: true}
 	machine.Capabilities.TerminalHost.Configured = true
 	machine.Capabilities.FileReceive.Configured = true
 	machine.Capabilities.EnvironmentInjection.Configured = true
@@ -40,16 +41,24 @@ func TestTUIScreensGolden(t *testing.T) {
 	root.SetContext(ctx)
 	view := testHomeView()
 	view.inbox = 1
-	form := &shareForm{options: shareOptions{target: "3000", access: "private"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
+	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Previews: "public", Tunnels: "public"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
 	link := shareLink{kind: "preview", id: "preview_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", state: "ready", here: true}
+	change := &shareForm{change: true, suggest: "quiet-river-7", options: shareOptions{target: link.target, access: "private"}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
+	permanent := *change
+	permanent.options.name = "web"
+	sharedFile := link
+	sharedFile.target = "file://item_1"
 	shares := shareData{services: []machineservices.Service{{Port: 3000}, {Port: 5432}}, names: map[uint16]string{3000: "node", 5432: "postgres"}, links: []shareLink{link, {kind: "tunnel", id: "tun_1", name: "docs", access: "public", state: "paused"}}}
 	home := &homeData{command: root, view: view}
 	screens := map[string]selector.Options{
 		"home":          homeMenu(root, home, false, ""),
-		"home-new":      {Header: "Paperboat dev · Not signed in", Items: homeRows(ctx, homeView{loaded: true, err: config.ErrNoCredentials}), Select: "open", Back: "quit"},
+		"home-new":      {Header: brandDisplay("dev", "Not signed in"), Items: homeRows(ctx, homeView{loaded: true, err: config.ErrNoCredentials}), Select: "open", Back: "quit"},
 		"share":         {Title: "Share a port", Items: shares.items(), Select: "share"},
 		"share-options": {Title: "Share port 3000", Items: form.items()},
 		"link":          {Title: link.url, Subtitle: "Only you can open it", Items: linkItems(link)},
+		"link-file":     {Title: link.url, Subtitle: "Only you can open it", Items: linkItems(sharedFile)},
+		"link-change":   {Title: "Change " + link.url, Items: change.items()},
+		"link-named":    {Title: "Change " + link.url, Items: permanent.items()},
 		"tunnel":        {Title: "https://docs.example.test", Items: linkItems(shareLink{kind: "tunnel", url: "https://docs.example.test"})},
 		"settings":      {Title: "Settings", Subtitle: "Preferences are local to this computer", Items: settingsItems(root, draft)},
 		"machine":       {Title: "studio", Subtitle: "online", Items: machineHomeActions(machine)},

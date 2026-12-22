@@ -5,6 +5,7 @@ package sessionowner
 import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
@@ -32,9 +33,10 @@ func unixDirectory(path string, uid int, mode os.FileMode) error {
 }
 func checkCatalogRoot(path string, _ string) error {
 	for current := path; ; current = filepath.Dir(current) {
-		if current != path && usermode.Enabled() && rootStickyDirectory(current) {
+		if current != path && usermode.Enabled() && (rootStickyDirectory(current) || ownerpath.ContainerVolume(current)) {
 			// User mode keeps its sockets under /tmp/paperboat-<uid> when there is no XDG_RUNTIME_DIR: a root-owned
-			// sticky directory is a safe parent (no one else can replace the user's own 0700 directory in it).
+			// sticky directory is a safe parent (no one else can replace the user's own 0700 directory in it). So is a
+			// container volume.
 			if filepath.Dir(current) == current {
 				break
 			}

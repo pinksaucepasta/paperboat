@@ -114,7 +114,10 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			if writeEmailPolicyError(w, r, err) {
 				return
 			}
+			var refused *teams.PolicyInvalidError
 			switch {
+			case errors.As(err, &refused):
+				writePolicyRefusal(w, r, refused)
 			case expectedHTTPErrorOnly(err, teams.ErrReservedSlug):
 				writeError(w, r, http.StatusBadRequest, "team_id_reserved", teams.ErrReservedSlug.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrSuspended):
@@ -184,6 +187,20 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 	handle("POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel", "cancel", true)
 	handle("POST /v1/teams/{team_id}/grants", "grant", true)
 	handle("POST /v1/teams/{team_id}/resources", "attach", true)
+}
+
+// writePolicyRefusal answers a team change the access policy does not take, mostly because one of its own tests expects
+// otherwise: the caller changes the test first, or asks who may.
+func writePolicyRefusal(w http.ResponseWriter, r *http.Request, refused *teams.PolicyInvalidError) {
+	first := refused.Errors[0]
+	message := "The access policy refuses this change, so nothing changed: " + first.Message
+	if first.Path != "" {
+		message += " (" + first.Path + " in the policy file)"
+	}
+	if more := len(refused.Errors) - 1; more > 0 {
+		message += fmt.Sprintf(", and %d more", more)
+	}
+	writeErrorDetails(w, r, http.StatusUnprocessableEntity, "policy_refuses_change", message+".", map[string]any{"errors": refused.Errors})
 }
 
 // teamViewFor shows a caller only the machine requests they may see.

@@ -21,7 +21,14 @@ import (
 // first (875-1457 ms) because the new exec's access session was not in the cached document, although the host admits
 // it by its standing rule for its own account. The client dials on the personal mesh pair that stands for that rule;
 // once the pair is withdrawn the stream is refused again.
-func TestNewExecToOwnMachineDialsOnThePersonalPair(t *testing.T) {
+// A file send is the same (it waited for a refresh on both ends).
+func TestNewStreamToOwnMachineDialsOnThePersonalPair(t *testing.T) {
+	for _, capability := range []string{"exec", "file_transfer"} {
+		t.Run(capability, func(t *testing.T) { newStreamDialsOnThePersonalPair(t, capability) })
+	}
+}
+
+func newStreamDialsOnThePersonalPair(t *testing.T, capability string) {
 	testleak.Check(t)
 	t.Setenv("IN_TS_TEST", "true")
 	dm := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")
@@ -42,11 +49,11 @@ func TestNewExecToOwnMachineDialsOnThePersonalPair(t *testing.T) {
 	clientConfig := testConfiguration(now, 1, clientBinding, serverBinding, "dial")
 	clientConfig.Peers[0].Scopes = []tailnet.NetworkScope{mesh("dial")}
 	serverConfig := testConfiguration(now, 1, serverBinding, clientBinding, "accept")
-	serverConfig.Peers[0].Scopes = []tailnet.NetworkScope{mesh("accept"), {ResourceKind: "machine_access", ResourceID: "machine_host", ResourceGeneration: 1, Capability: "exec", Direction: "accept", Port: tailnet.NetworkPort}}
+	serverConfig.Peers[0].Scopes = []tailnet.NetworkScope{mesh("accept"), {ResourceKind: "machine_access", ResourceID: "machine_host", ResourceGeneration: 1, Capability: capability, Direction: "accept", Port: tailnet.NetworkPort}}
 	applyTestConfiguration(t, clientAuthority, signerPrivate, clientConfig)
 	applyTestConfiguration(t, serverAuthority, signerPrivate, serverConfig)
-	if got := clientAuthority.DialStanding("machine_host", "machine_host", "exec"); got != "network_own_pair" {
-		t.Fatalf("standing scope for exec = %q", got)
+	if got := clientAuthority.DialStanding("machine_host", "machine_host", capability); got != "network_own_pair" {
+		t.Fatalf("standing scope for %s = %q", capability, got)
 	}
 	if got := clientAuthority.DialStanding("machine_host", "machine_host", "managed_ssh"); got != "" {
 		t.Fatalf("managed_ssh has no standing dial rule, got %q", got)
@@ -90,11 +97,11 @@ func TestNewExecToOwnMachineDialsOnThePersonalPair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, err := streamauth.New("op_exec", "exec", "stream_exec", "credential_exec", time.Now().Add(time.Minute), 1<<20)
+	header, err := streamauth.New("op_exec", capability, "stream_exec", "credential_exec", time.Now().Add(time.Minute), 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, err := session.OpenAuthorized(ctx, header, "grant_new", "exec")
+	stream, err := session.OpenAuthorized(ctx, header, "grant_new", capability)
 	if err != nil {
 		t.Fatal("a new exec to the caller's own machine was refused before the document named its grant:", err)
 	}
@@ -121,7 +128,7 @@ func TestNewExecToOwnMachineDialsOnThePersonalPair(t *testing.T) {
 	}
 	stream.Close()
 	header.StreamID = "stream_exec_2"
-	if stream, err := session.OpenAuthorized(ctx, header, "grant_new", "exec"); err == nil {
+	if stream, err := session.OpenAuthorized(ctx, header, "grant_new", capability); err == nil {
 		stream.Close()
 		t.Fatal("an exec was admitted without any scope")
 	}

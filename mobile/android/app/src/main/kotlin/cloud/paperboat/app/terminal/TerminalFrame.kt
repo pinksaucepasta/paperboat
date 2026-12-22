@@ -4,6 +4,7 @@ package cloud.paperboat.app.terminal
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.max
 
 internal data class TerminalFrame(
   val cols: Int,
@@ -13,6 +14,8 @@ internal data class TerminalFrame(
   val cursorVisible: Boolean,
   val cursorStyle: Int,
   val cursorBlinking: Boolean,
+  /** The person scrolled up: this is not the live screen. */
+  val scrolled: Boolean,
   val foreground: Int,
   val background: Int,
   val cursorColor: Int,
@@ -34,6 +37,15 @@ internal data class TerminalFrame(
     line.toString().trimEnd()
   }
 
+  /** The rows down to the cursor or the last one that shows something. */
+  fun usedRows(): Int {
+    val last = (cols * rows - 1 downTo 0).firstOrNull { cellText[it].isNotBlank() || cellBackgrounds[it] != background } ?: 0
+    return max(last / cols, if (cursorVisible) cursorY else 0) + 1
+  }
+
+  /** How many rows the picture moves up so that its last used row stays above what covers the view's lower part. */
+  fun rowsToLift(visibleRows: Int): Int = if (scrolled) 0 else max(0, usedRows() - visibleRows)
+
   companion object {
     private const val FLAG_INVISIBLE = 1 shl 4
     private const val MAGIC = 0x54564250
@@ -54,7 +66,7 @@ internal data class TerminalFrame(
       val cursorVisible = buffer.get().toInt() != 0
       val cursorStyle = buffer.get().toInt() and 0xFF
       val cursorBlinking = buffer.get().toInt() != 0
-      buffer.get()
+      val scrolled = buffer.get().toInt() != 0
       val foreground = buffer.int
       val background = buffer.int
       val cursorColor = buffer.int
@@ -85,6 +97,7 @@ internal data class TerminalFrame(
         cursorVisible = cursorVisible,
         cursorStyle = cursorStyle,
         cursorBlinking = cursorBlinking,
+        scrolled = scrolled,
         foreground = foreground,
         background = background,
         cursorColor = cursorColor,

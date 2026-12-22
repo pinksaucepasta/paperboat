@@ -316,6 +316,15 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 	return user, session, nil
 }
 
+// SessionActive reports whether the browser session still signs the user in, for a request held since it authenticated.
+// It asks by id: another request may have rotated the session's cookie meanwhile.
+func (s *Service) SessionActive(ctx context.Context, userID, sessionID string) (bool, error) {
+	var active bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+ WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active')`, sessionID, userID).Scan(&active)
+	return active, err
+}
+
 func (s *Service) RotateSession(ctx context.Context, session Session) (Session, error) {
 	if session.ID == "" {
 		return Session{}, ErrUnauthenticated

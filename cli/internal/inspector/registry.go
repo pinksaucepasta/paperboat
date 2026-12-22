@@ -17,6 +17,7 @@ type ReplayBinding struct {
 	TargetGeneration   uint64
 	ExpiresAt          time.Time
 	Forward            ReplayForwarder
+	PathPrefix         string // the route's path prefix; empty when it takes every path
 	// Available confirms the immutable target snapshot is still installed locally.
 	Available func() bool
 }

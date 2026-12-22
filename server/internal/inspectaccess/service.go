@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 const (
@@ -252,6 +253,22 @@ func resolveTeamPrincipal(ctx context.Context, tx *db.Tx, a authority, account, 
 	return a, ErrNotAuthorized
 }
 
+// holdToPin refuses a resource outside the workspace of the API token or recipe the request is made with.
+func holdToPin(ctx context.Context, tx *db.Tx, a authority, account string) error {
+	pin, pinned := workspace.Pinned(ctx)
+	if !pinned {
+		return nil
+	}
+	var here bool
+	if err := tx.QueryRow(ctx, `SELECT workspace_sees_item($1,nullif($2,''),$3,$4)`, account, pin.TeamID, a.kind, a.id).Scan(&here); err != nil {
+		return err
+	}
+	if !here {
+		return ErrNotAuthorized
+	}
+	return nil
+}
+
 // resolvePrincipal binds a principal to the resource for one exact action:
 // direct ownership, or the first team carrying a current grant for that
 // action. Every other path (login, membership alone, viewing, management,
@@ -263,6 +280,9 @@ func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, acti
 	}
 	if !bothActive {
 		return a, ErrNotAuthorized
+	}
+	if err := holdToPin(ctx, tx, a, account); err != nil {
+		return a, err
 	}
 	if account == a.owner {
 		return a, nil
@@ -368,6 +388,9 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Decision,
 			return ErrNotAuthorized
 		}
 		if team != nil {
+			if err := holdToPin(ctx, tx, a, account); err != nil {
+				return err
+			}
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
@@ -447,11 +470,11 @@ func orZero(v *int64) int64 {
 }
 
 // BrowserCredential is the current authority behind one inspector credential
-// presented by its own holder, for a console inspector channel to the
-// preview's machine.
+// presented by its own holder, for a console inspector channel to the machine
+// that serves the preview or tunnel.
 type BrowserCredential struct {
 	Decision
-	// ResourceExpiresAt is when the previewed resource itself ends; no credential outlives it.
+	// ResourceExpiresAt is when the preview or tunnel itself ends; no credential outlives it.
 	ResourceExpiresAt time.Time
 	Action            string
 	MachineID         string
@@ -459,8 +482,7 @@ type BrowserCredential struct {
 }
 
 // ResolveBrowserCredential re-resolves an inspector credential by ID for its
-// holder. Only previews are supported. Every drift fails closed exactly as
-// Authorize does; the daemon still verifies each request's own grant.
+// holder. Every drift fails closed exactly as Authorize does; the daemon still verifies each request's own grant.
 func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credentialID string) (BrowserCredential, error) {
 	if !validID(account) || !validID(credentialID) {
 		return BrowserCredential{}, ErrInvalid
@@ -468,18 +490,18 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 	now := s.now()
 	var out BrowserCredential
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var kind, id, action, owner string
+		var kind, id, route, action, owner string
 		var team *string
 		var resourceGen int64
 		var tg, mg, bg, gg *int64
 		var expiry time.Time
-		if e := tx.QueryRow(ctx, `SELECT resource_kind,resource_id,action,resource_generation,owner_account_id,team_id,team_generation,membership_generation,binding_generation,grant_generation,expires_at FROM inspector_credentials WHERE credential_id=$1 AND account_id=$2 AND revoked_at IS NULL`, credentialID, account).Scan(&kind, &id, &action, &resourceGen, &owner, &team, &tg, &mg, &bg, &gg, &expiry); e != nil {
+		if e := tx.QueryRow(ctx, `SELECT resource_kind,resource_id,route_id,action,resource_generation,owner_account_id,team_id,team_generation,membership_generation,binding_generation,grant_generation,expires_at FROM inspector_credentials WHERE credential_id=$1 AND account_id=$2 AND revoked_at IS NULL`, credentialID, account).Scan(&kind, &id, &route, &action, &resourceGen, &owner, &team, &tg, &mg, &bg, &gg, &expiry); e != nil {
 			return mapMissing(e)
 		}
-		if kind != "preview" || !expiry.After(now) {
+		if !expiry.After(now) {
 			return ErrNotAuthorized
 		}
-		a, e := resolveResource(ctx, tx, kind, id, id, now)
+		a, e := resolveResource(ctx, tx, kind, id, route, now)
 		if e != nil {
 			return e
 		}
@@ -487,6 +509,9 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 			return ErrNotAuthorized
 		}
 		if team != nil {
+			if err := holdToPin(ctx, tx, a, account); err != nil {
+				return err
+			}
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
@@ -500,10 +525,14 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 		} else if _, e := resolvePrincipal(ctx, tx, a, account, action); e != nil {
 			return normalizeAuthorizationError(e)
 		}
-		if e := tx.QueryRow(ctx, `SELECT p.owner_machine_id,coalesce(p.owner_team_id,'personal') FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL WHERE p.id=$1`, id).Scan(&out.MachineID, &out.WorkspaceID); e != nil {
+		machine := `SELECT p.owner_machine_id,coalesce(p.owner_team_id,'personal') FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL WHERE p.id=$1`
+		if kind == "tunnel" {
+			machine = `SELECT t.created_by_host_id,coalesce(t.owner_team_id,'personal') FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL WHERE t.id=$1`
+		}
+		if e := tx.QueryRow(ctx, machine, id).Scan(&out.MachineID, &out.WorkspaceID); e != nil {
 			return mapMissing(e)
 		}
-		out.Decision = Decision{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, RouteID: id, ResourceGeneration: a.resourceGeneration, CredentialID: credentialID, IssuedAt: now, ExpiresAt: minTime(expiry, a.expires)}
+		out.Decision = Decision{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, RouteID: route, ResourceGeneration: a.resourceGeneration, CredentialID: credentialID, IssuedAt: now, ExpiresAt: minTime(expiry, a.expires)}
 		out.Action = action
 		out.ResourceExpiresAt = a.expires
 		return nil

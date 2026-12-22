@@ -15,6 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/updateobservation"
@@ -166,7 +168,10 @@ WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, use
 				WorkerGeneration: int64(observation.WorkerGeneration), OsBootID: observation.OSBootID,
 				RollbackCount: int64(observation.RollbackCount), ObservedAt: observation.ObservedAt.UTC(), PayloadHash: payloadHash,
 			})
-			return createErr
+			if createErr != nil {
+				return createErr
+			}
+			return machineevents.PublishMachineUpdate(ctx, tx, userMachineID)
 		}
 		if err != nil {
 			return err
@@ -193,12 +198,16 @@ WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, use
 			WorkerGeneration: int64(observation.WorkerGeneration), OsBootID: observation.OSBootID,
 			RollbackCount: int64(observation.RollbackCount), ObservedAt: observation.ObservedAt.UTC(), PayloadHash: payloadHash,
 		})
-		return err
+		// Only what the machine list shows of an update moves its topic: the periodic rewrite of the same state does not.
+		if err != nil || current.State == observation.State && current.CurrentVersion == observation.CurrentVersion && current.TargetVersion.String == observation.TargetVersion && current.ErrorCode.String == observation.ErrorCode {
+			return err
+		}
+		return machineevents.PublishMachineUpdate(ctx, tx, userMachineID)
 	})
 }
 
 func (s *Service) GetUpdateObservation(ctx context.Context, userID, userMachineID string) (UpdateObservation, error) {
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var row dbsqlc.UserMachine
 	var err error
 	if workspaceSet {
@@ -255,7 +264,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
     WHERE team_machine_capability_allowed($1,$4,m.id,capability)))))
  AND ($2='' OR position(lower($2) in lower(m.id||' '||m.alias))>0)
  AND ($3='' OR coalesce(o.state,'not_reporting')=$3)`
-	_, teamID := workspaceTeamArgument(ctx)
+	_, teamID := machineaccess.WorkspaceTeam(ctx)
 	args := []any{userID, options.Q, options.State, teamID}
 	counts, err := tx.QueryContext(ctx, `SELECT coalesce(o.state,'not_reporting'),count(*)`+predicate+` GROUP BY coalesce(o.state,'not_reporting')`, args...)
 	if err != nil {

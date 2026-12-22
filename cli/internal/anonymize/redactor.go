@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 	"golang.org/x/net/publicsuffix"
 )
@@ -124,7 +125,7 @@ func (r *Redactor) value(value, key string) string {
 }
 
 // A string and, when it is an object key, the colon after it.
-var jsonString = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"(\s*:)?`)
+var jsonString = lazyre.New(`"(?:[^"\\\n]|\\.)*"(\s*:)?`)
 
 // JSON rewrites a JSON or NDJSON entry one string value at a time, so a replacement never runs past its value (the
 // anonymizer reads a URL up to the next space, and compact JSON has none) and the rest keeps its bytes.

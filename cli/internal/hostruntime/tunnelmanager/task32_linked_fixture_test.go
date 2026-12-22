@@ -77,16 +77,13 @@ func TestTask32LinkedOwnerFixture(t *testing.T) {
 	readyPath, stopPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_OWNER_READY")), strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_STOP"))
 	evidencePath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_EVIDENCE"))
 	reseedPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_RESEED"))
-	nativeOnly := os.Getenv("PAPERBOAT_TASK32_NATIVE_READY") != ""
-	if descriptorPath == "" || (!nativeOnly && edgeReadyPath == "") || readyPath == "" || stopPath == "" || evidencePath == "" || reseedPath == "" {
+	if descriptorPath == "" || edgeReadyPath == "" || readyPath == "" || stopPath == "" || evidencePath == "" || reseedPath == "" {
 		t.Skip("set task32 descriptor, ready and stop paths")
 	}
 	var d task32OwnerDescriptor
 	task32ReadPrivateJSON(t, descriptorPath, &d)
 	var edge task32OwnerEdgeReady
-	if !nativeOnly {
-		task32ReadPrivateJSON(t, edgeReadyPath, &edge)
-	}
+	task32ReadPrivateJSON(t, edgeReadyPath, &edge)
 	private, err := base64.RawURLEncoding.DecodeString(d.MachinePrivateKey)
 	if err != nil || len(private) != ed25519.PrivateKeySize {
 		t.Fatal("invalid fixture machine key")
@@ -167,9 +164,6 @@ func TestTask32LinkedOwnerFixture(t *testing.T) {
 		seed(d.RouteID, d.RouteID, d.TunnelAccess)
 	}
 	reseed()
-	if nativeOnly {
-		startInspectorNativeFixture(t, d, service)
-	}
 	serveCarrier := func(address string, identity task32OwnerCarrier) {
 		connection, e := net.Dial("tcp", address)
 		if e != nil {
@@ -205,10 +199,8 @@ func TestTask32LinkedOwnerFixture(t *testing.T) {
 			}
 		}()
 	}
-	if !nativeOnly {
-		serveCarrier(edge.PreviewCarrierAddress, d.PreviewCarrier)
-		serveCarrier(edge.TunnelCarrierAddress, d.TunnelCarrier)
-	}
+	serveCarrier(edge.PreviewCarrierAddress, d.PreviewCarrier)
+	serveCarrier(edge.TunnelCarrierAddress, d.TunnelCarrier)
 	task32WritePrivateJSON(t, readyPath, task32OwnerReady{OriginAddress: originListener.Addr().String(), EvidencePath: evidencePath, ReseedPath: reseedPath})
 	defer os.Remove(readyPath)
 	defer os.Remove(evidencePath)

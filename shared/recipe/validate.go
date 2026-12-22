@@ -21,8 +21,8 @@ var (
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
 	configKeys  = []string{"repository"}
-	previewKeys = []string{"port", "ttl", "private", "team", "host_header", "domain"}
-	tunnelKeys  = []string{"name", "port", "from", "private", "team", "domain", "duration"}
+	previewKeys = []string{"port", "private", "team", "ttl", "domain", "host_header"}
+	tunnelKeys  = []string{"name", "port", "from", "private", "team", "ttl", "domain"}
 	serviceKeys = []string{"target", "name", "ports"}
 )
 
@@ -207,7 +207,7 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	x.Port, x.From = c.port(t, path, "port"), c.str(t, path, "from")
 	x.Private, x.Team = c.boolean(t, path, "private"), c.boolean(t, path, "team")
 	x.Domain = c.str(t, path, "domain")
-	x.Duration, _ = c.duration(t, path, "duration", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
+	x.TTL, _ = c.duration(t, path, "ttl", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
 }
 
@@ -232,7 +232,7 @@ func (c *checker) service(path []string, t map[string]any) Service {
 	if kind != machineservices.KindPort {
 		x.Target = target
 		if x.Ports, err = machineservices.CanonicalPorts(x.Ports); err != nil {
-			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100\" (at most 32 ranges and 1024 ports); there is no \"all\".")
+			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100,53/udp\" (at most 32 ranges and 1024 ports); there is no \"all\".")
 		}
 	} else if x.Ports != "" {
 		c.at(append(path, "ports"), true, "ports apply to a LAN host or range; a port service has no ports.")

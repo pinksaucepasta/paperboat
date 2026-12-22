@@ -28,7 +28,7 @@ export type Connect = {
   href?: string
 }
 
-/** The commands and links for an address, by its canonical ports ("22,80,8000-8100"). */
+/** The commands and links for an address, by its canonical ports ("22,80,8000-8100,53/udp"); UDP ports have none. */
 export function connectLines(address: string, ports: string | undefined): Connect[] {
   return [
     ...serviceClients
@@ -43,11 +43,13 @@ export function connectLines(address: string, ports: string | undefined): Connec
   ]
 }
 
-/** The canonical list as its entries: single ports and ranges ("22", "8000-8100"). */
+/** The canonical list as its entries: single ports and ranges ("22", "8000-8100", "53/udp"). */
 export const portEntries = (ports: string | undefined) => (ports ? ports.split(",") : [])
 
+/** Whether the list has the TCP port. */
 export const hasPort = (ports: string | undefined, port: number) =>
   portEntries(ports).some((range) => {
+    if (range.endsWith("/udp")) return false
     const [from, to = from] = range.split("-").map(Number)
     return port >= from && port <= to
   })

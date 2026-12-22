@@ -1,7 +1,7 @@
 "use client"
 
 import { meQuery, useApiQuery, useMachines, useWorkspace } from "@/lib/api"
-import { displayRequestFiles, requestsQuery, type InboxRequest } from "@/lib/files"
+import { requestsQuery, type InboxRequest } from "@/lib/files"
 import { RequestFileName } from "@/components/files/request-files"
 import { formatBytes } from "@/lib/format"
 import { pauseReasons, transferModesLive } from "@/lib/transfer-mode"
@@ -48,7 +48,7 @@ export function Transfers({ scope }: { scope?: string | null }) {
 }
 
 function TransferRow({ request, from, to }: { request: InboxRequest; from: string; to: string }) {
-  const total = request.total_bytes ?? displayRequestFiles(request).totalBytes
+  const total = request.total_bytes
   const done = request.committed_bytes ?? 0
   return (
     <div className="flex flex-col gap-1 py-3 text-sm">

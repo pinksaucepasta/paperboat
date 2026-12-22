@@ -122,8 +122,8 @@ func TestSystemdNativeLifecycleAbsentAndCancellation(t *testing.T) {
 func TestLaunchdNativeLifecycleStopBootsOutAndStartReRegistersDeclaration(t *testing.T) {
 	absent := errors.New("launchctl: service not found")
 	runner := &outputCommandRunner{skipDisabledProbe: true, outputs: []string{"state = running\n", "", "", "", "", "", "", "state = running\n"}, errors: []error{nil, nil, absent, absent, absent}}
-	controller := LaunchdController{Runner: runner, UID: 501, Label: "com.pinksaucepasta.paperboat.hostd"}
-	status, err := controller.Inspect(context.Background(), "/Library/LaunchDaemons/com.pinksaucepasta.paperboat.hostd.plist")
+	controller := LaunchdController{Runner: runner, UID: 501, Label: "paperboatd"}
+	status, err := controller.Inspect(context.Background(), "/Library/LaunchDaemons/paperboatd.plist")
 	if err != nil || !status.Registered || !status.Enabled || !status.Running || !status.Ready {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
@@ -133,18 +133,18 @@ func TestLaunchdNativeLifecycleStopBootsOutAndStartReRegistersDeclaration(t *tes
 	if err := controller.Disable(context.Background(), ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.Start(context.Background(), "/Library/LaunchDaemons/com.pinksaucepasta.paperboat.hostd.plist"); err != nil {
+	if err := controller.Start(context.Background(), "/Library/LaunchDaemons/paperboatd.plist"); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"launchctl print system/com.pinksaucepasta.paperboat.hostd",
-		"launchctl bootout system/com.pinksaucepasta.paperboat.hostd",
-		"launchctl print system/com.pinksaucepasta.paperboat.hostd",
-		"launchctl bootout system/com.pinksaucepasta.paperboat.hostd",
-		"launchctl kickstart system/com.pinksaucepasta.paperboat.hostd",
-		"launchctl bootstrap system /Library/LaunchDaemons/com.pinksaucepasta.paperboat.hostd.plist",
-		"launchctl kickstart system/com.pinksaucepasta.paperboat.hostd",
-		"launchctl print system/com.pinksaucepasta.paperboat.hostd",
+		"launchctl print system/paperboatd",
+		"launchctl bootout system/paperboatd",
+		"launchctl print system/paperboatd",
+		"launchctl bootout system/paperboatd",
+		"launchctl kickstart system/paperboatd",
+		"launchctl bootstrap system /Library/LaunchDaemons/paperboatd.plist",
+		"launchctl kickstart system/paperboatd",
+		"launchctl print system/paperboatd",
 	}
 	if len(runner.calls) != len(want) {
 		t.Fatalf("calls=%v", runner.calls)
@@ -246,13 +246,13 @@ func TestLaunchdStartRetriesOperationInProgress(t *testing.T) {
 }
 
 func TestLaunchdInspectRecognizesKeepAliveProcessProjection(t *testing.T) {
-	output := `system/com.pinksaucepasta.paperboat.updated = {
+	output := `system/paperboatd = {
 	active count = 1
 	state = waiting
 	pid = 81626
 }`
 	runner := &outputCommandRunner{outputs: []string{output}}
-	status, err := (LaunchdController{Runner: runner, UID: 501, Label: ConfigLabel}).Inspect(context.Background(), "")
+	status, err := (LaunchdController{Runner: runner, UID: 501, Label: DaemonLabel}).Inspect(context.Background(), "")
 	if err != nil || !status.Registered || !status.Enabled || !status.Running || !status.Ready {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
@@ -266,14 +266,14 @@ func TestLaunchdInspectRequiresTopLevelHealthyProjection(t *testing.T) {
 	}{
 		{
 			name: "running state",
-			output: `system/com.pinksaucepasta.paperboat.hostd = {
+			output: `system/paperboatd = {
 	state = running
 }`,
 			ready: true,
 		},
 		{
 			name: "spawn scheduled",
-			output: `system/com.pinksaucepasta.paperboat.hostd = {
+			output: `system/paperboatd = {
 	active count = 0
 	state = spawn scheduled
 last exit code = 1
@@ -281,7 +281,7 @@ last exit code = 1
 		},
 		{
 			name: "nested running state",
-			output: `system/com.pinksaucepasta.paperboat.hostd = {
+			output: `system/paperboatd = {
 	state = waiting
 	properties = {
 	state = running
@@ -292,7 +292,7 @@ last exit code = 1
 		},
 		{
 			name: "nested process projection",
-			output: `system/com.pinksaucepasta.paperboat.hostd = {
+			output: `system/paperboatd = {
 	state = waiting
 	properties = {
 	active count = 1
@@ -302,7 +302,7 @@ last exit code = 1
 		},
 		{
 			name: "top-level process projection",
-			output: `system/com.pinksaucepasta.paperboat.hostd = {
+			output: `system/paperboatd = {
 	active count = 1
 	state = waiting
 	pid = 81626
@@ -311,7 +311,7 @@ last exit code = 1
 		},
 		{
 			name: "zero pid",
-			output: `system/com.pinksaucepasta.paperboat.hostd = {
+			output: `system/paperboatd = {
 	active count = 1
 	state = waiting
 	pid = 0

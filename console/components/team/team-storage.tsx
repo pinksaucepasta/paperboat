@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { bucketMessage, removeTeamBucket, saveTeamBucket, teamBucketQuery, type TeamBucket } from "@/lib/team-bucket"
+import { sameHost } from "@/lib/same-host"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Row, Section, SettingRow } from "@/components/section"
@@ -114,6 +115,8 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
     access_key_id: bucket?.access_key_id ?? "",
     secret_access_key: "",
   })
+  // The server uses a stored secret only at the host it was saved for.
+  const keepsSecret = bucket !== undefined && sameHost(bucket.endpoint, draft.endpoint)
   const [pathStyle, setPathStyle] = useShellState("team/team-storage.tsx:pathStyle", bucket?.path_style ?? false)
   const save = useMutation({
     mutationFn: () =>
@@ -172,9 +175,9 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
             "secret_access_key",
             "Secret access key",
             {
-              placeholder: bucket ? "Unchanged" : undefined,
+              placeholder: keepsSecret ? "Unchanged" : undefined,
               type: "password",
-              required: !bucket,
+              required: !keepsSecret,
             },
           )}
           <SettingRow label="Path-style addresses" description="For providers that need the bucket in the path, such as MinIO." htmlFor="bucket-path-style">

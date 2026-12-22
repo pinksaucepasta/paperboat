@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 )
 
-// pb service start against a service SCM reports Running or StartPending waits until paperboatd answers without
+// pb daemon start against a service SCM reports Running or StartPending waits until paperboatd answers without
 // starting it again (paperboatd restarting after an update or a crash has no pipe yet); a stopped one is started
 // first, a start racing another starter is fine, and a wait that runs out is returned. Unelevated: no SCM is touched.
 // Guard: before the fix a Running service returned nil at once without waiting, so the "Running" case saw waits=0.

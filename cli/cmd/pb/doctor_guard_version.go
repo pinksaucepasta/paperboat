@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -20,10 +19,7 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 	defer cancel()
 	status, err := doctorDependenciesOf(ctx).guardStatus(ctx)
 	if err != nil && doctorDependenciesOf(ctx).guardNotExpected() {
-		check.Summary = "This computer runs no machine guard: pb runs in the foreground (container) mode."
-		if os.Geteuid() > 0 {
-			check.Summary = "This computer runs no machine guard: pb runs in the foreground (container) mode as a non-root user, so local access is unavailable (pb runs as root)."
-		}
+		check.Summary = "This computer runs no machine guard: Paperboat's service is not installed here."
 		return check
 	}
 	if err != nil {
@@ -31,7 +27,7 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		if reason := doctorDependenciesOf(ctx).guardStartFailure(); reason != "" {
 			check.Summary = "The machine guard did not start: " + reason
 		}
-		check.Recovery, check.Fix = "Run `pb service restart`; the machine guard runs inside the Paperboat service.", "pb service restart"
+		check.Recovery, check.Fix = "Run `pb daemon restart`; the machine guard runs inside the Paperboat service.", "pb daemon restart"
 		return check
 	}
 	if status.Protection != "" {
@@ -42,7 +38,16 @@ func probeDoctorGuardVersion(ctx context.Context) doctorpkg.Check {
 		if len(check.Summary) > 512 || strings.ContainsAny(check.Summary, "\r\n\x00") {
 			check.Summary = "The machine guard's firewall rules are missing, and restoring them failed."
 		}
-		check.Recovery, check.Fix = "Run `pb service restart`; if another firewall or VPN app keeps removing the rules, check its settings.", "pb service restart"
+		check.Recovery, check.Fix = "Run `pb daemon restart`; if another firewall or VPN app keeps removing the rules, check its settings.", "pb daemon restart"
+		return check
+	}
+	if status.Refused != "" {
+		check.Status, check.Summary = doctorpkg.StatusWarning, "Local access: "+status.Refused+"."
+		check.Recovery = "Run it as that user and group; or do nothing, if it has no business there."
+		return check
+	}
+	if status.CABundle != "" && !status.TrustReady {
+		check.Summary = trustPendingMessage(status, "")
 		return check
 	}
 	if status.Ready && status.DefaultBrowserDomain != "" && !status.TrustReady {

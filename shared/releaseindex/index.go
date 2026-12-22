@@ -9,21 +9,21 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
 const SchemaV1 = "paperboat.release-index/v1"
 
 var ErrInvalid = errors.New("signed release index is invalid")
-var versionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$`)
-var dependencyVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
-var valuePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$`)
-var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var versionPattern = lazyre.New(`^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$`)
+var dependencyVersionPattern = lazyre.New(`^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$`)
+var valuePattern = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9._:+/-]{0,127}$`)
+var repositoryPattern = lazyre.New(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 type Index struct {
 	Schema                 string              `json:"schema"`

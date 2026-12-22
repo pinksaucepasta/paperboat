@@ -189,3 +189,60 @@ func restartPeerEndpoints(t *testing.T, s *Server) []netip.AddrPort {
 	t.Fatal("fixture has no local listener endpoints")
 	return nil
 }
+
+// A host answers a restarted client on the client's new direct path. forgetPeerPath gave magicsock a new endpoint for
+// the client while the WireGuard peer kept the old one, which only knew the addresses from before the restart: every
+// answer then crossed the relay for good, and an Unlimited transfer to that host never found an eligible path
+// (canary-eu to canary-us, 2026-12-22).
+func TestHostAnswersARestartedClientDirectly(t *testing.T) {
+	relay := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::32"), netip.MustParseAddr("fd7a:115c:a1e0::33")
+	start := func(k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr) *Server {
+		t.Helper()
+		s := &Server{Key: k, LocalAddr: addr, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr},
+			ServedUDPPorts: []filter.PortRange{{First: 443, Last: 443}}, OnUDP: func(uint16) func(ConnPacketConn) {
+				return func(c ConnPacketConn) {
+					defer c.Close()
+					_, _ = io.Copy(c, c)
+				}
+			}}
+		if err := s.SetRelayRegions([]*tailcfg.DERPRegion{relay}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	host := start(hostKey, hostAddr, clientKey.Public(), clientAddr)
+	hostContact := PeerContact{Disco: host.lb.discoPublic(), Endpoints: restartPeerEndpoints(t, host)}
+	connect := func() (*Server, []netip.AddrPort) {
+		t.Helper()
+		client := start(clientKey, clientAddr, hostKey.Public(), hostAddr)
+		endpoints := restartPeerEndpoints(t, client)
+		if err := client.SetPeerContacts(map[key.NodePublic]PeerContact{hostKey.Public(): hostContact}); err != nil {
+			t.Fatal(err)
+		}
+		if err := host.SetPeerContacts(map[key.NodePublic]PeerContact{clientKey.Public(): {Disco: client.lb.discoPublic(), Endpoints: endpoints}}); err != nil {
+			t.Fatal(err)
+		}
+		// Exchange before the first look: the host trusts the dead client's path for 6.5 s after it closed.
+		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			restartExchange(t, client, host)
+			if host.PeerPath(clientKey.Public()) == "direct" {
+				return client, endpoints
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the host still answers its client on path %q\n%s", host.PeerPath(clientKey.Public()), host.DebugPeerPath(clientKey.Public()))
+			}
+		}
+	}
+	client, previous := connect()
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	holdUDPPorts(t, previous)
+	connect()
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/workspacepref"
 	"github.com/spf13/cobra"
@@ -67,12 +69,21 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	client := api.New(cfg.ServerURL, credential, nil)
-	page, err := client.ListWorkspaces(ctx.Context)
+	client := api.New(cfg.ServerURL, credential, serverHTTPClient(ctx.Context))
+	var workspaces []clientapi.Workspace
+	list := func(listCtx context.Context) error {
+		page, err := client.ListWorkspaces(listCtx)
+		workspaces = page.Items
+		return err
+	}
+	if selector.ScreenActive() {
+		err = homeLoading(command, "Workspace", "Loading your workspaces", list)
+	} else {
+		err = list(ctx.Context)
+	}
 	if err != nil {
 		return false, friendlyCommandError(err)
 	}
-	workspaces := page.Items
 	if len(args) == 1 {
 		err := saveSelectedWorkspace(command, cfg, profile.Account.ID, args[0], workspaces)
 		return err == nil, err
@@ -83,6 +94,10 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	}
 	if !hostDependenciesOf(command.Context()).isTerminal() {
 		return false, localArgumentError("pb switch needs a workspace when it has no terminal to ask in. Run `pb switch personal` or `pb switch <team-slug>`.")
+	}
+	if selector.ScreenActive() && len(workspaces) == 1 && workspaces[0].ID == selectedWorkspace {
+		selector.SetNotice(workspaces[0].Name + " is your only workspace. Every team you join adds one.")
+		return false, nil
 	}
 	items := make([]selector.Item, 0, len(workspaces))
 	for _, workspace := range workspaces {
@@ -128,8 +143,8 @@ func saveSelectedWorkspace(command *cobra.Command, cfg *config.Config, accountID
 	if err := saveWorkspaceDefault(cfg, cfg.ServerURL, accountID, selector); err != nil {
 		return fmt.Errorf("save active workspace: %w", err)
 	}
-	// The daemon names local machines after this workspace; its forced refresh applies it now.
-	if err := refreshLocalInventory(command.Context()); err != nil {
+	// The daemon names local machines after this workspace before it answers, from what it holds when it can.
+	if err := applyLocalWorkspace(command.Context()); err != nil {
 		fmt.Fprintf(command.ErrOrStderr(), "Warning: refreshing local machine names failed (%v). If the Paperboat service runs, run `pb switch %s` again.\n", err, selector)
 	}
 	if strings.TrimSpace(os.Getenv("PAPERBOAT_WORKSPACE")) == "" {
@@ -206,8 +221,6 @@ func workspaceIndependentCommand(command *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "service":
-		return !isServicesCommand(command) // the unit's commands are local; Services belong to the workspace
 	case "login", "auth", "daemon", "doctor", "fresh", "install", "manual-install", "pair", "relay", "setup", "uninstall", "update", "version":
 		return true
 	case "machine":
@@ -324,10 +337,21 @@ func newWorkspaceAPIClient(commandContext *command.Context, server string, sourc
 	return newWorkspaceAPIClientWith(commandContext, server, source, credential)
 }
 
+// serverHTTPClient sends a command's server requests over the running daemon's open connection, else over its own.
+func serverHTTPClient(ctx context.Context) *http.Client {
+	paths, err := hostDependenciesOf(ctx).daemonPaths()
+	if err != nil {
+		return nil // api.New's own client
+	}
+	return api.HTTPClientOver(func(direct http.RoundTripper) http.RoundTripper {
+		return localapi.ServerRelayTransport(paths.SocketPath, direct)
+	})
+}
+
 // newWorkspaceAPIClientWith is newWorkspaceAPIClient for a caller that already holds the credential (or knows Paperboat
 // is unreachable and holds none): it makes no token refresh of its own.
 func newWorkspaceAPIClientWith(commandContext *command.Context, server string, source config.AuthSource, credential config.Credential) (*api.Client, error) {
-	client := api.New(server, credential, nil)
+	client := api.New(server, credential, serverHTTPClient(commandContext.Context))
 	client.SetCredentialSource(source)
 	selected, err := workspaceForCommandContext(commandContext)
 	if err != nil {

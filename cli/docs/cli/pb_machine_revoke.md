@@ -10,7 +10,9 @@ leaves your list. Revoking is not undone; the machine has to be enrolled again.
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
 
-Revoking a machine that is already disconnected reports success. If the device was lost or
+Revoking a phone signs its Paperboat app out and drops the files waiting for it.
+
+Revoking a machine that is already disconnected reports success. If the machine was lost or
 compromised, rotate your ENV keys afterwards.
 
 JSON output is supported with --json.

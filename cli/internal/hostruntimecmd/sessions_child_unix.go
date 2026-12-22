@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/user"
 	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // UserUmask gives the children that run the user's programs (the sessions child's terminals, the host child's
@@ -37,7 +37,7 @@ func prepareSessionsEndpoint(d sessionowner.Descriptor) error {
 }
 
 func currentSessionsAccount() (sessionsAccount, error) {
-	account, err := user.Current()
+	account, err := usermode.CurrentAccount()
 	if err != nil {
 		return sessionsAccount{}, err
 	}

@@ -34,11 +34,11 @@ func parseServiceTarget(value string) (serviceTarget, error) {
 	return serviceTarget{kind: kind, port: port, target: target}, nil
 }
 
-// canonicalPorts reads a --ports list ("8000-8100, 22") into the form the server stores ("22,8000-8100").
+// canonicalPorts reads a --ports list ("8000-8100, 53/udp, 22") into the form the server stores ("22,8000-8100,53/udp").
 func canonicalPorts(value string) (string, error) {
 	ports, err := wire.CanonicalPorts(strings.ReplaceAll(value, " ", ""))
 	if err != nil || ports == "" {
-		return "", localArgumentError("ports are numbers and ranges from 1 to 65535 such as 22,80,8000-8100, at most " + strconv.Itoa(wire.MaxServicePorts) + " ports in " + strconv.Itoa(wire.MaxPortRanges) + " ranges")
+		return "", localArgumentError("ports are numbers and ranges from 1 to 65535 such as 22,80,8000-8100 or 53/udp, at most " + strconv.Itoa(wire.MaxServicePorts) + " ports in " + strconv.Itoa(wire.MaxPortRanges) + " ranges")
 	}
 	return ports, nil
 }

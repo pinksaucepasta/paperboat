@@ -1,6 +1,7 @@
 package peersessions
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -357,7 +358,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id=$1`, runtimeEdgeID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE route_id=$1`, runtimeRouteID); err != nil {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE route_id=$1)`, runtimeRouteID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -407,7 +408,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	sharedTerminalID := "umts_network_shared_" + suffix
-	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: sharedTerminalID, UserMachineID: machineID, OwnerAccount: sharedUser, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "shared-shell", LaunchCwd: "/workspace"}); err != nil {
+	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: sharedTerminalID, UserMachineID: machineID, OwnerAccount: sharedUser, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "shared-shell"}); err != nil {
 		t.Fatal(err)
 	}
 	refreshRuntimeCarrier()
@@ -416,7 +417,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatalf("shared terminal connectable=%v status=%q reason=%q err=%v", terminalDescriptor.Connectable, terminalDescriptor.Status, terminalDescriptor.Reason, err)
 	}
 	ownerSharedTerminalID := "umts_network_owner_shared_" + suffix
-	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: ownerSharedTerminalID, UserMachineID: machineID, OwnerAccount: userID, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "owner-shared-shell", LaunchCwd: "/workspace"}); err != nil {
+	if _, err = store.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{ID: ownerSharedTerminalID, UserMachineID: machineID, OwnerAccount: userID, OwnerTeamID: sql.NullString{String: teamID, Valid: true}, Name: "owner-shared-shell"}); err != nil {
 		t.Fatal(err)
 	}
 	refreshRuntimeCarrier()
@@ -769,20 +770,20 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatalf("cross-account descriptor without acceptance error=%v", err)
 	}
 	filePayload := []byte("server-issued-native-file")
-	fileDigest := sha256.Sum256(filePayload)
+	fileList := bytes.Repeat([]byte{7}, 1052) // the server reads only the sealed list's length and digest
 	fileBatchID := "shared-native-batch-" + suffix
 	fileRequest, err := inbox.Create(ctx, teaminbox.RequestInput{
 		RequestID: "network_inbox_" + suffix, OperationID: "network_inbox_create_" + suffix,
 		SenderAccount: sharedUser, SourceMachineID: "network_shared_source_" + suffix,
 		DestinationMachineID: machineID, BatchID: fileBatchID,
-		Files:     []teaminbox.File{{Basename: "shared.txt", Size: int64(len(filePayload)), SHA256: hex.EncodeToString(fileDigest[:])}},
+		SealedManifest: fileList, FileCount: 1, TotalBytes: int64(len(filePayload)),
 		ExpiresAt: now.Add(5 * time.Minute),
 	})
 	if err != nil || fileRequest.Status != "pending" {
 		t.Fatalf("manual Inbox request status=%q error=%v", fileRequest.Status, err)
 	}
 	refreshRuntimeCarrier()
-	if _, err = machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: teaminbox.ManifestTotal(fileRequest.Files)}); !errors.Is(err, teaminbox.ErrPending) {
+	if _, err = machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: fileRequest.TotalBytes}); !errors.Is(err, teaminbox.ErrPending) {
 		t.Fatalf("pending Inbox descriptor error=%v", err)
 	}
 	if _, err = inbox.Decide(ctx, userID, fileRequest.RequestID, "approved", fileRequest.DecisionGeneration); err != nil {
@@ -791,7 +792,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	ownRequest, err := inbox.Create(ctx, teaminbox.RequestInput{
 		RequestID: "network_own_inbox_" + suffix, OperationID: "network_own_inbox_create_" + suffix,
 		SenderAccount: userID, SourceMachineID: "network_owner_source_" + suffix,
-		DestinationMachineID: machineID, BatchID: "own-" + fileBatchID, Files: fileRequest.Files,
+		DestinationMachineID: machineID, BatchID: "own-" + fileBatchID, FileCount: 1, TotalBytes: fileRequest.TotalBytes,
 		ExpiresAt: now.Add(5 * time.Minute),
 	})
 	if err != nil || ownRequest.Status != "not_required" {
@@ -804,13 +805,17 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	refreshRuntimeCarrier()
 	// The signed bound is the accepted manifest's total: another declared size is refused, and
 	// the refusal does not use up the approval.
-	if _, err := machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: teaminbox.ManifestTotal(fileRequest.Files) + 1}); !errors.Is(err, usermachines.ErrInvalidTransferIntent) {
+	if _, err := machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: fileRequest.TotalBytes + 1}); !errors.Is(err, usermachines.ErrInvalidTransferIntent) {
 		t.Fatalf("declared size other than the manifest total: %v", err)
 	}
 	refreshRuntimeCarrier()
-	fileDescriptor, err := machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: teaminbox.ManifestTotal(fileRequest.Files)})
+	fileDescriptor, err := machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: fileRequest.TotalBytes})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The receiving machine compares the sender's list with the number of files and the size that were approved.
+	if claims, err := provider.VerifyCredential(fileDescriptor.Auth.Token, "https://api.example.test", "file_transfer", time.Now().UTC()); err != nil || claims.ApprovedFiles != 1 || claims.ApprovedBytes != fileRequest.TotalBytes {
+		t.Fatalf("file credential approves %d files, %d bytes (%v)", claims.ApprovedFiles, claims.ApprovedBytes, err)
 	}
 	sharedConfig, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_shared_config_" + suffix, UserID: sharedUser, EndpointID: sharedCLI})
 	if err != nil {
@@ -955,6 +960,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		fixture["terminal_revoked_configuration"] = terminalRevokedConfig.Configuration
 		fixture["file_descriptor"] = fileDescriptor
 		fixture["file_batch_id"] = fileBatchID
+		fixture["file_sealed_manifest"] = fileList
 		fixture["owner_exec_descriptor"] = ownerExecDescriptor
 		fixture["owner_shared_configuration"] = ownerSharedConfig.Configuration
 		fixture["final_shared_exec_descriptor"] = finalSharedExec

@@ -4,11 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"regexp"
 	"strings"
 	"time"
 
 	"golang.org/x/net/idna"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // ErrInvalid is the one error both modules wrap for a malformed target, hostname or identifier.
@@ -102,7 +103,7 @@ func (t CertificateTarget) Key() string {
 	return strings.Join([]string{string(t.KindValue()), t.DomainID, t.AccountID, t.TunnelID, t.RouteID, t.PreviewID, fmt.Sprint(t.PreviewGeneration)}, "\x00")
 }
 
-var dnsNamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
+var dnsNamePattern = lazyre.New(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
 // NormalizeHostname returns the canonical DNS wire-form (ASCII IDNA) hostname and whether it is a leading-label
 // wildcard. Domains are stored, signed and matched in this one form.

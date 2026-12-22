@@ -58,6 +58,14 @@ class PaperboatVpnService : VpnService() {
             worker.execute { shutDown(quiet) }
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_STOP_EXIT) {
+            val idle = !foreground && !holding // from a notice that outlived the VPN
+            worker.execute {
+                runCatching { CoreHolder.openSaved(this)?.call("exit.set", """{"machineId":""}""") }
+                if (idle) stopSelf(startId)
+            }
+            return if (foreground) START_STICKY else START_NOT_STICKY
+        }
         // Started by the UI, or by Android for always-on VPN ("android.net.VpnService" action): either way, foreground now.
         VpnStatus.phase = "starting"
         VpnStatus.lockdown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching { isLockdownEnabled }.getOrDefault(false)
@@ -239,6 +247,7 @@ class PaperboatVpnService : VpnService() {
 
     companion object {
         private const val ACTION_STOP = "cloud.paperboat.app.vpn.STOP"
+        private const val ACTION_STOP_EXIT = "cloud.paperboat.app.vpn.STOP_EXIT"
         private const val EXTRA_QUIET = "quiet"
         private const val ACTION_HOLD = "cloud.paperboat.app.vpn.HOLD"
         private const val ACTION_RELEASE = "cloud.paperboat.app.vpn.RELEASE"
@@ -257,6 +266,8 @@ class PaperboatVpnService : VpnService() {
 
         /** The one way the VPN is turned off: the app's toggle, the notification's Disconnect and the tile all send this. */
         fun stopIntent(context: Context) = Intent(context, PaperboatVpnService::class.java).setAction(ACTION_STOP)
+
+        fun stopExitIntent(context: Context) = Intent(context, PaperboatVpnService::class.java).setAction(ACTION_STOP_EXIT)
 
         /** [quiet]: signing out, so no "VPN is off · Connect" notification is left behind. */
         fun stop(context: Context, quiet: Boolean = false) {
@@ -299,9 +310,9 @@ class PaperboatVpnService : VpnService() {
         fun holdType(consent: Boolean): Int =
             if (consent) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
 
-        /** A `session` event that says this device is signed out (CONTRACT.md §1 Events). */
         fun exitChanged(line: String): Boolean = runCatching { JSONObject(line).optString("type") == "exit" }.getOrDefault(false)
 
+        /** A `session` event that says this device is signed out (CONTRACT.md §1 Events). */
         fun revoked(line: String): Boolean = runCatching {
             JSONObject(line).let { it.optString("type") == "session" && !it.optBoolean("signedIn", true) }
         }.getOrDefault(false)

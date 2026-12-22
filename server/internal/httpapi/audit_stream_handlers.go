@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -54,6 +55,8 @@ func auditStream(s *auditstream.Service, action string) http.HandlerFunc {
 			writeJSON(w, 200, SuccessResponse{Data: out})
 		case errors.As(err, &delivery):
 			writeError(w, r, 502, "audit_stream_delivery_failed", "The test event was not accepted: "+delivery.Error()+".")
+		case errors.Is(err, secrets.ErrAddressChanged):
+			writeError(w, r, http.StatusBadRequest, "secret_required", "Enter the password or secret again: the stored one is only used at the address it was saved for.")
 		case errors.Is(err, auditstream.ErrInvalid):
 			writeError(w, r, 400, "invalid_audit_stream", "Check the destination: an https URL on the public internet; for S3 also region, bucket, access key ID and secret; a custom header needs its value.")
 		case errors.Is(err, auditstream.ErrNotFound):

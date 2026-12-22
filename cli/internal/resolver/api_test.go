@@ -21,7 +21,7 @@ type fakeClient struct {
 	machinesErr       error
 	connectSeq        []api.ConnectionDescriptor
 	statusSeq         []api.ConnectionDescriptor
-	createCWD         string
+	createStarts      bool
 	connectN          int
 	statusN           int
 	connectSessionIDs []string
@@ -77,8 +77,8 @@ func (f *fakeClient) UserMachineConnectionReadinessForSession(_ context.Context,
 	return f.nextStatus()
 }
 
-func (f *fakeClient) UserMachineConnectionDescriptorWithSessionCreate(_ context.Context, machineID, name, idempotencyKey, cwd string) (api.ConnectionDescriptor, api.TerminalSession, error) {
-	f.createCWD = cwd
+func (f *fakeClient) UserMachineConnectionDescriptorWithSessionCreate(_ context.Context, machineID, name, idempotencyKey string, clientStarts bool) (api.ConnectionDescriptor, api.TerminalSession, error) {
+	f.createStarts = clientStarts
 	f.connectSessionIDs = append(f.connectSessionIDs, idempotencyKey)
 	if f.connectErr != nil {
 		return api.ConnectionDescriptor{}, api.TerminalSession{}, f.connectErr
@@ -118,7 +118,6 @@ func readyTerminal() *api.Terminal {
 		Protocol:  "paperboat.terminal.v1",
 		SessionID: "terminal_00000000-0000-4000-8000-000000000001",
 		Auth:      api.AuthMaterial{Method: "websocket_ticket", Ticket: "pct_1", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"terminal:operate"}},
-		CWD:       "/workspace",
 	}
 }
 
@@ -188,7 +187,6 @@ func routeOnlyTerminal() *api.Terminal {
 	return &api.Terminal{
 		Protocol:  "paperboat.terminal.v1",
 		SessionID: "terminal_00000000-0000-4000-8000-000000000001",
-		CWD:       "/workspace",
 	}
 }
 
@@ -650,8 +648,9 @@ func TestResolveCreatesSessionAndDescriptorInOneRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if fc.createCWD != "/my project/日本" {
-		t.Fatalf("cwd=%q", fc.createCWD)
+	// The server hears that this client starts the shell; only the machine hears where.
+	if !fc.createStarts || info.Terminal.CWD != "/my project/日本" {
+		t.Fatalf("client starts=%v folder=%q", fc.createStarts, info.Terminal.CWD)
 	}
 	if info.TerminalSession == nil || info.TerminalSession.ID != "umts_1" || info.TerminalSession.Name != "bench-1" {
 		t.Fatalf("terminal session = %+v", info.TerminalSession)

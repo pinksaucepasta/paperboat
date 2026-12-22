@@ -2,11 +2,12 @@ package usermachines
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,8 +18,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const TerminalCodeAttemptsPerMinute = 120
@@ -56,46 +58,64 @@ type TerminalGuestSession struct {
 	ExpiresAt time.Time
 }
 
+// TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining, so Guests
+// then still lists everyone it let in; Enabled says whether the code lets anyone new in.
 func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID string) (TerminalCodeAccess, error) {
-	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer}
+	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer, Guests: []TerminalCodeGuest{}}
 	err := s.db.Pool().QueryRow(ctx, `SELECT coalesce(c.enabled,false),coalesce(c.generation,0),coalesce(c.role,'viewer'),c.expires_at
  FROM user_machine_terminal_sessions t LEFT JOIN terminal_code_access c ON c.terminal_session_id=t.id
- WHERE t.id=$1 AND t.owner_account=$2 AND t.deleted_at IS NULL`, sessionID, accountID).Scan(&out.Enabled, &out.Generation, &out.Role, &out.ExpiresAt)
+ WHERE t.id=$1 AND t.owner_account=$2 AND t.deleted_at IS NULL AND machine_capability_allowed(t.owner_account,t.user_machine_id,'terminal')`, sessionID, accountID).Scan(&out.Enabled, &out.Generation, &out.Role, &out.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalCodeAccess{}, ErrTerminalSessionNotFound
 	}
-	if out.ExpiresAt != nil && !out.ExpiresAt.After(s.now()) {
-		out.Enabled = false
-	}
-	out.Guests = []TerminalCodeGuest{}
 	if err != nil {
 		return TerminalCodeAccess{}, err
 	}
-	if out.Enabled {
-		viewers, err := terminalViewerCap(ctx, s.db.Pool(), sessionID)
-		if err != nil {
-			return TerminalCodeAccess{}, err
-		}
-		rows, err := s.db.Pool().Query(ctx, `SELECT g.id,g.display_name,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
-    WHERE g.terminal_session_id=$1 AND g.expires_at>now() AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation ORDER BY g.created_at LIMIT $2`, sessionID, viewers)
-		if err != nil {
-			return TerminalCodeAccess{}, err
-		}
-		for rows.Next() {
-			var guest TerminalCodeGuest
-			if err := rows.Scan(&guest.ID, &guest.DisplayName, &guest.ExpiresAt); err != nil {
-				rows.Close()
-				return TerminalCodeAccess{}, err
-			}
-			out.Guests = append(out.Guests, guest)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return TerminalCodeAccess{}, err
-		}
-		rows.Close()
+	if !out.Enabled {
+		return out, nil
 	}
-	return out, nil
+	out.Enabled = out.ExpiresAt.After(s.now())
+	out.Guests, err = s.codeGuests(ctx, sessionID, out.Enabled)
+	return out, err
+}
+
+// codeGuests are the guests of the current code: while it is open those who may connect, after its expiry everyone it let
+// in. Who of them is still connected only the terminal's machine knows; the owner's page asks it.
+func (s *Service) codeGuests(ctx context.Context, sessionID string, open bool) ([]TerminalCodeGuest, error) {
+	viewers, err := terminalViewerCap(ctx, s.db.Pool(), sessionID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT g.id,g.display_name,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
+    WHERE g.terminal_session_id=$1 AND c.enabled AND c.generation=g.code_generation
+    AND (NOT $3 OR g.expires_at>now()) ORDER BY g.created_at LIMIT $2`, sessionID, viewers, open)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	guests := []TerminalCodeGuest{}
+	for rows.Next() {
+		var guest TerminalCodeGuest
+		if err := rows.Scan(&guest.ID, &guest.DisplayName, &guest.ExpiresAt); err != nil {
+			return nil, err
+		}
+		guests = append(guests, guest)
+	}
+	return guests, rows.Err()
+}
+
+// stopTerminalCode turns the join code off and ends every guest it let in, also after it expired; it reports whether
+// there was one.
+func (s *Service) stopTerminalCode(ctx context.Context, accountID, sessionID string) (bool, error) {
+	var generation uint64
+	err := s.db.Pool().QueryRow(ctx, `SELECT generation FROM terminal_code_access WHERE terminal_session_id=$1 AND enabled`, sessionID).Scan(&generation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err == nil {
+		_, err = s.SetTerminalCodeAccess(ctx, accountID, sessionID, TerminalCodeAccessMutation{ExpectedGeneration: generation, Role: TerminalBrowserRoleViewer})
+	}
+	return err == nil, err
 }
 func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionID string, in TerminalCodeAccessMutation) (TerminalCodeAccess, error) {
 	if in.Role != TerminalBrowserRoleViewer && in.Role != TerminalBrowserRoleInteractive {
@@ -104,10 +124,13 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 	if in.Enabled && in.ExpiresInSeconds != 3600 && in.ExpiresInSeconds != 28800 && in.ExpiresInSeconds != 86400 {
 		return TerminalCodeAccess{}, ErrTerminalBrowserPolicyInvalid
 	}
+	if in.Enabled && strings.TrimSpace(s.encryptionKey) == "" {
+		return TerminalCodeAccess{}, errors.New("terminal join codes need the server's encryption key")
+	}
 	var out TerminalCodeAccess
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var owner, state, runtime string
-		err := tx.QueryRow(ctx, `SELECT owner_account,desired_state,runtime_state FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, sessionID).Scan(&owner, &state, &runtime)
+		err := tx.QueryRow(ctx, `SELECT owner_account,desired_state,runtime_state FROM user_machine_terminal_sessions WHERE id=$1 AND deleted_at IS NULL AND machine_capability_allowed(owner_account,user_machine_id,'terminal') FOR UPDATE`, sessionID).Scan(&owner, &state, &runtime)
 		if errors.Is(err, pgx.ErrNoRows) || owner != accountID {
 			return ErrTerminalSessionNotFound
 		}
@@ -143,8 +166,7 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 				return err
 			}
 			out.Code = code
-			sum := terminalJoinCodeHash(sessionID, code)
-			hash = sum[:]
+			hash = terminalJoinCodeHash(secrets.Split(s.encryptionKey)[0], sessionID, code)
 			expiry := s.now().UTC().Add(time.Duration(in.ExpiresInSeconds) * time.Second)
 			out.ExpiresAt = &expiry
 		}
@@ -201,7 +223,8 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
   JOIN user_machine_terminal_sessions t ON t.id=c.terminal_session_id
   JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
   JOIN users owner ON owner.id=t.owner_account AND owner.status='active'
-  WHERE c.terminal_session_id=$1 AND c.enabled AND c.expires_at>now() AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted') FOR UPDATE OF c`, sessionID).Scan(&hash, &generation, &expires)
+  WHERE c.terminal_session_id=$1 AND c.enabled AND c.expires_at>now() AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')
+  AND machine_capability_allowed(t.owner_account,m.id,'terminal') FOR UPDATE OF c`, sessionID).Scan(&hash, &generation, &expires)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTerminalCodeInvalid
 		}
@@ -209,8 +232,9 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
 			return err
 		}
 		normalized, valid := normalizeTerminalJoinCode(code)
-		sum := terminalJoinCodeHash(sessionID, normalized)
-		if !valid || subtle.ConstantTimeCompare(hash, sum[:]) != 1 {
+		if !valid || !slices.ContainsFunc(secrets.Split(s.encryptionKey), func(key string) bool {
+			return hmac.Equal(hash, terminalJoinCodeHash(key, sessionID, normalized))
+		}) {
 			return ErrTerminalCodeInvalid
 		}
 		var count int
@@ -270,7 +294,8 @@ func (s *Service) ResolveTerminalGuestRole(ctx context.Context, guestID, session
  JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
  JOIN users owner ON owner.id=t.owner_account AND owner.status='active'
  WHERE g.id=$1 AND g.terminal_session_id=$2 AND c.enabled AND c.generation=g.code_generation
- AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')`, guestID, sessionID).Scan(&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &decision.Role, &decision.PolicyGeneration)
+ AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')
+ AND machine_capability_allowed(t.owner_account,m.id,'terminal')`, guestID, sessionID).Scan(&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &decision.Role, &decision.PolicyGeneration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 	}
@@ -302,22 +327,15 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	out.Target = SharedTerminalTarget{Kind: "machine", ID: decision.MachineID, MachineID: decision.MachineID, EnvironmentID: decision.EnvironmentID}
 	out.Sharing.RecentOutputWarning = terminalRecentOutputWarning
 	out.Sharing.Grants = []SharedTerminalGrant{}
-	out.Participants = []SessionParticipant{}
-	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias,t.launch_cwd FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name, &out.StartedIn)
+	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name)
 	if err != nil {
 		return SharedTerminalSession{}, err
 	}
 	out.RuntimeState = out.State
-	out.Machine = cleanTerminalMetadata(out.Target.Name, 128)
-	out.StartedIn = cleanTerminalMetadata(out.StartedIn, 1024)
+	out.Machine = terminaldetails.Text(out.Target.Name, 128)
 	current, err := s.resolveTerminalBrowserDecision(ctx, decision)
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-	if observed, observeErr := s.SnapshotTerminalForBrowser(ctx, current); observeErr == nil {
-		projectTerminalIdentification(&out, observed.Snapshot)
-	} else {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_terminal", "service_error", "terminal_host_unavailable", observeErr)
 	}
 	return out, nil
 }
@@ -344,9 +362,14 @@ func normalizeTerminalJoinCode(value string) (string, bool) {
 	}
 	return value, true
 }
-func terminalJoinCodeHash(sessionID, code string) [32]byte {
+
+// terminalJoinCodeHash is what the database keeps of a join code. It is keyed with the server's key: the code is short
+// enough to be found from a plain hash in a leaked database while it still works. New codes use the ring's newest key.
+func terminalJoinCodeHash(key, sessionID, code string) []byte {
 	normalized, _ := normalizeTerminalJoinCode(code)
-	return sha256.Sum256([]byte("paperboat.terminal-code.v1\x00" + sessionID + "\x00" + normalized))
+	mac := hmac.New(sha256.New, []byte(key))
+	_, _ = mac.Write([]byte("paperboat.terminal-code.v1\x00" + sessionID + "\x00" + normalized))
+	return mac.Sum(nil)
 }
 
 // terminalViewerCap is the viewer cap of the shared terminal: the configured one, or the override of the workspace the

@@ -164,7 +164,7 @@ func TestInventoryDoesNotPublishReadyBeforeMachineReconciliation(t *testing.T) {
 		RefreshInterval: time.Second,
 		RequestTimeout:  time.Second,
 		Clock:           func() time.Time { return now.Add(time.Second) },
-		ReconcileMachines: func(ctx context.Context, _ []api.UserMachine) error {
+		ReconcileMachines: func(ctx context.Context, _ []api.UserMachine, _ Reads) error {
 			close(reconcileStarted)
 			select {
 			case <-releaseReconcile:
@@ -245,7 +245,7 @@ func TestInventoryReconciliationFailurePublishesDegradedMachinesAndRecovers(t *t
 		RefreshInterval: time.Second,
 		RequestTimeout:  time.Second,
 		Clock:           clock,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error {
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 			reconcileCalls++
 			if reconcileCalls == 1 {
 				return reconcileErr
@@ -318,7 +318,7 @@ func TestInventoryBoundsMachineReconciliationByRequestTimeout(t *testing.T) {
 		RefreshInterval: time.Second,
 		RequestTimeout:  20 * time.Millisecond,
 		Clock:           func() time.Time { return now },
-		ReconcileMachines: func(ctx context.Context, _ []api.UserMachine) error {
+		ReconcileMachines: func(ctx context.Context, _ []api.UserMachine, _ Reads) error {
 			<-ctx.Done()
 			return ctx.Err()
 		},
@@ -730,7 +730,7 @@ func TestInventoryReconcileDoesNotInheritTheListingsTimeBudget(t *testing.T) {
 	inventory, err := NewInventory(InventoryConfig{
 		Source: slowMachineSource{delay: 120 * time.Millisecond}, Store: store, RefreshInterval: time.Second, RequestTimeout: 200 * time.Millisecond,
 		Clock: time.Now,
-		ReconcileMachines: func(ctx context.Context, _ []api.UserMachine) error {
+		ReconcileMachines: func(ctx context.Context, _ []api.UserMachine, _ Reads) error {
 			select {
 			case <-time.After(120 * time.Millisecond):
 			case <-ctx.Done():
@@ -797,7 +797,7 @@ func TestInventoryReconcileFailureCausedByTheServerReportsTheControlPlane(t *tes
 				Store:             store,
 				RefreshInterval:   time.Second,
 				RequestTimeout:    time.Second,
-				ReconcileMachines: func(context.Context, []api.UserMachine) error { return test.err },
+				ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error { return test.err },
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -883,7 +883,7 @@ func TestHealthyFallbackRelistsButReconcilesOnlyAChangedList(t *testing.T) {
 	}
 	_, subscriptions, _ := eventstest.Start(t, time.Hour, machineevents.TopicInventory)
 	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Second, RequestTimeout: time.Second, Events: subscriptions[0], EventFallback: time.Millisecond,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error { reconciles.Add(1); return nil },
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error { reconciles.Add(1); return nil },
 		OnMachines:        func(context.Context, []api.UserMachine) { projections.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
@@ -999,7 +999,7 @@ func TestInventoryRetriesAFailedRefreshWhileTheChangeStreamIsHealthy(t *testing.
 	_, subscriptions, _ := eventstest.Start(t, time.Hour, machineevents.TopicInventory)
 	var reconciles atomic.Int32
 	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Second, RequestTimeout: time.Second, Events: subscriptions[0], EventFallback: time.Hour,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error {
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 			if reconciles.Add(1) == 1 {
 				return errors.New("machine guard is restarting")
 			}
@@ -1145,7 +1145,7 @@ func TestInventoryKeepsANudgeSentAsARefreshEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Hour, RequestTimeout: time.Second,
-		Nudge: nudge, ReconcileMachines: func(context.Context, []api.UserMachine) error {
+		Nudge: nudge, ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 			reconciled <- struct{}{}
 			signal() // the reconcile's own signal, which it observed itself
 			return nil
@@ -1192,7 +1192,7 @@ func TestAFirstLocalAccessFailureAtStartIsStarting(t *testing.T) {
 	inventory, err := NewInventory(InventoryConfig{
 		Source: &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}},
 		Store:  store, RefreshInterval: time.Second, RequestTimeout: time.Second, Clock: clock,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error {
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 			err := failures[min(calls, len(failures)-1)]
 			calls++
 			return err
@@ -1231,7 +1231,9 @@ func TestTheStartupGraceCountsFromPairing(t *testing.T) {
 	inventory, err := NewInventory(InventoryConfig{
 		Source: &scriptedMachineSource{results: []machineResult{notPaired, paired}},
 		Store:  store, RefreshInterval: time.Second, RequestTimeout: time.Second, Clock: func() time.Time { return now },
-		ReconcileMachines: func(context.Context, []api.UserMachine) error { return errors.New("native listener: network timeout") },
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
+			return errors.New("native listener: network timeout")
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1366,7 +1368,7 @@ func TestInventoryCoalescesTopicAndLocalWakes(t *testing.T) {
 	inventory, err := NewInventory(InventoryConfig{
 		Source: source, Store: store, RefreshInterval: time.Hour,
 		Events: subscriptions[0], AccessEvents: subscriptions[1], Nudge: nudge,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error {
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 			if reconciles.Add(1) > 1 {
 				nudge <- struct{}{}
 			} // ApplyMachines' own step transition
@@ -1399,7 +1401,7 @@ func TestInventoryCoalescesTopicAndLocalWakes(t *testing.T) {
 	}
 }
 
-func TestInventoryReusesUnchangedProjectionsAndInvalidatesMachineChanges(t *testing.T) {
+func TestInventoryChangesReadNoPreviewsOrTerminals(t *testing.T) {
 	first := api.UserMachine{ID: "machine_1", Alias: "studio", InstallationGeneration: 1}
 	second := api.UserMachine{ID: "machine_2", Alias: "build", InstallationGeneration: 1}
 	renamed := first
@@ -1428,7 +1430,7 @@ func TestInventoryReusesUnchangedProjectionsAndInvalidatesMachineChanges(t *test
 	inventory, err := NewInventory(InventoryConfig{
 		Source: source, Store: store, RefreshInterval: time.Hour, Events: subscriptions[0], EventRefreshSpacing: 30 * time.Millisecond,
 		Clock:             func() time.Time { return time.Unix(0, clockNanos.Load()) },
-		ReconcileMachines: func(context.Context, []api.UserMachine) error { reconciles.Add(1); return nil },
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error { reconciles.Add(1); return nil },
 		OnMachines:        func(context.Context, []api.UserMachine) { configuration.Add(1) },
 		OnRefresh:         func(error) { refreshed <- struct{}{} },
 	})
@@ -1440,7 +1442,7 @@ func TestInventoryReusesUnchangedProjectionsAndInvalidatesMachineChanges(t *test
 	go func() { done <- inventory.Run(ctx) }()
 	defer func() { cancel(); <-done }()
 	<-refreshed
-	for n, want := range []int32{1, 2, 3, 4, 5, 6} {
+	for n := range 6 {
 		if n == 5 {
 			clockNanos.Store(now.Add(16 * time.Second).UnixNano())
 		}
@@ -1450,15 +1452,26 @@ func TestInventoryReusesUnchangedProjectionsAndInvalidatesMachineChanges(t *test
 		case <-time.After(2 * time.Second):
 			t.Fatal("inventory event did not refresh")
 		}
-		if got := source.completions.Load(); got != want {
-			t.Fatalf("change %d: completion fetches=%d want=%d", n, got, want)
+		if got := source.completions.Load(); got != 1 {
+			t.Fatalf("change %d: an inventory change read previews and terminals (%d reads, want the start's)", n, got)
 		}
-		if got := configuration.Load(); got != want {
-			t.Fatalf("change %d: client-configuration callbacks=%d want=%d", n, got, want)
+		if got, want := configuration.Load(), int32(n+2); got != want || reconciles.Load() != want {
+			t.Fatalf("change %d: configurations=%d reconciles=%d, want %d", n, got, reconciles.Load(), want)
 		}
-		if got := reconciles.Load(); got != int32(n+1) {
-			t.Fatalf("change %d: reconciles=%d", n, got)
+	}
+	// Completing a name from a list older than 15 s reads it again for the next key press, once.
+	for range 3 {
+		if _, err := inventory.Completions(t.Context()); err != nil {
+			t.Fatal(err)
 		}
+	}
+	<-refreshed
+	if _, err := inventory.Completions(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if got := source.completions.Load(); got != 2 {
+		t.Fatalf("completing names read previews and terminals %d times, want 1 after the start's", got-1)
 	}
 }
 
@@ -1473,7 +1486,7 @@ func TestInventoryPendingLocalAccessNudgeKeepsRequestedSpacing(t *testing.T) {
 	var reconciles atomic.Int32
 	inventory, err := NewInventory(InventoryConfig{
 		Source: source, Store: store, RefreshInterval: time.Hour, Nudge: nudge,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error {
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 			if reconciles.Add(1) == 1 {
 				return LocalAccessPendingError{Step: "browser_gateway_port"}
 			}
@@ -1605,5 +1618,17 @@ func TestInventoryRestartsTheOutageBackoffWhenTheStreamRecovers(t *testing.T) {
 			t.Fatalf("daemon state %q 2.5 s after the stream recovered (%d listings), want ready on the restarted backoff", snapshot.DaemonState, source.calls.Load())
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Home and pb ls draw a machine from the service's entry: what they show and offer must be in it.
+func TestMapMachinesKeepsWhatTheMachineListsShow(t *testing.T) {
+	machine := api.UserMachine{ID: "m", Alias: "box", State: "online", Online: true, CanManage: true, Permissions: []string{}, InstallationGeneration: 1}
+	machine.Availability.DesiredMode = "allow_sleep"
+	machine.Capabilities.TerminalHost = api.MachineCapability{Configured: true, Observed: true}
+	machine.Capabilities.EnvironmentInjection.Configured = true
+	got := mapMachines([]api.UserMachine{machine})[0]
+	if got.State != "online" || !got.CanManage || got.Permissions == nil || got.AvailabilityMode != "allow_sleep" || got.TerminalReadiness != "ready" || !got.EnvironmentInjection {
+		t.Fatalf("entry = %+v", got)
 	}
 }

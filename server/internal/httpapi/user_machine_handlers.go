@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -189,6 +191,13 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 				return
 			}
 		}
+		if pin, pinned := workspace.Pinned(r.Context()); pinned {
+			if body.Workspace != "" && body.Workspace != pin.ID {
+				writeOtherWorkspace(w, r, pin)
+				return
+			}
+			body.Workspace = pin.ID
+		}
 		team := body.Workspace
 		if team == "personal" {
 			team = ""
@@ -344,15 +353,15 @@ func machinesList(service *usermachines.Service) http.HandlerFunc {
 		// pagination (offset) is what released daemons read; next_cursor and total are the keyset form.
 		data := map[string]any{"items": items, "total": total, "pagination": inventoryPagination(opts.Limit, opts.Offset, total, len(items))}
 		if more && len(items) > 0 {
-			last := items[len(items)-1]
-			data["next_cursor"] = encodeKeyCursor(strings.ToLower(last.Alias), last.ID)
+			last := items[len(items)-1].Position()
+			data["next_cursor"] = encodeKeyCursor(last.Key, last.ID)
 		}
 		writeJSON(w, 200, SuccessResponse{Data: data})
 	}
 }
 
-// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows), tag (a
-// workspace policy tag, with or without "tag:"), and either offset or cursor (keyset by alias, then id).
+// readMachineListQuery reads GET /v1/machines: the inventory filters, platform (linux, macos, windows, android), tag (a
+// workspace policy tag, with or without "tag:"), and either offset or cursor (keyset: online machines first, then by alias, then id).
 func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.InventoryOptions, bool) {
 	values := r.URL.Query()
 	bad := func() (usermachines.InventoryOptions, bool) {
@@ -372,7 +381,7 @@ func readMachineListQuery(w http.ResponseWriter, r *http.Request) (usermachines.
 	}
 	switch platform := values.Get("platform"); platform {
 	case "":
-	case "linux", "windows":
+	case "linux", "windows", "android":
 		opts.Platform = platform
 	case "macos":
 		opts.Platform = "darwin"
@@ -560,6 +569,10 @@ func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusGone, "user_machine_removed", "This machine was removed from the account.")
 				return
 			}
+			if phone, err := service.Phone(r.Context(), p.User.ID, r.PathValue("machine_id")); err == nil {
+				writeJSON(w, http.StatusOK, SuccessResponse{Data: phone})
+				return
+			}
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 			return
 		}
@@ -575,7 +588,7 @@ func userMachineGet(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
-func userMachineRename(service *usermachines.Service) http.HandlerFunc {
+func userMachineRename(service *usermachines.Service, devices *auth.DeviceService) http.HandlerFunc {
 	// Both fields are optional, at least one is required, and an explicit null is refused. device_type "" returns
 	// the machine to Automatic. Raw values tell an absent field from a null.
 	type request struct {
@@ -609,18 +622,36 @@ func userMachineRename(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Send an alias and/or a device_type, each a string.")
 			return
 		}
-		machine, err := service.Update(r.Context(), p.User.ID, r.PathValue("machine_id"), alias, deviceType)
+		if deviceType != nil && *deviceType != "" && !devicetype.Valid(*deviceType) {
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
+			return
+		}
+		id := r.PathValue("machine_id")
+		// A phone first: its name is not a hostname, so the rules for a computer's would refuse it.
+		name, err := service.PhoneName(r.Context(), p.User.ID, id)
+		var machine usermachines.UserMachine
 		switch {
+		case err == nil && deviceType != nil:
+			writeError(w, r, http.StatusConflict, "machine_is_a_phone", name+" is a phone: its type cannot be changed.")
+			return
+		case err == nil:
+			machine, err = service.RenamePhone(r.Context(), p.User.ID, id, *alias, devices.MaxClientLabelLength())
+		case errors.Is(err, usermachines.ErrNotFound):
+			machine, err = service.Update(r.Context(), p.User.ID, id, alias, deviceType)
+		}
+		switch {
+		case errors.Is(err, usermachines.ErrInvalidPhoneName):
+			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a short name without line breaks.")
 		case errors.Is(err, usermachines.ErrInvalidMachineName):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
 		case errors.Is(err, usermachines.ErrInvalidDeviceType):
-			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
 		case errors.Is(err, usermachines.ErrMachineNameConflict):
 			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 		case err != nil && alias == nil:
-			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's device type.", err)
+			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's type.", err)
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "machine_rename_failed", "Unable to rename this machine.", err)
 		default:
@@ -640,9 +671,10 @@ func userMachineConnectionDescriptor(service *usermachines.Service) http.Handler
 			TerminalSessionID string `json:"terminal_session_id"`
 			SourceMachineID   string `json:"source_machine_id"`
 			CreateSession     *struct {
-				Name           string  `json:"name"`
-				IdempotencyKey string  `json:"idempotency_key"`
-				CWD            *string `json:"cwd,omitempty"`
+				Name           string `json:"name"`
+				IdempotencyKey string `json:"idempotency_key"`
+				// ClientStarts: the client starts the shell itself, in a folder of its own choice.
+				ClientStarts bool `json:"client_starts"`
 			} `json:"create_session"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
@@ -659,15 +691,7 @@ func userMachineConnectionDescriptor(service *usermachines.Service) http.Handler
 				writeError(w, r, http.StatusBadRequest, "invalid_request", "Request body must not mix terminal_session_id with create_session.")
 				return
 			}
-			cwd := ""
-			if body.CreateSession.CWD != nil {
-				cwd = *body.CreateSession.CWD
-				if cwd == "" {
-					userMachineTerminalSessionError(w, r, usermachines.ErrTerminalSessionInvalidCWD)
-					return
-				}
-			}
-			item, err := service.CreateConfiguredTerminalSessionInDirectory(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, cwd)
+			item, err := service.CreateConnectedTerminalSession(r.Context(), p.User.ID, body.SourceMachineID, p.Client.SessionID, r.PathValue("machine_id"), body.CreateSession.Name, body.CreateSession.IdempotencyKey, body.CreateSession.ClientStarts)
 			if userMachineTerminalSessionError(w, r, err) {
 				return
 			}
@@ -908,15 +932,11 @@ func userMachineTerminalSessionsList(service *usermachines.Service) http.Handler
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true, "live")
+		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true)
 		if !valid {
 			return
 		}
-		withoutLive, valid := readWithoutLive(w, r)
-		if !valid {
-			return
-		}
-		items, total, err := service.ListTerminalSessionInventory(personalWorkspaceContext(r.Context()), p.User.ID, r.PathValue("machine_id"), usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, WithoutLiveMetadata: withoutLive})
+		items, total, err := service.ListTerminalSessionInventory(personalWorkspaceContext(r.Context()), p.User.ID, r.PathValue("machine_id"), usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed})
 		if userMachineTerminalSessionError(w, r, err) {
 			return
 		}
@@ -1042,8 +1062,6 @@ func userMachineTerminalSessionError(w http.ResponseWriter, r *http.Request, err
 		writeError(w, r, http.StatusConflict, "terminal_session_not_closed", "Close the terminal and wait for the host to confirm it is closed before deleting its history.")
 	case errors.Is(err, usermachines.ErrTerminalSessionConflict):
 		writeError(w, r, http.StatusConflict, "terminal_session_name_conflict", "A terminal session already uses that name.")
-	case errors.Is(err, usermachines.ErrTerminalSessionInvalidCWD):
-		writeError(w, r, http.StatusBadRequest, "invalid_terminal_session_cwd", "Terminal launch directory must be an absolute directory path for this machine, at most 1024 bytes. No terminal was created.")
 	case errors.Is(err, usermachines.ErrTerminalSessionInvalidName):
 		writeError(w, r, http.StatusBadRequest, "invalid_terminal_session_name", "Terminal session name is invalid.")
 	case errors.Is(err, usermachines.ErrTerminalSessionIdempotency):
@@ -1111,14 +1129,23 @@ func userMachineReplace(service *usermachines.Service) http.HandlerFunc {
 	}
 }
 
-func userMachineDelete(service *usermachines.Service) http.HandlerFunc {
+// userMachineDelete removes a machine. Removing a phone signs it out, so a client needs the scope that signs out others.
+func userMachineDelete(service *usermachines.Service, devices *auth.DeviceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		if err := service.Delete(r.Context(), p.User.ID, r.PathValue("machine_id")); err != nil {
+		id := r.PathValue("machine_id")
+		err := service.Delete(r.Context(), p.User.ID, id)
+		if errors.Is(err, usermachines.ErrNotFound) && (p.Client == nil || p.Client.HasScope("clients:revoke")) {
+			session, phoneErr := service.PhoneSession(r.Context(), p.User.ID, id)
+			if phoneErr == nil {
+				err = devices.RevokeClient(r.Context(), p.User.ID, session, "user_revoked")
+			}
+		}
+		if err != nil {
 			if errors.Is(err, usermachines.ErrNotFound) {
 				writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 				return

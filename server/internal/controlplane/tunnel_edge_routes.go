@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -76,6 +77,12 @@ func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, proces
 				return nil, fmt.Errorf("engine route %s machine thumbprint: %w", row.RouteID, err)
 			}
 		}
+		rules, err := s.store.UnsealRules(row.SealedRules, row.RewriteRules)
+		if err != nil { // without its rules a route could answer what they hold back: it stays out, the others go
+			slog.ErrorContext(ctx, "tunnel rules cannot be read", "error", err.Error(), "route_id", row.RouteID)
+			continue
+		}
+		row.RewriteRules = rules
 		items = append(items, tunnelEdgeRouteJSON(row))
 	}
 	// Everything committed before this fetch started is in it: tunnel pause and deletion wait for that.

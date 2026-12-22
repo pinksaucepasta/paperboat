@@ -62,6 +62,10 @@ func (s *tunnelAPIStub) CheckSubdomain(_ context.Context, _ previewtunnelapi.Req
 	return s.check, s.checkErr
 }
 
+func (s *tunnelAPIStub) MakePreviewPermanent(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+	return s.createResult, s.createErr
+}
+
 func (s *tunnelAPIStub) PatchTunnel(_ context.Context, request previewtunnelapi.RequestContext, _ string, input tunnelv1.PatchTunnelRequest) (tunnelv1.MutationResult, error) {
 	s.patchReq = input
 	s.patchReq.MutationInput = input.MutationInput

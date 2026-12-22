@@ -136,7 +136,7 @@ func (e *engine) current(s vaultState) error {
 	}
 	h, _, err := s.verified()
 	if err != nil || h != e.head || len(e.raw) == 0 {
-		return errors.New("Your variables changed on another device or are locked. Unlock them and try again.")
+		return errors.New("Your variables changed on another machine or are locked. Unlock them and try again.")
 	}
 	if e.pendingRaw != nil {
 		return errors.New("An encrypted vault update is pending. Retry that publication or lock and unlock the current vault.")

@@ -5,7 +5,7 @@ OWNER runs pb signed in as the token's creator (OWNER_CMD); TOKEN runs pb on ano
 same account that this check signs in with the token (TOKEN_CMD; its CLI session is replaced and is
 signed out at the end, when the token is revoked). The check creates a token scoped to `exec` on
 --allowed, signs TOKEN in with `pb login --api-token -`, and checks that exec on --allowed works,
-exec on --other is refused as outside the token's scope, a write outside the scope (creating
+--other does not exist for it (not listed, exec finds no such machine), a write outside the scope (creating
 another API token) is refused, and revoking the token ends the session. The secret only passes
 from OWNER's stdout to TOKEN's stdin; it is never printed. Then the solo case: a token that may
 only exec on tag:ci works on the tagged machine, its use is attributed to it, and removing the tag
@@ -91,7 +91,9 @@ def main():
             time.sleep(10)
         step('exec on the scoped machine works', rc == 0 and marker in out, out + err)
         rc, out, err = holder('exec', a.other, '--', 'echo', marker)
-        step('exec on another machine is outside the scope', rc != 0 and marker not in out and 'scope' in (out + err).lower(), out + err)
+        step('exec on another machine is outside the scope: no such machine', rc != 0 and marker not in out and 'no machine has that name' in (out + err).lower(), out + err)
+        rc, out, err = holder('machine', 'list', '--all', '--json')
+        step('the token lists only its machine', rc == 0 and a.allowed in out and a.other not in out, out[-300:] + err)
         rc, out, err = holder('api-token', 'create', name + '-x', '--json')
         if rc == 0:
             owner('api-token', 'revoke', name + '-x', '--yes')
@@ -147,7 +149,7 @@ def tag_scope(a, owner, holder, step, name, marker):
         rc, out, err = owner('policy', 'restore', str(start), '--workspace', 'personal', '--message', name + ' cleanup', '--yes')
         step('restore the personal policy (the machine loses tag:ci)', rc == 0, out + err)
     rc, out, err = holder('exec', a.allowed, '--', 'echo', marker)
-    step('without the tag the token may not exec there', rc != 0 and marker not in out and 'scope' in (out + err).lower(), out + err)
+    step('without the tag the token finds no such machine', rc != 0 and marker not in out and 'no machine has that name' in (out + err).lower(), out + err)
     rc, out, err = owner('api-token', 'revoke', name, '--yes')
     step('revoke the tag:ci token', rc == 0, out + err)
 

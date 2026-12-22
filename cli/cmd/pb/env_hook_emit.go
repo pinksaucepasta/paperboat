@@ -36,6 +36,7 @@ type envHookResult struct {
 	quiet  bool
 	// disabled: the workspace turned off "Commands on machines can list ENV names".
 	disabled bool
+	held     bool // Paperboat did not answer a command's start: the values are the last known ones
 }
 
 func (r envHookResult) summary() string {
@@ -182,6 +183,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 	var envelope struct {
 		Data *struct {
 			Values []string                  `json:"values"`
+			Held   bool                      `json:"held"`
 			Names  []runtime.EnvironmentName `json:"names"`
 		} `json:"data"`
 		Error *struct {
@@ -193,7 +195,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 		return envHookResult{reason: "the Paperboat runtime sent an unreadable answer"}
 	}
 	if response.StatusCode == http.StatusOK && envelope.Data != nil {
-		return envHookResult{values: envelope.Data.Values, names: envelope.Data.Names}
+		return envHookResult{values: envelope.Data.Values, names: envelope.Data.Names, held: envelope.Data.Held}
 	}
 	code, kind := "", ""
 	if envelope.Error != nil {

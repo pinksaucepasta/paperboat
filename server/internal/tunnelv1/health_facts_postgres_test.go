@@ -120,6 +120,17 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if err != nil || facts.OriginReason != "" {
 		t.Fatalf("an old origin report still counts: %+v err=%v", facts, err)
 	}
+	for _, report := range []struct {
+		code string
+		want bool
+	}{{"udp_over_tcp", true}, {"", false}} {
+		if err := f.repository.RecordOriginHealth(ctx, account, host, "correlation_udp", []OriginRouteReport{{TunnelID: tunnel, RouteID: route, State: "ready", Code: report.code, ObservedAt: now}}, now); err != nil {
+			t.Fatal(err)
+		}
+		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now); err != nil || facts.UDPOverTCP != report.want || facts.OriginReason != "" {
+			t.Fatalf("after code %q: %+v err=%v", report.code, facts, err)
+		}
+	}
 	// Flood-protection refusals count from the edges serving the route, within the window only; an
 	// edge not assigned the route cannot mark it.
 	engineHost := "engine-" + strings.ReplaceAll(f.suffix, "_", "-") + ".example.test"

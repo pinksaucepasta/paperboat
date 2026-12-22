@@ -61,14 +61,14 @@ func ValidateManagedIdentityPublicKey(home string, ownerUID uint32, publicKey st
 }
 
 func UninstallManagedIdentityPublicKey(home string, ownerUID uint32) error {
-	directoryFD, closeDirectory, err := openExistingOpenSSHConfigDirectory(home, ownerUID)
+	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
 	if errors.Is(err, unix.ENOENT) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer closeDirectory()
+	defer unix.Close(directoryFD)
 	unlock, err := lockOpenSSHConfig(directoryFD, ownerUID)
 	if err != nil {
 		return err

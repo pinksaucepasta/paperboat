@@ -64,6 +64,8 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
 - A rerun without `--env-file` keeps the stored file; a new `--env-file` replaces the whole file, and the secret
   files it no longer names are deleted before the new server starts (a failed upgrade puts them back).
+- **The first operator** (`PAPERBOAT_OPERATOR_EMAIL`) signs in to the admin panel with a setup token only this host can
+  print: `docker exec "$(docker ps -qf name=server- | head -1)" paperboat-server admin operator-setup-token`.
 - The database is external: pbh does not run, back up or restore it (back it up where it runs, with point-in-time
   recovery); a failed migration stops the start before anything serves.
 

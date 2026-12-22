@@ -85,9 +85,6 @@ func connectedEndpointAuthority(t *testing.T, store config.ProfileStore, issuer,
 	}
 	rootPrivate := cliKeys.RootPrivate
 	rootPublic := rootPrivate.Public().(ed25519.PublicKey)
-	if err := store.SavePeerAccountRootPublic(issuer, accountID, rootPublic); err != nil {
-		t.Fatal(err)
-	}
 	if err := store.SavePeerMachineSigningPublic(issuer, accountID, rootPublic); err != nil {
 		t.Fatal(err)
 	}

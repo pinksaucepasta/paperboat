@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -419,7 +420,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if err = service.Observe(ctx, edge, []runtimewire.Observation{observation}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE runtime_carrier_attachments SET observed_at=now()-interval '121 seconds' WHERE route_id=$1`, route)
+	exec(`UPDATE control_tunnel_nodes SET carriers_reported_at=now()-interval '121 seconds' WHERE id IN (SELECT edge_node_id FROM runtime_carrier_attachments WHERE route_id=$1)`, route)
 	ready(false)
 	if _, err = database.Queries().GetActiveHelperRouteForEnvironment(ctx, env); err == nil {
 		t.Fatal("stale browser route remained ready")
@@ -685,5 +686,33 @@ func assertCanonicalCarrierSession(t *testing.T, value string) {
 func TestCarrierSessionEntropyFailure(t *testing.T) {
 	if id, err := newCarrierSessionID(strings.NewReader("")); id != "" || !errors.Is(err, io.EOF) {
 		t.Fatalf("entropy failure id=%q err=%v", id, err)
+	}
+}
+
+// A machine asking for its carriers in a loop hears when to ask again and raises one warning; others are not slowed.
+func TestAttachmentLoopIsAnswered429WithOneWarning(t *testing.T) {
+	var logs bytes.Buffer
+	previousLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(previousLogger)
+	handler := &Handler{Attachments: ratelimit.New(20, 2, 100), Loops: ratelimit.NewPerHour(1, 1, 100)}
+	ask := func(machine string) (bool, *httptest.ResponseRecorder) {
+		response := httptest.NewRecorder()
+		return handler.tooOften(response, httptest.NewRequest(http.MethodPost, runtimewire.HostPath, nil), machine), response
+	}
+	for i := range 5 {
+		refused, response := ask("machine_loop")
+		if refused != (i >= 2) {
+			t.Fatalf("request %d refused = %v", i, refused)
+		}
+		if refused && (response.Code != http.StatusTooManyRequests || response.Header().Get("Retry-After") != "3") {
+			t.Fatalf("status %d, Retry-After %q", response.Code, response.Header().Get("Retry-After"))
+		}
+	}
+	if refused, _ := ask("machine_quiet"); refused {
+		t.Fatal("another machine was slowed down")
+	}
+	if n := strings.Count(logs.String(), `"msg":"carrier_attachment_loop"`); n != 1 {
+		t.Fatalf("%d warnings, want 1: %s", n, logs.String())
 	}
 }

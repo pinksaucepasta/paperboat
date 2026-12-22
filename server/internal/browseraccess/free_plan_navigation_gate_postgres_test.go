@@ -116,10 +116,10 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	if e != nil || !p.BrowserSignInRequired {
 		t.Fatalf("free email allowlist: %+v %v", p, e)
 	}
-	// A listed route is fully restricted (sign-in for every request: XHR, API, WebSocket, curl), never page-load only.
-	// Before the stack-review fix the view said "public" here and anonymous non-page requests reached it.
-	if m := effective(free); m != "private" {
-		t.Fatalf("free route with an allowlist: edge mode %q, want private", m)
+	// User decision 2026-12-22: the list on a public link decides only who may open its pages in a browser; APIs and
+	// webhooks stay public. The edge withholds the pages themselves from every other request (edgehttp withholdPageKey).
+	if m := effective(free); m != "public" {
+		t.Fatalf("free route with an allowlist: edge mode %q, want public", m)
 	}
 	var listedGrant authority
 	if e := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -129,8 +129,8 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 		}
 		listedGrant, err = applyViewerPolicy(ctx, tx, a, free.owner)
 		return err
-	}); e != nil || listedGrant.gated || listedGrant.mode != "private" {
-		t.Fatalf("free listed route grant: gated=%v mode=%q err=%v, want a restricted (not page-load) grant", listedGrant.gated, listedGrant.mode, e)
+	}); e != nil || !listedGrant.gated || listedGrant.mode != "private" {
+		t.Fatalf("free listed route grant: gated=%v mode=%q err=%v, want a page-load grant", listedGrant.gated, listedGrant.mode, e)
 	}
 
 	pro := mk("pro", true)
@@ -140,8 +140,25 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	if p, e := set(pro, AudiencePublic, 0); e != nil || p.BrowserSignInRequired {
 		t.Fatalf("pro public audience: %+v %v", p, e)
 	}
-	if _, e := set(pro, AudienceOwner, 1); e != nil || effective(pro) != "private" {
-		t.Fatalf("pro owner audience: %v, edge mode %q, want private as before", e, effective(pro))
+	if _, e := set(pro, AudienceOwner, 1); e != nil || effective(pro) != "public" {
+		t.Fatalf("pro owner audience: %v, edge mode %q, want public with gated pages", e, effective(pro))
+	}
+	if g, mode := gated(pro); !g || mode != "private" {
+		t.Fatalf("pro route limited to its owner: gated=%v mode=%q, want its page loads to sign in", g, mode)
+	}
+	limited := func(f fixture) (on bool) {
+		t.Helper()
+		if e := store.SQL().QueryRowContext(ctx, `SELECT paperboat.public_link_limited('tunnel',$1,$2,$3,NULL)`, f.tunnel, f.route, f.owner).Scan(&on); e != nil {
+			t.Fatal(e)
+		}
+		return on
+	}
+	if !limited(pro) || !limited(free) {
+		t.Fatal("a public link with a saved list is not marked limited")
+	}
+	// The last person taken off a Free link's list leaves it as it was made: the plan's own sign-in and nothing more.
+	if _, e := set(free, AudienceOwner, 1); e != nil || limited(free) {
+		t.Fatalf("emptied free list: %v, limited %v", e, limited(free))
 	}
 
 	// An operator's public_browser grant lifts the gate at once; revoking it brings it back.

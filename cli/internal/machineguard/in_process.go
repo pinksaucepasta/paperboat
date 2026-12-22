@@ -20,7 +20,7 @@ func RunInProcess(ctx context.Context, cfg Config) error {
 		cfg.Socket = DefaultSocket()
 	}
 	if cfg.StateDir == "" {
-		cfg.StateDir = DefaultStateDir
+		cfg.StateDir = stateDir()
 	}
 	if strings.TrimSpace(cfg.LoopbackCIDR) == "" {
 		cfg.LoopbackCIDR = machineloopback.DefaultCIDR

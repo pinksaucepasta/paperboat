@@ -1,6 +1,6 @@
 package redact
 
-import "regexp"
+import "github.com/pinksaucepasta/paperboat/shared/lazyre"
 
 const (
 	ipPlaceholder = "<ip>"
@@ -12,8 +12,8 @@ const (
 
 var (
 	// addressCandidate is a run of the characters an address is written with, and its prefix length.
-	addressCandidate = regexp.MustCompile(`[0-9A-Fa-f:.\[\]]+(?:/[0-9]{1,3})?`)
-	ownIDAnywhere    = regexp.MustCompile(`\b` + ownIDPattern + `\b`)
+	addressCandidate = lazyre.New(`[0-9A-Fa-f:.\[\]]+(?:/[0-9]{1,3})?`)
+	ownIDAnywhere    = lazyre.New(`\b` + ownIDPattern + `\b`)
 )
 
 // ExportErrorText is ErrorText for text that leaves the machine for an error tracker: IP addresses (with their port,

@@ -9,14 +9,29 @@ import '../widgets/tap_row.dart';
 import 'format.dart';
 
 /// What the ⋮ menu (and a long press) offers on a machine.
-enum MachineAction { terminal, browser, files, details, changeIcon, copyName }
+enum MachineAction {
+  terminal('Open terminal'),
+  browser('Open in browser'),
+  files('Send files'),
+  details('Details'),
+  rename('Rename'),
+  changeIcon('Change icon'),
+  copyName('Copy name');
+
+  const MachineAction(this.label);
+
+  final String label;
+}
 
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
 class MachineName extends StatelessWidget {
-  const MachineName(this.machine, {super.key});
+  const MachineName(this.machine, {super.key, this.letters = DotLetters.small});
 
   final Machine machine;
+
+  /// [DotLetters.mixed] in a list that also names phones.
+  final DotLetters letters;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +50,7 @@ class MachineName extends StatelessWidget {
           message: machineStatus(machine, DateTime.now()),
           child: Semantics(
             label: machine.online ? 'Connected' : 'Offline',
-            child: StatusDot(on: machine.online),
+            child: StatusDot(on: machine.online, letters: letters),
           ),
         ),
       ],
@@ -74,6 +89,7 @@ class _MachineRowState extends State<MachineRow> {
     if (!m.online || m.state == 'pending' || m.state == 'revoked') {
       return (machineStatus(m, DateTime.now()), null);
     }
+    if (m.phone != null) return null; // it has no terminal to miss
     final why = blockedWord(m.terminalWhy);
     return why == null ? null : (why, cs.warning);
   }
@@ -85,6 +101,15 @@ class _MachineRowState extends State<MachineRow> {
     final text = Theme.of(context).textTheme;
     final muted = text.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     final name = machine.dnsName ?? machine.address;
+    final phone = machine.phone;
+    final actions = [
+      if (phone == null) ...[MachineAction.terminal, MachineAction.browser],
+      if (phone == null || !phone.own) MachineAction.files,
+      MachineAction.details,
+      if (machine.canManage) MachineAction.rename,
+      if (machine.canManage && phone == null) MachineAction.changeIcon,
+      if (name != null) MachineAction.copyName,
+    ];
     final note = _note(machine, cs);
     return TapRow(
       onTap: widget.onTap,
@@ -105,32 +130,8 @@ class _MachineRowState extends State<MachineRow> {
             icon: const Icon(Icons.more_vert),
             onSelected: widget.onAction,
             itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: MachineAction.terminal,
-                child: Text('Open terminal'),
-              ),
-              const PopupMenuItem(
-                value: MachineAction.browser,
-                child: Text('Open in browser'),
-              ),
-              const PopupMenuItem(
-                value: MachineAction.files,
-                child: Text('Send files'),
-              ),
-              const PopupMenuItem(
-                value: MachineAction.details,
-                child: Text('Details'),
-              ),
-              if (machine.canManage)
-                const PopupMenuItem(
-                  value: MachineAction.changeIcon,
-                  child: Text('Change icon'),
-                ),
-              if (name != null)
-                const PopupMenuItem(
-                  value: MachineAction.copyName,
-                  child: Text('Copy name'),
-                ),
+              for (final action in actions)
+                PopupMenuItem(value: action, child: Text(action.label)),
             ],
           ),
         ],
@@ -149,7 +150,8 @@ class _MachineRowState extends State<MachineRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MachineName(machine),
+                // The Machines list holds this phone too, with a name of its own.
+                MachineName(machine, letters: DotLetters.mixed),
                 if (note != null)
                   Text(note.$1, style: muted?.copyWith(color: note.$2))
                 else if (name != null)

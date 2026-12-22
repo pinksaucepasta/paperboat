@@ -37,6 +37,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
@@ -208,7 +209,7 @@ func defaultUnixHost() unixHost {
 	h.link = service.PaperboatdBinary
 	if h.platform == "darwin" {
 		h.unitPath = service.PaperboatdLaunchdPath
-		h.launchdDisabled = service.LaunchdController{Runner: service.ExecRunner{}, Label: service.PaperboatdLaunchdLabel}.Disabled
+		h.launchdDisabled = service.LaunchdController{Runner: service.ExecRunner{}, Label: service.DaemonLabel}.Disabled
 	} else {
 		h.unitPath = service.PaperboatdSystemdPath
 		h.managedUnit = systemdRunning()
@@ -229,8 +230,14 @@ var newUnixHost = defaultUnixHost
 
 // withLoginUserSteps runs the login user's uninstall steps with h.binary.
 func (h unixHost) withLoginUserSteps() unixHost {
-	h.stopSessions = stopSessionsAsLoginUser(h.binary)
-	h.cleanHome = cleanHomeAsLoginUser(h.binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
+	binary := h.binary
+	if usermode.Enabled() { // no root install, so no service binary: the pb that uninstalls is the login user's own
+		if self, err := os.Executable(); err == nil {
+			binary = self
+		}
+	}
+	h.stopSessions = stopSessionsAsLoginUser(binary)
+	h.cleanHome = cleanHomeAsLoginUser(binary, func(note string) { fmt.Fprintln(os.Stderr, note) })
 	return h
 }
 
@@ -270,7 +277,7 @@ func hostReady(ctx context.Context) error {
 	return readyFrom(status)
 }
 
-// readyFrom: the host child answers, or the machine is switched off (`pb service stop`, signed out): paperboatd
+// readyFrom: the host child answers, or the machine is switched off (`pb daemon stop`, signed out): paperboatd
 // answering is then all an install can wait for, and installing over an offline machine must succeed.
 func readyFrom(status adminapi.Status) error {
 	if !status.HostReady && status.Online {
@@ -505,7 +512,7 @@ func (h unixHost) unitText() []byte {
 	return service.PaperboatdSystemdUnitText()
 }
 
-func (h unixHost) launchdTarget() string { return "system/" + service.PaperboatdLaunchdLabel }
+func (h unixHost) launchdTarget() string { return "system/" + service.DaemonLabel }
 
 // waitLaunchdJobGone polls until launchctl print no longer finds paperboatd's job, at most launchdGoneWait; a job
 // still there after that is left to bootstrap, which then reports launchd's refusal.

@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -14,6 +16,7 @@ import (
 
 type layerControl struct {
 	*vaultScopesControl
+	mu         sync.Mutex // layers are uploaded several at once
 	recipients []api.VaultLayerRecipient
 	deliveries map[string]api.VaultLayerDelivery
 	operations map[string]api.VaultLayerDelivery
@@ -22,12 +25,18 @@ type layerControl struct {
 }
 
 func (c *layerControl) VaultLayerRecipients(context.Context, api.VaultLayerCoordinate) ([]api.VaultLayerRecipient, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return append([]api.VaultLayerRecipient(nil), c.recipients...), nil
 }
 func (c *layerControl) VaultAllLayerRecipients(context.Context, api.VaultLayerCoordinate) ([]api.VaultLayerRecipient, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return append([]api.VaultLayerRecipient(nil), c.recipients...), nil
 }
 func (c *layerControl) PutVaultLayer(ctx context.Context, workspace, machine string, in api.VaultLayerPut) (api.VaultLayerDelivery, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.requests = append(c.requests, in)
 	if c.fail == "forbidden" {
 		return api.VaultLayerDelivery{}, &api.APIError{Status: 403, Code: "forbidden"}
@@ -122,13 +131,12 @@ func TestVaultLayerFanoutAutomaticGlobalAndExactResume(t *testing.T) {
 		t.Fatal("exact layer retry not durable")
 	}
 	record.Clear()
-	first := c.requests[len(c.requests)-1]
+	sent := slices.Clone(c.requests)
 	if err := v.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
-	last := c.requests[len(c.requests)-1]
-	if first != last {
-		t.Fatal("resume changed encrypted layer operation")
+	if len(c.requests) != len(sent)+1 || !slices.Contains(sent, c.requests[len(sent)]) {
+		t.Fatal("resume changed encrypted layer operation, or repeated the one the server confirmed")
 	}
 	delivery := c.deliveries["machine_1"]
 	raw, _ := base64.RawURLEncoding.Strict().DecodeString(delivery.Envelope)

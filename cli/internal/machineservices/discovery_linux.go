@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func snapshot(ctx context.Context) ([]Service, error) {
 func snapshotProc(ctx context.Context) ([]Service, error) {
 	remaining := int64(maximumSnapshotBytes)
 	var services []Service
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6", "/proc/net/udp", "/proc/net/udp6"} {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -48,7 +49,7 @@ func snapshotProc(ctx context.Context) ([]Service, error) {
 			return nil, closeErr
 		}
 		remaining -= int64(len(data))
-		services = append(services, parseProcTCP(data, strings.HasSuffix(path, "tcp6"), uint64(os.Geteuid()))...)
+		services = append(services, parseProc(data, strings.HasSuffix(path, "6"), strings.Contains(path, "udp"), uint64(os.Geteuid()))...)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -63,13 +64,27 @@ func paperboatRuntimeListener(uid uint64, port uint16) bool {
 	return runtimeport.IsCandidate(strconv.FormatUint(uid, 10), port)
 }
 
-func parseProcTCP(data []byte, ipv6 bool, ownerUID uint64) []Service {
+// ephemeralFrom is the first port the kernel gives to a socket that asks for none.
+func ephemeralFrom() int {
+	data, _ := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	var low int
+	if _, err := fmt.Sscan(string(data), &low); err != nil || low < 1024 {
+		return 32768 // the kernel's default
+	}
+	return low
+}
+
+func parseProc(data []byte, ipv6, udp bool, ownerUID uint64) []Service {
+	state := "0A" // TCP_LISTEN
+	if udp {
+		state = "07" // TCP_CLOSE: a UDP socket that is not connected
+	}
 	var services []Service
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 4096), 64<<10)
 	for scanner.Scan() {
 		fields := strings.Fields(scanner.Text())
-		if len(fields) < 8 || fields[3] != "0A" {
+		if len(fields) < 8 || fields[3] != state {
 			continue
 		}
 		uid, err := strconv.ParseUint(fields[7], 10, 32)
@@ -81,7 +96,7 @@ func parseProcTCP(data []byte, ipv6 bool, ownerUID uint64) []Service {
 			continue
 		}
 		portValue, err := strconv.ParseUint(portText, 16, 16)
-		if err != nil || portValue == 0 {
+		if err != nil || portValue == 0 || udp && !udpService(uint16(portValue)) {
 			continue
 		}
 		loopback := ""
@@ -105,8 +120,8 @@ func parseProcTCP(data []byte, ipv6 bool, ownerUID uint64) []Service {
 			}
 		}
 		other := uid != ownerUID
-		if loopback != "" && !(other && !ipv6 && address == "0100007F" && paperboatRuntimeListener(uid, uint16(portValue))) {
-			services = append(services, Service{Port: uint16(portValue), Loopback: loopback, OtherUser: other})
+		if loopback != "" && !(!udp && other && !ipv6 && address == "0100007F" && paperboatRuntimeListener(uid, uint16(portValue))) {
+			services = append(services, Service{Port: uint16(portValue), Loopback: loopback, OtherUser: other, UDP: udp})
 		}
 	}
 	return services

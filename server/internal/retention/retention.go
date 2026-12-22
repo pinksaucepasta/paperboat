@@ -98,7 +98,7 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A send held for an app that never collected it (the app deletes the ones it lists or collects), or whose person
 	// may no longer use files on the machine that holds it.
-	{"app_deliveries", batchOf("app_deliveries", `expires_at < now()-make_interval(secs=>$2)
+	{"phone_deliveries", batchOf("phone_deliveries", `expires_at < now()-make_interval(secs=>$2)
  OR NOT paperboat.machine_capability_allowed(user_id,source_machine_id,'files')`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	{"client_refresh_redemptions", batchOf("client_refresh_redemptions", `expires_at < now()-make_interval(secs=>$2)`),
@@ -157,7 +157,8 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	// An ended preview; its create operation record, endpoint, domains, logs and lazy activations cascade, so it runs
 	// before operations.
-	{"preview_leases", batchOf("preview_leases", `terminal_state <> 'active' AND stopped_at < now()-make_interval(secs=>$2)`),
+	{"preview_leases", batchOf("preview_leases", `terminal_state <> 'active' AND stopped_at < now()-make_interval(secs=>$2)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.preview_handovers h WHERE h.preview_id=preview_leases.id)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	// A deleted tunnel (routes, domains, generations and logs cascade), a deleted route of a live tunnel, and a deleted
 	// domain once its hostname quarantine is over.
@@ -271,12 +272,19 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"device_grants", batchOf("device_grants", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
+	// A phone nobody signed in on since its last sign-in was itself deleted. What waits for it has expired long before.
+	{"phones", batchOf("phones", `session_id IS NULL AND created_at < now()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// After the device grants that name it (their foreign key does not cascade).
 	{"cli_client_sessions", batchOf("cli_client_sessions", `revoked_at < now()-make_interval(secs=>$2)
  AND NOT EXISTS(SELECT 1 FROM paperboat.device_grants g WHERE g.cli_client_session_id=cli_client_sessions.id)
  AND NOT EXISTS(SELECT 1 FROM paperboat.device_token_redemptions r WHERE r.cli_client_session_id=cli_client_sessions.id)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"control_usage_receipts", batchOf("control_usage_receipts", `created_at < now()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
+	// An edge's running total per admission. A report whose admission is gone is refused or not billed, so nothing reads it.
+	{"control_usage_counters", batchOf("control_usage_counters", `observed_at < now()-make_interval(secs=>$2)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.usage_accounting_authorities a WHERE a.authority_id=control_usage_counters.authority_id)`),
 		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
 	{"resource_bandwidth_rollup", bandwidthRollup,
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
@@ -297,6 +305,8 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.InboxRequests })},
 	{"stripe_events", batchOf("stripe_events", `processed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.StripeEvents })},
+	// Neighbours of a machine on its local network, by address, MAC and name: read for 24 hours (machineservices).
+	{"machine_lan_discoveries", batchOf("machine_lan_discoveries", `greatest(requested_at,finished_at) < now()-interval '24 hours'`), none},
 	// A node's day totals and the latest-sample row of a node that stopped reporting.
 	{"node_capacity_daily", batchOf("node_capacity_daily", `day < (now()-make_interval(secs=>$2))::date`),
 		seconds(func(c config.Retention) time.Duration { return c.NodeCapacityDaily })},

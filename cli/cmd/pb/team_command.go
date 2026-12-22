@@ -410,7 +410,7 @@ func teamMutationCommand(action string) *cobra.Command {
 		}
 		team, err := client.MutateTeam(c.Context(), args[0], in)
 		if err != nil {
-			return err
+			return policyRefusal(c, err)
 		}
 		if j, _ := c.Flags().GetBool("json"); j {
 			return writeTeamOutput(c, j, team)
@@ -464,7 +464,7 @@ func teamGrantCommand() *cobra.Command {
 		}
 		team, err := client.GrantTeamResource(c.Context(), args[0], api.TeamGrantRequest{OperationID: newIdempotencyKey(), ExpectedGeneration: generation, AccountID: account, ResourceKind: args[2], ResourceID: args[3], Permission: args[4], Active: active})
 		if err != nil {
-			return err
+			return policyRefusal(c, err)
 		}
 		j, _ := c.Flags().GetBool("json")
 		return writeTeamOutput(c, j, team)

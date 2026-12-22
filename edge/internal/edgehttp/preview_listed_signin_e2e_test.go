@@ -21,9 +21,9 @@ func (c *countingRoundTripper) RoundTrip(r *http.Request) (*http.Response, error
 	return c.next.RoundTrip(r)
 }
 
-// R7 c2 review: a listed public preview (sign-in marked, live public carrier, no public decision) answers an
-// anonymous visitor with sign-in through the real gateway; neither the preview transport nor the origin behind the
-// carrier is reached. Unmarked, the same anonymous request does reach the origin (the harness is live).
+// A public preview whose owner saved a list answers an anonymous page load with sign-in through the real gateway;
+// neither the preview transport nor the origin behind the carrier is reached. Without a list the same request does
+// reach the origin (the harness is live).
 func TestListedPublicPreviewAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 	for _, marked := range []bool{true, false} {
 		const host = "listed.preview.example.test"
@@ -61,7 +61,7 @@ func TestListedPublicPreviewAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 			MaxHeaderBytes: 4096, MaxBodyBytes: 4096,
 			Routes:        NewCompositeRouteMatcher(NewPreviewCarrierRouteMatcher(registry)),
 			BrowserAccess: &BrowserAccess{Authority: &browserAuthorityTest{decision: decision}},
-			PreviewSignIn: func(h string) bool { return marked && h == host },
+			RouteListed:   func(h, _ string) bool { return marked && h == host },
 		}, "127.0.0.1:1", transport, nil)
 		if err != nil {
 			t.Fatal(err)

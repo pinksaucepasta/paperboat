@@ -60,6 +60,9 @@ func actionSSH(command *cobra.Command, args []string) error {
 	defer cancelConnect()
 	connect := *ctx
 	connect.Context = connectCtx
+	if err := refuseSSHWithoutAccount(os.Geteuid()); err != nil {
+		return err
+	}
 	lookupNames := func() sshnames.Endings {
 		names, _ := configuredManagedSSHNames(&connect)
 		return names
@@ -413,7 +416,8 @@ func sshProxyTarget(ctx *command.Context, host string) (names sshnames.Endings, 
 	if alias, err = managedssh.ParseAliasHost(host, names); err != nil || fromParent {
 		return names, alias, machine, warmSSHTarget(machine), nil, err
 	}
-	_, err = retryWhileMachineOffline(ctx.Context, func() (struct{}, error) {
+	mayReturn := func(err error) bool { return machineOfflineError(err) && !offlineForLong(machine) }
+	_, err = retryWhile(ctx.Context, timingsOf(ctx.Context).machineBlipGrace, mayReturn, func() (struct{}, error) {
 		var resolveErr error
 		client, machine, target, resolveErr = resolveSSHCommandTargetWarm(ctx, alias)
 		return struct{}{}, resolveErr

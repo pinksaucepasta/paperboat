@@ -145,9 +145,15 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 		t.Fatalf("a new recovery code works: %v", err)
 	}
 
-	// Five wrong codes in a row lock the operator and end the pending sessions.
+	// Five wrong codes in a row lock the operator and end the pending sessions. The correct password in between
+	// does not start the count again.
 	fifth, _ := s.Login(ctx, email, password)
 	for i := range maxFailures {
+		if i == maxFailures-1 {
+			if fifth, err = s.Login(ctx, email, password); err != nil {
+				t.Fatalf("sign in again before the last guess: %v", err)
+			}
+		}
 		if _, err = s.Verify(ctx, fifth.Token, fifth.CSRF, fmt.Sprintf("00000%d", i)); !errors.Is(err, ErrMFAInvalid) && !errors.Is(err, ErrInvalid) {
 			t.Fatalf("wrong code %d: %v", i, err)
 		}

@@ -301,7 +301,7 @@ def console_account(m):
     results += added
     results.append(console_rows.script(m, 'all-pages', 'console_all_pages.mjs', str(SCRIPTS / 'check-all-pages.js'), machine_id, state=state, timeout=1200))
     results.append(console_rows.script(m, 'keep-awake', 'console_keep_awake.mjs', machine_id, state=state, timeout=600))
-    results.append(paste(m, 'check-access-policy.js', '/settings/api-tokens', state))
+    results.append(paste(m, 'check-access-policy.js', '/access?tab=tokens', state))
     results.append(paste(m, 'check-machine-tags.js', '/machines/' + machine_id, state, {'__machine': machine_id}))
     edges = json.loads(m.at(prefix, '%s edge list --json' % f.PB, timeout=180).stdout)
     relays = json.loads(m.at(prefix, '%s relay list --json' % f.PB, timeout=180).stdout)
@@ -635,7 +635,7 @@ def console_site(m):
 
 def console_access_login(m):
     """The /access-login page: a private preview in the browser (console_access_login.mjs): the owner comes back to the
-    page, a signed-out browser is asked to sign in, another account gets 404."""
+    page, a signed-out browser is asked to sign in, another account gets 403."""
     f = fx()
     _, state = m.account('access')
     _, stranger = m.account('access-other')

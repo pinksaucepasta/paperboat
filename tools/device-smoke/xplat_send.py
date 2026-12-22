@@ -303,7 +303,7 @@ def t_resume(src, dst):
         thread = threading.Thread(target=lambda: outcome.setdefault('done', src.pb('send', path, '--to', dst.alias, timeout=900)))
         thread.start()
         time.sleep(4)
-        restart = dst.pb('service', 'restart', timeout=180)
+        restart = dst.pb('daemon', 'restart', timeout=180)
         thread.join(timeout=900)
         done = outcome.get('done')
         assert done is not None and done.rc == 0, 'the send did not finish after the receiver restarted (restart rc=%s): %s' % (restart.rc, ((done.text + done.errtext)[-250:]) if done else 'hung')
@@ -371,7 +371,7 @@ def folder_send_and_verify(src, dst, root, link, before, restart=False):
         thread = threading.Thread(target=lambda: outcome.setdefault('done', src.pb('send', path, '--to', dst.alias, timeout=3500)))
         thread.start()
         time.sleep(6)
-        outcome['restart'] = dst.pb('service', 'restart', timeout=180)
+        outcome['restart'] = dst.pb('daemon', 'restart', timeout=180)
         thread.join(timeout=3500)
         done = outcome.get('done')
     else:

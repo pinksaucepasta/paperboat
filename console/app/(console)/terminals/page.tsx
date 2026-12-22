@@ -9,11 +9,11 @@ import { WithSession } from "@/components/with-session"
 export const metadata: Metadata = { title: sections.terminals.title }
 
 // The first page of open terminals, read on the server so the rows (and whether the Running column
-// shows) are in the first HTML. Terminals are yours across workspaces, so the read isn't per workspace.
-const reads = () => [
+// shows) are in the first HTML.
+const reads = (workspace: string) => [
   {
-    key: queryKeys.terminalPage({ closed: false, q: "", page: 1 }),
-    path: "terminal-sessions?limit=50&offset=0&closed=false",
+    key: queryKeys.terminalPage({ workspace, closed: false, q: "", page: 1 }),
+    path: `terminal-sessions?${new URLSearchParams({ workspace, limit: "50", offset: "0", closed: "false" })}`,
     select: (data: Record<string, unknown>) => {
       const page = data as { sessions: unknown[]; pagination: { total: number } }
       return { items: page.sessions, total: page.pagination.total }

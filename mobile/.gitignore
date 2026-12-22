@@ -11,3 +11,4 @@ android/app/.cxx/
 .flutter-plugins
 .packages
 pubspec.lock
+native/libghostty-vt/host/

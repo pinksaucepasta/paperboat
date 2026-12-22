@@ -99,7 +99,7 @@ func newHolderFixture(t *testing.T) *holderFixture {
 VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$3,ARRAY['edge']::text[],ARRAY['http3','http2']::text[],0,now(),now()+interval '1 hour',$4,7272,7273,$5,'fixture certificate',$4,now())`,
 			f.node[n], f.epoch[n], "region-"+n, "edge-"+n+".example.test", "sha256:"+strings.Repeat(string(rune('1'+i)), 64))
 	}
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd,desired_state,runtime_state) VALUES($1,$2,$3,'held','/workspace','open','running')`, f.session, machine, f.account)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,'held','open','running')`, f.session, machine, f.account)
 
 	// The worker attaches; the edges a and b observe their carriers ready (node c never gets one).
 	carriers := &runtimeattachment.Service{DB: database}

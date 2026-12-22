@@ -40,6 +40,19 @@ test("the terminal module takes recordingRead and recordingControl with the cons
   expect(control.error).toBe("connection_closed")
 })
 
+test("the terminal module takes machineRequest and machineRead with the console's arguments", async () => {
+  const request = (await terminal().machineRequest("connection_missing", { action: "inbox-delete", file_id: "0123456789abcdef" })) as Reply
+  expect(request.error).toBe("connection_closed")
+  const read = (await terminal().machineRead("connection_missing", {
+    action: "inbox-read",
+    file_id: "0123456789abcdef",
+    offset: 1 << 20,
+    length: 1 << 20,
+    etag: '"e"',
+  })) as Reply
+  expect(read.error).toBe("connection_closed")
+})
+
 test("the vault module makes a recording key from the console's request and answers in base64url", async () => {
   const pair = (await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"])) as CryptoKeyPair
   const sharing = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))

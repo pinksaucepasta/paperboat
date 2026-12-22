@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ArrowCircleUpIcon, WarningCircleIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useState } from "react"
+import { updating } from "@/lib/presence"
 import { approveUpdate, useWorkspace, type Machine } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,8 +22,6 @@ import { ErrorMessage } from "@/components/error-reference"
 /** An interrupted update the machine could not finish or undo (withdrawn version, stuck attempt, unreachable updater); the API does not say which. */
 export const updateNeedsAttention = (machine: Machine) =>
   machine.update?.error_code === "recovery_required" || machine.availability?.update_health === "recovery_required"
-
-const inProgress = new Set(["checking", "downloading", "staged", "activating"])
 
 /**
  * Sits beside the version. A machine that has a newer release waiting for approval ("deferred")
@@ -52,7 +51,7 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
   const target = update?.target_version
   if (!update || !target) return null
 
-  if (inProgress.has(update.state)) {
+  if (updating.has(update.state)) {
     return (
       <Hint label={`Updating to ${target}`}>
         <CircleNotchIcon className="size-4 animate-spin text-muted-foreground" />

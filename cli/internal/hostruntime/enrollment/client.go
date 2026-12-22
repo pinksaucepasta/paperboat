@@ -309,11 +309,14 @@ func writeIdentity(root string, value RuntimeIdentity) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.Write(filepath.Join(root, "runtime-identity.json"), encoded, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	if err := atomicfile.Write(filepath.Join(root, RuntimeIdentityFile), encoded, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
 		return unavailableEnrollment(err)
 	}
 	return nil
 }
+
+// RuntimeIdentityFile is the last file an enrollment writes in the runtime state root.
+const RuntimeIdentityFile = "runtime-identity.json"
 
 func LoadRuntimeIdentity(root string, now time.Time) (RuntimeIdentity, error) {
 	return loadRuntimeIdentity(root, now, 0)
@@ -327,7 +330,7 @@ func loadRuntimeIdentity(root string, now time.Time, expiryGrace time.Duration) 
 	if !filepath.IsAbs(root) || now.IsZero() {
 		return RuntimeIdentity{}, ErrInvalid
 	}
-	path := filepath.Join(root, "runtime-identity.json")
+	path := filepath.Join(root, RuntimeIdentityFile)
 	info, err := os.Lstat(path)
 	if err != nil {
 		return RuntimeIdentity{}, unavailableEnrollment(err)

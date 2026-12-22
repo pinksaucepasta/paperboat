@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var ErrIngress = errors.New("public ingress verification failed; check that the installation hostname A/AAAA records point at this server, that HTTPS port 443 is open and that the edge is running with the identity it enrolled with, then retry verify-ingress")
@@ -48,10 +49,10 @@ func ingressProbeError(err error) error {
 
 func publicIngressIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	if !ip.IsValid() || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+	if _, refused := lanaddr.PublicOnly(ip); refused {
 		return false
 	}
-	for _, prefix := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "2001:db8::/32"} {
+	for _, prefix := range []string{"192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"} {
 		if netip.MustParsePrefix(prefix).Contains(ip) {
 			return false
 		}
@@ -104,22 +105,41 @@ func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 	return nil
 }
 
-// ProbePinnedIngress verifies that every public address for host serves this exact node's credential under the
-// identity with this SPKI SHA-256. The caller must fence its state write.
-func ProbePinnedIngress(ctx context.Context, host, node, credential string, pin []byte) (any, any, error) {
+// ProbePinnedIngress verifies that host's public addresses serve this exact node's credential under the identity with
+// this SPKI SHA-256. addresses are the ones the node was claimed at; empty asks DNS. An IPv6 address that does not
+// answer is left out of the result while the IPv4 one does. The caller must fence its state write.
+func ProbePinnedIngress(ctx context.Context, host string, addresses []string, node, credential string, pin []byte) (any, any, error) {
 	if len(pin) != sha256.Size {
 		return nil, nil, ErrIngress
 	}
-	return probeIngress(ctx, host, node, credential, publicIngressIP, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(pin, ip) })
+	var ips []netip.Addr
+	for _, address := range addresses {
+		ip, err := netip.ParseAddr(address)
+		if err != nil {
+			return nil, nil, ErrIngress
+		}
+		ips = append(ips, ip)
+	}
+	if len(ips) == 0 {
+		var err error
+		if ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host); err != nil {
+			return nil, nil, ingressProbeError(err)
+		}
+	}
+	return probeAddresses(ctx, host, ips, node, credential, true, publicIngressIP, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(pin, ip) })
 }
 
-// probeIngress is ProbePinnedIngress with the address rule given: managed nodes stay public-only, and a
-// self-hosted node may be private when the service allows it (staging).
+// probeIngress probes every address DNS has for a self-hosted node's name; all must answer. The node may be private
+// when the service allows it (staging).
 func probeIngress(ctx context.Context, host, node, credential string, allowed func(netip.Addr) bool, transportFor func(ip netip.Addr) *http.Transport) (any, any, error) {
 	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		return nil, nil, ingressProbeError(err)
 	}
+	return probeAddresses(ctx, host, addresses, node, credential, false, allowed, transportFor)
+}
+
+func probeAddresses(ctx context.Context, host string, addresses []netip.Addr, node, credential string, optionalIPv6 bool, allowed func(netip.Addr) bool, transportFor func(ip netip.Addr) *http.Transport) (any, any, error) {
 	if len(addresses) == 0 || len(addresses) > 2 {
 		return nil, nil, ErrIngress
 	}
@@ -144,12 +164,16 @@ func probeIngress(ctx context.Context, host, node, credential string, allowed fu
 		}
 	}
 	var nonce [32]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
+	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, nil, err
 	}
 	challenge := base64.RawURLEncoding.EncodeToString(nonce[:])
 	for _, ip := range addresses {
-		if err = verifyIngressAddress(ctx, transportFor(ip), host, node, challenge, credential); err != nil {
+		if err := verifyIngressAddress(ctx, transportFor(ip), host, node, challenge, credential); err != nil {
+			if optionalIPv6 && v4 != nil && !ip.Unmap().Is4() {
+				v6 = nil
+				continue
+			}
 			return nil, nil, ingressProbeError(err)
 		}
 	}

@@ -20,6 +20,18 @@ def _targets():
     return dev_targets
 
 
+def mac_names():
+    """The launchd names of an installed Paperboat (tools/device-smoke/mac_names.py)."""
+    _targets()
+    import mac_names
+    return mac_names
+
+
+def get_setting(key, default=''):
+    """A top-level value of the development targets."""
+    return _targets().get_setting(key, default)
+
+
 def setting(env_name, smoke_name=None, default=None):
     """E2E_* environment, else the named smoke setting, else default. No value and no default is SETUP-FAIL."""
     value = os.environ.get(env_name) or (_targets().smoke_value(smoke_name) if smoke_name else '') or default

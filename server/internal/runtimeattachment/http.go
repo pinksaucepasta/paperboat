@@ -7,7 +7,10 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"io"
+	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
@@ -17,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
@@ -26,6 +30,29 @@ type Handler struct {
 	Machine      previewattachment.MachineProofVerifier
 	Edge         previewattachment.PreviewEdgeRequestVerifier
 	OriginHealth OriginHealthRecorder
+	// Attachments bounds how often one machine may ask for its carriers; Loops bounds the warnings about one that
+	// keeps asking too often. Nil means no bound (tests).
+	Attachments, Loops *ratelimit.Limiter
+}
+
+var errAttachmentLoop = errors.New("a machine keeps asking for its runtime carriers")
+
+// tooOften answers a machine that asks for its carriers in a loop with 429 and raises one warning an hour for it.
+func (h *Handler) tooOften(w http.ResponseWriter, r *http.Request, machineID string) bool {
+	if h.Attachments == nil {
+		return false
+	}
+	allowed, wait := h.Attachments.Allow(machineID)
+	if allowed {
+		return false
+	}
+	if first, _ := h.Loops.Allow(machineID); first {
+		slog.WarnContext(r.Context(), "carrier_attachment_loop", "machine_id", machineID)
+		supportreport.CaptureFromContext(context.WithoutCancel(r.Context()), "paperboat-server", "http_other", "http_handler", "carrier_attachment_loop", errAttachmentLoop)
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+	writeError(w, r, http.StatusTooManyRequests, "rate_limited")
+	return true
 }
 
 // OriginHealthRecorder stores a machine's report of which tunnel origins are reachable.
@@ -46,7 +73,7 @@ func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time)
 		case "unreachable":
 			report.State = "unreachable"
 		}
-		codeOK := route.Code == "" && report.State == "ready" ||
+		codeOK := report.State == "ready" && (route.Code == "" || route.Code == connectorprotocol.OriginUDPOverTCP) ||
 			report.State == "unreachable" && (route.Code == "refused" || route.Code == "timeout" || route.Code == "unreachable" || route.Code == "tls" || route.Code == "redirect_loop" || route.Code == "certificate_changed")
 		if report.State == "" || !codeOK || route.TunnelID == "" || route.RouteID == "" {
 			return nil, false
@@ -105,6 +132,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		diagnostics.Stage(r.Context(), "attach_proof")
+		if h.tooOften(w, r, proof.MachineID) {
+			return
+		}
 		admission, err := h.Service.Attach(r.Context(), proof, request)
 		if err != nil {
 			serviceError(w, r, err)
@@ -221,12 +251,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, 400, "invalid_request")
 			return
 		}
-		admissions, err := h.Service.Pull(r.Context(), edge, request.Capabilities)
+		answer, err := h.Service.PullSince(r.Context(), edge, request.Capabilities, request.Since)
 		if err != nil {
 			serviceError(w, r, err)
 			return
 		}
-		encoded, err := json.Marshal(runtimewire.Snapshot{Schema: runtimewire.Schema, Complete: true, Admissions: &admissions})
+		encoded, err := json.Marshal(answer)
 		if err != nil {
 			serviceError(w, r, err)
 			return

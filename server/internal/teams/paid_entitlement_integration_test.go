@@ -63,7 +63,7 @@ func TestPostgresTeamPaidEntitlementAdmissionExpiryAndRecovery(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,'shared',$1,'/workspace')`, terminal, machine, owner)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key) VALUES($1,$2,$3,'shared',$1)`, terminal, machine, owner)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,terminal_process_generation) VALUES($1,'terminal_session',$2,$3,1)`, team, terminal, owner)
 	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,account_id,role) VALUES($1,$2,'selected_member',$3,'viewer')`, team, terminal, member)
 

@@ -24,10 +24,13 @@ export function MachineChoice({
   value,
   onChange,
   usable,
+  why,
 }: {
   value?: Machine
   onChange: (machine: Machine) => void
   usable: (machine: Machine) => boolean
+  /** Why an unusable machine can't take part, when it is neither offline nor missing the feature. */
+  why?: (machine: Machine) => string | undefined
 }) {
   const [open, setOpen] = useState(false)
   const machines = useMachines(open)
@@ -72,7 +75,11 @@ export function MachineChoice({
                       <span className="truncate-x trim-cap">{machine.alias}</span>
                       <StatusDot online={machine.online} />
                     </span>
-                    {!ok && <span className="shrink-0 text-xs">{machine.online ? "Not supported" : "Offline"}</span>}
+                    {!ok && (
+                      <span className="shrink-0 text-xs">
+                        {why?.(machine) ?? (machine.online ? "Not supported" : "Offline")}
+                      </span>
+                    )}
                   </CommandItem>
                 )
               })}

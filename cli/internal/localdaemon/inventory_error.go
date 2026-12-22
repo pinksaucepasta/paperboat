@@ -56,7 +56,7 @@ func inventoryRefreshDiagnostic(err error) (string, map[string]string) {
 
 func (e *inventorySourceError) DiagnosticStage() string {
 	switch e.stage {
-	case "credential", "peer_approval", "peer_signer", "peer_root", "peer_approve":
+	case "credential":
 		return "peer_authority"
 	case "configuration", "machine_alias", "completion_projection":
 		return "reconciliation"

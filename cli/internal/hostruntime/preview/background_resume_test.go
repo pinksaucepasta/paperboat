@@ -232,6 +232,26 @@ func TestBackgroundPreviewIsNotResumedAfterAReboot(t *testing.T) {
 	}
 }
 
+// Made permanent while it ran: it has no time limit left and serves until the edges serve its tunnel.
+func TestBackgroundPreviewMadePermanentResumesAfterARestart(t *testing.T) {
+	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
+	store := NewBackgroundStore(filepath.Join(t.TempDir(), "background.json"))
+	first := startRuntimeRun(t, store, "boot_1", now, nil)
+	request := first.dispatchLocal(t, now, true)
+	<-first.resolver.started
+	first.stop()
+
+	second := startRuntimeRun(t, store, "boot_1", now, func(ctx context.Context, stored Lease) (Lease, error) {
+		lease, err := serverLease(request, 4, "ready")(ctx, stored)
+		lease.UserDeadline, lease.TunnelID = nil, "tunnel_1"
+		return lease, err
+	})
+	second.manager.RestoreBackground(context.Background())
+	if second.manager.config.Sessions.Count() != 1 {
+		t.Fatalf("sessions=%d", second.manager.config.Sessions.Count())
+	}
+}
+
 func TestBackgroundPreviewThatEndedOnTheServerIsDroppedOnRestore(t *testing.T) {
 	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
 	store := NewBackgroundStore(filepath.Join(t.TempDir(), "background.json"))

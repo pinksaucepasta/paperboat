@@ -1,5 +1,5 @@
 """Every "the service is back" claim proves paperboatd's host child (`pb daemon __host`). The macOS fixture is what
-discovery's G-25 copy 2 collected after its update (build 723bf998): pb service status all green, hostd without a
+discovery's G-25 copy 2 collected after its update (build 723bf998): pb daemon status all green, hostd without a
 process. The drivers are the real ones; only what the device's shell answers is made up."""
 import inspect
 import json
@@ -15,7 +15,7 @@ from e2e.platforms import base, container, linux, macos, windows
 from e2e.suites.golden import (g04_install_linux, g05_install_macos, g06_install_windows, g07_docker, g08_pair,
                                g09_presence, g25_update, g26_uninstall, g27_doctor, lifecycle)
 
-AGENT = 'com.pinksaucepasta.paperboatd'
+AGENT = 'paperboatd'
 SERVICE_STATUS = ('{"schema_version":"1.0","ok":true,"data":{"host_services_running":true,"service":"paperboatd",'
                   '"status":"running"}}')
 
@@ -65,7 +65,7 @@ class Case(unittest.TestCase):
 class Mac(Case):
     def test_discovery_copy_2_is_not_running_though_pb_service_status_is_green(self):
         device = mac(evidence())  # paperboatd has a pid, its host child does not exist
-        self.assertIn('"status":"running"', device.pb('service', 'status', '--json').stdout)
+        self.assertIn('"status":"running"', device.pb('daemon', 'status', '--json').stdout)
         self.assertEqual(device.host_state()['pid'], 0)
         with self.assertRaisesRegex(V.CheckFailed, 'the host child is not running.*host child pids \\[\\]'):
             lifecycle.host_up(self.t, device, timeout=0)

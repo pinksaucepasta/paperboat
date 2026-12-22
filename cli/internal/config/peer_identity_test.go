@@ -47,11 +47,11 @@ func TestPeerIdentityKeysCreateAndReplaySeparateRecords(t *testing.T) {
 	root := t.TempDir()
 	secrets := &peerTestSecretStore{values: map[string]string{}}
 	store := ProfileStore{Path: root, Secrets: secrets}
-	first, err := store.PeerIdentityKeys("https://api.example.test", "account_1", "cli_1")
+	first, err := store.FreshPeerIdentityKeys("https://api.example.test", "account_1", "cli_1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.PeerIdentityKeys("https://api.example.test", "account_1", "cli_1")
+	second, err := store.FreshPeerIdentityKeys("https://api.example.test", "account_1", "cli_1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestPeerIdentityKeysRejectsInvalidEndpointCustody(t *testing.T) {
 	if err := secrets.Set(peerIdentitySecretRef(issuer, "cli_1", "endpoint-quic"), "invalid"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.PeerIdentityKeys(issuer, "account_1", "cli_1"); err == nil {
+	if _, err := store.FreshPeerIdentityKeys(issuer, "account_1", "cli_1"); err == nil {
 		t.Fatal("invalid endpoint identity accepted")
 	}
 }
@@ -85,17 +85,17 @@ func TestPeerIdentityKeysRollsBackFailedCreation(t *testing.T) {
 	root := t.TempDir()
 	secrets := &peerTestSecretStore{values: map[string]string{}, failSetAt: 2}
 	store := ProfileStore{Path: root, Secrets: secrets}
-	identity, err := store.PeerIdentityKeys("https://api.example.test", "account_1", "cli_1")
+	identity, err := store.FreshPeerIdentityKeys("https://api.example.test", "account_1", "cli_1")
 	if err == nil || identity.RootPrivate != nil || identity.QUICPrivate != nil || len(secrets.values) != 0 {
 		t.Fatalf("identity=%+v values=%d err=%v", identity, len(secrets.values), err)
 	}
 }
 
-func TestPeerIdentityCreationPreservesRollbackFailureAndRetries(t *testing.T) {
+func TestPeerIdentityCreationPreservesRollbackFailureAndRefusesHalfAPair(t *testing.T) {
 	const issuer, accountID, endpointID = "https://api.example.test", "account_1", "cli_1"
 	writeFailure := errors.New("write failed")
 	cleanupFailure := errors.New("cleanup failed")
-	rootRef := peerIdentitySecretRef(issuer, accountID, "account-root")
+	rootRef := peerIdentitySecretRef(issuer, endpointID, "endpoint-signing")
 	secrets := &peerTestSecretStore{
 		values:          map[string]string{},
 		failSetAt:       2,
@@ -104,7 +104,7 @@ func TestPeerIdentityCreationPreservesRollbackFailureAndRetries(t *testing.T) {
 		failDeleteError: cleanupFailure,
 	}
 	store := ProfileStore{Path: t.TempDir(), Secrets: secrets}
-	identity, err := store.PeerIdentityKeys(issuer, accountID, endpointID)
+	identity, err := store.FreshPeerIdentityKeys(issuer, accountID, endpointID)
 	if err == nil || !errors.Is(err, writeFailure) || !errors.Is(err, cleanupFailure) || identity.RootPrivate != nil || identity.QUICPrivate != nil {
 		t.Fatal("partial identity returned key material or lost write/cleanup causes")
 	}
@@ -112,10 +112,13 @@ func TestPeerIdentityCreationPreservesRollbackFailureAndRetries(t *testing.T) {
 		t.Fatal("fixture did not retain the key whose rollback failed")
 	}
 
+	// The key left behind is never paired with a new one; the next sign-in has an endpoint of its own.
 	secrets.failDeleteRef = ""
-	identity, err = store.PeerIdentityKeys(issuer, accountID, endpointID)
-	if err != nil || len(identity.RootPrivate) != ed25519.PrivateKeySize || len(identity.QUICPrivate) != ed25519.PrivateKeySize {
-		t.Fatal("retry did not recover a complete identity")
+	if identity, err = store.FreshPeerIdentityKeys(issuer, accountID, endpointID); err == nil || identity.RootPrivate != nil || identity.QUICPrivate != nil {
+		t.Fatalf("half a pair was used: err=%v", err)
+	}
+	if identity, err = store.FreshPeerIdentityKeys(issuer, accountID, "cli_2"); err != nil || len(identity.RootPrivate) != ed25519.PrivateKeySize || len(identity.QUICPrivate) != ed25519.PrivateKeySize {
+		t.Fatalf("the next sign-in got no complete identity: %v", err)
 	}
 	clearPeerIdentity(&identity)
 }
@@ -123,7 +126,7 @@ func TestPeerIdentityCreationPreservesRollbackFailureAndRetries(t *testing.T) {
 func TestPeerIdentityKeysUsesProfileScopedLock(t *testing.T) {
 	root := t.TempDir()
 	store := ProfileStore{Path: root, Secrets: FileSecretStore{Dir: filepath.Join(root, "secrets")}}
-	if _, err := store.PeerIdentityKeys("https://api.example.test", "bad\naccount", "cli_1"); !errors.Is(err, ErrCredentialStoreUnavailable) {
+	if _, err := store.FreshPeerIdentityKeys("https://api.example.test", "bad\naccount", "cli_1"); !errors.Is(err, ErrCredentialStoreUnavailable) {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -146,22 +149,13 @@ func TestPeerCertificateStatePersistsExactReplayAndRejectsReplacement(t *testing
 	}
 }
 
-func TestPeerIdentityKeysForExistingRootNeverCreatesRoot(t *testing.T) {
-	root := t.TempDir()
-	secrets := &peerTestSecretStore{values: map[string]string{}}
-	store := ProfileStore{Path: root, Secrets: secrets}
-	if _, err := store.PeerIdentityKeysForExistingRoot("https://api.example.test", "account_1", "cli_1"); !errors.Is(err, ErrSecretNotFound) || len(secrets.values) != 0 {
-		t.Fatalf("values=%d err=%v", len(secrets.values), err)
-	}
-}
-
 func TestFreshPeerIdentityKeysUsesEndpointScopedSignerAndReplays(t *testing.T) {
 	root := t.TempDir()
 	secrets := &peerTestSecretStore{values: map[string]string{}}
 	store := ProfileStore{Path: root, Secrets: secrets}
 	issuer := "https://api.example.test"
 	accountID := "account_1"
-	old, err := store.PeerIdentityKeys(issuer, accountID, "cli_old")
+	old, err := store.FreshPeerIdentityKeys(issuer, accountID, "cli_old")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,70 +208,12 @@ func TestFreshPeerIdentityKeysRejectsPartialIdentity(t *testing.T) {
 	}
 }
 
-func TestMachineSignerDoesNotReplaceENVRootVerifier(t *testing.T) {
-	store := ProfileStore{Path: t.TempDir(), Secrets: &peerTestSecretStore{values: map[string]string{}}}
-	issuer, accountID := "https://api.example.test", "account_1"
-	envPublic, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	machinePublic, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SavePeerAccountRootPublic(issuer, accountID, envPublic); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SavePeerMachineSigningPublic(issuer, accountID, machinePublic); err != nil {
-		t.Fatal(err)
-	}
-	gotENV, err := store.LoadPeerAccountRootPublic(issuer, accountID)
-	if err != nil || !bytes.Equal(gotENV, envPublic) {
-		t.Fatalf("ENV verifier changed: %v", err)
-	}
-	gotMachine, err := store.LoadPeerMachineSigningPublic(issuer, accountID)
-	if err != nil || !bytes.Equal(gotMachine, machinePublic) {
-		t.Fatalf("machine verifier changed: %v", err)
-	}
-}
-
-func TestPeerAccountRootExportImportIsConflictSafe(t *testing.T) {
-	issuer := "https://api.example.test"
-	accountID := "account_1"
-	source := ProfileStore{Path: t.TempDir(), Secrets: &peerTestSecretStore{values: map[string]string{}}}
-	identity, err := source.PeerIdentityKeys(issuer, accountID, "cli_1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	seed, err := source.ExportPeerAccountRootSeed(issuer, accountID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer clear(seed)
-	if !bytes.Equal(ed25519.NewKeyFromSeed(seed), identity.RootPrivate) {
-		t.Fatal("exported root seed differs")
-	}
-	target := ProfileStore{Path: t.TempDir(), Secrets: &peerTestSecretStore{values: map[string]string{}}}
-	if err := target.ImportPeerAccountRootSeed(issuer, accountID, seed); err != nil {
-		t.Fatal(err)
-	}
-	if err := target.ImportPeerAccountRootSeed(issuer, accountID, seed); err != nil {
-		t.Fatalf("idempotent import: %v", err)
-	}
-	conflict := append([]byte(nil), seed...)
-	conflict[0] ^= 1
-	defer clear(conflict)
-	if err := target.ImportPeerAccountRootSeed(issuer, accountID, conflict); err == nil {
-		t.Fatal("conflicting root import accepted")
-	}
-}
-
 func TestProfileRemovalErasesPeerIdentityCustody(t *testing.T) {
 	root := t.TempDir()
 	secrets := &peerTestSecretStore{values: map[string]string{}}
 	store := ProfileStore{Path: root, Secrets: secrets}
 	issuer := "https://api.example.test"
-	if _, err := store.PeerIdentityKeys(issuer, "account_1", "cli_1"); err != nil {
+	if _, err := store.FreshPeerIdentityKeys(issuer, "account_1", "cli_1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.FreshPeerIdentityKeys(issuer, "account_1", "cli_1"); err != nil {
@@ -292,7 +228,7 @@ func TestProfileRemovalErasesPeerIdentityCustody(t *testing.T) {
 	if _, err := store.Remove(issuer); err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{peerIdentitySecretRef(issuer, "account_1", "account-root"), peerIdentitySecretRef(issuer, "cli_1", "endpoint-quic"), peerIdentitySecretRef(issuer, "cli_1", "endpoint-signing"), peerIdentitySecretRef(issuer, "cli_1", "endpoint-certificate")} {
+	for _, ref := range []string{peerIdentitySecretRef(issuer, "cli_1", "endpoint-quic"), peerIdentitySecretRef(issuer, "cli_1", "endpoint-signing"), peerIdentitySecretRef(issuer, "cli_1", "endpoint-certificate")} {
 		if _, err := secrets.Get(ref); !errors.Is(err, ErrSecretNotFound) {
 			t.Fatalf("secret %s remains: %v", ref, err)
 		}

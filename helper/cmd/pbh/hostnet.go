@@ -19,7 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
-// An edge serving public TCP tunnels needs three things from its host: an outgoing (ephemeral) port
+// An edge serving public TCP and UDP tunnels needs three things from its host: an outgoing (ephemeral) port
 // range clear of the public range, a host firewall that lets 443, the carrier and relay ports and the public range in, and (which
 // pbh cannot change) a cloud firewall that does the same. pbh sets up the first two on install and
 // serve, removes exactly what it added on uninstall, and names the third. It also applies the
@@ -159,7 +159,7 @@ func claimPortOf(listen string) int {
 // the outgoing range and skips the edge guard, which only serve public tunnel ports.
 func setupHostNetwork(ctx context.Context, run commander, paths hostPaths, out io.Writer, c selfhost.Config) error {
 	if err := edgeports.Check(); err != nil {
-		return commandError("the public TCP port range overlaps the host's outgoing port range; this pbh build is misconfigured")
+		return commandError("the public port range overlaps the host's outgoing port range; this pbh build is misconfigured")
 	}
 	tunnel := slices.ContainsFunc(c.Components, func(v selfhost.Component) bool { return v.Capability == "tunnel" })
 	record, err := readHostnetRecord(paths.record)
@@ -238,9 +238,9 @@ func setOutgoingRange(ctx context.Context, run commander, paths hostPaths, recor
 		return fmt.Errorf("%w: %w", commandError("could not apply the outgoing port range with sysctl"), err)
 	}
 	if after, err := currentOutgoing(paths.proc); err != nil || after != outgoingRange {
-		return commandError(fmt.Sprintf("the outgoing port range is %q after pbh set %q; another sysctl setting overrides it (check /etc/sysctl.conf and /etc/sysctl.d), and public TCP tunnel ports %d-%d would collide with outgoing connections", after, outgoingRange, edgeports.PublicTCPMin, edgeports.PublicTCPMax))
+		return commandError(fmt.Sprintf("the outgoing port range is %q after pbh set %q; another sysctl setting overrides it (check /etc/sysctl.conf and /etc/sysctl.d), and public tunnel ports %d-%d would collide with outgoing connections", after, outgoingRange, edgeports.PublicTCPMin, edgeports.PublicTCPMax))
 	}
-	fmt.Fprintf(out, "Outgoing port range moved from %s to %s so it stays clear of public TCP tunnel ports.\n", current, outgoingRange)
+	fmt.Fprintf(out, "Outgoing port range moved from %s to %s so it stays clear of public tunnel ports.\n", current, outgoingRange)
 	return nil
 }
 

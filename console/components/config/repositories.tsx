@@ -45,6 +45,11 @@ export function ConfigRepositories() {
   const [removing, setRemoving] = useState<ConfigRepository | null>(null)
   const items = query.data?.items ?? []
   const lastRows = useLastCount("config-repositories", query.data?.items.length)
+  const loading = Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
+    <div key={row} className="flex min-h-12 items-center border-b border-divider">
+      <Skeleton className="h-4 w-48" />
+    </div>
+  ))
   return (
     <Section
       title="Repositories"
@@ -56,13 +61,9 @@ export function ConfigRepositories() {
       }
     >
       {query.isError ? (
-        <LoadError what="repositories" error={query.error} retry={() => query.refetch()} />
+        <LoadError what="repositories" error={query.error} retry={() => query.refetch()} instead={loading} />
       ) : !query.data ? (
-        Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
-          <div key={row} className="flex min-h-12 items-center border-b border-divider">
-            <Skeleton className="h-4 w-48" />
-          </div>
-        ))
+        loading
       ) : items.length === 0 ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">No repositories connected.</p>
       ) : (
@@ -72,7 +73,9 @@ export function ConfigRepositories() {
             className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
           >
             <div className="flex min-w-0 flex-col">
-              <span className="truncate font-medium">{repository.display_name || repository.external_ref}</span>
+              <span className="truncate font-medium" title={repository.display_name || repository.external_ref}>
+                {repository.display_name || repository.external_ref}
+              </span>
               {repository.provider === "github" ? (
                 <span className="truncate text-xs text-muted-foreground">GitHub</span>
               ) : (
@@ -138,9 +141,7 @@ function ConnectDialog({ onClose }: { onClose: () => void }) {
           <ToggleGroup
             value={[source]}
             onValueChange={(value) => value[0] && setSource(value[0] as "github" | "git")}
-            variant="outline"
-            spacing={0}
-            className="self-start"
+            variant="segmented"
           >
             <ToggleGroupItem value="github">GitHub</ToggleGroupItem>
             <ToggleGroupItem value="git">Git URL</ToggleGroupItem>

@@ -22,7 +22,7 @@ func (m *Manager) ActiveWriters(sessionID string) ([]ActiveWriter, error) {
 	defer s.opMu.Unlock()
 	writers := make([]ActiveWriter, 0, len(s.participants))
 	for id, participant := range s.participants {
-		if participant.Role == "viewer" || !s.fanout.IsAttached(id) {
+		if !participant.window() || !s.fanout.IsAttached(id) {
 			continue
 		}
 		writers = append(writers, ActiveWriter{ClientID: participant.ClientID, MachineID: participant.SourceMachineID, LastInput: s.sizes.inputTime(id)})

@@ -301,6 +301,10 @@ func runHostChild(command *cobra.Command) error {
 	hostd, hostdServing := hostChildHostd(layout, executable, token, retire)
 	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error {
+			// Every install, update and container start passes here as the login user.
+			if _, err := syncAgentSkill(command); err != nil {
+				fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not update its skill for AI agents: %v\n", err)
+			}
 			return afterPreviousHostChild(ctx, hostChildStopLimit, func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) })
 		}},
 		{name: "hostd", outlivesSupervisor: hostdHandsOver, run: func(ctx context.Context) error {
@@ -382,7 +386,7 @@ func afterPreviousHostChild(ctx context.Context, limit time.Duration, run func(c
 }
 
 // hostChildReady returns once the work socket listens, the machine is enrolled when an enrollment was offered, and
-// hostd serves when the machine is enrolled. The work socket alone is not ready: pb service restart returned while
+// hostd serves when the machine is enrolled. The work socket alone is not ready: pb daemon restart returned while
 // hostd still started (G-47 2026-12-17). Ready means serving from local state, never a control-plane answer, so a
 // restart in an outage is ready at once (systemd READY=1 once the service serves). A machine not yet paired has no
 // hostd until pb pair, so its work socket is all there is to wait for.

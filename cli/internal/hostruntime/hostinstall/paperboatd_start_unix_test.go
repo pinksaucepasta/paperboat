@@ -59,7 +59,7 @@ func TestStartStoppedServiceStartsOnlyAStoppedInstalledUnit(t *testing.T) {
 // A unit the service manager reports up while paperboatd restarts (after an update or a crash; launchd keeps the job
 // loaded) is waited for until paperboatd answers, without starting anything and without root; one that never answers
 // fails within readyWait and names pb doctor.
-// Guard: before the fix startStopped returned nil at once for a running unit, so pb service start asked a closed
+// Guard: before the fix startStopped returned nil at once for a running unit, so pb daemon start asked a closed
 // socket again and failed ("ready" was never called).
 func TestStartStoppedServiceWaitsForARunningUnitToAnswer(t *testing.T) {
 	for _, platform := range []string{"linux", "darwin"} {

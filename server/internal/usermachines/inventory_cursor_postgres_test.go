@@ -72,8 +72,8 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 	if err != nil || total != 7 || more {
 		t.Fatalf("full list: %d items, total %d, more %v, %v", len(full), total, more, err)
 	}
-	if got := ids(full); !slices.Equal(got, []string{"m2", "m1", "m4", "m3", "m5", "m6", "m7"}) {
-		t.Fatalf("full list order %v, want alias order", got)
+	if got := ids(full); !slices.Equal(got, []string{"m2", "m4", "m6", "m1", "m3", "m5", "m7"}) {
+		t.Fatalf("full list order %v, want the online ones by alias, then the offline ones by alias", got)
 	}
 	// Each item carries its update observation (the Machines page's version column), null before a report.
 	for _, item := range full {
@@ -97,8 +97,8 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 		if !more {
 			break
 		}
-		last := items[len(items)-1]
-		opts.After = &InventoryPosition{Key: strings.ToLower(last.Alias), ID: last.ID}
+		last := items[len(items)-1].Position()
+		opts.After = &last
 	}
 	if !slices.Equal(walked, ids(full)) {
 		t.Fatalf("walking the cursor listed %v, the full list is %v", walked, ids(full))
@@ -108,7 +108,7 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 		opts InventoryOptions
 		want []string
 	}{
-		{"platform", InventoryOptions{Limit: 50, Platform: "darwin"}, []string{"m3", "m6"}},
+		{"platform", InventoryOptions{Limit: 50, Platform: "darwin"}, []string{"m6", "m3"}},
 		{"tag", InventoryOptions{Limit: 50, Tag: "prod"}, []string{"m2", "m3"}},
 		{"revoked and disconnected are gone", InventoryOptions{Limit: 50, State: "revoked"}, nil},
 		{"address", InventoryOptions{Limit: 50, Q: address}, []string{"m5"}},
@@ -119,7 +119,7 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 			t.Errorf("%s: %v (total %d), %v; want %v", c.name, got, total, err, c.want)
 		}
 	}
-	// The Recipe machines tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
+	// The From recipes tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
 	// direct lists the rest, empty lists all.
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
 	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m3", user+"_recipe")
@@ -128,8 +128,8 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 		want   []string
 	}{
 		{"recipe", []string{"m3"}},
-		{"direct", []string{"m2", "m1", "m4", "m5", "m6", "m7"}},
-		{"", []string{"m2", "m1", "m4", "m3", "m5", "m6", "m7"}},
+		{"direct", []string{"m2", "m4", "m6", "m1", "m5", "m7"}},
+		{"", []string{"m2", "m4", "m6", "m1", "m3", "m5", "m7"}},
 	} {
 		items, total, _, err := service.ListInventory(personal, user, InventoryOptions{Limit: 50, Source: c.source})
 		if got := ids(items); err != nil || !slices.Equal(got, c.want) || total != len(c.want) {

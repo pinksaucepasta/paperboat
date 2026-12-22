@@ -21,7 +21,7 @@ func diagMessage(family, state uint8, port uint16, address []byte, uid uint32) [
 	return message
 }
 
-// diagService applies the rule parseProcTCP applies to a /proc line: a listener of any user on the wildcard or the
+// diagService applies the rule parseProc applies to a /proc line: a listener of any user on the wildcard or the
 // loopback address, with a port.
 func TestDiagServiceKeepsEveryUsersWildcardAndLoopbackListeners(t *testing.T) {
 	loopback6 := make([]byte, 16)
@@ -48,7 +48,7 @@ func TestDiagServiceKeepsEveryUsersWildcardAndLoopbackListeners(t *testing.T) {
 		"wrong family":       {diagMessage(unix.AF_INET6, diagListenState, 8080, nil, 1000), unix.AF_INET, Service{}, false},
 		"truncated":          {diagMessage(unix.AF_INET, diagListenState, 8080, nil, 1000)[:40], unix.AF_INET, Service{}, false},
 	} {
-		got, ok := diagService(test.message, test.family, 1000)
+		got, ok := diagService(test.message, test.family, unix.IPPROTO_TCP, 1000)
 		if ok != test.ok || got != test.want {
 			t.Errorf("%s: got %+v, %v; want %+v, %v", name, got, ok, test.want, test.ok)
 		}
@@ -170,7 +170,7 @@ func TestReadDiagDumpRefusesAnInterruptedDump(t *testing.T) {
 		if err := unix.Send(fds[1], append(listener, done...), 0); err != nil {
 			t.Fatal(err)
 		}
-		services, err := readDiagDump(context.Background(), fds[0], make([]byte, 64<<10), unix.AF_INET, 1000)
+		services, err := readDiagDump(context.Background(), fds[0], make([]byte, 64<<10), unix.AF_INET, unix.IPPROTO_TCP, 1000)
 		unix.Close(fds[0])
 		unix.Close(fds[1])
 		if (err != nil) != test.fails || !test.fails && (len(services) != 1 || services[0].Port != 8080) {

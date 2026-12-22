@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -162,7 +161,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	sql(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, "env_"+source, member.id)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1,ARRAY['terminal_host','file_receive'],ARRAY['terminal_host','file_receive'])`, machine, owner.id, environment)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1)`, source, member.id, "env_"+source)
-	sql(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,launch_cwd,runtime_state) VALUES($1,$2,'task44-shared',$3,'/workspace','running')`, terminal, machine, owner.id)
+	sql(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_state) VALUES($1,$2,'task44-shared',$3,'running')`, terminal, machine, owner.id)
 	call := func(who actor, method, path string, body, out any, want int) {
 		t.Helper()
 		raw, e := json.Marshal(body)
@@ -347,9 +346,24 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 		t.Fatalf("adoption did not use member provider connection: %v", err)
 	}
 	task44QualifyConfigWorker(t, ctx, store, cfg, signer, enrollment, configs, configProvider, member.id, source, "env_"+source, memberRepo.ID, teamID, baseline.Version, actionWithFields)
-	digest := sha256.Sum256([]byte("task44-approved-file"))
-	files := []teaminbox.File{{Basename: "task44.txt", Size: int64(len("task44-approved-file")), SHA256: fmt.Sprintf("%x", digest)}}
-	request, err := inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_request_" + suffix, OperationID: "request", SenderAccount: member.id, SourceMachineID: source, DestinationMachineID: machine, BatchID: "t44_batch_" + suffix, Files: files, ExpiresAt: time.Now().Add(time.Minute)})
+	// The runtime seals each teammate send's list and keeps its key; only the sealed bytes come here.
+	const fileBytes = int64(len("task44-approved-file"))
+	seal := func(requestID string) []byte {
+		t.Helper()
+		_ = os.Remove(filepath.Join(directory, "result.json"))
+		write("action.json", map[string]any{"id": "seal-" + requestID, "action": "seal", "request_id": requestID})
+		var result struct {
+			ID             string `json:"id"`
+			OK             bool   `json:"ok"`
+			SealedManifest []byte `json:"sealed_manifest"`
+		}
+		waitJSON("result.json", &result)
+		if result.ID != "seal-"+requestID || !result.OK {
+			t.Fatal("runtime did not seal the file list")
+		}
+		return result.SealedManifest
+	}
+	request, err := inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_request_" + suffix, OperationID: "request", SenderAccount: member.id, SourceMachineID: source, DestinationMachineID: machine, BatchID: "t44_batch_" + suffix, SealedManifest: seal("t44_request_" + suffix), FileCount: 1, TotalBytes: fileBytes, ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil || request.Status != "pending" {
 		t.Fatalf("pending inbox: %v", err)
 	}
@@ -360,7 +374,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fileDescriptor, err := machines.FileTransferDescriptorForRequest(ctx, member.id, source, machine, member.cli, "", request.RequestID, request.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: teaminbox.ManifestTotal(request.Files)})
+	fileDescriptor, err := machines.FileTransferDescriptorForRequest(ctx, member.id, source, machine, member.cli, "", request.RequestID, request.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: request.TotalBytes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,11 +404,11 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if _, err = inbox.SetPolicy(ctx, owner.id, teaminbox.Policy{Acceptance: "automatic"}, policy.Generation); err != nil {
 		t.Fatal(err)
 	}
-	automatic, err := inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_auto_" + suffix, OperationID: "automatic", SenderAccount: member.id, SourceMachineID: source, DestinationMachineID: machine, BatchID: "t44_auto_batch_" + suffix, Files: files, ExpiresAt: time.Now().Add(time.Minute)})
+	automatic, err := inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_auto_" + suffix, OperationID: "automatic", SenderAccount: member.id, SourceMachineID: source, DestinationMachineID: machine, BatchID: "t44_auto_batch_" + suffix, SealedManifest: seal("t44_auto_" + suffix), FileCount: 1, TotalBytes: fileBytes, ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil || automatic.Status != "approved" {
 		t.Fatalf("automatic acceptance: %v", err)
 	}
-	autoDescriptor, err := machines.FileTransferDescriptorForRequest(ctx, member.id, source, machine, member.cli, "", automatic.RequestID, automatic.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: teaminbox.ManifestTotal(automatic.Files)})
+	autoDescriptor, err := machines.FileTransferDescriptorForRequest(ctx, member.id, source, machine, member.cli, "", automatic.RequestID, automatic.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: automatic.TotalBytes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +419,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	}
 	ownSource := "t44_own_source_" + suffix
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1)`, ownSource, owner.id, "env_"+ownSource)
-	own, err := inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_own_" + suffix, OperationID: "own", SenderAccount: owner.id, SourceMachineID: ownSource, DestinationMachineID: machine, BatchID: "t44_own_batch_" + suffix, Files: files, ExpiresAt: time.Now().Add(time.Minute)})
+	own, err := inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_own_" + suffix, OperationID: "own", SenderAccount: owner.id, SourceMachineID: ownSource, DestinationMachineID: machine, BatchID: "t44_own_batch_" + suffix, FileCount: 1, TotalBytes: fileBytes, ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil || own.Status != "not_required" {
 		t.Fatalf("own-machine acceptance bypass: %v", err)
 	}
@@ -415,7 +429,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	}
 	sendFile("file-own", ownDescriptor, "t44_own_batch_"+suffix, "", true)
 	t.Log("manual and automatic exact-approved bytes delivered and completed; own-machine bytes delivered without acceptance")
-	request, err = inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_pending_" + suffix, OperationID: "pending-removal", SenderAccount: member.id, SourceMachineID: source, DestinationMachineID: machine, BatchID: "t44_pending_batch_" + suffix, Files: files, ExpiresAt: time.Now().Add(time.Minute)})
+	request, err = inbox.Create(ctx, teaminbox.RequestInput{RequestID: "t44_pending_" + suffix, OperationID: "pending-removal", SenderAccount: member.id, SourceMachineID: source, DestinationMachineID: machine, BatchID: "t44_pending_batch_" + suffix, SealedManifest: seal("t44_pending_" + suffix), FileCount: 1, TotalBytes: fileBytes, ExpiresAt: time.Now().Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

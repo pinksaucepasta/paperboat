@@ -2,53 +2,21 @@ package hostruntimecmd
 
 import (
 	"fmt"
-	"net"
 	"os"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
 )
 
-// chooseBootstrapLoopbackAddress returns the first candidate nothing listens on.
-func chooseBootstrapLoopbackAddress(candidates []string) (string, error) {
-	for _, address := range candidates {
-		listener, err := net.Listen("tcp4", address)
-		if err != nil {
-			if !bootstrapAddressInUse(err) {
-				return "", fmt.Errorf("check Paperboat runtime listener %s: %w", address, err)
-			}
-			continue
-		}
-		if err := listener.Close(); err != nil {
-			return "", fmt.Errorf("release Paperboat runtime listener %s: %w", address, err)
-		}
-		return address, nil
-	}
-	return "", runtimeFailure(fmt.Sprintf("Paperboat cannot install: all %d local ports it tries (127.0.0.1:%d and the ones after it) are in use. Close the programs using them, then retry.", len(candidates), runtimeport.First))
-}
-
-// Checkpoint the locally selected listener before consuming runtime enrollment
-// credentials. Server material can be renewed independently of this local choice.
-// seed names the OS account: its first candidate port differs from every other user's on the host.
-func prepareBootstrapListener(stateRoot string, material *bootstrap.Material, resume *bootstrap.ResumeRecord, seed string) error {
-	if material == nil || resume == nil || resume.Material == nil {
+// checkpointBootstrapMaterial journals its own copy of the material before runtime enrollment consumes the
+// credentials in the working one, so later progress saves stay valid.
+func checkpointBootstrapMaterial(stateRoot string, material bootstrap.Material, resume *bootstrap.ResumeRecord) error {
+	if resume.Material == nil {
 		return bootstrap.ErrResumeBinding
 	}
-	if resume.RuntimeListenAddress == "" {
-		address, err := chooseBootstrapLoopbackAddress(runtimeport.Candidates(seed))
-		if err != nil {
-			return err
-		}
-		resume.RuntimeListenAddress = address
-	}
-	material.HelperListenAddress = resume.RuntimeListenAddress
-	// Runtime enrollment clears its working credential after consumption. Keep
-	// the protected journal independent so later progress saves remain valid.
-	journalMaterial := *material
-	resume.Material = &journalMaterial
+	resume.Material = &material
 	if err := bootstrap.SaveResume(stateRoot, *resume); err != nil {
-		return fmt.Errorf("persist allocated runtime listener: %w", err)
+		return fmt.Errorf("persist enrollment material: %w", err)
 	}
 	return nil
 }

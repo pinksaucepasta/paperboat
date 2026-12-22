@@ -4,15 +4,22 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { verifyTicketKey } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
-import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
+import {
+  loadBrowserTerminal,
+  type BrowserTerminalAPI,
+  type BrowserTerminalEvent,
+} from "@/lib/terminal/browser-terminal-wasm"
 
 /**
- * The console side of a preview's inspector (PLAN F17). Captures stay on the machine: the
+ * The console side of a preview's or tunnel's inspector (PLAN F17). Captures stay on the machine: the
  * server only issues per-action grants and a single-use ticket for a machine-scoped E2E channel;
  * every capture read and write travels inside that channel to the daemon's inspector API.
  */
 
 export type InspectorAction = "inspect" | "replay"
+
+/** What one inspector shows: a preview (its own route) or one route of a tunnel. */
+export type InspectorScope = { kind: "preview" | "tunnel"; resource: string; route: string }
 
 /** Where the channel is. Everything other than `ready` is shown as a full-page state. */
 export type ChannelPhase =
@@ -22,7 +29,7 @@ export type ChannelPhase =
   | "offline" // 409 machine_unavailable: retried with backoff
   | "denied" // no inspect right, or access ended mid-view: final
   | "update" // the machine's daemon lacks the inspector capability: final
-  | "gone" // the preview no longer exists: final
+  | "gone" // the preview or tunnel no longer exists: final
 
 export type DaemonReply = { status: number; body: unknown }
 
@@ -35,6 +42,18 @@ export class InspectorError extends Error {
   ) {
     super(message)
   }
+}
+
+/** What the machine's refusals mean, by reason or code (inspectorapi.inspectorStatusLeaf). */
+const refusals: Record<string, string> = {
+  edit_path: "The path must start with / and stay on this address.",
+  edit_path_outside: "That path belongs to another route of this tunnel.",
+  edit_header: "A header is invalid or one Paperboat sets itself.",
+  unsupported: "This method can’t be replayed.",
+  inspector_expired: "The service isn’t being served right now. Try again when it’s back.",
+  inspector_generation_stale: "The route changed since this request was captured.",
+  inspector_replay_ambiguous: "The service didn’t answer. It may have received the request.",
+  inspector_busy: "Another replay is still running. Try again in a moment.",
 }
 
 type Grant = Data<"/v1/inspector/credentials", "post">
@@ -51,10 +70,16 @@ const json = (body: unknown): RequestInit => ({
 })
 const BACKOFF = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
 
-async function issue(previewId: string, action: InspectorAction): Promise<Grant> {
+async function issue(scope: InspectorScope, action: InspectorAction): Promise<Grant> {
   return api<Grant>(
     "inspector/credentials",
-    json({ resource_kind: "preview", resource_id: previewId, route_id: previewId, action, ttl_seconds: GRANT_TTL }),
+    json({
+      resource_kind: scope.kind,
+      resource_id: scope.resource,
+      route_id: scope.route,
+      action,
+      ttl_seconds: GRANT_TTL,
+    }),
   )
 }
 
@@ -76,10 +101,10 @@ function revoke(grant: Grant | undefined) {
 }
 
 /** Inspect is required; replay is optional (403 means this person may look but not replay). */
-async function issueGrants(previewId: string): Promise<Grants> {
-  const inspect = await issue(previewId, "inspect")
+async function issueGrants(scope: InspectorScope): Promise<Grants> {
+  const inspect = await issue(scope, "inspect")
   try {
-    return { inspect, replay: await issue(previewId, "replay") }
+    return { inspect, replay: await issue(scope, "replay") }
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) return { inspect }
     revoke(inspect)
@@ -111,11 +136,13 @@ function finalPhase(error: unknown): ChannelPhase | undefined {
   return undefined
 }
 
-/** `stillRouting` re-reads the preview: the server refuses inspection while a preview does not route, and that is no lost right. */
+/**
+ * `stillRouting` re-reads the preview or tunnel: the server refuses inspection while it does not route, and that is no
+ * lost right. One scope per mounted hook: a page that shows another route remounts it.
+ */
 export function useInspectorChannel(
-  previewId: string,
+  { kind, resource, route }: InspectorScope,
   machineId: string,
-  enabled: boolean,
   stillRouting: () => Promise<boolean>,
 ) {
   const [phase, setPhase] = useState<ChannelPhase>("connecting")
@@ -164,7 +191,7 @@ export function useInspectorChannel(
         }
         void stillRoutingRef.current().then((routing) => {
           if (disposed.current) return
-          if (!routing) return retry("Waiting for the preview to route…")
+          if (!routing) return retry("Waiting for it to route…")
           setPhase("denied")
           setMessage(event.message ?? "")
         })
@@ -192,14 +219,17 @@ export function useInspectorChannel(
     const fresh = grants.current === null
     try {
       const runtime = (browser.current ??= await loadBrowserTerminal())
-      grants.current ??= await issueGrants(previewId)
+      grants.current ??= await issueGrants({ kind, resource, route })
       setCanReplay(Boolean(grants.current.replay))
       const identity = await runtime.createIdentity()
       if ("error" in identity) throw new Error(identity.message)
       identityID = identity.id
       const ticket = await api<Ticket>(
         "inspector/browser-ticket",
-        json({ credential_id: grants.current.inspect.credential_id, browser_public_key_sha256: identity.public_key_sha256 }),
+        json({
+          credential_id: grants.current.inspect.credential_id,
+          browser_public_key_sha256: identity.public_key_sha256,
+        }),
       )
       const url = checkTicket(ticket, machineId)
       const pin = await verifyTicketKey(
@@ -239,8 +269,8 @@ export function useInspectorChannel(
       const routing = final !== "denied" || (await stillRoutingRef.current())
       if (disposed.current) return
       if (!routing) {
-        // The machine is restarting or the preview starts: wait for it.
-        retry("Waiting for the preview to route…")
+        // The machine is restarting or the preview or tunnel starts: wait for it.
+        retry("Waiting for it to route…")
       } else if (final === "denied" && !fresh && grants.current) {
         revoke(grants.current.inspect)
         revoke(grants.current.replay)
@@ -252,14 +282,13 @@ export function useInspectorChannel(
         setMessage(text)
       } else retry(text)
     }
-  }, [machineId, onEvent, previewId, retry])
+  }, [kind, machineId, onEvent, resource, retry, route])
 
   useEffect(() => {
     startRef.current = () => void start()
   }, [start])
 
   useEffect(() => {
-    if (!enabled) return
     disposed.current = false
     // Out of the render pass: the first connect sets state.
     timer.current = window.setTimeout(() => startRef.current(), 0)
@@ -272,7 +301,7 @@ export function useInspectorChannel(
       revoke(grants.current?.replay)
       grants.current = null
     }
-  }, [enabled])
+  }, [])
 
   /** One daemon inspector API call over the E2E channel, with the grant for `action`. */
   /**
@@ -292,12 +321,14 @@ export function useInspectorChannel(
   // A grant is extended in place a minute before it ends (same credential, so the open channel is never closed for it).
   // A credential that no longer renews (revoked, or its access changed) reconnects with fresh grants; a refusal there is final.
   useEffect(() => {
-    if (!enabled) return
     const refresh = window.setInterval(async () => {
       const current = grants.current
       if (!current || Date.parse(current.inspect.expires_at) - Date.now() > 60_000) return
       try {
-        const next: Grants = { inspect: await renew(current.inspect), replay: current.replay && (await renew(current.replay)) }
+        const next: Grants = {
+          inspect: await renew(current.inspect),
+          replay: current.replay && (await renew(current.replay)),
+        }
         if (!disposed.current && grants.current === current) {
           grants.current = next
           setCanReplay(Boolean(next.replay))
@@ -314,13 +345,14 @@ export function useInspectorChannel(
       }
     }, 15_000)
     return () => window.clearInterval(refresh)
-  }, [enabled, refreshAccess])
+  }, [refreshAccess])
 
   const request = useCallback(
     async (action: InspectorAction, method: string, path: string, query?: Record<string, string>, body?: unknown) => {
       const grant = grants.current?.[action]
       const id = connection.current
-      if (!grant || !id || !browser.current) throw new InspectorError(0, "not_connected", "Not connected to the machine.")
+      if (!grant || !id || !browser.current)
+        throw new InspectorError(0, "not_connected", "Not connected to the machine.")
       const payload: Record<string, unknown> = { grant: grant.token, method, path }
       if (query) payload.query = query
       if (body !== undefined) payload.body = body
@@ -332,10 +364,11 @@ export function useInspectorChannel(
       }
       const result = reply.result as DaemonReply
       if (result.status >= 400) {
-        const code = (result.body as { code?: string } | null)?.code ?? "inspector_unavailable"
+        const { code = "inspector_unavailable", reason = "" } =
+          (result.body as { code?: string; reason?: string } | null) ?? {}
         // The daemon re-checks the grant live: losing the right ends the view.
         if (code === "inspector_forbidden" || code === "inspector_unauthorized") refreshAccess()
-        throw new InspectorError(result.status, code, code.replaceAll("_", " "))
+        throw new InspectorError(result.status, code, refusals[reason] ?? refusals[code] ?? code.replaceAll("_", " "))
       }
       return result.body
     },

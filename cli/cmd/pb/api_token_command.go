@@ -68,7 +68,8 @@ func apiTokenCreateCommand() *cobra.Command {
 	command := &cobra.Command{Use: "create <name>", Short: "Create an API token and print its secret once", Long: `Create an API token in the active workspace that acts as you until it
 expires. --expires sets its lifetime in days (default 90d). --scope or
 --scope-file narrows it to a JSON list of {"dst", "allow", "ports"} entries
-using the policy's names. The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+using the policy's names: the token then sees and uses only what they cover.
+The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		expires, _ := command.Flags().GetString("expires")
 		days, err := parseExpiryDays(expires)
 		if err != nil {
@@ -160,7 +161,7 @@ func printAPITokens(w io.Writer, tokens []api.APIToken) error {
 	}
 	now := time.Now()
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(writer, "NAME\tID\tCREATED BY\tEXPIRES\tLAST USED\tSTATE\tSCOPED")
+	fmt.Fprintln(writer, "NAME\tSTATE\tEXPIRES\tLAST USED\tSCOPED\tCREATED BY\tID")
 	for _, token := range tokens {
 		lastUsed, scoped := "-", "no"
 		if token.LastUsedAt != nil {
@@ -169,7 +170,7 @@ func printAPITokens(w io.Writer, tokens []api.APIToken) error {
 		if len(token.Scope) > 0 {
 			scoped = "yes"
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", token.Name, token.ID, token.CreatedBy, token.ExpiresAt.Local().Format("2006-01-02"), lastUsed, apiTokenState(token, now), scoped)
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", token.Name, apiTokenState(token, now), token.ExpiresAt.Local().Format("2006-01-02"), lastUsed, scoped, token.CreatedBy, token.ID)
 	}
 	return writer.Flush()
 }

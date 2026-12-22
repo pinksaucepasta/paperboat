@@ -11,7 +11,7 @@ import 'machines_model.dart';
 import 'remote_inbox_model.dart';
 import 'settings.dart';
 
-/// Transfers to machines, the inbox, and files shared into the app that wait for a machine.
+/// Transfers to machines and phones, the inbox, and files shared into the app that wait for a machine.
 class FilesModel extends ChangeNotifier {
   FilesModel(this._core, this._haptics, this._settings);
 
@@ -118,19 +118,58 @@ class FilesModel extends ChangeNotifier {
 
   Future<List<LocalFile>> pick() => _core.filesPick();
 
-  Future<void> send(Machine machine, List<LocalFile> files) async {
-    final id = await _core.filesSend(machine.id, files);
+  Future<void> send(Machine machine, List<LocalFile> files) async => _started(
+    await _core.filesSend(machine.id, files),
+    files,
+    machineId: machine.id,
+  );
+
+  Future<void> sendToPhone(Phone phone, List<LocalFile> files) async =>
+      _started(
+        await _core.filesSendToPhone(phone.id, files),
+        files,
+        phoneId: phone.id,
+      );
+
+  void _started(
+    String id,
+    List<LocalFile> files, {
+    String machineId = '',
+    String? phoneId,
+  }) {
     if (transfers.any((t) => t.id == id)) return;
     final sizes = [for (final f in files) f.size];
     onTransfer(
       Transfer(
         id: id,
-        machineId: machine.id,
+        machineId: machineId,
+        phoneId: phoneId,
         name: files.length == 1 ? files.first.name : '${files.length} files',
         size: sizes.any((s) => s < 0) ? -1 : sizes.fold(0, (a, b) => a + b),
       ),
     );
   }
+
+  /// The account's other phones, as last read; [phonesError] says why that read failed.
+  List<Phone> phones = const [];
+  String? phonesError;
+
+  Future<void> loadPhones() async {
+    final epoch = _epoch;
+    try {
+      final list = await _core.phones();
+      if (epoch != _epoch) return;
+      phones = list;
+      phonesError = null;
+    } catch (e) {
+      if (epoch != _epoch) return;
+      phonesError = errorText(e);
+    }
+    notifyListeners();
+  }
+
+  String phoneName(String id) =>
+      phones.where((p) => p.id == id).firstOrNull?.name ?? 'a phone';
 
   void onTransfer(Transfer next) {
     final saved = _whenSaved[next.id];
@@ -203,7 +242,7 @@ class FilesModel extends ChangeNotifier {
       read(
         _core.teamRequests,
         (list) {
-          requests = list;
+          requests = [for (final r in list) r.withFiles(_names[r.id])];
           requestsState = LoadState.ready;
         },
         () {
@@ -213,9 +252,42 @@ class FilesModel extends ChangeNotifier {
         },
       ),
       // The next refresh tries again; the requests are what needs an answer.
-      read(_core.teamTransfers, (list) => serverTransfers = list, () {}),
+      read(
+        _core.teamTransfers,
+        (list) =>
+            serverTransfers = [for (final t in list) t.withFiles(_names[t.id])],
+        () {},
+      ),
     ]);
-    if (epoch == _epoch) notifyListeners();
+    if (epoch != _epoch) return;
+    notifyListeners();
+    unawaited(_nameFiles(epoch));
+  }
+
+  /// The names the user's machines gave, by request: the rows show first, and a refresh keeps what is known.
+  final _names = <String, FileNames>{};
+
+  Future<void> _nameFiles(int epoch) async {
+    final unnamed = {
+      for (final r in requests)
+        if (r.files.isEmpty && !r.stored) r.id,
+      for (final t in serverTransfers)
+        if (t.files.isEmpty) t.id,
+    };
+    if (unnamed.isEmpty) return;
+    final Map<String, FileNames> named;
+    try {
+      named = await _core.teamFiles(unnamed.take(200).toList());
+    } catch (_) {
+      return; // the rows keep their number of files; the next refresh asks again
+    }
+    if (epoch != _epoch || named.isEmpty) return;
+    _names.addAll(named);
+    requests = [for (final r in requests) r.withFiles(_names[r.id])];
+    serverTransfers = [
+      for (final t in serverTransfers) t.withFiles(_names[t.id]),
+    ];
+    notifyListeners();
   }
 
   /// Counts [clear]s: an answer that left before one belongs to an account or workspace no longer shown.
@@ -369,7 +441,9 @@ class FilesModel extends ChangeNotifier {
       transfers = const [];
       incoming = const [];
       receiveError = null;
+      phones = const []; // the account's, whatever the workspace
     }
+    phonesError = null;
     inboxError = null;
     _inbox = const [];
     inboxQuery = '';
@@ -378,6 +452,7 @@ class FilesModel extends ChangeNotifier {
     _whenSaved.clear();
     requests = const [];
     serverTransfers = const [];
+    _names.clear();
     requestsState = LoadState.loading;
     scope = null;
     _remotes.clear();

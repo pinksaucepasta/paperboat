@@ -307,12 +307,21 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
   fun usableWidth(): Float = max(width - contentPadding * 2f, 1f)
 
-  fun usableHeight(): Float = max(height - contentPadding * 2f, 1f)
+  /** The height left above [covered] pixels of keyboard. */
+  fun usableHeight(covered: Int): Float = max(height - covered - contentPadding * 2f, 1f)
+
+  /** The keyboard and the keys row cover this much of the view's lower part. */
+  var coveredPx = 0
+    set(value) {
+      if (field == value) return
+      field = value
+      if (hosted) invalidate()
+    }
 
   /** How much smaller than the view's own cells a hosted grid is drawn so that all of it shows. */
   private fun hostedScale(shown: TerminalFrame): Float {
     if (!hosted || shown.cols <= 0 || shown.rows <= 0) return 1f
-    return min(1f, min(usableWidth() / (shown.cols * cellWidthPx), usableHeight() / (shown.rows * cellHeightPx)))
+    return min(1f, min(usableWidth() / (shown.cols * cellWidthPx), usableHeight(coveredPx) / (shown.rows * cellHeightPx)))
   }
 
   @Suppress("NestedBlockDepth", "ComplexCondition")

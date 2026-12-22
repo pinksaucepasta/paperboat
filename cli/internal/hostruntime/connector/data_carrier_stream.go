@@ -5,6 +5,7 @@ import (
 	"time"
 
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 // DataCarrierStream owns one stream permit.  Closing it is required even
@@ -21,6 +22,9 @@ type DataCarrierStream struct {
 	closeErr   error
 	// edgeDraining, set by the pool, takes this stream's carrier out of new-stream use.
 	edgeDraining func()
+	// datagrams and preferDatagrams, set by the pool: see Datagrams and PreferDatagrams.
+	datagrams       *udpflow.Mux
+	preferDatagrams func()
 }
 
 // goawayReadLimit bounds reading the one notice of a goaway stream.

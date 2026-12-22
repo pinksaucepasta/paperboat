@@ -43,7 +43,7 @@ lazy-start attempt.
 1. Verify the socket path and parent directory are owned by the operator account (the one that installed `pb`) and are not
    symlinks or group/world writable. Do not delete an unfamiliar socket or lock file.
 2. Check `systemctl status paperboatd.service` on Linux or
-   `sudo launchctl print system/com.pinksaucepasta.paperboatd` on macOS.
+   `sudo launchctl print system/paperboatd` on macOS.
 3. If the service is active, preserve its typed health state and inspect only bounded,
    redacted service diagnostics. Do not bypass the local API with direct control-plane
    polling.
@@ -63,15 +63,14 @@ terminal scope, or `file:transfer` scope is rejected.
 3. Reconcile the machine endpoint identity and host generation, then broker a new descriptor.
 4. Verify terminal-only credentials cannot transfer files and file-only credentials cannot attach.
 
-## Endpoint or account-root key compromise
+## Endpoint key compromise
 
 1. Stop new private operations and record only endpoint IDs, certificate fingerprints, generations,
    and timestamps. Never export private key material for diagnosis.
 2. For one endpoint, revoke its certificate, advance authorization state, remove its local endpoint
-   state through `pb logout` for a CLI or `pb machine revoke <machine>` for a machine, then re-enroll under the existing account root.
-3. For account-root loss or suspected compromise, revoke every endpoint certificate, advance the
-   account authorization generation, complete the explicit root reset/recovery flow, and re-pair
-   every CLI and machine. The server must not fabricate or escrow a replacement root.
+   state through `pb logout` for a CLI or `pb machine revoke <machine>` for a machine, then sign in or pair it again.
+3. If the server's list of accepted keys may have been changed, revoke every endpoint certificate, advance the
+   account authorization generation, and re-pair every CLI and machine. The server must not hold private keys.
 4. Verify old certificates, descriptors, relay admissions, and encrypted transfer resources fail;
    then verify one newly paired terminal and file transfer on the new generations.
 

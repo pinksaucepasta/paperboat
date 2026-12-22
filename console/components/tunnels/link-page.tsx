@@ -3,8 +3,8 @@
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { Fragment, type ReactNode } from "react"
-import { useMachine } from "@/lib/api"
-import { hostOf } from "@/lib/tunnels"
+import { ApiError, useMachine } from "@/lib/api"
+import { hostOf, isWebAddress } from "@/lib/tunnels"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { Detail } from "@/components/machine-overview"
 import { SectionHeading } from "@/components/section"
@@ -43,8 +43,18 @@ export function LinkHeader({
   )
 }
 
-/** The address, opened on click. */
+/** The address, opened on click; a host:port is only text. */
 export function LinkAddress({ href, className }: { href: string; className?: string }) {
+  // A long address breaks after a dot, not inside a word.
+  const text = hostOf(href)
+    .split(/(?<=\.)/)
+    .map((part, index) => (
+      <Fragment key={index}>
+        {part}
+        <wbr />
+      </Fragment>
+    ))
+  if (!isWebAddress(href)) return <span className={`min-w-0 font-mono wrap-anywhere ${className ?? ""}`}>{text}</span>
   return (
     <a
       href={href}
@@ -52,15 +62,7 @@ export function LinkAddress({ href, className }: { href: string; className?: str
       rel="noopener"
       className={`min-w-0 font-mono wrap-anywhere underline-offset-4 outline-none hover:underline focus-visible:underline ${className ?? ""}`}
     >
-      {/* A long address breaks after a dot, not inside a word. */}
-      {hostOf(href)
-        .split(/(?<=\.)/)
-        .map((part, index) => (
-          <Fragment key={index}>
-            {part}
-            <wbr />
-          </Fragment>
-        ))}
+      {text}
     </a>
   )
 }
@@ -72,28 +74,38 @@ export function LinkActions({ href }: { href: string }) {
     <>
       <Button variant="secondary" size="lg" onClick={copy}>
         <CopyIcons copied={copied} />
-        {copied ? "Copied" : "Copy link"}
+        {copied ? "Copied" : isWebAddress(href) ? "Copy link" : "Copy address"}
       </Button>
-      <Button size="lg" render={<a href={href} target="_blank" rel="noopener" />} nativeButton={false}>
-        <ArrowSquareOutIcon data-icon="inline-start" />
-        Open
-      </Button>
+      {isWebAddress(href) && (
+        <Button size="lg" render={<a href={href} target="_blank" rel="noopener" />} nativeButton={false}>
+          <ArrowSquareOutIcon data-icon="inline-start" />
+          Open
+        </Button>
+      )}
     </>
   )
 }
 
-/** "on homelab", linked to that machine's tab; nothing while the machine isn't known. */
+/** "on homelab", linked to that machine's tab; a placeholder until its name is known, and
+ *  "a machine" when it could not be read, so what is below stays put. */
 export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels" }) {
-  const machine = useMachine(id).data
-  if (!machine) return null
+  const { data: machine, isPending, error } = useMachine(id)
+  // Not found: a machine that is gone or not shared with you, so nothing is said about it.
+  const unread = error && !(error instanceof ApiError && error.status === 404)
+  if (!machine && !unread)
+    return isPending && id ? (
+      <span className="whitespace-nowrap">
+        on <Skeleton className="inline-block h-3 w-16 align-middle" />
+      </span>
+    ) : null
   return (
     <span>
       on{" "}
       <Link
-        href={`/machines/${encodeURIComponent(machine.id)}/${tab}`}
+        href={`/machines/${encodeURIComponent(id)}/${tab}`}
         className="text-foreground underline-offset-4 hover:underline"
       >
-        {machine.alias}
+        {machine?.alias ?? "a machine"}
       </Link>
     </span>
   )
@@ -118,6 +130,8 @@ export function LinkPageSkeleton({ titled, details }: { titled?: boolean; detail
         link={<Skeleton className={titled ? "my-0.5 h-4 w-72 max-w-full" : "my-1 h-5 w-80 max-w-full"} />}
         state={<Skeleton className="my-0.5 h-4 w-56" />}
       >
+        <Skeleton className="h-9 w-20" />
+        <Skeleton className="h-9 w-32" />
         <Skeleton className="h-9 w-28" />
         <Skeleton className="h-9 w-20" />
       </LinkHeader>

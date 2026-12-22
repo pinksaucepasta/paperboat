@@ -7,8 +7,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth/authtest"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
@@ -103,5 +106,43 @@ func TestManagedSSHReconcilerNeverWipesOnAnUntrustedOrBusyService(t *testing.T) 
 	}
 	if len(sent) != 4 {
 		t.Fatalf("%d calls, want 4", len(sent))
+	}
+}
+
+// The trusted line follows the addresses the bridge connects from without asking the server: it accepts only the
+// bridge's own sources while they work, and any loopback address where sshd answers only elsewhere.
+func TestManagedSSHTrustFollowsTheBridgesSources(t *testing.T) {
+	if goruntime.GOOS == "darwin" {
+		t.Skip("macOS has the bridge's sources only where the machine guard aliased them")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	host, err := managedssh.NewHost(managedssh.HostConfig{ProbeTimeout: time.Second, DialTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.ReconcileTarget(t.Context(), 1, uint16(listener.Addr().(*net.TCPAddr).Port)); err != nil {
+		t.Fatal(err)
+	}
+	var written []bool
+	previous := reconcileAuthorizedKeys
+	t.Cleanup(func() { reconcileAuthorizedKeys = previous })
+	reconcileAuthorizedKeys = func(_ string, _ uint32, set *managedSSHCASet) (bool, error) {
+		written = append(written, set.bridgeOnly)
+		return true, nil
+	}
+	service := &managedSSHKeyReconciler{host: host, applied: &managedSSHCASet{}}
+	service.followBridgeSources()
+	service.followBridgeSources() // nothing changed: no second write
+	if len(written) != 1 || !written[0] {
+		t.Fatalf("written=%v, want one line for the bridge's sources", written)
+	}
+	service.host = nil // no target: the bridge's address is unknown
+	service.followBridgeSources()
+	if len(written) != 2 || written[1] {
+		t.Fatalf("written=%v, want the loopback line back", written)
 	}
 }

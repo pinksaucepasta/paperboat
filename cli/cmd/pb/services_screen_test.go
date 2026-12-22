@@ -105,11 +105,25 @@ func TestPublishAfterAFailedScan(t *testing.T) {
 
 func TestExitItemsSayWhichIsInUse(t *testing.T) {
 	machines := []api.MachineServicesMachine{{MachineID: "m1", Alias: "homelab"}, {MachineID: "m2", Alias: "office"}}
-	items := exitItems(machines, exitnode.Status{State: exitnode.Offline, MachineID: "m2"})
+	items := exitItems(machines, exitnode.Status{State: exitnode.Offline, MachineID: "m2"}, "")
 	if items[0].ID != exitOff || items[0].Description == "In use" || !strings.Contains(items[2].Description, "blocked") {
 		t.Fatalf("items %+v", items)
 	}
-	if off := exitItems(machines, exitnode.Status{State: exitnode.Off})[0]; off.Description != "In use" {
+	if off := exitItems(machines, exitnode.Status{State: exitnode.Off}, "")[0]; off.Description != "In use" {
 		t.Fatalf("off row %+v", off)
+	}
+}
+
+// The exit node screen offers this computer and takes the offer back, also when no other machine is offered.
+func TestExitScreenOffersThisComputer(t *testing.T) {
+	last := func(machines []api.MachineServicesMachine) (selector.Item, int) {
+		items := exitItems(machines, exitnode.Status{State: exitnode.Off}, "self")
+		return items[len(items)-1], len(items)
+	}
+	if row, rows := last(nil); row.ID != exitOffer || rows != 2 {
+		t.Fatalf("not offered: %+v, %d rows", row, rows)
+	}
+	if row, rows := last([]api.MachineServicesMachine{{MachineID: "self", Alias: "me", ExitNode: true}}); row.ID != exitStop || rows != 2 {
+		t.Fatalf("offered: %+v, %d rows; this computer is no exit node for itself", row, rows)
 	}
 }

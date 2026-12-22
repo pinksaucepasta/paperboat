@@ -6,7 +6,7 @@ account; TARGET_CMD ends before ONE shell-string argument (quoted here for ssh's
 `ssh host sudo -n docker exec -u pbt -e HOME=/home/pbt CONTAINER bash -c`). Same steps and pass conditions as the Unix
 twins: automatic 120 MiB + a 600 MiB batch arrive byte-identical, 2.2 GB is refused before data moves; unlimited 300 MiB
 with the device's UDP blocked (a firewall rule, winhost.udp_blocked) waits, then resumes byte-identical; losing the path
-mid-send stops it at once (the device's egress over 30 s < 3 MB), survives `pb service restart`, resumes.
+mid-send stops it at once (the device's egress over 30 s < 3 MB), survives `pb daemon restart`, resumes.
 Usage: TARGET_CMD=... transfer_modes_windows.py ALIAS     Prints one JSON line; exit 1 on FAIL.
 """
 import contextlib
@@ -120,7 +120,7 @@ def main():
         leaked = tx() - before
         R.append('LOSS_STOPPED' if leaked < 3_000_000 and job.poll() is None and not arrived('x-unl.bin', sha)
                  else 'LOSS_LEAKED_%d' % leaked)
-        DEVICE.run([DEVICE.pb_exe, 'service', 'restart'], timeout=180)  # the paused send must survive its daemon restarting
+        DEVICE.run([DEVICE.pb_exe, 'daemon', 'restart'], timeout=180)  # the paused send must survive its daemon restarting
         stack.close()
         R.append('LOSS_RESUMED' if job.wait(900) == 0 and arrived('x-unl.bin', sha) else 'LOSS_FAILED')
         wanted = ('AUTOMATIC_OK', 'BATCH_OK', 'HUGE_REFUSED', 'UNLIMITED_PAUSED', 'UNLIMITED_RESUMED', 'LOSS_STOPPED', 'LOSS_RESUMED')

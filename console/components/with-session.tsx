@@ -1,9 +1,10 @@
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { Suspense } from "react"
-import { safeReturnPath } from "@/lib/server/control-plane"
-import { prefetchSession, type PageRead } from "@/lib/server/prefetch"
+import { safeReturnPath } from "@/lib/return-path"
+import { prefetchSession, type PageReads } from "@/lib/server/prefetch"
 import { ServerData } from "@/components/server-data"
+import { ShellDelay } from "@/components/shell-delay"
 import { ShellScope } from "@/lib/use-shell-state"
 
 /**
@@ -16,7 +17,7 @@ export function WithSession({
   reads,
   children,
 }: {
-  reads?: (workspace: string) => PageRead[]
+  reads?: PageReads
   children: React.ReactNode
 }) {
   return (
@@ -24,9 +25,9 @@ export function WithSession({
     // replaces it unseen. The wrapper keeps the frame's flex column.
     <Suspense
       fallback={
-        <div className="shell-delay flex min-h-0 flex-1 flex-col">
+        <ShellDelay>
           <ShellScope>{children}</ShellScope>
-        </div>
+        </ShellDelay>
       }
     >
       <Session reads={reads}>{children}</Session>
@@ -34,7 +35,8 @@ export function WithSession({
   )
 }
 
-async function Session({ reads, children }: { reads?: (workspace: string) => PageRead[]; children: React.ReactNode }) {
+/** `WithSession` without its shell, for a page whose children must not run before their data (a terminal connects). */
+export async function Session({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
   const { state, workspace, viewer, ended } = await prefetchSession(reads)
   // An expired cookie still passes the proxy; send it to sign-in now, not after the page loads.
   if (ended) {

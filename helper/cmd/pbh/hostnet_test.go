@@ -209,9 +209,9 @@ func TestHostFirewallRulesFollowTheComponents(t *testing.T) {
 		config selfhost.Config
 		want   string
 	}{
-		"tunnel":     {testConfig, "TCP 7277, 443, 7272, 10000-59999 and UDP 443, 7273"},
+		"tunnel":     {testConfig, "TCP 7277, 443, 7272, 10000-59999 and UDP 443, 7273, 10000-59999"},
 		"relay only": {selfhost.Config{Listen: "[::]:7277", Components: []selfhost.Component{relay(443, 7275)}}, "TCP 7277, 443 and UDP 443, 7275"},
-		"both":       {selfhost.Config{Listen: "[::]:9000", Components: []selfhost.Component{relay(7274, 7275), {Capability: "tunnel", TCPPort: 7272, QUICPort: 7273}}}, "TCP 9000, 7274, 443, 7272, 10000-59999 and UDP 7274, 7275, 443, 7273"},
+		"both":       {selfhost.Config{Listen: "[::]:9000", Components: []selfhost.Component{relay(7274, 7275), {Capability: "tunnel", TCPPort: 7272, QUICPort: 7273}}}, "TCP 9000, 7274, 443, 7272, 10000-59999 and UDP 7274, 7275, 443, 7273, 10000-59999"},
 	} {
 		if got := rulesText(hostFirewallRules(test.config)); got != test.want {
 			t.Errorf("%s: rules = %q, want %q", name, got, test.want)
@@ -226,7 +226,7 @@ func TestFirewallAddAndRemovePerKind(t *testing.T) {
 	tcp := strings.Join(iptablesSpec("tcp", portsOf(testRules, "tcp")), " ")
 	udp := strings.Join(iptablesSpec("udp", portsOf(testRules, "udp")), " ")
 	const nftTCP = `tcp dport { 443, 7272, 7277, 10000-59999 } accept comment "paperboat-edge"`
-	const nftUDP = `udp dport { 443, 7273 } accept comment "paperboat-edge"`
+	const nftUDP = `udp dport { 443, 7273, 10000-59999 } accept comment "paperboat-edge"`
 	for name, test := range map[string]struct {
 		kind    string
 		answers map[string]string
@@ -234,22 +234,22 @@ func TestFirewallAddAndRemovePerKind(t *testing.T) {
 		wantAdd []string // command prefixes that must have run on add
 		wantDel []string // ... and on remove
 	}{
-		"ufw": {"ufw", map[string]string{"ufw status": "Status: active\n", "ufw allow 7277/tcp": "Rule added", "ufw allow 443/tcp": "Rule added", "ufw allow 443/udp": "Rule added", "ufw allow 7272/tcp": "Rule added", "ufw allow 7273/udp": "Rule added", "ufw allow 10000:59999/tcp": "Skipping adding existing rule",
+		"ufw": {"ufw", map[string]string{"ufw status": "Status: active\n", "ufw allow 7277/tcp": "Rule added", "ufw allow 443/tcp": "Rule added", "ufw allow 443/udp": "Rule added", "ufw allow 7272/tcp": "Rule added", "ufw allow 7273/udp": "Rule added", "ufw allow 10000:59999/tcp": "Skipping adding existing rule", "ufw allow 10000:59999/udp": "Rule added", "ufw delete allow 10000:59999/udp": "",
 			"ufw delete allow 7277/tcp": "", "ufw delete allow 443/tcp": "", "ufw delete allow 443/udp": "", "ufw delete allow 7272/tcp": "", "ufw delete allow 7273/udp": ""},
-			[]string{"7277/tcp", "443/tcp", "443/udp", "7272/tcp", "7273/udp"},
+			[]string{"7277/tcp", "443/tcp", "443/udp", "7272/tcp", "7273/udp", "10000:59999/udp"},
 			[]string{"ufw allow 7277/tcp", "ufw allow 443/udp", "ufw allow 7273/udp", "ufw allow 10000:59999/tcp"},
 			[]string{"ufw delete allow 7277/tcp", "ufw delete allow 443/udp", "ufw delete allow 7273/udp"}},
 		"firewalld": {"firewalld", map[string]string{"firewall-cmd --get-default-zone": "public\n", "firewall-cmd --permanent --zone=public --query-port=443/tcp": "yes", "firewall-cmd --reload": "success",
-			"firewall-cmd --permanent --zone=public --add-port=7277/tcp": "success", "firewall-cmd --permanent --zone=public --add-port=443/udp": "success", "firewall-cmd --permanent --zone=public --add-port=7272/tcp": "success", "firewall-cmd --permanent --zone=public --add-port=7273/udp": "success", "firewall-cmd --permanent --zone=public --add-port=10000-59999/tcp": "success",
+			"firewall-cmd --permanent --zone=public --add-port=7277/tcp": "success", "firewall-cmd --permanent --zone=public --add-port=443/udp": "success", "firewall-cmd --permanent --zone=public --add-port=7272/tcp": "success", "firewall-cmd --permanent --zone=public --add-port=7273/udp": "success", "firewall-cmd --permanent --zone=public --add-port=10000-59999/tcp": "success", "firewall-cmd --permanent --zone=public --add-port=10000-59999/udp": "success", "firewall-cmd --permanent --zone=public --remove-port=10000-59999/udp": "success",
 			"firewall-cmd --permanent --zone=public --remove-port=7277/tcp": "success", "firewall-cmd --permanent --zone=public --remove-port=443/udp": "success", "firewall-cmd --permanent --zone=public --remove-port=7272/tcp": "success", "firewall-cmd --permanent --zone=public --remove-port=7273/udp": "success", "firewall-cmd --permanent --zone=public --remove-port=10000-59999/tcp": "success"},
-			[]string{"public 7277/tcp", "public 443/udp", "public 7272/tcp", "public 7273/udp", "public 10000-59999/tcp"},
+			[]string{"public 7277/tcp", "public 443/udp", "public 7272/tcp", "public 7273/udp", "public 10000-59999/tcp", "public 10000-59999/udp"},
 			[]string{"firewall-cmd --permanent --zone=public --add-port=7277/tcp", "firewall-cmd --permanent --zone=public --add-port=443/udp", "firewall-cmd --permanent --zone=public --add-port=7273/udp", "firewall-cmd --reload"},
 			[]string{"firewall-cmd --permanent --zone=public --remove-port=7277/tcp", "firewall-cmd --permanent --zone=public --remove-port=443/udp", "firewall-cmd --permanent --zone=public --remove-port=7273/udp"}},
 		"iptables": {"iptables", map[string]string{"iptables -I INPUT 1 " + tcp: "", "iptables -I INPUT 1 " + udp: "", "iptables -D INPUT " + tcp: "", "iptables -D INPUT " + udp: "",
 			"iptables -S INPUT": "-P INPUT DROP\n-A INPUT " + tcp + "\n-A INPUT " + udp + "\n"},
 			[]string{"iptables " + tcp, "iptables " + udp},
-			[]string{"iptables -C INPUT " + tcp, "iptables -I INPUT 1 -p tcp -m multiport --dports 7277,443,7272,10000:59999 ", "iptables -I INPUT 1 -p udp -m multiport --dports 443,7273 "},
-			[]string{"iptables -D INPUT -p tcp -m multiport --dports 7277,443,7272,10000:59999 ", "iptables -D INPUT -p udp -m multiport --dports 443,7273 "}},
+			[]string{"iptables -C INPUT " + tcp, "iptables -I INPUT 1 -p tcp -m multiport --dports 7277,443,7272,10000:59999 ", "iptables -I INPUT 1 -p udp -m multiport --dports 443,7273,10000:59999 "},
+			[]string{"iptables -D INPUT -p tcp -m multiport --dports 7277,443,7272,10000:59999 ", "iptables -D INPUT -p udp -m multiport --dports 443,7273,10000:59999 "}},
 		"nft": {"nft", map[string]string{"nft list ruleset": "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n", "nft list chain inet filter input": "",
 			"nft insert rule inet filter input " + nftTCP: "", "nft insert rule inet filter input " + nftUDP: "",
 			"nft -a list ruleset":                        "table inet filter { # handle 1\n\tchain input { # handle 1\n\t\ttype filter hook input priority filter; policy drop;\n\t\t" + nftTCP + " # handle 7\n\t\t" + nftUDP + " # handle 8\n\t}\n}\n",
@@ -284,7 +284,7 @@ func TestFirewallAddAndRemovePerKind(t *testing.T) {
 func TestNftMatchesTheExactRuleAndCompletesAMissingHalf(t *testing.T) {
 	const ruleset = "table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n"
 	const nftTCP = `tcp dport { 443, 7272, 7277, 10000-59999 } accept comment "paperboat-edge"`
-	const nftUDP = `udp dport { 443, 7273 } accept comment "paperboat-edge"`
+	const nftUDP = `udp dport { 443, 7273, 10000-59999 } accept comment "paperboat-edge"`
 	f := newFakeHost(t, "60000 65535")
 	f.answers = map[string]string{"nft list ruleset": ruleset, "nft list chain inet filter input": "\t\t" + nftTCP + "\n", "nft insert rule inet filter input " + nftUDP: ""}
 	if _, err := firewallAdd(t.Context(), f.run, "nft", testRules); err != nil || f.called("nft insert rule inet filter input udp dport") != 1 || f.called("nft insert rule inet filter input tcp dport") != 0 {
@@ -315,7 +315,7 @@ func TestFirewallRulePresentNeedsTheUDPRulesToo(t *testing.T) {
 	if !firewallRulePresent(t.Context(), f.run, "iptables", testRules) {
 		t.Fatal("iptables with both rules not counted as open")
 	}
-	f.answers = map[string]string{"ufw status": "7277/tcp ALLOW Anywhere\n443/tcp ALLOW Anywhere\n7272/tcp ALLOW Anywhere\n10000:59999/tcp ALLOW Anywhere\n443/udp ALLOW Anywhere\n"}
+	f.answers = map[string]string{"ufw status": "7277/tcp ALLOW Anywhere\n443/tcp ALLOW Anywhere\n7272/tcp ALLOW Anywhere\n10000:59999/tcp ALLOW Anywhere\n10000:59999/udp ALLOW Anywhere\n443/udp ALLOW Anywhere\n"}
 	if firewallRulePresent(t.Context(), f.run, "ufw", testRules) {
 		t.Fatal("ufw without the UDP carrier port counted as open")
 	}
@@ -345,7 +345,7 @@ func TestReapplyRebuildsBothProtocolsOnlyForRuntimeOnlyFirewalls(t *testing.T) {
 	for kind, want := range map[string]int{"iptables": 2, "nft": 2, "ufw": 0, "firewalld": 0, "": 0} {
 		f := newFakeHost(t, "60000 65535")
 		f.answers = map[string]string{"iptables -I INPUT 1 " + tcp: "", "iptables -I INPUT 1 " + udp: "", "nft list ruleset": ruleset, "nft list chain inet filter input": "",
-			`nft insert rule inet filter input tcp dport { 443, 7272, 7277, 10000-59999 } accept comment "paperboat-edge"`: "", `nft insert rule inet filter input udp dport { 443, 7273 } accept comment "paperboat-edge"`: ""}
+			`nft insert rule inet filter input tcp dport { 443, 7272, 7277, 10000-59999 } accept comment "paperboat-edge"`: "", `nft insert rule inet filter input udp dport { 443, 7273, 10000-59999 } accept comment "paperboat-edge"`: ""}
 		if err := writeHostnetRecord(f.paths.record, hostnetRecord{Firewalls: kindList(kind), Rules: testRules}); err != nil {
 			t.Fatal(err)
 		}
@@ -382,7 +382,7 @@ func TestEdgeGuardAppliedReappliedAndRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules, _ := os.ReadFile(f.paths.guard)
-	for _, want := range []string{"table inet " + edgeGuardTable, `iifname != { "ens3" } accept`, "th dport { 443, 7272-7275, 10000-59999 }", "limit rate over 100/second burst 200 packets", "ct count over 512", "ip6 saddr and ffff:ffff:ffff:ffff::"} {
+	for _, want := range []string{"table inet " + edgeGuardTable, `iifname != { "ens3" } accept`, "tcp dport { 443, 7272-7275, 10000-59999 }", "udp dport { 443, 7272-7275 } ", "limit rate over 100/second burst 200 packets", "ct count over 512", "ip6 saddr and ffff:ffff:ffff:ffff::"} {
 		if !strings.Contains(string(rules), want) {
 			t.Fatalf("guard rules miss %q:\n%s", want, rules)
 		}
@@ -516,7 +516,7 @@ func TestSplitIptablesLineDecodesQuotedArguments(t *testing.T) {
 	if strings.Join(args, "|") != strings.Join(want, "|") || ownedIptablesRule(args) {
 		t.Fatalf("args %q owned=%v", args, ownedIptablesRule(args))
 	}
-	own, _ := splitIptablesLine("-A INPUT -p udp -m multiport --dports 443,7273 -m comment --comment paperboat-edge -j ACCEPT")
+	own, _ := splitIptablesLine("-A INPUT -p udp -m multiport --dports 443,7273,10000:59999 -m comment --comment paperboat-edge -j ACCEPT")
 	if !ownedIptablesRule(own) || len(own) != 14 {
 		t.Fatalf("own rule args %q", own)
 	}
@@ -597,7 +597,7 @@ func TestNftAddsAndChecksEveryInputChain(t *testing.T) {
 		"table ip6 filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n" +
 		"table inet other {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t}\n}\n"
 	const nftTCP = `tcp dport { 443, 7272, 7277, 10000-59999 } accept comment "paperboat-edge"`
-	const nftUDP = `udp dport { 443, 7273 } accept comment "paperboat-edge"`
+	const nftUDP = `udp dport { 443, 7273, 10000-59999 } accept comment "paperboat-edge"`
 	f := newFakeHost(t, "60000 65535")
 	f.answers = map[string]string{"nft list ruleset": ruleset, "nft list chain ip filter input": "", "nft list chain ip6 filter input": "\t\t" + nftTCP + "\n"}
 	for _, chain := range []string{"ip filter input", "ip6 filter input"} {
@@ -632,10 +632,10 @@ func TestUfwIPv6RulesAreTrackedAndChecked(t *testing.T) {
 	f.answers = map[string]string{
 		"ufw status":         "Status: active\n",
 		"ufw allow 7277/tcp": "Skipping adding existing rule\nRule added (v6)\n", "ufw allow 443/tcp": "Skipping adding existing rule\nSkipping adding existing rule (v6)\n",
-		"ufw allow 443/udp": "Rule added\nRule added (v6)\n", "ufw allow 7272/tcp": "Rule added\n", "ufw allow 7273/udp": "Rule added\n", "ufw allow 10000:59999/tcp": "Rule added\nRule added (v6)\n",
+		"ufw allow 443/udp": "Rule added\nRule added (v6)\n", "ufw allow 7272/tcp": "Rule added\n", "ufw allow 7273/udp": "Rule added\n", "ufw allow 10000:59999/tcp": "Rule added\nRule added (v6)\n", "ufw allow 10000:59999/udp": "Rule added\nRule added (v6)\n",
 	}
 	added, err := firewallAdd(t.Context(), f.run, "ufw", testRules)
-	if want := "7277/tcp v6,443/udp,7272/tcp,7273/udp,10000:59999/tcp"; err != nil || strings.Join(added, ",") != want {
+	if want := "7277/tcp v6,443/udp,7272/tcp,7273/udp,10000:59999/tcp,10000:59999/udp"; err != nil || strings.Join(added, ",") != want {
 		t.Fatalf("added %v err %v, want %s (only the new v6 row of 7277/tcp is ours; an existing one is not)", added, err, want)
 	}
 	rules := []firewallRule{{"tcp", "443"}, {"udp", "7273"}}
@@ -815,7 +815,7 @@ func TestMixedIptablesAndNftHostIsOpenedCheckedAndClosedInBoth(t *testing.T) {
 	tcp := strings.Join(iptablesSpec("tcp", portsOf(testRules, "tcp")), " ")
 	udp := strings.Join(iptablesSpec("udp", portsOf(testRules, "udp")), " ")
 	const nftTCP = `tcp dport { 443, 7272, 7277, 10000-59999 } accept comment "paperboat-edge"`
-	const nftUDP = `udp dport { 443, 7273 } accept comment "paperboat-edge"`
+	const nftUDP = `udp dport { 443, 7273, 10000-59999 } accept comment "paperboat-edge"`
 	ruleset := "table ip filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\ntable inet mine {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n"
 	f := newFakeHost(t, "32768 60999")
 	f.answers = map[string]string{

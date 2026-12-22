@@ -80,7 +80,7 @@ def main():
                 sh('sh', '-c', 'sudo -n systemctl restart paperboatd.service')
                 time.sleep(15)
                 ping = sh('sh', '-c', "ping -c 3 -q $(ip route | sed -n 's/default via \\([^ ]*\\).*/\\1/p') | tail -1").stdout.strip()
-                created = run('tunnel', 'create', name, '--port', str(PORT), '--duration', '30m', '--wait', '--timeout', '90s')
+                created = run('tunnel', 'create', name, '--port', str(PORT), '--ttl', '30m', '--wait', '--timeout', '90s')
                 identifier = created['tunnel']['id']
                 url = created['tunnel']['stable_endpoint'] + '/big'
                 wait(lambda: download(args.downloader, url, 120)[2] == '200', 'tunnel to serve the file', 180)

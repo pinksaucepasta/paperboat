@@ -9,13 +9,17 @@ import {
   readOnlyNote,
   savedBy,
   savePolicy,
+  setDefaultAccess,
   validatePolicy,
+  type DefaultAccess,
   type Policy,
   type Validation,
 } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
+import { Choice } from "@/components/choice"
 import { SchemaHelp } from "@/components/schema-help"
 import { Time } from "@/components/time"
+import { audiences, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { Button } from "@/components/ui/button"
 import { ErrorMessage } from "@/components/error-reference"
 import { cn } from "@/lib/utils"
@@ -48,6 +52,8 @@ export function PolicyEditor({
   const validation = useQuery({
     queryKey: ["policy-validate", workspace, checked],
     queryFn: ({ signal }) => validatePolicy(workspace, checked, signal),
+    // The saved file was validated when it was saved; Validate still asks.
+    enabled: checked !== policy.policy,
     staleTime: Infinity,
     retry: false,
   })
@@ -100,12 +106,15 @@ export function PolicyEditor({
             " It has no effect until “allow_private_access” is true in this file."}
         </p>
       )}
+      <DefaultAccessRow text={text} onChange={editable ? onChange : undefined} />
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
-      <ValidationResult
-        validation={validation.data}
-        error={validation.error}
-        checking={validation.isFetching || checked !== text}
-      />
+      {(dirty || !validation.isPending || validation.isFetching) && (
+        <ValidationResult
+          validation={validation.data}
+          error={validation.error}
+          checking={validation.isFetching || checked !== text}
+        />
+      )}
       {reviewing && (
         <ChangesDialog
           workspace={workspace}
@@ -120,6 +129,35 @@ export function PolicyEditor({
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** Who can open new previews and tunnels when nobody chooses: the file's "default_access", changed in its text. */
+function DefaultAccessRow({ text, onChange }: { text: string; onChange?: (text: string) => void }) {
+  const file = parsePolicy(text)
+  const accessOptions = Object.entries(audiences(useBrowserGated())).map(([value, { label }]) => ({ value, label }))
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-default-access>
+      <span className="text-muted-foreground">Who can open new links, unless their creator chooses</span>
+      {(["previews", "tunnels"] as const).map((kind) => {
+        const value = file?.default_access?.[kind] ?? "public"
+        return (
+          <span key={kind} className="flex items-center gap-2">
+            {kind === "previews" ? "Previews" : "Tunnels"}
+            <Choice
+              name={`default-access-${kind}`}
+              label={accessOptions.find((option) => option.value === value)?.label ?? String(value)}
+              value={value}
+              options={onChange && file ? accessOptions : []}
+              onChange={(mode) => {
+                const next = setDefaultAccess(text, kind, mode as DefaultAccess["previews"])
+                if (next !== undefined) onChange?.(next)
+              }}
+            />
+          </span>
+        )
+      })}
     </div>
   )
 }

@@ -9,22 +9,23 @@ import { ApiError, meQuery, useApiQuery, useMachine, useWorkspace, type Machine 
 import {
   decideRequest,
   deleteInboxFile,
-  displayRequestFiles,
-  downloadUrl,
   fileKeys,
   inboxQuery,
   requestsQuery,
   type InboxFile,
   type InboxRequest,
 } from "@/lib/files"
+import { cursorPageSize } from "@/lib/cursor-pages"
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { RequestFileName } from "@/components/files/request-files"
+import { downloadInboxFile } from "@/components/files/download"
 import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialogs"
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
 import { Transfers } from "@/components/files/transfers"
 import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
+import { ListPager } from "@/components/list-pager"
 import { MachineChooser } from "@/components/machine-chooser"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -35,7 +36,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
-import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { errorToast } from "@/components/error-reference"
+import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
 
 const filesOf = (id: string) => `/files?machine=${encodeURIComponent(id)}`
@@ -70,7 +72,7 @@ function ChooseMachine() {
   const drop = usePageFileDrop()
   return (
     <>
-      {drop.over && !drop.files.length && <DropOverlay title="Drop to send" detail="Then choose the devices" />}
+      {drop.over && !drop.files.length && <DropOverlay title="Drop to send" detail="Then choose the machines" />}
       {drop.files.length > 0 && <SendFilesDialog choose files={drop.files} onClose={drop.clear} />}
       <MachineChooser
         href={filesOf}
@@ -96,27 +98,30 @@ function MachineInbox({ machineId }: { machineId: string }) {
   })
   const [search, setSearch] = useShellState("files/file-list.tsx:search", "")
   const q = useDeferredValue(search.trim().toLowerCase())
+  const pages = usePageParam(`files|${q}|${machineId}`)
   const [selected, setSelected] = useShellState<Set<string>>("files/file-list.tsx:selected", new Set())
   const [deletingSelected, setDeletingSelected] = useShellState("files/file-list.tsx:deletingSelected", false)
   const drop = usePageFileDrop()
 
   const offline =
     (machine && !machine.online) || (inbox.error instanceof ApiError && inbox.error.code === "machine_offline")
-  const outdated = inbox.error instanceof ApiError && inbox.error.code === "machine_update_required"
   const loading = !machine || (machine.online && inbox.isPending && !offline)
   const owner = { id: machineId, alias: machine?.alias ?? "" }
-  const lastRows = useLastCount(`files:${machineId}`, inbox.data ? (inbox.data.items?.length ?? 0) : undefined)
+  const lastRows = useLastCount(`files:${machineId}`, inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined)
   const rows: Row[] = (inbox.data?.items ?? [])
     .filter((file) => !q || file.name.toLowerCase().includes(q))
     .map((file) => ({ file, machine: owner }))
+  // Deleting the last page's files leaves the page before it.
+  const page = Math.min(pages.page, Math.max(1, Math.ceil(rows.length / cursorPageSize)))
+  const from = (page - 1) * cursorPageSize
+  const shown = rows.slice(from, from + cursorPageSize)
   const truncated = inbox.data && inbox.data.total > inbox.data.items.length
   const selectedRows = rows.filter((row) => selected.has(rowKey(row)))
-  const allSelected = rows.length > 0 && selectedRows.length === rows.length
-  const toggle = (key: string, on: boolean) =>
+  const allSelected = shown.length > 0 && shown.every((row) => selected.has(rowKey(row)))
+  const toggle = (keys: string[], on: boolean) =>
     setSelected((current) => {
       const next = new Set(current)
-      if (on) next.add(key)
-      else next.delete(key)
+      for (const key of keys) next[on ? "add" : "delete"](key)
       return next
     })
 
@@ -197,62 +202,62 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <SendFilesButton machine={machine} />
           </ListToolbar>
 
-          <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col className="w-10" />
-              <col />
-              <col className="hidden w-[10%] sm:table-column" />
-              <col className="hidden w-[16%] sm:table-column" />
-              <col className="w-12" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>
-                  <Checkbox
-                    aria-label="Select all"
-                    checked={allSelected}
-                    disabled={!rows.length}
-                    onCheckedChange={(on) => setSelected(on ? new Set(rows.map(rowKey)) : new Set())}
+          {!(inbox.isError && !inbox.data) && (
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col className="w-10" />
+                <col />
+                <col className="hidden w-[10%] sm:table-column" />
+                <col className="hidden w-[16%] sm:table-column" />
+                <col className="w-12" />
+              </colgroup>
+              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                  <th>
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allSelected}
+                      disabled={!rows.length}
+                      onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
+                    />
+                  </th>
+                  <th>Name</th>
+                  <th className="hidden text-right sm:table-cell">Size</th>
+                  <th className="hidden sm:table-cell">Received</th>
+                  <th className="w-12" aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-divider border-b border-divider">
+                {loading && !rows.length ? (
+                  <TableRowsSkeleton
+                    rows={lastRows}
+                    columns={[
+                      { bar: "w-4" },
+                      { bar: "w-48" },
+                      { className: "hidden text-right sm:table-cell", bar: "w-12" },
+                      { className: "hidden sm:table-cell", bar: "w-24" },
+                      { empty: true },
+                    ]}
                   />
-                </th>
-                <th>Name</th>
-                <th className="hidden text-right sm:table-cell">Size</th>
-                <th className="hidden sm:table-cell">Received</th>
-                <th className="w-12" aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {loading && !rows.length ? (
-                <TableRowsSkeleton
-                  rows={lastRows}
-                  columns={[
-                    { bar: "w-4" },
-                    { bar: "w-48" },
-                    { className: "hidden text-right sm:table-cell", bar: "w-12" },
-                    { className: "hidden sm:table-cell", bar: "w-24" },
-                    { empty: true },
-                  ]}
-                />
-              ) : (
-                rows.map((row) => (
-                  <FileRow
-                    key={rowKey(row)}
-                    row={row}
-                    selected={selected.has(rowKey(row))}
-                    onSelect={(on) => toggle(rowKey(row), on)}
-                  />
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  shown.map((row) => (
+                    <FileRow
+                      key={rowKey(row)}
+                      row={row}
+                      selected={selected.has(rowKey(row))}
+                      onSelect={(on) => toggle([rowKey(row)], on)}
+                    />
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
+          <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
             <p className="py-12 text-center text-sm text-muted-foreground">No files match “{search.trim()}”</p>
           )}
-          {inbox.isError && !outdated && (
+          {inbox.isError && (
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
-          )}
-          {outdated && (
-            <p className="text-sm text-muted-foreground">Update Paperboat on {owner.alias} to browse its Inbox here.</p>
           )}
           {truncated && (
             <p className="text-sm text-muted-foreground">Showing the newest 200 files of {owner.alias}’s Inbox.</p>
@@ -269,7 +274,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
         pending="Deleting…"
         mutation={{
           mutationFn: async () => {
-            await Promise.all(selectedRows.map((row) => deleteInboxFile(row.machine.id, row.file.id)))
+            await Promise.all(selectedRows.map((row) => deleteInboxFile(row.machine.id, workspace?.id ?? "personal", row.file.id)))
           },
           onSuccess: async () => {
             setSelected(new Set())
@@ -283,12 +288,12 @@ function MachineInbox({ machineId }: { machineId: string }) {
 
 function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: (on: boolean) => void }) {
   const queryClient = useQueryClient()
+  const workspace = useWorkspace()
   const { file, machine } = row
   const [dialog, setDialog] = useShellState<"share" | "send" | "delete" | null>(
     `files/file-list.tsx:${machine.id}:${file.id}`,
     null,
   )
-  const href = downloadUrl(machine.id, file.id)
 
   const entries: Entry[] = [
     { kind: "item", label: "Share link…", icon: LinkIcon, onSelect: () => setDialog("share") },
@@ -301,21 +306,21 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
       data-selected={selected || undefined}
       className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface data-selected:bg-surface [&>td]:h-14 [&>td]:px-3"
     >
-      {/* Above the row's download link, so ticking a box never starts a download. */}
+      {/* Above the row's download button, so ticking a box never starts a download. */}
       <td className="relative z-10">
         <Checkbox aria-label={`Select ${file.name}`} checked={selected} onCheckedChange={onSelect} />
       </td>
       <td>
         <div className="flex min-w-0 items-center gap-2">
-          {/* Clicking a file downloads it, streamed from the machine. */}
-          <a
-            href={href}
-            download={file.name}
-            className="truncate-x font-medium trim-cap after:absolute after:inset-0"
+          {/* Clicking a file downloads it from the machine, end-to-end encrypted. */}
+          <button
+            type="button"
+            onClick={() => downloadInboxFile(machine, workspace?.id ?? "personal", file)}
+            className="truncate-x text-left font-medium trim-cap after:absolute after:inset-0"
             title={`Download ${file.name}`}
           >
             {file.name}
-          </a>
+          </button>
           <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
         </div>
         {/* What the hidden columns say, on a phone. */}
@@ -353,7 +358,7 @@ function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onS
             action="Delete"
             pending="Deleting…"
             mutation={{
-              mutationFn: () => deleteInboxFile(machine.id, file.id),
+              mutationFn: () => deleteInboxFile(machine.id, workspace?.id ?? "personal", file.id),
               onSuccess: async () => {
                 await queryClient.invalidateQueries({ queryKey: fileKeys.inboxes })
                 toast.success(`${file.name} deleted`)
@@ -405,13 +410,12 @@ function RequestRow({ request }: { request: InboxRequest }) {
     },
     onError: (error) => errorToast("Couldn’t answer the request", error),
   })
-  const { totalBytes } = displayRequestFiles(request)
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 text-sm">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          A teammate wants to send {formatBytes(totalBytes)} to {destination} · expires{" "}
+          A teammate wants to send {formatBytes(request.total_bytes)} to {destination} · expires{" "}
           <Time iso={request.expires_at} relative />
         </span>
       </div>

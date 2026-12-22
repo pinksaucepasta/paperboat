@@ -228,7 +228,7 @@ def helper_status(device, path):
 @golden('G-06', title='Windows: install, pb setup, services running, no console window', platforms=(P.WINDOWS,),
         asserts=['pb install without administrator rights is refused, naming administrator and pb install, and installs nothing',
                  'pb install places pb and reports the build under test', 'pb setup --name adds this computer',
-                 'the Paperboat services are running and start automatically; pb service status says running',
+                 'the Paperboat services are running and start automatically; pb daemon status says running',
                  'pb setup prepared OpenSSH: the recorded SSH port is listening',
                  'restarting the service from the signed-in desktop opens no console window (F1-13)',
                  'pb doctor is clean and the account sees the machine Online',
@@ -239,7 +239,7 @@ def helper_status(device, path):
                  'with the Paperboat service running, that refusal names the operator: it is the serviceLoginUser branch '
                  '(the named sentence, not the unnamed one)',
                  'pb daemon start brings a stopped daemon back Online with its host child running, and run again says it already runs and leaves the same host child process',
-                 'signed out (no session for the login user), pb service restart brings the host child up by S4U logon '
+                 'signed out (no session for the login user), pb daemon restart brings the host child up by S4U logon '
                  '(the enrolledSessionToken fallback) with a new host child, and the machine is Online',
                  'pb uninstall from a terminal in a restricted job is refused with the restricted-job administrator-helper '
                  'message and uninstalls nothing (createProcessForRun breakaway denied)',
@@ -298,7 +298,7 @@ def run(t):
         t.equal(listening.code, 0, f'nothing listens on the SSH port {port}')
 
     with t.step('restart from the desktop opens no console window'):
-        no_console_window(t, device, device.pb_path, ['service', 'restart', '--json'])
+        no_console_window(t, device, device.pb_path, ['daemon', 'restart', '--json'])
 
     if t.broken('service-stopped'):
         device.daemon_stop()
@@ -384,8 +384,8 @@ def run(t):
             t.equal(done.code, 0, f'logoff {operator} (session {session}): {done.output[-600:]}')
             t.wait_until(lambda: qwinsta_session(device.sh('qwinsta', timeout=60).ok().stdout, operator) is None,
                          90, f'no session for {operator} after logoff', interval=2)
-        restarted = device.pb('service', 'restart', '--json', timeout=300)
-        t.check(restarted.code == 0, f'pb service restart signed out exit {restarted.code}: '
+        restarted = device.pb('daemon', 'restart', '--json', timeout=300)
+        t.check(restarted.code == 0, f'pb daemon restart signed out exit {restarted.code}: '
                                      f'{(restarted.stdout + restarted.stderr)[-900:]}')
         state = lifecycle.host_up(t, device, 'host child running signed out (S4U logon)')
         t.check(state['pid'] != before, f'the host child is still pid {before} from before the sign-out')

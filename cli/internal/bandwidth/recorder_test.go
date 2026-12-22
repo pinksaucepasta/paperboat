@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -56,48 +57,100 @@ type partialConn struct{ net.Conn }
 func (partialConn) Read(p []byte) (int, error)  { copy(p, "abc"); return min(len(p), 3), io.EOF }
 func (partialConn) Write(p []byte) (int, error) { return min(len(p), 2), io.ErrShortWrite }
 
-func TestSuccessfulPartialIOAndPathTransition(t *testing.T) {
+func TestSuccessfulPartialIO(t *testing.T) {
 	r := newTestRecorder(t, &testSink{})
-	b := Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}
-	path := Path{Mode: "direct"}
-	conn := r.Wrap(partialConn{}, b, func(string) Path { return path })
+	conn := r.Wrap(partialConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, directly)
 	if n, err := conn.Read(make([]byte, 8)); n != 3 || !errors.Is(err, io.EOF) {
 		t.Fatalf("partial read %d %v", n, err)
 	}
-	path = Path{Mode: "relay", NodeID: "selfhost-relay"}
 	if n, err := conn.Write([]byte("abcd")); n != 2 || !errors.Is(err, io.ErrShortWrite) {
 		t.Fatalf("partial write %d %v", n, err)
 	}
-	var observation int
-	conn = r.Wrap(partialConn{}, b, func(string) Path {
-		observation++
-		if observation == 1 {
-			return Path{Mode: "direct"}
-		}
-		return Path{Mode: "relay", NodeID: "managed-relay"}
-	})
-	_, _ = conn.Read(make([]byte, 8))
-	var directUp, relayDown, unknownUp int64
-	for _, value := range r.state.Counters {
-		switch value.Report.Mode {
-		case "direct":
-			directUp += value.Report.UploadBytes
-		case "relay":
-			relayDown += value.Report.DownloadBytes
-		case "unknown":
-			unknownUp += value.Report.UploadBytes
-		}
+	r.settle(true)
+	if got, want := usageByPath(r), (map[Path][2]int64{{Mode: "direct"}: {3, 2}}); !maps.Equal(got, want) {
+		t.Fatalf("usage %+v, want %+v", got, want)
 	}
-	if directUp != 3 || relayDown != 2 || unknownUp != 3 {
-		t.Fatalf("accounting direct=%d relay=%d transition=%d", directUp, relayDown, unknownUp)
+}
+
+// usageByPath sums the upload and download bytes of every counter by path.
+func usageByPath(r *Recorder) map[Path][2]int64 {
+	sums := map[Path][2]int64{}
+	for _, value := range r.state.Counters {
+		p := Path{Mode: value.Report.Mode, NodeID: value.Report.NodeID}
+		sums[p] = [2]int64{sums[p][0] + value.Report.UploadBytes, sums[p][1] + value.Report.DownloadBytes}
+	}
+	return sums
+}
+
+// Bytes are attributed to what carried them once they had time to leave, never to the path the peer happens to have
+// when they are counted: a transfer that moves from a direct path to a relay and back is split where it moved.
+func TestUsageIsAttributedToWhatCarriedIt(t *testing.T) {
+	const mb = 1 << 20
+	r := newTestRecorder(t, &testSink{})
+	path := &carried{}
+	conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "file_transfer"}, path)
+	_, _ = conn.Read(make([]byte, 4*mb))
+	_, _ = conn.Write(make([]byte, mb))
+	r.settle(false)
+	if len(r.state.Counters) != 0 {
+		t.Fatalf("bytes attributed before they had time to leave: %+v", r.state.Counters)
+	}
+	path.node, path.up, path.down = "node_1", 3*mb, mb // the relay's packets are only counted now
+	_, _ = conn.Read(make([]byte, 4*mb))
+	r.settle(false)
+	path.up += 2 * mb // half of the second read crossed the relay too
+	r.settle(false)
+	path.node = ""
+	_, _ = conn.Read(make([]byte, 10)) // back on the direct path
+	r.settle(true)
+	want := map[Path][2]int64{{Mode: "relay", NodeID: "node_1"}: {5 * mb, mb}, {Mode: "direct"}: {3*mb + 10, 0}}
+	if got := usageByPath(r); !maps.Equal(got, want) {
+		t.Fatalf("usage %+v, want %+v", got, want)
+	}
+}
+
+// The host meters private HTTP/3 as the origin's HTTP/1, whose headers are larger than what the relay carried: a peer that
+// is only relayed has no direct bytes.
+func TestRelayedPrivateHTTPHasNoDirectBytes(t *testing.T) {
+	r := newTestRecorder(t, &testSink{})
+	path := &carried{node: "node_1", up: 300, down: 9000}
+	for range 3 {
+		conn := r.Wrap(echoConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "private_http", Reverse: true}, path)
+		_, _ = conn.Write(make([]byte, 400))
+		_, _ = conn.Read(make([]byte, 3100))
+	}
+	r.settle(true)
+	want := map[Path][2]int64{{Mode: "relay", NodeID: "node_1"}: {1200, 9300}}
+	if got := usageByPath(r); !maps.Equal(got, want) {
+		t.Fatalf("usage %+v, want %+v", got, want)
+	}
+}
+
+// The last bytes of a stream are counted when the recorder closes, and an edge stream is always the edge's.
+func TestEdgeUsageAndLastBytes(t *testing.T) {
+	sink := &testSink{}
+	r := newTestRecorder(t, sink)
+	conn := r.Wrap(partialConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, Edge{})
+	_, _ = conn.Read(make([]byte, 8))
+	if err := r.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.reports) != 1 {
+		t.Fatalf("reports %+v", sink.reports)
+	}
+	for _, report := range sink.reports {
+		if report.Mode != "edge" || report.UploadBytes != 3 {
+			t.Fatalf("report %+v", report)
+		}
 	}
 }
 
 func TestOriginReverseDirections(t *testing.T) {
 	r := newTestRecorder(t, &testSink{})
-	c := r.Wrap(partialConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "private_http", Reverse: true}, func(string) Path { return Path{Mode: "direct"} })
+	c := r.Wrap(partialConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "private_http", Reverse: true}, directly)
 	_, _ = c.Read(make([]byte, 8))
 	_, _ = c.Write([]byte("abcd"))
+	r.settle(true)
 	for _, v := range r.state.Counters {
 		if v.Report.UploadBytes != 2 || v.Report.DownloadBytes != 3 {
 			t.Fatalf("origin directions %+v", v.Report)
@@ -114,8 +167,8 @@ func TestOfflineRestartAbsoluteCountersAndBuckets(t *testing.T) {
 	}
 	b := Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}
 	now := time.Now().UTC().Truncate(time.Minute)
-	r.add(b, Path{Mode: "direct"}, 100, true, now, nil)
-	r.add(b, Path{Mode: "direct"}, 50, false, now.Add(time.Minute), nil)
+	r.add(b, Path{Mode: "direct"}, 100, true, now)
+	r.add(b, Path{Mode: "direct"}, 50, false, now.Add(time.Minute))
 	if err = r.Close(context.Background()); err == nil {
 		t.Fatal("offline persistence failure hidden")
 	}
@@ -128,7 +181,7 @@ func TestOfflineRestartAbsoluteCountersAndBuckets(t *testing.T) {
 	if err = r.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	r.add(b, Path{Mode: "direct"}, 25, true, now, nil)
+	r.add(b, Path{Mode: "direct"}, 25, true, now)
 	if err = r.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +208,7 @@ func TestConcurrentBoundedCountersAndExplicitLoss(t *testing.T) {
 		go func() {
 			defer workers.Done()
 			for range 100 {
-				r.add(b, Path{Mode: "direct"}, 10, true, now, nil)
+				r.add(b, Path{Mode: "direct"}, 10, true, now)
 			}
 		}()
 	}
@@ -170,7 +223,7 @@ func TestConcurrentBoundedCountersAndExplicitLoss(t *testing.T) {
 		r.state.Counters[string(rune(len(r.state.Counters)))] = counter{Dirty: true}
 	}
 	r.mu.Unlock()
-	r.add(Binding{AccessSessionID: "another", StreamID: "other", Consumer: "terminal"}, Path{Mode: "direct"}, 17, true, now, nil)
+	r.add(Binding{AccessSessionID: "another", StreamID: "other", Consumer: "terminal"}, Path{Mode: "direct"}, 17, true, now)
 	if r.Snapshot().UnrecordedBytes != 17 || len(r.state.Counters) != maxCounters {
 		t.Fatal("overflow not bounded/visible")
 	}
@@ -187,7 +240,7 @@ func TestUncleanRestartAndCorruptStateMarkIncomplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.add(Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, Path{Mode: "direct"}, 10, true, time.Now().UTC(), nil)
+	r.add(Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, Path{Mode: "direct"}, 10, true, time.Now().UTC())
 	if err = r.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +365,7 @@ func TestIdleRecorderReportsOnceThenOnlyChangesBatched(t *testing.T) {
 		t.Fatal("an idle recorder with unchanged counters reported again")
 	}
 	b := Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}
-	r.add(b, Path{Mode: "direct"}, 100, true, now, nil)
+	r.add(b, Path{Mode: "direct"}, 100, true, now)
 	if !r.idle(now.Add(flushInterval)) {
 		t.Fatal("recorded bytes were reported before the batch interval")
 	}
@@ -346,8 +399,9 @@ func TestUsageIntervalsAreOnTheServerClock(t *testing.T) {
 	serverclock.Observe(sent.Add(-10*time.Minute).UTC().Format(http.TimeFormat), sent, sent) // the machine's clock is 10 minutes ahead
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	r := newTestRecorder(t, &testSink{})
-	conn := r.Wrap(partialConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, func(string) Path { return Path{Mode: "direct"} })
+	conn := r.Wrap(partialConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, directly)
 	_, _ = conn.Read(make([]byte, 8))
+	r.settle(true)
 	for _, value := range r.state.Counters {
 		if value.Report.IntervalEnd.After(time.Now().Add(-9 * time.Minute)) {
 			t.Fatalf("usage interval ends at %s: on this machine's clock, not the server's", value.Report.IntervalEnd)

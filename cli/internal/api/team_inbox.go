@@ -5,33 +5,37 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
-type TeamInboxFile struct {
-	Basename string `json:"basename"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
-}
+// TeamInboxFile is one file of a sealed list; the server never sees it.
+type TeamInboxFile = storedfiles.File
 
 type TeamInboxRequest struct {
-	StoredUploaded         bool            `json:"stored_uploaded"`
-	Stored                 bool            `json:"stored"`
-	RequestID              string          `json:"request_id"`
-	TeamID                 string          `json:"team_id"`
-	SenderAccount          string          `json:"sender_account"`
-	RecipientAccount       string          `json:"recipient_account"`
-	SourceMachineID        string          `json:"source_machine_id"`
-	SourceMachineName      string          `json:"source_machine_name"`
-	DestinationMachineID   string          `json:"destination_machine_id"`
-	DestinationMachineName string          `json:"destination_machine_name"`
-	BatchID                string          `json:"batch_id"`
-	ManifestDigest         string          `json:"manifest_digest"`
-	Files                  []TeamInboxFile `json:"files"`
-	// A stored request carries only the sealed manifest, the count and the plaintext total; Files is empty.
-	SealedManifest     []byte    `json:"sealed_manifest,omitempty"`
-	FileCount          int       `json:"file_count,omitempty"`
-	TotalBytes         int64     `json:"total_bytes,omitempty"`
+	StoredUploaded         bool   `json:"stored_uploaded"`
+	Stored                 bool   `json:"stored"`
+	RequestID              string `json:"request_id"`
+	TeamID                 string `json:"team_id"`
+	SenderAccount          string `json:"sender_account"`
+	RecipientAccount       string `json:"recipient_account"`
+	SourceMachineID        string `json:"source_machine_id"`
+	SourceMachineName      string `json:"source_machine_name"`
+	DestinationMachineID   string `json:"destination_machine_id"`
+	DestinationMachineName string `json:"destination_machine_name"`
+	BatchID                string `json:"batch_id"`
+	ManifestDigest         string `json:"manifest_digest"`
+	// The server knows only the number of files and their total size. SealedManifest is the list, absent for an own machine.
+	SealedManifest []byte `json:"sealed_manifest,omitempty"`
+	FileCount      int    `json:"file_count"`
+	TotalBytes     int64  `json:"total_bytes"`
+	// Files is what one of this person's machines said when it opened the list (Name).
+	Files []TeamInboxFile `json:"files,omitempty"`
+	// FilesDiffer says that Files are not the number of files or the size the sender declared.
+	FilesDiffer        bool      `json:"files_differ,omitempty"`
 	Status             string    `json:"status"`
 	DecisionGeneration uint64    `json:"decision_generation"`
 	ExpiresAt          time.Time `json:"expires_at"`
@@ -62,32 +66,47 @@ func (c *Client) SetTeamInboxPolicy(ctx context.Context, policy TeamInboxPolicy)
 
 func (c *Client) CreateTeamInboxRequest(ctx context.Context, request TeamInboxRequest, operationID string) (TeamInboxRequest, error) {
 	var out TeamInboxRequest
-	body := map[string]any{"request_id": request.RequestID, "operation_id": operationID, "source_machine_id": request.SourceMachineID, "destination_machine_id": request.DestinationMachineID, "batch_id": request.BatchID, "expires_at": request.ExpiresAt}
-	addTeamInboxFiles(body, request.Files, request.SealedManifest, request.FileCount, request.TotalBytes)
+	body := map[string]any{"request_id": request.RequestID, "operation_id": operationID, "source_machine_id": request.SourceMachineID, "destination_machine_id": request.DestinationMachineID, "batch_id": request.BatchID, "expires_at": request.ExpiresAt, "file_count": request.FileCount, "total_bytes": request.TotalBytes}
 	err := c.do(ctx, http.MethodPost, "/v1/team-inbox/requests", body, &out)
 	return out, err
 }
 
-// addTeamInboxFiles sends either the plaintext list (live) or only the sealed manifest and its totals (stored).
-func addTeamInboxFiles(body map[string]any, files []TeamInboxFile, sealed []byte, count int, total int64) {
-	if sealed == nil {
-		body["files"] = files
-		return
-	}
-	body["sealed_manifest"], body["file_count"], body["total_bytes"] = sealed, count, total
+// TeamInboxSendMode is what a sender needs before it prepares a send: whether the machine is its own, which gets no
+// list, else the host keys to seal the list's key to, by machine.
+type TeamInboxSendMode struct {
+	Own      bool              `json:"own"`
+	Stored   bool              `json:"stored"` // kept in the recipient team's bucket until accepted
+	HostKeys map[string][]byte `json:"host_keys"`
 }
 
-// TeamInboxSendMode reports whether a send from source to destination is stored in the recipient team's bucket,
-// so the sender seals the file list before the request exists.
-func (c *Client) TeamInboxSendMode(ctx context.Context, source, destination string) (bool, error) {
-	var out struct {
-		Stored *bool `json:"stored"`
-	}
+func (c *Client) TeamInboxSendMode(ctx context.Context, source, destination string) (TeamInboxSendMode, error) {
+	var out TeamInboxSendMode
 	err := c.do(ctx, http.MethodGet, "/v1/team-inbox/send-mode?"+url.Values{"source_machine_id": {source}, "destination_machine_id": {destination}}.Encode(), nil, &out)
-	if err == nil && out.Stored == nil {
-		err = errors.New("the server's send mode answer has no stored field; retry")
+	if err == nil && !out.Own && out.HostKeys == nil {
+		err = errors.New("the server's send mode answer is incomplete; retry")
 	}
-	return err == nil && *out.Stored, err
+	return out, err
+}
+
+// FileListGrants asks the server for the right to have this person's machines open the file lists of requests.
+func (c *Client) FileListGrants(ctx context.Context, requests []string) ([]terminaldetails.Grant, error) {
+	var out []terminaldetails.Grant
+	for page := range slices.Chunk(requests, 200) {
+		var answer struct {
+			Grants []terminaldetails.Grant `json:"grants"`
+		}
+		if err := c.do(ctx, http.MethodPost, "/v1/team-inbox/files", map[string]any{"request_ids": page}, &answer); err != nil {
+			return nil, err
+		}
+		out = append(out, answer.Grants...)
+	}
+	return out, nil
+}
+
+// Name adds the opened file list, nil when no machine opened it, and notes when it is not what the sender declared.
+func (r *TeamInboxRequest) Name(files []TeamInboxFile) {
+	r.Files = files
+	r.FilesDiffer = files != nil && !storedfiles.Declared(files, r.FileCount, r.TotalBytes)
 }
 
 // TeamInboxRequestsPage reads at most maxItems requests and the server's total (PQ-04).
