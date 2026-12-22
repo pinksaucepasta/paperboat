@@ -282,6 +282,10 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"control_usage_receipts", batchOf("control_usage_receipts", `created_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
+	// An edge's running total per admission. A report whose admission is gone is refused or not billed, so nothing reads it.
+	{"control_usage_counters", batchOf("control_usage_counters", `observed_at < now()-make_interval(secs=>$2)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.usage_accounting_authorities a WHERE a.authority_id=control_usage_counters.authority_id)`),
+		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
 	{"resource_bandwidth_rollup", bandwidthRollup,
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
 	{"resource_bandwidth_events", batchOf("resource_bandwidth_events", `interval_end < now()-make_interval(secs=>$2)`),
