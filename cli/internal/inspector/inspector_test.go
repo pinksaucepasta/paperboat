@@ -3,6 +3,7 @@ package inspector
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"fmt"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 func testCredential(resourceID, principal string, action Action, now time.Time) Credential {
@@ -207,17 +210,8 @@ func TestViewerLacksInspectionAccess(t *testing.T) {
 	if len(page.Records) != 1 {
 		t.Fatalf("inspect must list 1 record, got %d", len(page.Records))
 	}
-	// Raw bytes are never part of ordinary retrieval.
-	if _, err := store.GetRaw(ctx, inspector, page.Records[0].ID); err != ErrForbidden {
-		t.Fatalf("inspect credential must not open raw, got %v", err)
-	}
-	replayer := testCredential("tunnel_01", "user_01", ActionReplay, now)
-	raw, err := store.GetRaw(ctx, replayer, page.Records[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != "GET / HTTP/1.1\r\n\r\n" {
-		t.Fatalf("raw mismatch: %q", raw)
+	if !page.Enabled || !page.Bodies || !page.Raw {
+		t.Fatalf("the page must report the capture state: %+v", page)
 	}
 }
 
@@ -241,6 +235,12 @@ func TestStaleGenerationAndAuthorityDenied(t *testing.T) {
 	stale.ResourceGeneration = 2
 	if _, err := store.Get(ctx, stale, record.ID); err != ErrStaleGeneration {
 		t.Fatalf("stale generation must be denied, got %v", err)
+	}
+	// The route was changed after capture was switched on: its viewer still reads the page, without the older captures.
+	newer := testCredential("tunnel_01", "user_01", ActionInspect, now)
+	newer.ResourceGeneration, newer.RouteGeneration, newer.TargetGeneration = 4, 4, 4
+	if page, err := store.List(ctx, newer, "", 10); err != nil || len(page.Records) != 0 || !page.Enabled {
+		t.Fatalf("after a route change: %+v, %v", page, err)
 	}
 	expiredAuthority := testCredential("tunnel_01", "user_01", ActionInspect, now)
 	expiredAuthority.AuthorityReadAt = now.Add(-time.Minute)
@@ -266,22 +266,11 @@ func TestRetentionExpiryAndRevokePurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	// Raw expires after 2 minutes while sanitized metadata remains.
-	current = now.Add(3 * time.Minute)
+	// A record stays replayable for as long as it can be read.
+	current = now.Add(Retention - time.Minute)
 	credential := testCredential("tunnel_01", "user_01", ActionInspect, current)
-	credential.AuthorityReadAt = current
-	credential.ExpiresAt = current.Add(time.Minute)
-	got, err := store.Get(ctx, credential, record.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.ReplayIneligible == "" {
-		t.Fatal("raw expiry must mark replay ineligible")
-	}
-	replayer := credential
-	replayer.Action = ActionReplay
-	if _, err := store.GetRaw(ctx, replayer, record.ID); err != ErrExpired {
-		t.Fatalf("expired raw must be denied, got %v", err)
+	if got, err := store.Get(ctx, credential, record.ID); err != nil || got.ReplayIneligible != "" {
+		t.Fatalf("before retention ends: %+v, %v", got.ReplayIneligible, err)
 	}
 	// Full retention expiry purges the record.
 	current = now.Add(Retention + time.Minute)
@@ -447,13 +436,7 @@ func TestInflightExpiryAndLateFinishAreFenced(t *testing.T) {
 	if store.Stats().DaemonRecords != 1 || store.Stats().DaemonBytes == 0 {
 		t.Fatal("active reservation not accounted")
 	}
-	now = now.Add(RawRetention)
-	_ = store.Stats()
-	_, _ = tap.Write([]byte("late"))
-	if len(tap.Bytes()) != 0 {
-		t.Fatal("raw-expired active tap retained late bytes")
-	}
-	now = now.Add(Retention - RawRetention)
+	now = now.Add(PendingRetention)
 	if store.Stats().DaemonRecords != 0 {
 		t.Fatal("expired active reservation retained")
 	}
@@ -489,11 +472,11 @@ func TestRunExpiresIdlePendingAtDeadlineAndPurgesOnCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending.StartedAt = time.Now().UTC().Add(-Retention + 30*time.Millisecond)
+	pending.StartedAt = time.Now().UTC().Add(-PendingRetention + 30*time.Millisecond)
 	tap := pending.RequestBodyTap()
 	_, _ = tap.Write([]byte("retained"))
 	store.mu.Lock()
-	store.signalCleanupLocked()
+	store.expiresLocked(pending.StartedAt.Add(PendingRetention))
 	store.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -599,5 +582,105 @@ func TestListCursorKeepsARecordThatFinishedLate(t *testing.T) {
 	next, err := store.List(context.Background(), credential, first.Records[0].ID, 10)
 	if err != nil || len(next.Records) != 1 || next.Records[0].URL != "https://app.example.test/slow" {
 		t.Fatalf("page after cursor = %+v err=%v, want the late /slow record", next.Records, err)
+	}
+}
+
+// A page that loads many files at once is captured whole and keeps the history before it: a running request holds
+// only the bytes it has read, and the ones past the in-flight limit are counted, never silently missing.
+func TestBurstKeepsHistoryAndCountsWhatItMissed(t *testing.T) {
+	now := time.Now().UTC()
+	store := NewStore()
+	store.now = func() time.Time { return now }
+	if err := store.SetPolicy("tunnel_01", testPolicy()); err != nil {
+		t.Fatal(err)
+	}
+	finish := func(p *Pending) {
+		t.Helper()
+		if _, err := store.Finish(p, completeJSON("GET", "https://app.example.test/", nil, nil, nil, now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := store.TryBegin("tunnel_01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(first)
+	var burst []*Pending
+	for range WorkQueueResourceMax {
+		p, err := store.TryBegin("tunnel_01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Describe("GET", "https://app.example.test/asset.js")
+		burst = append(burst, p)
+	}
+	if _, err := store.TryBegin("tunnel_01"); err != ErrDropped {
+		t.Fatalf("past the limit = %v", err)
+	}
+	credential := testCredential("tunnel_01", "user_01", ActionInspect, now)
+	page, err := store.List(context.Background(), credential, "", 10)
+	if err != nil || len(page.Records) != 1 || len(page.Open) != WorkQueueResourceMax || page.Missed != 1 || page.Open[0].URL != "https://app.example.test/asset.js" {
+		t.Fatalf("during the burst: records=%d open=%d missed=%d err=%v", len(page.Records), len(page.Open), page.Missed, err)
+	}
+	for _, p := range burst {
+		finish(p)
+	}
+	if page, _ = store.List(context.Background(), credential, "", 100); len(page.Records) != WorkQueueResourceMax+1 || len(page.Open) != 0 {
+		t.Fatalf("after the burst: records=%d open=%d", len(page.Records), len(page.Open))
+	}
+}
+
+// The buffers of running requests stay inside one budget; a tap that finds it full keeps what it has and says so.
+func TestInflightBytesStayInsideTheirBudget(t *testing.T) {
+	store := NewStore()
+	policy := testPolicy()
+	var pendings []*Pending
+	truncated := 0
+	for i := range WorkQueueDaemonMax {
+		id := fmt.Sprintf("tunnel_%d", i%8)
+		if i < 8 {
+			if err := store.SetPolicy(id, policy); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := store.TryBegin(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pendings = append(pendings, p)
+		tap := p.RawRequestTap(nil)
+		_, _ = tap.Write(make([]byte, RawMaxBytes))
+		if tap.truncated {
+			truncated++
+		}
+		if tap.Total() != RawMaxBytes {
+			t.Fatalf("total = %d", tap.Total())
+		}
+		if held := store.Stats().DaemonBytes; held > InflightMaxBytes {
+			t.Fatalf("in-flight bytes = %d", held)
+		}
+	}
+	if truncated == 0 {
+		t.Fatal("the budget never filled")
+	}
+	for _, p := range pendings {
+		store.Abandon(p)
+	}
+	if held := store.Stats().DaemonBytes; held != 0 {
+		t.Fatalf("released captures still hold %d bytes", held)
+	}
+}
+
+func TestDeflateAndZstdBodiesAreDecoded(t *testing.T) {
+	want := []byte(`{"a":1}`)
+	var deflated bytes.Buffer
+	w := zlib.NewWriter(&deflated)
+	_, _ = w.Write(want)
+	_ = w.Close()
+	encoder, _ := zstd.NewWriter(nil)
+	for encoding, body := range map[string][]byte{"deflate": deflated.Bytes(), "zstd": encoder.EncodeAll(want, nil)} {
+		if got, state := sanitizeBody(body, http.Header{"Content-Encoding": {encoding}}, false, false, true); !bytes.Equal(got, want) || state != StateComplete {
+			t.Fatalf("%s = %q %q", encoding, got, state)
+		}
 	}
 }

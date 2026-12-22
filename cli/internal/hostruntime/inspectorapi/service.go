@@ -408,6 +408,28 @@ type replayHTTPRequest struct {
 	RouteID        string `json:"route_id"`
 	CaptureID      string `json:"capture_id"`
 	IdempotencyKey string `json:"idempotency_key"`
+	// Edit changes the captured request before it is sent; what it leaves out stays as captured.
+	Edit *replayEditWire `json:"edit,omitempty"`
+}
+
+type replayEditWire struct {
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
+	// Headers replaces the named headers; an empty list removes one.
+	Headers map[string][]string `json:"headers,omitempty"`
+	Body    *string             `json:"body,omitempty"`
+}
+
+func (e *replayEditWire) edit() *inspector.ReplayEdit {
+	if e == nil {
+		return nil
+	}
+	edit := &inspector.ReplayEdit{Method: e.Method, Path: e.Path, Headers: e.Headers}
+	if e.Body != nil {
+		body := []byte(*e.Body)
+		edit.Body = &body
+	}
+	return edit
 }
 
 type recordWire struct {
@@ -435,7 +457,10 @@ type recordWire struct {
 	State             string      `json:"state"`
 	ReplayIneligible  string      `json:"replay_ineligible,omitempty"`
 	ReplayOf          string      `json:"replay_of,omitempty"`
+	RequestBytes      int64       `json:"request_bytes"`
+	ResponseBytes     int64       `json:"response_bytes"`
 	StartedAt         time.Time   `json:"started_at"`
+	RespondedAt       *time.Time  `json:"responded_at,omitempty"`
 	FinishedAt        time.Time   `json:"finished_at"`
 }
 
@@ -451,6 +476,10 @@ func wireBody(body []byte) (string, string) {
 func wireRecord(record inspector.Record) recordWire {
 	requestBody, requestEnc := wireBody(record.RequestBody)
 	responseBody, responseEnc := wireBody(record.ResponseBody)
+	var respondedAt *time.Time
+	if !record.RespondedAt.IsZero() {
+		respondedAt = &record.RespondedAt
+	}
 	return recordWire{
 		Schema: SchemaV1, Kind: "capture",
 		ID: record.ID, ResourceID: record.ResourceID,
@@ -462,7 +491,8 @@ func wireRecord(record inspector.Record) recordWire {
 		ResponseBody: responseBody, ResponseBodyEnc: responseEnc, ResponseBodyState: string(record.ResponseBodyState),
 		ResponseStatus: record.ResponseStatus, ErrorCode: record.ErrorCode,
 		State: string(record.State), ReplayIneligible: record.ReplayIneligible, ReplayOf: record.ReplayOf,
-		StartedAt: record.StartedAt, FinishedAt: record.FinishedAt,
+		RequestBytes: record.RequestBytes, ResponseBytes: record.ResponseBytes,
+		StartedAt: record.StartedAt, RespondedAt: respondedAt, FinishedAt: record.FinishedAt,
 	}
 }
 
@@ -677,7 +707,8 @@ func (s *Service) handleList(writer http.ResponseWriter, request *http.Request) 
 	// Store accounting includes retained raw bytes, while JSON display expands
 	// escaped body/header text. Enforce the wire budget on encoded records so
 	// a valid store page cannot turn into a 500 during serialization.
-	envelope := map[string]any{"schema": SchemaV1, "kind": "capture_page", "resource_id": resourceID, "records": []recordWire{}, "next_cursor": strings.Repeat("x", 256)}
+	envelope := map[string]any{"schema": SchemaV1, "kind": "capture_page", "resource_id": resourceID, "records": []recordWire{}, "next_cursor": strings.Repeat("x", 256),
+		"open": page.Open, "missed": page.Missed, "enabled": page.Enabled, "bodies": page.Bodies, "raw": page.Raw}
 	base, err := json.Marshal(envelope)
 	if err != nil {
 		observeInspectorFailure(requestContext(request), "diagnostic", "delivery", "transport_failed", err)
@@ -705,7 +736,8 @@ func (s *Service) handleList(writer http.ResponseWriter, request *http.Request) 
 		wireBytes += len(encoded) + 1
 		records = append(records, wire)
 	}
-	writeJSON(requestContext(request), writer, http.StatusOK, map[string]any{"schema": SchemaV1, "kind": "capture_page", "resource_id": resourceID, "records": records, "next_cursor": page.NextCursor})
+	envelope["records"], envelope["next_cursor"] = records, page.NextCursor
+	writeJSON(requestContext(request), writer, http.StatusOK, envelope)
 }
 
 func (s *Service) handleGet(writer http.ResponseWriter, request *http.Request, id string) {
@@ -753,6 +785,7 @@ func (s *Service) handleReplay(writer http.ResponseWriter, request *http.Request
 		RouteGeneration:    credential.RouteGeneration,
 		TargetGeneration:   credential.TargetGeneration,
 		IdempotencyKey:     strings.TrimSpace(body.IdempotencyKey),
+		Edit:               body.Edit.edit(),
 		AuthorityReadAt:    credential.AuthorityReadAt,
 		ExpiresAt:          credential.ExpiresAt,
 	}
@@ -771,6 +804,7 @@ func (s *Service) handleReplay(writer http.ResponseWriter, request *http.Request
 			writeError(requestContext(request), writer, http.StatusConflict, "inspector_generation_stale", nil)
 			return
 		}
+		replayReq.PathPrefix = binding.PathPrefix
 		if binding.ExpiresAt.Before(replayReq.ExpiresAt) {
 			replayReq.ExpiresAt = binding.ExpiresAt
 		}
@@ -819,7 +853,7 @@ func (s *Service) handlePurge(writer http.ResponseWriter, request *http.Request)
 		writeOperationError(requestContext(request), writer, err, "inspector_authorization")
 		return
 	}
-	s.registry.Unregister(credential.ResourceID)
+	// The replay target stays registered: it follows the running tunnel or preview, not its captures.
 	if err := s.store.Forget(credential.ResourceID); err != nil {
 		writeOperationError(requestContext(request), writer, err, "diagnostic")
 		return

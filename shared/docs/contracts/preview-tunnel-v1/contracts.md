@@ -656,34 +656,28 @@ owner configuration may lower them. Byte units are binary KiB/MiB.
 
 | Capture policy | Fixed v1 budget |
 | --- | --- |
-| Daemon aggregate | 64 MiB and 2000 records, whichever fills first |
-| Per preview | 8 MiB and 200 records, whichever fills first |
-| Retention | 15 min from request start, including in-flight records |
+| Daemon aggregate | 64 MiB: 48 MiB of records (at most 2000) and 16 MiB of buffers of running requests |
+| Per preview or tunnel route | 8 MiB and 500 records, whichever fills first |
+| Retention | 24 h from request start in the daemon's memory, or until newer records push it out; the capture of a request still running ends after 15 min, its traffic does not |
 | Metadata per record | 16 KiB total, URL at most 2048 bytes and 64 header entries per direction; mark omissions |
-| Body capture | Off by default; opt-in sanitized request/response bodies at most 64 KiB each |
-| Raw replay capture | Separate explicit opt-in; request only, at most 256 KiB including headers/body, 2 min from request start; counts against all aggregate budgets |
-| Capture work queue | At most 128 records/daemon and 16/preview, included in bytes/counts; full queue drops capture, never blocks forwarding |
+| Body capture | Off by default; opt-in request/response bodies as sent (gzip, deflate and zstd decoded), at most 64 KiB each, with the whole body's size |
+| Raw replay capture | Separate explicit opt-in; request only, at most 256 KiB including headers/body, kept as long as its record; counts against all aggregate budgets |
+| Capture work queue | At most 256 running requests/daemon and 64/preview or route; a running request holds only the bytes it has read; past a limit capture is dropped and counted in the list (`missed`), never blocks forwarding |
 | Retrieval | 100 records or 1 MiB/page, whichever first; 4 concurrent reads/daemon; slow reads canceled after 10 s without progress |
 | Replay | At most 1 concurrent/preview, 4/daemon; 30 s total, capped by current authority/resource expiry |
 
 Evict oldest complete records within the exceeded scope; when only active records
-remain, stop/drop capture instead of retaining over budget. Raw bytes expire
-independently even while sanitized metadata remains. Use bounded chunks; capturing
+remain, stop/drop capture instead of retaining over budget. Use bounded chunks; capturing
 cannot accumulate a full streaming body, decompress unbounded data, defeat transport
 backpressure or retain a buffer after cancellation. On resource stop/revocation,
 immediately deny retrieval/replay and purge its records; removing one inspector's
 grant denies that subject without deleting records still authorized to the owner.
 
 Record opaque capture/request IDs, exact resource/target generations, method,
-sanitized URL, status/timing and typed errors. Header values are redacted by default;
-a small explicit non-sensitive allowlist (Content-Type, Content-Length) may be shown.
-Authorization, cookies, API keys, signed tokens and Paperboat headers remain redacted.
-Query values are redacted by default; configured additional sensitive names apply
-case-insensitively. Body display defaults to omitted; opt-in display supports bounded
-UTF-8 JSON with configured sensitive fields plus recursively matched, case-insensitive
-password/secret/token/key fields redacted, and fails closed on malformed/unsupported encoding. Do not pretend that
-arbitrary binary/form/text payloads can be safely redacted. Raw bytes are never part
-of ordinary list/detail/export, diagnostics or audit records.
+URL, status/timing (start, first response byte, end), sizes and typed errors (why the
+service did not answer). Headers, query and bodies are shown as sent to people allowed to
+inspect (user decision 2026-10-23). Raw bytes are never part of ordinary
+list/detail/export, diagnostics or audit records.
 
 Capture states are `complete`, `truncated`, `dropped`, `unsupported`, `expired`;
 record request/response body states separately and a typed replay-ineligibility
@@ -706,19 +700,21 @@ the resource owner. Retrieval, detail and audit require `inspect`; replay,
 capture-policy changes and purge require `replay`; no action implies another.
 Denied operations change no daemon or server state.
 
-Replay accepts only capture ID, expected resource/target generations and an
-idempotency key; it has no destination, header or body override. It reuses exact
-supported request method/path/body and application headers, removes hop-by-hop and
-reserved Paperboat credentials and recomputes transport framing for the same target.
+Replay accepts a capture ID, expected resource/target generations, an idempotency key and
+an optional edit: another method, a path inside the route's path prefix, replaced or removed
+headers, another body. It has no destination override: the service, Host and the forwarding
+headers the edge wrote stay those of the capture, and an edit naming them is refused. What the
+edit leaves out is sent as captured. Hop-by-hop and reserved Paperboat headers are removed and
+transport framing recomputed for the same target.
 It rechecks current ownership, grant, expiry, binding and complete retained raw
 request before opening the target. Truncated/dropped/unsupported captures, upgrades,
-WebSocket/SSE/gRPC streams, missing raw bytes, changed targets or generations cannot
+WebSocket/gRPC streams, missing raw bytes, changed targets or generations cannot
 be replayed. Non-idempotent HTTP may replay only as the deliberate user action;
 show method/target/body state/possible side effects and use a new request ID linked
 to the original. Duplicate action keys return the same replay operation, never a
 second origin request. Losing an ambiguous result does not permit implicit retry.
-Keep safe action-key/outcome metadata for the 15-minute capture lifetime; after
-expiry the old capture ID is unavailable, not reconstructed. Provider signature
+Keep safe action-key/outcome metadata for 15 minutes. A replay is stored with the request it
+sent, so it can be edited and sent again. Provider signature
 expiry is an origin result; do not bypass, re-sign, or claim provider redelivery.
 
 Native CONNECT carries application-owned TLS unchanged. For that opaque path,

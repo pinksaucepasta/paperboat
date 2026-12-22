@@ -154,7 +154,7 @@ func TestInspectorForwardingRejectsIncompleteAndStreamingReplay(t *testing.T) {
 		}
 	})
 
-	for _, contentType := range []string{"text/event-stream", "application/grpc"} {
+	for _, contentType := range []string{"application/grpc"} {
 		t.Run(contentType, func(t *testing.T) {
 			request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/stream", nil)
 			store, record := forwardInspectorRequest(t, inspector.ResourcePolicy{Enabled: true, CaptureRaw: true, CaptureResponseBody: true}, request, func(w http.ResponseWriter, _ *http.Request) {
@@ -276,5 +276,56 @@ func TestInspectorPublicForwardingSurvivesCapturePressure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A webhook that arrives while the service is down is captured whole, with the cause, and can be replayed.
+func TestInspectorKeepsARequestTheServiceNeverGot(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	_ = listener.Close()
+	store := inspector.NewStore()
+	if err := store.SetPolicy("route_regression", inspector.ResourcePolicy{Enabled: true, CaptureRequestBody: true, CaptureResponseBody: true, CaptureRaw: true}); err != nil {
+		t.Fatal(err)
+	}
+	forwarder := OriginStreamForwarder{Transport: &OriginHTTPTransport{}, Inspector: store}
+	route := inspectorTestRoute(address)
+	route.ID = "route_regression"
+	daemon, client := net.Pipe()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- forwarder.serveHTTP(context.Background(), daemon, route, forwarder.Transport) }()
+	request, _ := http.NewRequest(http.MethodPost, "http://public.example.test/hook", bytes.NewBufferString(`{"event":"paid"}`))
+	go func() { _ = request.Write(client) }()
+	response, err := http.ReadResponse(bufio.NewReader(client), request)
+	if err != nil || response.StatusCode != http.StatusBadGateway {
+		t.Fatalf("visitor got %+v, %v", response, err)
+	}
+	_ = client.Close()
+	<-serveErr
+	page, err := store.List(context.Background(), inspectorTestCredential("route_regression"), "", 10)
+	if err != nil || len(page.Records) != 1 {
+		t.Fatalf("captures=%d err=%v", len(page.Records), err)
+	}
+	record := page.Records[0]
+	if record.ErrorCode != "origin_refused" || string(record.RequestBody) != `{"event":"paid"}` || record.RequestBytes != 16 || record.ReplayIneligible != "" {
+		t.Fatalf("record = %+v", record)
+	}
+	if replayed, err := replayCapturedBody(t, store, record); err != nil || string(replayed) != `{"event":"paid"}` {
+		t.Fatalf("replayed %q, %v", replayed, err)
+	}
+}
+
+// An event stream is text: it is kept like any other body, and a request for one can be replayed.
+func TestInspectorKeepsEventStreams(t *testing.T) {
+	request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/events", nil)
+	_, record := forwardInspectorRequest(t, inspector.ResourcePolicy{Enabled: true, CaptureRaw: true, CaptureResponseBody: true}, request, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: one\n\n"))
+	})
+	if string(record.ResponseBody) != "data: one\n\n" || record.ResponseBytes != 11 || record.ReplayIneligible != "" || record.RespondedAt.Before(record.StartedAt) || record.RespondedAt.After(record.FinishedAt) {
+		t.Fatalf("record = %+v", record)
 	}
 }
