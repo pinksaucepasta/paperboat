@@ -261,7 +261,9 @@ func TestATeammatesMachineIsFoundInTwoRoundTrips(t *testing.T) {
 	if err := os.WriteFile(file, []byte("teammate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	names, inRow, err := runCounted(t, nil, map[string]http.HandlerFunc{
+	laptop := countedMachine("account_me")
+	laptop.ID, laptop.EnvironmentID, laptop.Alias = "machine_laptop", "environment_laptop", "laptop"
+	names, inRow, err := runCounted(t, []localapi.MachineStatus{laptop}, map[string]http.HandlerFunc{
 		"GET /v1/workspaces": func(w http.ResponseWriter, _ *http.Request) {
 			writeTestWorkspaces(t, w, "personal", "team-a", "team-b", "team-c")
 		},

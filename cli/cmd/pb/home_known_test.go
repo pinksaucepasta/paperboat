@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,8 @@ func knownHome(t *testing.T, status int, health ...localapi.HealthItem) (command
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		page := map[string]any{"limit": 100, "offset": 0, "total": 1, "next_offset": nil}
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		page := map[string]any{"limit": limit, "offset": 0, "total": 1, "next_offset": nil}
 		answer := map[string]any{"data": []any{}}
 		switch {
 		case status != http.StatusOK:

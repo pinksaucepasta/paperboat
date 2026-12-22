@@ -67,8 +67,9 @@ func unknownMachineName(ctx context.Context, requested string) bool {
 	if err != nil {
 		return false
 	}
-	machines, _ := workspaceSnapshotMachines(ctx, snapshot.Machines)
-	return !slices.ContainsFunc(machines, func(m localapi.MachineStatus) bool {
+	// A service that has not read the machines yet (none at all) or cannot answer for this workspace says nothing.
+	machines, known := workspaceSnapshotMachines(ctx, snapshot.Machines)
+	return known && len(machines) > 0 && !slices.ContainsFunc(machines, func(m localapi.MachineStatus) bool {
 		return m.ID == requested || strings.EqualFold(m.Alias, requested)
 	})
 }
