@@ -191,18 +191,20 @@ void main() {
       expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
     });
 
-    testWidgets('a machine the person cannot manage has no Change icon', (
-      tester,
-    ) async {
-      final core = FakeCore()
-        ..onMachines = () async =>
-            MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
-      await pumpApp(tester, core);
-      await tester.tap(find.byTooltip('Actions for shared-box'));
-      await settle(tester);
-      expect(find.text('Details'), findsOneWidget);
-      expect(find.text('Change icon'), findsNothing);
-    });
+    testWidgets(
+      'a machine the person cannot manage has no Rename or Change icon',
+      (tester) async {
+        final core = FakeCore()
+          ..onMachines = () async =>
+              MachineList([const Machine(id: 'm9', alias: 'shared-box')]);
+        await pumpApp(tester, core);
+        await tester.tap(find.byTooltip('Actions for shared-box'));
+        await settle(tester);
+        expect(find.text('Details'), findsOneWidget);
+        expect(find.text('Rename'), findsNothing);
+        expect(find.text('Change icon'), findsNothing);
+      },
+    );
   });
 
   testWidgets(
@@ -777,6 +779,7 @@ void main() {
       'Open in browser',
       'Send files',
       'Details',
+      'Rename',
       'Copy name',
     ]) {
       expect(find.text(item), findsOneWidget);

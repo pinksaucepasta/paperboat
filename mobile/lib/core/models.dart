@@ -215,7 +215,7 @@ class Machine {
   /// The person's choice; null is Automatic (the detected type).
   final String? deviceTypeOverride;
 
-  /// The person may change the machine (its icon): the server decides.
+  /// The person may change the machine (its name and icon): the server decides.
   final bool canManage;
 
   /// 100.127.x.y

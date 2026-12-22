@@ -17,6 +17,7 @@ import '../widgets/tap_row.dart';
 import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
+import 'rename_dialog.dart';
 import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
 import 'workspace_switcher.dart';
@@ -74,8 +75,12 @@ class SettingsScreen extends StatelessWidget {
             padding: Space.screen(context),
             children: [
               if (account != null) _AccountCard(account: account),
-              if (info != null && info.deviceName.isNotEmpty)
-                _DeviceName(fallback: info.deviceName),
+              if (models.session.deviceName.isNotEmpty)
+                _Value(
+                  label: 'This device',
+                  value: models.session.deviceName,
+                  onTap: () => showRenameDevice(context),
+                ),
               if (models.vpn.state.address != null)
                 CopyRow(label: 'VPN address', value: models.vpn.state.address!),
               const SectionHeader('Appearance'),
@@ -235,103 +240,6 @@ class _CertRow extends StatelessWidget {
       },
     );
   }
-}
-
-/// "This device" and the name the server has for it (what the console's devices list shows); tapping renames it.
-class _DeviceName extends StatefulWidget {
-  const _DeviceName({required this.fallback});
-
-  /// The model name, shown until the server's answer arrives or when it cannot be read.
-  final String fallback;
-
-  @override
-  State<_DeviceName> createState() => _DeviceNameState();
-}
-
-class _DeviceNameState extends State<_DeviceName> {
-  String? _name;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  Future<void> _load() async {
-    try {
-      final name = await AppScope.read(context).core.deviceName();
-      if (mounted && name.isNotEmpty) setState(() => _name = name);
-    } catch (_) {
-      // The model name stays.
-    }
-  }
-
-  Future<void> _rename() async {
-    final models = AppScope.of(context);
-    final current = _name ?? widget.fallback;
-    final typed = await showAppDialog<String>(
-      context,
-      builder: (_) => _NameDialog(current: current),
-    );
-    if (typed == null || typed.trim().isEmpty || typed.trim() == current) {
-      return;
-    }
-    try {
-      final kept = await models.core.renameDevice(typed);
-      if (mounted) setState(() => _name = kept);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => _Value(
-    label: 'This device',
-    value: _name ?? widget.fallback,
-    onTap: _rename,
-  );
-}
-
-/// The rename dialog owns its field: the field is still drawn while the dialog closes, after the answer is back.
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.current});
-
-  final String current;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final _controller = TextEditingController(text: widget.current);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Device name'),
-    content: TextField(
-      controller: _controller,
-      autofocus: true,
-      maxLength: 120,
-      decoration: const InputDecoration(border: OutlineInputBorder()),
-      onSubmitted: (value) => Navigator.of(context).pop(value),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
-      ),
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(_controller.text),
-        child: const Text('Save'),
-      ),
-    ],
-  );
 }
 
 class _Value extends StatelessWidget {

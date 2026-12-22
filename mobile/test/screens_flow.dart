@@ -94,7 +94,8 @@ Future<List<String>> screensFlow(
         privacyUrl: 'https://site.example.test/legal/privacy/',
       ))
       ..fingerprint = List.filled(32, 'A7').join(':');
-    core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
+    core.onMachines = () async =>
+        MachineList([nas, laptop, desk, pi], localDomain: 'example.test');
     core.terminals = [
       TerminalRow(
         id: 'work',
@@ -236,6 +237,17 @@ Future<List<String>> screensFlow(
     await shot('09b-machine-icon-picker');
     await tester.tapAt(const Offset(10, 10)); // the scrim closes it
     await settle();
+    await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Rename'));
+    await shot('09c-machine-rename');
+    core.renameError = failure(
+      'refused',
+      'A machine named pi already exists. Choose another name.',
+    );
+    await tester.enterText(find.byType(TextField).last, 'pi');
+    await tap(find.text('Save'));
+    await shot('09d-machine-rename-taken');
+    await tap(find.text('Cancel'));
     await tap(find.byTooltip('Actions for nas'));
     await tap(find.text('Open in browser'));
     await shot('10-browser-http');

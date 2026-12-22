@@ -46,6 +46,9 @@ abstract class Core {
   /// Sets the icon the person chose for a machine (a `device_types.dart` id); '' returns it to Automatic.
   Future<void> setDeviceType(String machineId, String deviceType);
 
+  /// Names a machine and returns the name as saved ("Zoë's Mac" is saved as zoes-mac).
+  Future<String> renameMachine(String machineId, String name);
+
   /// Asks the publishing machine to send a published host a Wake-on-LAN packet.
   Future<void> wakeService(String serviceId);
 
