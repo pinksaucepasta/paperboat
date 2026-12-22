@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 
@@ -48,14 +48,14 @@ func (a *LinuxAdapter) sessionBus() (string, string) {
 		return "", ""
 	}
 	dir := a.getenv("XDG_RUNTIME_DIR")
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join("/run/user", strconv.Itoa(os.Getuid()))
+	if !path.IsAbs(dir) {
+		dir = path.Join("/run/user", strconv.Itoa(os.Getuid()))
 	}
 	if address := a.getenv("DBUS_SESSION_BUS_ADDRESS"); address != "" {
 		return address, dir
 	}
-	if path := filepath.Join(dir, "bus"); a.isBus(path) {
-		return "unix:path=" + path, dir
+	if socket := path.Join(dir, "bus"); a.isBus(socket) {
+		return "unix:path=" + socket, dir
 	}
 	return "", dir
 }

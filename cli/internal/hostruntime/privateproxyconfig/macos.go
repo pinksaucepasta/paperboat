@@ -97,12 +97,15 @@ func (a *MacOSAdapter) Other(raw json.RawMessage) (bool, error) {
 // managed pairs each service Paperboat manages (by the journal's snapshot) with its state now. A service that is gone
 // has nothing to undo, and one added later (a new adapter) was never set.
 func (a *MacOSAdapter) managed(ctx context.Context, prior json.RawMessage) ([][2]macService, error) {
+	var current, want macState
+	if err := json.Unmarshal(prior, &want); err != nil {
+		return nil, err
+	}
 	raw, err := a.Snapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var current, want macState
-	if err := errors.Join(json.Unmarshal(raw, &current), json.Unmarshal(prior, &want)); err != nil {
+	if err := json.Unmarshal(raw, &current); err != nil {
 		return nil, err
 	}
 	now := make(map[string]macService, len(current.Services))

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -73,10 +74,14 @@ func runExitCLIWith(t *testing.T, browser, socks5, serverURL, stateRoot string, 
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.json")
 	writeTestProfile(t, root, configPath, serverURL)
+	socket := filepath.Join(stateRoot, "pb.sock")
+	if runtime.GOOS == "windows" {
+		socket = `\\.\pipe\pb-exit-command-test`
+	}
 	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {
 		d.localProxy = func(context.Context) (string, string) { return browser, socks5 }
 		d.daemonPaths = func() (localapi.Paths, error) {
-			return localapi.Paths{StateRoot: stateRoot, RuntimeRoot: stateRoot, SocketPath: filepath.Join(stateRoot, "pb.sock"), LockPath: filepath.Join(stateRoot, "daemon.lock")}, nil
+			return localapi.Paths{StateRoot: stateRoot, RuntimeRoot: stateRoot, SocketPath: socket, LockPath: filepath.Join(stateRoot, "daemon.lock")}, nil
 		}
 	})
 	var stdout, stderr bytes.Buffer
