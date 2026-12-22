@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const windowsAcceptanceIP = "127.100.254.231"
+const windowsAcceptanceIP = "127.100.23.231"
 
 // The acceptance runs in several processes of one task (installed guard, LocalSystem probes); the task owner gives
 // them one port pair through the environment, so a run avoids whatever else listens on this host. 46392 and 46393
@@ -59,8 +59,11 @@ func TestWindowsMalformedPrefacesDoNotStopGuard(t *testing.T) {
 		t.Fatal("valid control client after malformed preface", err)
 	}
 	defer client.Close()
-	ip := netip.MustParseAddr("127.123.254.233")
-	listener, err := client.Acquire(ctx, "prefaceguard.local.example.test", ip, windowsAcceptancePort()+1)
+	ip := netip.MustParseAddr("127.100.23.233")
+	if _, err = client.Status(ctx); err != nil { // learns the guard's claims feature
+		t.Fatal(err)
+	}
+	listener, _, err := client.AcquireMachine(ctx, "account-1", "machine-2", "prefaceguard.local.example.test", ip, windowsAcceptancePort()+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +90,7 @@ func TestWindowsMalformedPrefacesDoNotStopGuard(t *testing.T) {
 		}
 		accepted <- acceptErr
 	}()
-	probe, err := net.DialTimeout("tcp4", net.JoinHostPort("127.123.254.233", strconv.Itoa(windowsAcceptancePort()+1)), time.Second)
+	probe, err := net.DialTimeout("tcp4", net.JoinHostPort("127.100.23.233", strconv.Itoa(windowsAcceptancePort()+1)), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +113,10 @@ func TestWindowsProtectedGuardAcceptance(t *testing.T) {
 	defer client.Close()
 	defer os.WriteFile(windowsGuardStop, []byte("stop"), 0600)
 	ip := netip.MustParseAddr(windowsAcceptanceIP)
-	listener, err := client.Acquire(ctx, "taskguard.local.example.test", ip, windowsAcceptancePort())
+	if _, err = client.Status(ctx); err != nil { // learns the guard's claims feature
+		t.Fatal(err)
+	}
+	listener, _, err := client.AcquireMachine(ctx, "account-1", "machine-1", "taskguard.local.example.test", ip, windowsAcceptancePort())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +269,7 @@ func TestWindowsGuardServerProcess(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}()
-	if err := Serve(ctx, Config{LoopbackCIDR: "127.100.0.0/16"}); err != nil && !errors.Is(err, context.Canceled) {
+	if err := Serve(ctx, Config{LoopbackCIDR: "127.100.0.0/16", BrowserDomain: testBrowserDomain}); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
