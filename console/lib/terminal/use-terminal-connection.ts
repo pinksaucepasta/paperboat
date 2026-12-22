@@ -313,7 +313,8 @@ export function useTerminalConnection({
         setMobileModifiers(noMobileModifiers)
       }
       phaseRef.current = next
-      setPhase(next)
+      // During an outage every attempt starts as "connecting": the words stay "reconnecting" until one attaches.
+      setPhase(next === "connecting" && outageStartRef.current ? "reconnecting" : next)
       if (next !== "attached") setConnectedEdge("")
       // This connection will not attach: held keys must not reach a later one, and the user is told.
       if (next !== "attached" && !holdsInput(next) && heldInput.take())
@@ -974,7 +975,7 @@ export function useTerminalConnection({
       if (busyRef.current || disposedRef.current || !terminalRef.current) return
       const current = sessionRef.current
       busyRef.current = true
-      setError("")
+      if (!outageStartRef.current) setError("")
       setPhaseValue("connecting")
       const controller = new AbortController()
       ticketAbortRef.current = controller
@@ -1071,6 +1072,7 @@ export function useTerminalConnection({
 
   const reconnect = useCallback(() => {
     window.clearTimeout(reconnectTimerRef.current)
+    outageStartRef.current = 0
     if (terminalRef.current) void startConnection()
     else window.location.reload()
   }, [startConnection])
