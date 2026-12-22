@@ -70,16 +70,6 @@ func (f *covR2HomeCAPI) recorded() []string {
 	return append([]string(nil), f.paths...)
 }
 
-// pathNames is the recorded request paths without their query strings.
-func (f *covR2HomeCAPI) pathNames() []string {
-	recorded := f.recorded()
-	names := make([]string, 0, len(recorded))
-	for _, path := range recorded {
-		names = append(names, strings.SplitN(path, "?", 2)[0])
-	}
-	return names
-}
-
 func (f *covR2HomeCAPI) countPrefix(prefix string) int {
 	count := 0
 	for _, path := range f.recorded() {

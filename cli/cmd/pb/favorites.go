@@ -45,8 +45,6 @@ func loadFavorites(ctx context.Context, client *api.Client) (favoriteSet, error)
 	return favorites, nil
 }
 
-var errFavoriteToggle = errors.New("favorite toggle requested")
-
 func setFavorite(ctx context.Context, client *api.Client, kind, id string, favorite bool) error {
 	_, err := client.SetFavorite(ctx, kind, id, favorite)
 	if err == nil {
