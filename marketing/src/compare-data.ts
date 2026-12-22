@@ -245,7 +245,7 @@ export const paperboat = {
     private_network: ["Yes, encrypted end to end, LAN hosts too"],
     private_names: ["Yes, by port number or a name you choose"],
     no_client: ["Yes, works next to any VPN"],
-    containers: ["Yes, no TUN device or added capabilities"],
+    containers: ["Yes, with the same local addresses and no added capabilities"],
     setup_one_line: ["Yes, recipes: access, secrets, config, tunnels"],
     encryption_native: ["End to end; direct when possible"],
     encryption_public: ["TLS at Paperboat's edge, or passed through to you"],
