@@ -393,8 +393,13 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 			// Another program (a web server on :443; :80 alone only sets browserHTTPBusy) owns a gateway port.
 			// Machine names and native ports keep working; only browser URLs
 			// are withdrawn, so a busy port must not degrade the whole daemon.
-			c.browserGatewayBusy, c.browserGatewayOwner = true, browserGatewayPortOwner()
-			diagnosticlog.TryWarn("browser gateway ports are in use by another program; browser URLs are unavailable until it stops", "owner", c.browserGatewayOwner)
+			c.browserGatewayBusy = true
+			if machineguard.IsLowPortsRefused(err) {
+				c.browserGatewayOwner = machineguard.LowPortsRefused
+			} else {
+				c.browserGatewayOwner = browserGatewayPortOwner()
+			}
+			diagnosticlog.TryWarn("browser gateway ports are not available; browser URLs are unavailable until they are", "owner", c.browserGatewayOwner)
 			aliases = map[string]string{}
 		case errors.Is(err, machineguard.ErrNamesRefused):
 			// This OS user's browser names do not fit the guard: native access and machine names keep working.

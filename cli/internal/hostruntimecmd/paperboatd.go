@@ -546,7 +546,7 @@ func (d *paperboatd) Repair(ctx context.Context) error {
 
 func (d *paperboatd) UpdateNow(ctx context.Context) (json.RawMessage, error) {
 	if !d.platform.Root() {
-		return nil, errUnavailableUserMode
+		return nil, paperboatdRefusal("Paperboat runs here without root and does not replace itself: build the image with the new version, or run the install command again as this user, then restart the container")
 	}
 	return rootupdate.Now(ctx)
 }
@@ -1032,7 +1032,7 @@ func (d *paperboatd) rolledBack(err error) error {
 // b9adb6c4c1): the guard's fail-closed rules, then READY to systemd (paperboatd.service is Type=notify and
 // Before=systemd-user-sessions.service, so no login starts before the rules: the old deny unit's guarantee), the
 // guard, then the container's sshd (which may install a package) and enrollment, the login user's state, the
-// sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) runs no guard.
+// sessions child and the host child (enrollment, pairing). A non-root paperboatd (user mode) loads no rules: it cannot.
 func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(context.Context) error)) (hostDone <-chan struct{}) {
 	record := d.current()
 	if d.platform.Root() {
@@ -1046,6 +1046,10 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			fmt.Fprintln(d.stderr, "paperboatd: telling systemd the service started failed:", err)
 		}
 		d.startWatchdog(start)
+		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
+		start("manual pages", func(context.Context) error { return d.refreshManuals() })
+	}
+	if d.platform.Root() || d.container { // without root (a container run with --user) the guard checks each caller itself
 		guardCtx, endGuard := context.WithCancel(ctx)
 		guardDone := make(chan struct{})
 		d.mu.Lock()
@@ -1055,8 +1059,6 @@ func (d *paperboatd) startInOrder(ctx context.Context, start func(string, func(c
 			defer close(guardDone)
 			return d.runMachineGuard(guardCtx)
 		})
-		// Best effort, after READY: a failure is logged and never blocks the service (an update ships new pages).
-		start("manual pages", func(context.Context) error { return d.refreshManuals() })
 	}
 	d.restoreKeepAwake(ctx)
 	if d.started != nil {

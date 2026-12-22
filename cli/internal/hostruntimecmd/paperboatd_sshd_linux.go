@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"strings"
 	"time"
 )
@@ -151,6 +152,9 @@ func osReleaseIDs(path string) []string {
 func prepareForegroundSSHD(ctx context.Context, target sshdTarget, stderr io.Writer) ([]string, error) {
 	if strings.EqualFold(os.Getenv("PAPERBOAT_SSHD"), "off") || foregroundSSHListening(target.port) {
 		return nil, nil
+	}
+	if _, err := user.LookupId(strconv.Itoa(sshdEUID())); err != nil && !target.privilege {
+		return nil, fmt.Errorf("OpenSSH serves only user ids with an account, and %d has none in /etc/passwd: add one to the image (pb connect and pb exec work without it)", sshdEUID())
 	}
 	sshd, err := foregroundLookSSHD()
 	if err != nil {

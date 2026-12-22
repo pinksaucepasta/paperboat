@@ -75,3 +75,24 @@ func TestDoctorFailsWhileGuardProtectionIsMissing(t *testing.T) {
 		}
 	}
 }
+
+// A container without root: pb doctor names a caller the guard refused, a kernel that keeps the https port from it, and
+// how other programs trust the certificate, instead of advising a retry that cannot work.
+func TestDoctorExplainsAGuardWithoutRoot(t *testing.T) {
+	previous := lowPortsRefused
+	t.Cleanup(func() { lowPortsRefused = previous })
+	lowPortsRefused = func() bool { return false }
+	status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test", CABundle: "/state/ca-certificates.crt"}
+	check := probeDoctorGuardVersion(withGuardStatus(status, nil))
+	if check.Status != doctorpkg.StatusPass || !strings.Contains(check.Summary, "SSL_CERT_FILE=/state/ca-certificates.crt") {
+		t.Fatalf("trust: %+v", check)
+	}
+	lowPortsRefused = func() bool { return true }
+	if check := probeDoctorGuardVersion(withGuardStatus(status, nil)); check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "ip_unprivileged_port_start=0") {
+		t.Fatalf("low ports: %+v", check)
+	}
+	status.Refused = "a program of user id 33 was kept from 127.100.1.2:443: because"
+	if check := probeDoctorGuardVersion(withGuardStatus(status, nil)); check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Summary, "user id 33") {
+		t.Fatalf("refused caller: %+v", check)
+	}
+}

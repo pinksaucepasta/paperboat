@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"golang.org/x/sys/unix"
 	"io"
 	"net"
@@ -22,7 +23,7 @@ import (
 const releaseDefersPolicy = false
 
 func requirePrivilege() error {
-	if os.Geteuid() != 0 {
+	if os.Geteuid() != 0 && !usermode.Enabled() {
 		return errors.New("machine guard must run as root")
 	}
 	return nil
@@ -78,7 +79,7 @@ func protectedDirectoryPath(path string, mode os.FileMode, allowStickyLeaf bool)
 			return err
 		}
 		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != 0 {
+		if !ok || !usermode.TrustedOwner(stat.Uid) {
 			return errors.New("machine guard directories and ancestors must be root-owned")
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
@@ -220,6 +221,9 @@ func syncDirectory(path string) error {
 func classifyProtectedBindError(err error) error {
 	if errors.Is(err, syscall.EADDRINUSE) {
 		return ErrPortInUse
+	}
+	if errors.Is(err, syscall.EACCES) { // only user mode: root may open every port
+		return listenerRefusal{reason: LowPortsRefused}
 	}
 	return err
 }

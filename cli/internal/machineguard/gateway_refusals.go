@@ -14,6 +14,7 @@ const (
 	refusalInconsistent  = "inconsistent"
 	refusalUnsupported   = "unsupported"
 	refusalNoDaemon      = "no_daemon"
+	refusalElsewhere     = "outside_container"
 	refusalLookupFailed  = "lookup_failed"
 	refusalBusy          = "busy"
 	refusalHandoffFailed = "handoff_failed"
@@ -62,6 +63,8 @@ func attributionRefusalReason(err error) string {
 		return refusalUnsupported
 	case errAttributionNoDaemon:
 		return refusalNoDaemon
+	case errAttributionElsewhere:
+		return refusalElsewhere
 	}
 	return refusalLookupFailed
 }

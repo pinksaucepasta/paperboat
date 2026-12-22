@@ -103,7 +103,7 @@ func installedTrustWarnings(ctx context.Context, stderr io.Writer, ask bool) []s
 			}
 		}
 	}
-	return []string{browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, why)}
+	return []string{trustPendingMessage(status, why)}
 }
 
 // installedGuardStatus asks the installed machine guard for its status (2 s bound).
@@ -116,6 +116,15 @@ var installedGuardStatus = func(ctx context.Context) (machineguard.RuntimeStatus
 	}
 	defer client.Close()
 	return client.Status(probe)
+}
+
+// trustPendingMessage is browserTrustPendingMessage for the running guard: one without root (a container run with --user)
+// can never change the system's certificate list, so no retry helps, and it says what does.
+func trustPendingMessage(status machineguard.RuntimeStatus, why string) string {
+	if status.CABundle == "" {
+		return browserTrustPendingMessage(runtime.GOOS, status.DefaultBrowserDomain, why)
+	}
+	return "HTTPS for *." + status.DefaultBrowserDomain + " works in terminals and commands Paperboat starts. Only root can change this container's certificate list, so for its other programs set SSL_CERT_FILE=" + status.CABundle + "."
 }
 
 // browserTrustPendingMessage is what install, pairing, `pb trust`, `pb status` and `pb doctor` say while browser HTTPS

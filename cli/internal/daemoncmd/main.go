@@ -373,15 +373,10 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)
 		}
 	}
-	if !containerSkipsGuard() {
-		// The foreground (container) supervisor runs the machine guard in container mode when it is root, as
-		// pb always is. A non-root container has no guard: dialing its socket only failed with not_found and
-		// left the daemon degraded, so that unsupported case runs without local machine names.
-		coordinatorConfig.DialMachine = access.DialMachine
-		coordinatorConfig.DialService = lan.OpenService
-		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
-			return machineguard.Connect(ctx, machineguard.DefaultSocket())
-		}
+	coordinatorConfig.DialMachine = access.DialMachine
+	coordinatorConfig.DialService = lan.OpenService
+	coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
+		return machineguard.Connect(ctx, machineguard.DefaultSocket())
 	}
 	coordinator, err := NewCoordinator(coordinatorConfig)
 	if err != nil {

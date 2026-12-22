@@ -24,6 +24,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -109,7 +110,7 @@ var policyReport = errorreport.Streak{Operation: "access", Code: "local_access_f
 
 func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if cfg.StateDir == "" {
-		cfg.StateDir = DefaultStateDir
+		cfg.StateDir = stateDir()
 	}
 	activeCIDR := cfg.LoopbackCIDR
 	if strings.TrimSpace(activeCIDR) == "" {
@@ -411,6 +412,7 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 		out := response{Status: status, Certificate: certificate, TCPListeners: listeners}
 		if in.Operation == "acquire" && err == nil {
 			out.IP = in.IP
+			_, out.Handoff = file.(handedOver)
 		}
 		if err != nil {
 			out.Error, out.ErrorCode = err.Error(), errorCode(err)
@@ -487,7 +489,7 @@ func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
 			}
 		}
 	}
-	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
+	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), CABundle: userModeCABundle()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -603,6 +605,11 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		listener, err := listenProtected(ctx, bind, g.cfg.LoopbackCIDR)
 		if err != nil {
 			return nil, fmt.Errorf("create protected listener: %w", err)
+		}
+		if usermode.Enabled() { // no firewall rule keeps others out: each caller is checked before the daemon sees it
+			if listener, err = checkedListener(listener, uid, in.Port); err != nil {
+				return nil, fmt.Errorf("create protected listener: %w", err)
+			}
 		}
 		lease := &guardedLease{hostname: in.Hostname, ip: in.IP, port: in.Port, uid: uid, owner: conn, listener: listener}
 		g.leases[key] = lease
@@ -940,6 +947,10 @@ func (g *guardServer) sortedLeases() []*guardedLease {
 
 func (g *guardServer) applyRules(ctx context.Context) error {
 	leases := g.sortedLeases()
+	if !g.rulesSkipped && usermode.Enabled() { // no root, no rules: checkedListener checks every caller instead
+		g.rulesSkipped = true
+		directBind.Store(true)
+	}
 	if g.rulesSkipped {
 		return nil
 	}

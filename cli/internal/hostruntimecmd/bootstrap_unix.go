@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -33,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
@@ -80,13 +80,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	// A typed name becomes a valid machine name too (Tailscale rules). The server echoes the final name.
 	*name = machinename.Sanitize(*name)
-	account, err := currentUnixUser()
+	account, err := usermode.CurrentAccount()
 	if err != nil || account.Username == "" {
 		return errors.New("could not resolve enrolled user")
-	}
-	group, err := user.LookupGroupId(account.Gid)
-	if err != nil || group.Name == "" {
-		return errors.New("could not resolve enrolled group")
 	}
 	uid, err := strconv.Atoi(account.Uid)
 	if err != nil || uid < 0 {

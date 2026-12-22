@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
@@ -397,7 +398,7 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 					Code:     "browser_urls_unavailable",
 					Severity: "warning",
 					Title:    pendingStepTitle(pending.Step, pending.Detail),
-					Recovery: pendingStepRecovery(pending.Step),
+					Recovery: pendingStepRecovery(pending.Step, pending.Detail),
 				})}
 			}
 			if reconcileErr != nil {
@@ -851,7 +852,10 @@ func localAccessClass(err error) string {
 func localAccessTitle(title string, err error) string { return title + ": " + LocalAccessCause(err) }
 
 // pendingStepRecovery says what to do about a retrying local access step.
-func pendingStepRecovery(step string) string {
+func pendingStepRecovery(step, detail string) string {
+	if detail == machineguard.LowPortsRefused {
+		return "Machine names and ports from 1024 up work without it."
+	}
 	if step == "browser_gateway_port" {
 		return "Stop that program, and Paperboat turns browser URLs back on by itself."
 	}
@@ -875,6 +879,9 @@ func pendingStepTitle(step, detail string) string {
 	what := "Some machine names are unavailable"
 	switch step {
 	case "browser_gateway_port":
+		if detail == machineguard.LowPortsRefused {
+			return "Browser URLs are off: " + detail
+		}
 		title := "Browser URLs are off because another program is using port 80/443"
 		if detail != "" {
 			title += " (" + detail + ")"

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -29,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -298,7 +298,7 @@ func setupCommand() *cobra.Command {
 				return localArgumentError("--ssh-port must be between 1 and 65535")
 			}
 
-			account, err := user.Current()
+			account, err := usermode.CurrentAccount()
 			if err != nil || strings.TrimSpace(account.Username) == "" {
 				return commandPreparationFailure{step: prepareMachineUser, cause: err}
 			}
