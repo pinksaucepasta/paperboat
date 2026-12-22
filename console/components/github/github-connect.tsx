@@ -14,6 +14,7 @@ import {
   reviewLink,
   useGitHubConnect,
 } from "@/lib/github"
+import { safeReturnPath } from "@/lib/return-path"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { Button } from "@/components/ui/button"
@@ -217,8 +218,7 @@ export function GitHubDone() {
   const connected = params.get("result") === "connected"
   const login = params.get("login")
   const code = params.get("code") ?? ""
-  const back = params.get("return_to")
-  const returnTo = back && back.startsWith("/") && !back.startsWith("//") ? back : null
+  const returnTo = safeReturnPath(params.get("return_to"))
   const status = useQuery({ ...githubStatusQuery, enabled: connected })
   return (
     <BrandScreen>
@@ -295,8 +295,7 @@ export function GitHubCallback() {
   })
   const errorCode =
     declined ?? (finish.error instanceof ApiError ? finish.error.code : finish.error ? "provider_unavailable" : "")
-  const back = finish.data?.return_to
-  const returnTo = back && back.startsWith("/") && !back.startsWith("//") ? back : "/config"
+  const returnTo = safeReturnPath(finish.data?.return_to) ?? "/config"
   return (
     <BrandScreen>
       <div
