@@ -361,6 +361,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
 	lan := lanroute.NewRouter(access.DialLAN)
 	coordinatorConfig.ObserveServices = feedLANRoutes(paths.StateRoot, lan)
+	coordinatorConfig.ServicesMoved = lan.SetMoved
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "connect", "lifecycle", "local_access_failed", writeErr)

@@ -19,9 +19,11 @@ import (
 func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	names := &coordinatorNameClient{}
 	dialed := make(chan string, 4)
+	var moved map[string]string
 	coordinator, err := NewCoordinator(CoordinatorConfig{
 		AccountID: "acct", NameClient: names, ReconcileTimeout: 5 * time.Second,
-		DialMachine: func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not a machine") },
+		DialMachine:   func(context.Context, string, int) (net.Conn, error) { return nil, errors.New("not a machine") },
+		ServicesMoved: func(now map[string]string) { moved = now },
 		DialService: func(_ context.Context, service string, port uint16) (net.Conn, error) {
 			dialed <- service + ":" + strconv.Itoa(int(port))
 			return nil, errors.New("dial recorded")
@@ -51,6 +53,9 @@ func TestCoordinatorServesPublishedServicesPerPort(t *testing.T) {
 	// nas 22 and 445, cam 554 (the fake guard echoes the preferred address; the real one claims a /17 one).
 	if acquires != 3 || nas != netip.MustParseAddr("127.100.130.7") || cam != netip.MustParseAddr("127.100.128.0") || empty {
 		t.Fatalf("acquires=%d names nas=%v cam=%v new=%v", acquires, nas, cam, empty)
+	}
+	if len(moved) != 1 || moved["svc_cam"] != "127.100.128.0" {
+		t.Fatalf("moved = %v, want only cam, at the address it is served on", moved)
 	}
 	conn, err := net.Dial("tcp", address)
 	if err != nil {

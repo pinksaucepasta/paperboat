@@ -35,7 +35,7 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	report := err != nil && !p.lanFailing
 	p.lanFailing = err != nil
 	if err == nil {
-		p.lanKnown = routes
+		p.lanKnown = lanroute.Routes{Exit: routes.Exit} // Moved is for pb; it must not change the PAC
 	}
 	routes = p.lanKnown
 	p.mu.Unlock()

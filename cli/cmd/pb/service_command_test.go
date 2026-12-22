@@ -8,13 +8,17 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
@@ -471,4 +475,16 @@ func withDiscover(wait, poll time.Duration) context.Context {
 
 func withPortCheck(wait, poll time.Duration) context.Context {
 	return withTimings(context.Background(), func(timings *commandTimings) { timings.portCheckWait, timings.portCheckPoll = wait, poll })
+}
+
+// Another user of this computer holds the server's address: pb shows the one this user's traffic really goes to.
+func TestServiceAddressesAreTheOnesThisComputerServes(t *testing.T) {
+	host := lanroute.HostID("svc_lan", netip.MustParseAddr("192.168.1.50"))
+	moved := map[string]string{"svc_nas": "127.100.200.1", host: "127.100.200.2"}
+	services := servicesHere([]api.Service{{ID: "svc_nas", Address: "127.100.128.5"}, {ID: "svc_cam", Address: "127.100.128.6"}}, moved)
+	hosts := subnetHostsHere("svc_lan", []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.7"}, {IP: "192.168.1.51", Address: "127.100.128.8"}}, moved)
+	got := []string{services[0].Address, services[1].Address, hosts[0].Address, hosts[1].Address}
+	if want := []string{"127.100.200.1", "127.100.128.6", "127.100.200.2", "127.100.128.8"}; !slices.Equal(got, want) {
+		t.Errorf("addresses = %v, want %v", got, want)
+	}
 }

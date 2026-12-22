@@ -15,14 +15,7 @@ import (
 func probeDoctorLAN(ctx context.Context) doctorpkg.Check {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	var routes lanroute.Routes
-	paths, err := localapi.CurrentPaths(max(os.Geteuid(), 0))
-	if err == nil {
-		var client *localapi.Client
-		if client, err = localapi.NewClient(paths.SocketPath, 3*time.Second); err == nil {
-			routes, err = client.LANRoutes(ctx)
-		}
-	}
+	routes, err := daemonLANRoutes(ctx)
 	browser, browserErr := privateproxyconfig.BrowserProxy(ctx)
 	return doctorLANCheck(routes, err, browser, browserErr)
 }
@@ -59,4 +52,16 @@ func doctorLANCheck(routes lanroute.Routes, routesErr error, browser privateprox
 		check.Recovery = "Paperboat sets it within a minute. If it does not, run `pb service restart`."
 	}
 	return check
+}
+
+func daemonLANRoutes(ctx context.Context) (lanroute.Routes, error) {
+	paths, err := localapi.CurrentPaths(max(os.Geteuid(), 0))
+	if err != nil {
+		return lanroute.Routes{}, err
+	}
+	client, err := localapi.NewClient(paths.SocketPath, 3*time.Second)
+	if err != nil {
+		return lanroute.Routes{}, err
+	}
+	return client.LANRoutes(ctx)
 }

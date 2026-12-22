@@ -59,6 +59,7 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 		return 0, nil
 	}
 	services, listeners, skipped := 0, 0, 0
+	moved := map[string]string{}
 	for _, peer := range peers {
 		if peer == nil || !peer.GetApproved() || !peer.GetOnline() || peer.GetAlias() == "" {
 			continue
@@ -84,6 +85,9 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 			serve := func(route *guardedRoute, key string) {
 				if wanted[key] = route; named {
 					names[hostname] = route.address
+				}
+				if route.address.String() != service.Address {
+					moved[service.ID] = route.address.String()
 				}
 			}
 			preferred, addrErr := netip.ParseAddr(service.Address)
@@ -123,6 +127,9 @@ func (c *Coordinator) acquireServicesLocked(ctx context.Context, nameClient guar
 	if skipped > 0 {
 		diagnosticlog.TryWarn("this account publishes more LAN hosts or ports than this computer serves; the rest are not served",
 			"services", machineguard.MaxRoutedServices, "listeners", machineguard.MaxServiceListeners, "not_served", skipped)
+	}
+	if c.cfg.ServicesMoved != nil {
+		c.cfg.ServicesMoved(moved)
 	}
 	return conflicted, nil
 }

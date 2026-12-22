@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/spf13/cobra"
@@ -100,6 +102,9 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		checked := hostruntimecmd.StartWaitStep(progress, "Checking ports...")
 		published = waitForPortCheck(command.Context(), client, published)
 		checked(!published.PortsChecking)
+	}
+	if published.Kind == wire.KindHost {
+		published = servicesHere([]api.Service{published}, movedAddresses(command.Context()))[0]
 	}
 	if wantsJSON(command) {
 		return writeJSON(command.OutOrStdout(), published)
@@ -248,6 +253,7 @@ services; pb service hosts lists a subnet's hosts.`, Example: "  pb service ls\n
 			if err != nil {
 				return friendlyCommandError(err)
 			}
+			services = servicesHere(services, movedAddresses(command.Context()))
 			if wantsJSON(command) {
 				return writeJSON(command.OutOrStdout(), services)
 			}
@@ -285,6 +291,7 @@ address in the subnet to give that host an address now. <subnet> is <name>.<mach
 			} else if hosts, err = client.SubnetHosts(command.Context(), found.ID); err != nil {
 				return friendlyCommandError(err)
 			}
+			hosts = subnetHostsHere(found.ID, hosts, movedAddresses(command.Context()))
 			if wantsJSON(command) {
 				return writeJSON(command.OutOrStdout(), hosts)
 			}
@@ -292,6 +299,31 @@ address in the subnet to give that host an address now. <subnet> is <name>.<mach
 		}}
 	command.Flags().Bool("json", false, "print JSON")
 	return command
+}
+
+// movedAddresses are the published hosts this computer serves at another address than the server's (lanroute.Routes);
+// nil when Paperboat is not running here, where no address works anyway.
+func movedAddresses(ctx context.Context) map[string]string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	routes, _ := daemonLANRoutes(ctx)
+	return routes.Moved
+}
+
+func servicesHere(services []api.Service, moved map[string]string) []api.Service {
+	for i := range services {
+		services[i].Address = cmp.Or(moved[services[i].ID], services[i].Address)
+	}
+	return services
+}
+
+func subnetHostsHere(subnetID string, hosts []api.SubnetHost, moved map[string]string) []api.SubnetHost {
+	for i := range hosts {
+		if ip, err := netip.ParseAddr(hosts[i].IP); err == nil {
+			hosts[i].Address = cmp.Or(moved[lanroute.HostID(subnetID, ip)], hosts[i].Address)
+		}
+	}
+	return hosts
 }
 
 func printSubnetHosts(w io.Writer, subnet api.Service, hosts []api.SubnetHost) error {

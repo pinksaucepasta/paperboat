@@ -110,9 +110,12 @@ type ExitRule interface {
 	Unusable() error
 }
 
-// Routes is what the PAC needs: the exit rule's statements ("" while no exit node is selected).
+// Routes is what the PAC needs: the exit rule's statements ("" while no exit node is selected). Moved is for pb: the
+// address of each published host (service ID, or HostID) that this computer serves at another one than the server
+// gave it, because someone else on this computer, or another team, holds that one.
 type Routes struct {
-	Exit string `json:"exit,omitempty"`
+	Exit  string            `json:"exit,omitempty"`
+	Moved map[string]string `json:"moved,omitempty"`
 }
 
 // Dialer opens one authorized stream to a Target (a fresh grant per stream). Its errors wrap ErrNotPublished,
@@ -134,6 +137,7 @@ type Router struct {
 	subnets map[string][]subnet // by <machine>.<domain>, most specific range first
 	ranges  map[string]subnet   // subnet services by ID
 	exit    ExitRule
+	moved   map[string]string
 }
 
 // NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
@@ -184,14 +188,22 @@ func (r *Router) SetExit(rule ExitRule) {
 	r.mu.Unlock()
 }
 
-// LANRoutes reports what the PAC sends through the proxy.
+// SetMoved replaces the addresses LANRoutes reports as moved. The map is not changed afterwards.
+func (r *Router) SetMoved(moved map[string]string) {
+	r.mu.Lock()
+	r.moved = moved
+	r.mu.Unlock()
+}
+
+// LANRoutes reports what the PAC sends through the proxy, and the moved addresses.
 func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if r.exit == nil {
-		return Routes{}, nil
+	routes := Routes{Moved: r.moved}
+	if r.exit != nil {
+		routes.Exit = r.exit.PAC()
 	}
-	return Routes{Exit: r.exit.PAC()}, nil
+	return routes, nil
 }
 
 // Resolve picks the route for host:port: a published service's name, a host of a published subnet

@@ -27,7 +27,10 @@ func actionHomeServices(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	return listScreen(command, "Services", "Loading services", func(ctx context.Context) ([]api.Service, error) { return client.ListServices(ctx, "") },
+	return listScreen(command, "Services", "Loading services", func(ctx context.Context) ([]api.Service, error) {
+		services, err := client.ListServices(ctx, "")
+		return servicesHere(services, movedAddresses(ctx)), err
+	},
 		func(services []api.Service) selector.Options {
 			return selector.Options{Title: "Services", Subtitle: "Hosts and ports your machines share. Ctrl+Y copies the address.", Items: serviceItems(services), Select: "open",
 				Keys: []selector.Key{{Key: "ctrl+y", Action: "copy", Desc: "copy address"}, {Key: "ctrl+r", Action: "refresh", Desc: "refresh"}}}
@@ -216,6 +219,7 @@ func changedService(command *cobra.Command, before api.Service, args []string) (
 	if err := json.Unmarshal([]byte(text), &after); err != nil {
 		return before, false, fmt.Errorf("read the changed service: %w", err)
 	}
+	after.Address = before.Address // the one this computer uses (movedAddresses)
 	selector.SetNotice("Saved.")
 	return after, false, nil
 }
@@ -251,7 +255,10 @@ func runAddressAction(command *cobra.Command, action string) (bool, error) {
 
 func actionSubnetHosts(command *cobra.Command, client *api.Client, subnet api.Service) error {
 	const add = "add"
-	err := listScreen(command, "Hosts", "Loading hosts", func(ctx context.Context) ([]api.SubnetHost, error) { return client.SubnetHosts(ctx, subnet.ID) },
+	err := listScreen(command, "Hosts", "Loading hosts", func(ctx context.Context) ([]api.SubnetHost, error) {
+		hosts, err := client.SubnetHosts(ctx, subnet.ID)
+		return subnetHostsHere(subnet.ID, hosts, movedAddresses(ctx)), err
+	},
 		func(hosts []api.SubnetHost) selector.Options {
 			items := make([]selector.Item, 0, len(hosts)+1)
 			for _, h := range hosts {
