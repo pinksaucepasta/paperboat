@@ -36,8 +36,10 @@ func TestConfigurationFromAnInstanceWhoseListenerLagsHasNoRevokedPeerOnPostgres(
 	}
 	revoke := `UPDATE paperboat.user_machines SET state='disconnected',seat_state='released',online=false,revoked_at=now() WHERE id=$1`
 	for _, peer := range []string{f.endpoints[1], f.hosts[0]} { // the account's own machine, and a team's
-		if first, cached := names(cli, peer), names(cli, peer); !first || !cached {
-			t.Fatalf("%s is not a peer before its revocation", peer)
+		for range 2 { // the second answer comes from the cache
+			if !names(cli, peer) {
+				t.Fatalf("%s is not a peer before its revocation", peer)
+			}
 		}
 		f.exec(revoke, peer)
 		if names(cli, peer) {
