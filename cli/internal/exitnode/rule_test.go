@@ -116,3 +116,29 @@ func TestSelectedExitRefusesInsteadOfGoingDirect(t *testing.T) {
 		t.Fatalf("reported %v, want %v", reported, want)
 	}
 }
+
+// A selection that cannot be read is never taken for "off": the last one stays, and without one everything is refused.
+func TestUnreadableSelectionNeverGoesDirect(t *testing.T) {
+	path := Path(t.TempDir())
+	none := func() ([]netip.Prefix, bool) { return nil, true }
+	if err := Save(path, Selection{MachineID: "mch_exit1", Alias: "exit-box", SelectedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	rule := NewRule(path, none, nil)
+	if rule.MachineID() != "mch_exit1" {
+		t.Fatal("not selected")
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rule.MachineID() != "mch_exit1" || rule.PAC() == "" {
+		t.Fatal("a damaged file dropped the exit node")
+	}
+	fresh := NewRule(path, none, nil)
+	if fresh.PAC() == "" || !fresh.Routes("example.com") || !errors.Is(fresh.Unusable(), lanroute.ErrNoAccess) {
+		t.Fatalf("a damaged file at start sends traffic direct: %v", fresh.Unusable())
+	}
+	if _, err := Clear(path); err != nil || fresh.PAC() != "" || fresh.Unusable() != nil {
+		t.Fatalf("turning the exit node off: %v", err)
+	}
+}

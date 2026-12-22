@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
-	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 	"gvisor.dev/gvisor/pkg/waiter"
@@ -32,6 +32,9 @@ var directRanges = []netip.Prefix{
 	netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"),
 	netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("224.0.0.0/3"),
 }
+
+// nat64 is how a network without IPv4 writes an IPv4 address (RFC 6052): public, so it goes through the exit node too.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // vpnRoutes are the TUN's routes: the machines' range, and with an exit node every public address too.
 func vpnRoutes(exit bool) []string {
@@ -55,7 +58,7 @@ func vpnRoutes(exit bool) []string {
 		}
 	}
 	public(netip.MustParsePrefix("0.0.0.0/0"))
-	return append(routes, "2000::/3")
+	return append(routes, "2000::/3", nat64.String())
 }
 
 func (c *Core) exitPath() string { return exitnode.Path(slotDir(c.dataDir, c.slot)) }
@@ -65,7 +68,7 @@ func (c *Core) exitStatus() exitnode.Status {
 	selection, selected, err := exitnode.Load(c.exitPath())
 	machines := c.inventory.exitMachines()
 	index := slices.IndexFunc(machines, func(m exitMachine) bool { return m.ID == selection.MachineID })
-	return exitnode.Evaluate(selection, selected && err == nil, index >= 0, index >= 0 && machines[index].Online)
+	return exitnode.Evaluate(selection, selected || err != nil, index >= 0, index >= 0 && machines[index].Online)
 }
 
 // exitSelected is the selected exit node as the app shows it, nil when there is none.
@@ -199,19 +202,16 @@ func (e *exitNames) name(addr netip.Addr) (string, bool) {
 	return e.names[slot], true
 }
 
-// exitTakes says whether a name goes through the selected exit node: a public one, never a name of this network.
-func (g *gateway) exitTakes(name string) bool {
-	if !nativeprivate.HostName(name) {
-		return false
-	}
-	target, err := g.routes().Resolve(name, 443)
-	return err == nil && target.Kind == lanroute.KindExit
+// exitTakes says whether a name goes through the selected exit node: every name but this network's own. carried is
+// false for one the exit node cannot be asked for (_service names): it is answered as empty, never asked here.
+func (g *gateway) exitTakes(name string) (takes, carried bool) {
+	return g.routes().ExitRoutes(name), nativeprivate.HostName(name)
 }
 
 // acceptExit carries a connection to a public address through the exit node. As for a machine's port, it is opened
 // before the app's handshake completes, so a refusal reaches the app at once.
 func (v *vpnStack) acceptExit(r *tcp.ForwarderRequest, dst netip.Addr, port uint16) {
-	host, known := dst.String(), true
+	host, known := lanaddr.Reached(dst).String(), true
 	if exitNamePrefix.Contains(dst) {
 		host, known = v.exitNames.name(dst)
 	}

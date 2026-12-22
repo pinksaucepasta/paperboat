@@ -99,6 +99,11 @@ func TestExitNodeCarriesPublicNames(t *testing.T) {
 	if none, code := ask("www.example.org", dnsmessage.TypeAAAA); none.IsValid() || code != dnsmessage.RCodeSuccess {
 		t.Fatalf("AAAA: %v %v", none, code)
 	}
+	for _, name := range []string{"_8443._https.example.org", "foo_bar.example.org"} { // no upstream here: asking one is a failure
+		if none, code := ask(name, dnsmessage.TypeA); none.IsValid() || code != dnsmessage.RCodeSuccess {
+			t.Fatalf("%s left the exit node: %v %v", name, none, code)
+		}
+	}
 	if local, code := ask("router.lan", dnsmessage.TypeA); local.IsValid() || code != dnsmessage.RCodeServerFailure {
 		t.Fatalf("a name of this network went to the exit node: %v %v", local, code)
 	}

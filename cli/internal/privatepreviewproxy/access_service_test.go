@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +15,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
 type accessConfiguratorStub struct {
@@ -615,4 +618,49 @@ func TestAccessServiceServesWithoutADesktopAndInstallsWhenOneAppears(t *testing.
 	if err := service.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A proxy that starts while neither the daemon nor the server answers still keeps browsers on the exit node chosen
+// before: they are sent here and refused. Turning the exit node off is remembered as well.
+func TestAccessServiceKeepsTheExitRuleAcrossARestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "proxy-address")
+	start := func(source AccessSource, lan LANSource) (*AccessService, *accessConfiguratorStub) {
+		t.Helper()
+		configurator := &accessConfiguratorStub{}
+		service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: source, LAN: lan, AddressFile: file}, Configurator: configurator, PollInterval: 10 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return service, configurator
+	}
+	stop := func(service *AccessService) {
+		t.Helper()
+		if err := service.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service, _ := start(&accessTestSource{}, &lanTestSource{routes: lanroute.Routes{Exit: "  return proxy;\n"}})
+	stop(service)
+
+	down := &lanTestSource{err: errors.New("daemon starting")}
+	service, configurator := start(&accessTestSource{snapshot: ErrAccessTemporarilyUnavailable}, down)
+	url, ok := service.PACURL()
+	if !ok || !strings.Contains(readServicePAC(t, url), "return proxy;") {
+		t.Fatalf("browsers go direct while the exit node cannot be asked: %q %v", url, ok)
+	}
+	if got := configurator.snapshot(); !reflect.DeepEqual(got, []string{"recover", "install:" + url}) {
+		t.Fatalf("system setting: %v", got)
+	}
+	stop(service)
+
+	service, _ = start(&accessTestSource{}, &lanTestSource{})
+	stop(service)
+	service, _ = start(&accessTestSource{snapshot: ErrAccessTemporarilyUnavailable}, down)
+	if url, ok := service.PACURL(); ok {
+		t.Fatalf("an exit node that was turned off came back: %s", readServicePAC(t, url))
+	}
+	stop(service)
 }

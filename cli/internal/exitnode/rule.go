@@ -23,6 +23,8 @@ type Rule struct {
 	allowed  map[string]bool
 	online   map[string]bool
 	domain   string
+	known    Selection // the last selection read
+	on, read bool
 	last     State
 	lastID   string
 }
@@ -60,11 +62,16 @@ func offered(services []api.MachineServicesMachine) map[string]bool {
 // current evaluates the selection now and reports a change of state.
 func (r *Rule) current() (selection Selection, selected bool, status Status, own []string) {
 	selection, selected, err := Load(r.path)
-	if err != nil { // no machine to route to; pb exit status names the repair
-		selected = false
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	switch {
+	case err == nil:
+		r.known, r.on, r.read = selection, selected, true
+	case r.read:
+		selection, selected = r.known, r.on
+	default: // someone may have chosen an exit node: refuse, never go direct unseen. pb exit status names the repair
+		selection, selected = Selection{}, true
+	}
 	status = Evaluate(selection, selected, r.allowed[selection.MachineID], r.online[selection.MachineID])
 	if r.observed && (status.State != r.last || status.MachineID != r.lastID) {
 		r.last, r.lastID = status.State, status.MachineID
@@ -92,6 +99,8 @@ func (r *Rule) Unusable() error {
 	observed := r.observed
 	r.mu.Unlock()
 	switch {
+	case selected && status.MachineID == "":
+		return lanroute.ErrNoAccess
 	case !selected || !observed:
 		return nil
 	case status.State == Offline:

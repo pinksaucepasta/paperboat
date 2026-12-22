@@ -34,11 +34,17 @@ func (p *AccessProxy) lanRoutes(ctx context.Context) lanroute.Routes {
 	p.mu.Lock()
 	report := err != nil && !p.lanFailing
 	p.lanFailing = err != nil
+	save := err == nil && routes.Exit != p.lanKnown.Exit
 	if err == nil {
 		p.lanKnown = lanroute.Routes{Exit: routes.Exit} // Moved is for pb; it must not change the PAC
 	}
 	routes = p.lanKnown
 	p.mu.Unlock()
+	if save {
+		if err := saveExitRule(p.exitFile, routes.Exit); err != nil {
+			observePrivateAccessAttempt(ctx, err)
+		}
+	}
 	if report && ctx.Err() == nil {
 		observePrivateAccessAttempt(ctx, fmt.Errorf("reading LAN routes from the local daemon: %w", err))
 	}

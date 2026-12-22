@@ -93,6 +93,7 @@ type AccessProxy struct {
 	lan        LANSource
 	lanFailing bool            // guarded by mu: one report per LAN route failure streak
 	lanKnown   lanroute.Routes // guarded by mu: the daemon's last answer
+	exitFile   string          // its exit rule, kept for the next start
 	openWait   time.Duration
 	runContext context.Context
 	cancel     context.CancelFunc
@@ -204,17 +205,20 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	if proxy.gate = config.gate; proxy.gate == nil {
 		proxy.gate = newPeerGate()
 	}
+	if config.LAN != nil && config.AddressFile != "" {
+		proxy.exitFile = exitRulePath(config.AddressFile)
+		proxy.lanKnown.Exit = readExitRule(proxy.exitFile)
+	}
 	address := listener.Addr().String()
 	proxy.ProxyAddress = address
 	proxy.PACURL = "http://" + address + "/proxy.pac"
 	proxy.server = &http.Server{
 		Handler:           httpaccess.Wrap(httpaccess.Options{Server: "private_access_proxy", FailuresOnly: true}, proxy),
-		ConnContext:       peerConnContext,
 		ReadHeaderTimeout: config.HeaderTimeout,
 		IdleTimeout:       config.IdleTimeout,
 		MaxHeaderBytes:    maximumAccessHeaderBytes,
 	}
-	split := newProtocolListener(netutil.LimitListener(listener, config.MaximumConnections), proxy, config.HeaderTimeout)
+	split := newProtocolListener(netutil.LimitListener(ownerListener{listener, proxy.gate}, config.MaximumConnections), proxy, config.HeaderTimeout)
 	proxy.listener = split
 	go func() {
 		defer safego.Report()
@@ -235,11 +239,6 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 func (p *AccessProxy) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	if p == nil || p.source == nil || request == nil || request.URL == nil {
 		writeAccessProxyError(writer, http.StatusServiceUnavailable)
-		return
-	}
-	if !p.peerAllowed(request) {
-		writer.Header().Set("Connection", "close")
-		_ = writeAccessProxyError(writer, http.StatusForbidden)
 		return
 	}
 	servesPAC := request.Method == http.MethodGet && !request.URL.IsAbs() && (request.URL.Path == "/proxy.pac" || strings.HasPrefix(request.URL.Path, "/proxy-"))
@@ -708,15 +707,17 @@ func (p *AccessProxy) snapshot(ctx context.Context) ([]AccessRoute, error) {
 // publishPAC retains the installed and candidate revisions for refresh rollback.
 // Its digest covers only sorted routing tuples, never authority or expiration.
 func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string, error) {
+	lan := p.lanRoutes(ctx)
 	routes, err := p.snapshot(ctx)
-	if err != nil {
+	if err != nil && (installed != "" || lan.Exit == "" || ctx.Err() != nil) {
 		return "", err
 	}
+	// With an exit node selected its rule is published at once, also while the preview list cannot be read: browsers would
+	// go direct until it can. A preview host is refused meanwhile (openRoute), and the next poll adds the list.
 	normalized, err := normalizeAccessRoutes(routes)
 	if err != nil {
 		return "", err
 	}
-	lan := p.lanRoutes(ctx)
 	payload, err := renderPAC(p.ProxyAddress, normalized, lan)
 	if err != nil {
 		return "", err

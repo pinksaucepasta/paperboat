@@ -72,6 +72,44 @@ func listenAccess(ctx context.Context, port uint16, addressFile string) (net.Lis
 	return listener, nil
 }
 
+// exitRulePath is where the proxy keeps the exit node's PAC rule beside its address: a proxy that starts before the
+// daemon answers then sends browsers to itself, where they are refused, instead of letting them go direct.
+func exitRulePath(addressFile string) string {
+	if addressFile == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(addressFile), "exit-rule")
+}
+
+func saveExitRule(path, rule string) error {
+	if path == "" {
+		return nil
+	}
+	if rule == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("forget the exit node's browser rule: %w", err)
+		}
+		return nil
+	}
+	if err := atomicfile.Write(path, []byte(rule), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+		return fmt.Errorf("keep the exit node's browser rule: %w", err)
+	}
+	return nil
+}
+
+func readExitRule(path string) string {
+	file, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maximumLANPACBytes+1))
+	if err != nil || len(data) > maximumLANPACBytes {
+		return ""
+	}
+	return string(data)
+}
+
 func readAccessAddress(path string) (netip.AddrPort, error) {
 	file, err := os.Open(path)
 	if err != nil {

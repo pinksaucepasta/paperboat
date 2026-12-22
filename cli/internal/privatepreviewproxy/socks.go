@@ -151,9 +151,6 @@ func (p *AccessProxy) serveSOCKS(conn net.Conn, timeout time.Duration) {
 			owner.finish()
 		}
 	}()
-	if !p.gate.allow(conn) { // another OS user, or a peer that cannot be attributed: as for CONNECT, nothing is opened
-		return
-	}
 	if conn.SetDeadline(time.Now().Add(timeout)) != nil {
 		return
 	}

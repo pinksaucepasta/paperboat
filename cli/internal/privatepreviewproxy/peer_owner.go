@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"os"
 	"sync"
 
@@ -112,26 +111,21 @@ func (p *AccessProxy) Refusals() map[string]uint64 { return p.gate.refusals() }
 // Refusals reports the connections refused so far, by reason.
 func (p *Proxy) Refusals() map[string]uint64 { return p.gate.refusals() }
 
-type peerCheck struct {
-	conn    net.Conn
-	once    sync.Once
-	allowed bool
+// ownerListener gives out only connections of the owning user. It sits below the connection limit, so another user of
+// the computer cannot fill the proxy with connections that say nothing.
+type ownerListener struct {
+	net.Listener
+	gate *peerGate
 }
 
-type peerCheckKey struct{}
-
-func peerConnContext(ctx context.Context, conn net.Conn) context.Context {
-	return context.WithValue(ctx, peerCheckKey{}, &peerCheck{conn: conn})
-}
-
-// peerAllowed decides once per HTTP connection whether its peer is the owning user.
-func (p *AccessProxy) peerAllowed(request *http.Request) bool {
-	check, _ := request.Context().Value(peerCheckKey{}).(*peerCheck)
-	if check == nil {
-		return !p.gate.enforced()
+func (l ownerListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil || l.gate.allow(conn) {
+			return conn, err
+		}
+		_ = conn.Close()
 	}
-	check.once.Do(func() { check.allowed = p.gate.allow(check.conn) })
-	return check.allowed
 }
 
 // isLocalAddress reports whether ip is one of this computer's own addresses: a connection from it is a local process
