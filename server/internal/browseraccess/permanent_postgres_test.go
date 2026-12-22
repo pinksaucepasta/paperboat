@@ -1,6 +1,7 @@
 package browseraccess
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func (f *privatePolicyFixture) tunnels() *tunnelv1.Service {
@@ -34,7 +36,12 @@ func (f *privatePolicyFixture) makePermanent(actor, preview, name, key string) (
 	f.t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.tunnels t USING paperboat.preview_handovers h WHERE h.tunnel_id=t.id AND h.preview_id=$1`, preview)
 	})
-	result, err := f.tunnels().MakePreviewPermanent(f.ctx, previewtunnelapi.RequestContext{
+	return f.makePermanentIn(f.ctx, actor, preview, name, key)
+}
+
+func (f *privatePolicyFixture) makePermanentIn(ctx context.Context, actor, preview, name, key string) (string, error) {
+	f.t.Helper()
+	result, err := f.tunnels().MakePreviewPermanent(ctx, previewtunnelapi.RequestContext{
 		Actor:     previewtunnelapi.Actor{AccountID: actor, ActorID: actor, Role: "user", Scopes: []string{"tunnels:write"}},
 		RequestID: "request_" + key, CorrelationID: "correlation_" + key,
 	}, preview, name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(preview + name))})
@@ -106,6 +113,10 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 	}
 	if _, err := f.makePermanent(f.other, id, "", "other"); !errors.Is(err, tunnelv1.ErrPreviewNotFound) {
 		t.Fatalf("another account: %v", err)
+	}
+	// A team's API token sees the Personal preview shared with the team; the tunnel would be made in Personal.
+	if _, err := f.makePermanentIn(workspace.WithPin(f.ctx, workspace.Scope{ID: team, TeamID: team}), f.owner, id, "", "pinned"); !errors.Is(err, tunnelv1.ErrPreviewNotFound) {
+		t.Fatalf("a team's token: %v", err)
 	}
 	f.want("refused preview", before, `SELECT md5(to_jsonb(p)::text) FROM paperboat.preview_leases p WHERE id=$1`, id)
 	f.want("refused preview's address", "0", `SELECT count(*) FROM paperboat.preview_handovers WHERE preview_id=$1`, id)
