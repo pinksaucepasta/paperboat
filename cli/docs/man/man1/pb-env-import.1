@@ -1,0 +1,66 @@
+.nh
+.TH "PB-ENV-IMPORT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-env-import - Set every variable in a .env file
+
+
+.SH SYNOPSIS
+\fBpb env import <file> [flags]\fP
+
+
+.SH DESCRIPTION
+Set every variable in a .env file for all your machines, one machine (--machine), your team (--team) or a vault (--vault), in one step: all of them or none. Names already set there get the file's value; others stay. Use - to read stdin. The file is not changed.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for import
+
+.PP
+\fB--json\fP[=false]
+	print the imported and skipped names as JSON, never values
+
+.PP
+\fB--machine\fP=""
+	one of your machines only
+
+.PP
+\fB--team\fP[=false]
+	everyone in the active team workspace
+
+.PP
+\fB--vault\fP=""
+	a vault that recipes read (pb env vault list)
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb env import .env
+  pb env import .env.production --team
+  pb env import - --machine web-1 < .env
+.EE
+
+
+.SH SEE ALSO
+\fBpb-env(1)\fP

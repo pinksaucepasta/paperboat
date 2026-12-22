@@ -1,82 +1,52 @@
 package main
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
-	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
 )
 
+// actionHomeAccount shows who is signed in on which server, with what can be changed.
 func actionHomeAccount(command *cobra.Command) error {
 	for {
-		ctx := actionContext(command, nil)
-		d, err := buildDeps(ctx)
+		d, err := buildDeps(actionContext(command, nil))
 		if err != nil {
 			return err
 		}
-		items := []selector.Item{{ID: "status", Title: "Account status", Description: "Not signed in"}, {ID: "login", Title: "Sign in", Description: "Approve this CLI in your browser"}}
+		subtitle := "Not signed in"
+		items := []selector.Item{{ID: "login", Title: "Sign in", Description: "Approve this computer in your browser"}}
 		if _, credentialErr := d.auth.Credential(); credentialErr == nil {
+			account := signedInAccount(command)
+			subtitle = "Signed in as " + firstNonEmpty(account.Email, account.DisplayName, account.ID)
 			items = []selector.Item{
-				{ID: "status", Title: "Account status", Description: "Signed in"},
-				{ID: "change-account", Title: "Switch account", Description: "Sign in with another account through browser approval"},
-				{ID: "logout", Title: "Sign out", Description: "Revoke this CLI session"},
+				{ID: "status", Title: "Account details", Description: "Sign-in, server and workspace"},
+				{ID: "change-account", Title: "Switch account", Description: "Sign in with another account in your browser"},
+				{ID: "logout", Title: "Sign out", Description: "End this computer's sign-in"},
 			}
 		}
-		choice, err := chooseHomeAction(command, "Account", items)
+		choice, err := chooseHomeActionIn(command, "Account", subtitle, items)
 		if err != nil {
 			return err
 		}
 		switch choice.ID {
 		case "status":
-			client, clientErr := backendForCommand(command)
-			if clientErr != nil {
-				if infoErr := showInformation(command, "Account", "Not signed in", nil); !errors.Is(infoErr, selector.ErrCanceled) {
-					return infoErr
-				}
-				continue
-			}
-			var me api.Me
-			meErr := homeLoading(command, "Account", "Loading account", func(ctx context.Context) error {
-				var loadErr error
-				me, loadErr = client.Me(ctx)
-				return loadErr
-			})
-			if meErr != nil {
-				return friendlyCommandError(meErr)
-			}
-			if infoErr := showInformation(command, "Account", firstNonEmpty(me.Email, me.DisplayName, me.ID), []selector.Item{{ID: "server", Title: "Paperboat server", Description: d.cfg.ServerURL}}); !errors.Is(infoErr, selector.ErrCanceled) {
-				return infoErr
-			}
+			err = runHomeResult(command, []string{"auth", "status"})
 		case "login":
-			if err := executeInteractiveCommand(command, []string{"auth", "login"}); err != nil {
-				if interactiveCanceled(err) {
-					continue
-				}
-				return err
-			}
+			err = executeInteractiveCommand(command, []string{"auth", "login"})
 		case "change-account":
-			if err := executeInteractiveCommand(command, []string{"auth", "login", "--change-account"}); err != nil {
-				if interactiveCanceled(err) {
-					continue
-				}
-				return err
+			if err = executeInteractiveCommand(command, []string{"auth", "login", "--change-account"}); err == nil {
+				return selector.ErrInterrupted // home reopens for the new account
 			}
-			return selector.ErrInterrupted
 		case "logout":
-			if err := executeInteractiveCommand(command, []string{"auth", "logout"}); err != nil {
-				if interactiveCanceled(err) {
-					continue
-				}
-				return err
-			}
+			err = executeInteractiveCommand(command, []string{"auth", "logout"})
+		}
+		if err != nil && !interactiveCanceled(err) {
+			return err
 		}
 	}
 }
@@ -186,7 +156,7 @@ func chooseValue(command *cobra.Command, title, current string, values []string)
 		}
 		items = append(items, selector.Item{ID: value, Title: value, Description: description})
 	}
-	choice, err := selector.Choose(selector.Options{Title: title, Subtitle: "Choose a value", Items: items, Initial: current, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+	choice, err := selector.Choose(selector.Options{Title: title, Items: items, Selected: current, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 	return choice.ID, err
 }
 
@@ -197,113 +167,9 @@ func onOff(value bool) string {
 	return "off"
 }
 
-func actionHomeDoctor(command *cobra.Command) error {
-	for {
-		items, err := homeDoctorItems(command)
-		if err != nil {
-			return err
-		}
-		choice, err := selector.Choose(selector.Options{Title: "Diagnostics", Subtitle: doctorSummary(items), Items: items, Footer: "enter view details · esc back", Context: command.Context(), Output: command.ErrOrStderr()})
-		if err != nil {
-			return err
-		}
-		if choice.ID != "config" {
-			if err := showHomeText(command, choice.Title, homeDoctorDetail(choice)); err != nil {
-				return err
-			}
-			continue
-		}
-		if err = actionHomeConfigSync(command); err != nil && !interactiveCanceled(err) {
-			if err = showHomeFailure(command, err); err != nil && !interactiveCanceled(err) {
-				return err
-			}
-		}
-	}
-}
-
-func homeDoctorItems(command *cobra.Command) ([]selector.Item, error) {
-	var report localDoctorReport
-	if err := homeLoading(command, "Diagnostics", "Checking this computer", func(ctx context.Context) error { report = collectLocalDoctor(ctx); return nil }); err != nil {
-		return nil, err
-	}
-	items := []selector.Item{
-		{ID: "setup", Title: "Local setup", Description: report.SetupState},
-		{ID: "identity", Title: "Machine identity", Description: report.IdentityState},
-		{ID: "credential", Title: "Machine credential", Description: report.CredentialState},
-		{ID: "inbox", Title: "Paperboat Inbox", Description: report.InboxState + "  ·  " + report.InboxPath},
-		{ID: "config", Title: "Config sync", Description: diagnosticConfigSync(report.ConfigService, nil, errors.New("assignment not checked")), Action: true},
-		{ID: "runtime", Title: "Host runtime", Description: report.HostRuntime},
-		{ID: "workloads", Title: "Local workloads", Description: diagnosticWorkloads(report)},
-	}
-	ctx := actionContext(command, nil)
-	d, err := buildDeps(ctx)
-	if err == nil {
-		credential, credentialErr := d.auth.Credential()
-		if credentialErr != nil {
-			items = append(items, selector.Item{ID: "auth", Title: "Account", Description: diagnosticCredentialFailure(credentialErr)})
-		} else if strings.TrimSpace(d.cfg.ServerURL) == "" {
-			items = append(items, selector.Item{ID: "backend", Title: "Control plane", Description: "server not configured"})
-		} else {
-			var me api.Me
-			meErr := homeLoading(command, "Diagnostics", "Checking control plane", func(ctx context.Context) error {
-				var loadErr error
-				me, loadErr = api.New(d.cfg.ServerURL, credential, nil).Me(ctx)
-				return loadErr
-			})
-			if meErr != nil {
-				items = append(items, selector.Item{ID: "backend", Title: "Control plane", Description: "unavailable  ·  " + userFacingError(meErr)})
-			} else {
-				items = append(items, selector.Item{ID: "auth", Title: "Account", Description: firstNonEmpty(me.Email, me.DisplayName, me.ID)}, selector.Item{ID: "backend", Title: "Control plane", Description: "authenticated"})
-				if report.MachineID != "" {
-					var assignment api.ConfigAssignment
-					assignmentErr := homeLoading(command, "Diagnostics", "Checking config sync", func(ctx context.Context) (err error) {
-						checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-						defer cancel()
-						assignment, err = api.New(d.cfg.ServerURL, credential, nil).ConfigAssignment(checkCtx, report.MachineID)
-						return err
-					})
-					for index := range items {
-						if items[index].ID == "config" {
-							items[index].Description = diagnosticConfigSync(report.ConfigService, &assignment, assignmentErr)
-						}
-					}
-					if assignmentErr == nil && configAssignmentEnabled(assignment) && report.ConfigService == "not_installed" {
-						report.RecoveryActions = append(report.RecoveryActions, "configuration sync is assigned but its local worker is missing; reapply the configuration assignment to reinstall it")
-					}
-				}
-			}
-		}
-	}
-	if err != nil {
-		items = append(items, selector.Item{ID: "auth", Title: "Account", Description: "saved sign-in could not be inspected"})
-	}
-	problems := make([]selector.Item, 0, len(report.RecoveryActions))
-	for index, recovery := range report.RecoveryActions {
-		problems = append(problems, selector.Item{ID: fmt.Sprintf("recovery-%d", index), Title: "Needs attention", Description: recovery})
-	}
-	return append(problems, items...), nil // problems first, each with what to do
-}
-
-// doctorSummary is the Diagnostics subtitle: all good, or how many problems are listed first.
-func doctorSummary(items []selector.Item) string {
-	problems := 0
-	for _, item := range items {
-		if strings.HasPrefix(item.ID, "recovery-") || item.ID == "backend" && item.Description != "authenticated" {
-			problems++
-		}
-	}
-	switch problems {
-	case 0:
-		return "All good"
-	case 1:
-		return "1 problem · listed first"
-	}
-	return fmt.Sprintf("%d problems · listed first", problems)
-}
-
 func showInformation(command *cobra.Command, title, subtitle string, items []selector.Item) error {
 	for {
-		choice, err := selector.Choose(selector.Options{Title: title, Subtitle: subtitle, Items: items, Empty: "Press Esc to go back", Footer: "enter view details  type to filter  esc back", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+		choice, err := selector.Choose(selector.Options{Title: title, Subtitle: subtitle, Items: items, Empty: "Nothing else to show", Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
 		if err != nil {
 			return err
 		}
@@ -318,6 +184,11 @@ func chooseHomeAction(command *cobra.Command, title string, items []selector.Ite
 }
 
 func defaultChooseHomeAction(command *cobra.Command, title string, items []selector.Item) (selector.Item, error) {
-	choice, err := selector.Choose(selector.Options{Title: title, Subtitle: "Choose an action", Items: items, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-	return choice, err
+	return chooseHomeActionIn(command, title, "", items)
+}
+
+// chooseHomeActionIn is chooseHomeAction with a line of facts under the title.
+func chooseHomeActionIn(command *cobra.Command, title, subtitle string, items []selector.Item) (selector.Item, error) {
+	result, err := homeDependenciesOf(command.Context()).menu(selector.Options{Title: title, Subtitle: subtitle, Items: items, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
+	return result.Item, err
 }

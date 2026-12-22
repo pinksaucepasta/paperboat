@@ -422,11 +422,9 @@ def _measured():
 
 def _finish(base, cell, shared):
     """The cell's own end: evidence if it is not PASS, every cleanup (uninstall checks, hosts, account), its record."""
-    base.free_vms(keep=base.last_host and base.last_host.vm, early=True)
     if cell['verdict'] != V.PASS:
         base.evidence()
     base.run_cleanups()
-    base.free_vms()
     cell.update(seconds=round(time.time() - base.started, 1), started=int(base.started), notes=base.notes,
                 support_refs=base.support_refs, leftovers=base.leftovers, directory=str(base.dir),
                 devices=[device.label for device in base.devices])

@@ -1,12 +1,12 @@
 ## pb team get
 
-Show one team and its current generation
+Show one team: members, machines and permissions
 
 ### Synopsis
 
 Show one team: its owner, current generation, state (active, suspended or deleted), the
 members and resource grants, the machines shared with or owned by the team, and the team's ENV
-status. Every change to the team needs the generation printed here.
+status.
 
 JSON output is supported with --json.
 
@@ -39,5 +39,5 @@ pb team get <team> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

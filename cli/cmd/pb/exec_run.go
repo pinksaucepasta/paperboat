@@ -28,7 +28,7 @@ import (
 func actionExecCobra(cobraCommand *cobra.Command, args []string, shorthand bool) error {
 	dash := cobraCommand.ArgsLenAtDash()
 	if dash < 0 || dash >= len(args) || dash != 1 || len(args[dash:]) == 0 {
-		return invocationError(errors.New("remote execution requires <machine> -- <argv...>"))
+		return localArgumentError("Name one machine, then -- and the command to run there. For example: `pb exec homelab -- uname -a`")
 	}
 	request := tunnel.ExecRequest{Argv: append([]string(nil), args[dash:]...)}
 	jsonOutput := false

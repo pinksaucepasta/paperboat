@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/copy.dart';
@@ -33,6 +34,9 @@ class _SignInScreenState extends State<SignInScreen> {
 
   /// Counts the sign-ins begun and cancelled: an answer from an earlier one is ignored.
   int _attempt = 0;
+
+  /// The page opened in this device's browser. Where it could not (a TV), the way through another device shows at once.
+  bool _browser = true;
 
   /// What this device is called in the console's devices list: the model name until the person types another.
   final _name = TextEditingController();
@@ -93,14 +97,16 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
-  /// Phones open the page at once; a TV without a browser keeps showing the code and address.
+  /// Phones open the page at once.
   Future<void> _open(SignInStart start) async {
     _models.haptics.selection();
+    var opened = true;
     try {
       await _models.core.openBrowser(start.verificationUriComplete);
     } catch (_) {
-      // The address stays on screen to type elsewhere.
+      opened = false;
     }
+    if (mounted) setState(() => _browser = opened);
   }
 
   Future<void> _chooseServer() async {
@@ -147,26 +153,42 @@ class _SignInScreenState extends State<SignInScreen> {
         _CancelAction(onCancel: _cancel),
       ),
       _Step.waiting => (
-        'Enter this code',
+        'Approve this device',
         // Anyone who sees the code can approve it for their own account.
         ProtectedScreen(
           level: ScreenProtection.secure,
-          child: _Waiting(code: _code!),
+          child: _Waiting(code: _code!, elsewhere: !_browser),
         ),
         _WaitingActions(onOpen: () => _open(_code!), onCancel: _cancel),
       ),
       _Step.failed => (
-        'Sign-in failed',
-        _Failed(message: _error ?? '', onRetry: _begin),
-        const SizedBox.shrink(),
+        'Sign in to Paperboat',
+        ProblemCard(
+          title: 'Sign-in failed',
+          message: _error,
+          onRetry: _begin,
+          retryLabel: 'Try again',
+        ),
+        OutlinedButton(
+          onPressed: () => setState(() => _step = _Step.idle),
+          child: const Text('Back'),
+        ),
       ),
     };
-    return _Frame(title: title, bottom: bottom, child: body);
+    // Back leaves the step, not the app.
+    return PopScope(
+      canPop: _step == _Step.idle,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancel();
+      },
+      child: _Frame(title: title, bottom: bottom, child: body),
+    );
   }
 }
 
 /// The lockup and the name of the step in the middle of the screen, the controls at the bottom within thumb reach, as
-/// Android sign-in screens do. [bottom] is the controls; the middle is [child] (the step's explanation).
+/// Android sign-in screens do. [bottom] is the controls; the middle is [child] (the step's explanation). All of it
+/// scrolls where it does not fit: a phone on its side, a keyboard, large text.
 class _Frame extends StatelessWidget {
   const _Frame({
     required this.title,
@@ -183,44 +205,47 @@ class _Frame extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         child: FocusTraversalGroup(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Padding(
-                padding: const EdgeInsets.all(Space.x6),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Center(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const BrandLockup(size: 24),
-                              const SizedBox(height: Space.x6),
-                              Semantics(
-                                header: true,
-                                child: Text(
-                                  title,
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineLarge,
-                                ),
+          child: LayoutBuilder(
+            builder: (context, room) => SingleChildScrollView(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 480,
+                    minHeight: room.maxHeight,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(Space.x6),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const SizedBox.shrink(),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const BrandLockup(size: 24),
+                            const SizedBox(height: Space.x6),
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                title,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineLarge,
                               ),
-                              const SizedBox(height: Space.x3),
-                              AnimatedSize(
-                                duration: const Duration(milliseconds: 200),
-                                child: child,
-                              ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(height: Space.x3),
+                            AnimatedSize(
+                              duration: Motion.of(context, Motion.short4),
+                              child: child,
+                            ),
+                            const SizedBox(height: Space.x6),
+                          ],
                         ),
-                      ),
+                        SizedBox(width: double.infinity, child: bottom),
+                      ],
                     ),
-                    const SizedBox(height: Space.x6),
-                    bottom,
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -297,6 +322,8 @@ class _IdleActions extends StatelessWidget {
             border: OutlineInputBorder(),
             labelText: 'Device name',
             helperText: 'Shown in your devices list. You can change it later.',
+            helperMaxLines: 2,
+            counterText: '',
           ),
         ),
         const SizedBox(height: Space.x3),
@@ -345,7 +372,10 @@ class _ServerDialogState extends State<_ServerDialog> {
       _error = null;
     });
     try {
-      await models.chooseServer(url.trim());
+      final typed = url.trim();
+      await models.chooseServer(
+        typed.isEmpty || typed.contains('://') ? typed : 'https://$typed',
+      );
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
@@ -362,6 +392,7 @@ class _ServerDialogState extends State<_ServerDialog> {
     final custom = AppScope.of(context).session.customServer.isNotEmpty;
     return AlertDialog(
       title: const Text('Use a different server'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -430,9 +461,12 @@ class _Starting extends StatelessWidget {
 }
 
 class _Waiting extends StatelessWidget {
-  const _Waiting({required this.code});
+  const _Waiting({required this.code, required this.elsewhere});
 
   final SignInStart code;
+
+  /// This device cannot open the page: the QR code and address show without asking.
+  final bool elsewhere;
 
   @override
   Widget build(BuildContext context) {
@@ -441,6 +475,12 @@ class _Waiting extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Text(
+          'Approve only if the page shows this code.',
+          textAlign: TextAlign.center,
+          style: text.bodyLarge?.copyWith(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: Space.x4),
         Card.filled(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -448,10 +488,6 @@ class _Waiting extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Code',
-                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
                 Row(
                   children: [
                     Expanded(
@@ -473,29 +509,9 @@ class _Waiting extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: Space.x2),
-                SelectableText(
-                  code.verificationUri,
-                  style: AppText.mono(size: 13)
-                      .copyWith(color: cs.onSurfaceVariant),
-                ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: Space.x4),
-        Center(
-          child: QrView(
-            data: code.verificationUriComplete,
-            size: 168,
-            label: 'QR code of the sign-in page. Scan it with a phone to approve there.',
-          ),
-        ),
-        const SizedBox(height: Space.x2),
-        Text(
-          'Or scan this with a phone.',
-          textAlign: TextAlign.center,
-          style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: Space.x3),
         if (code.expiresIn > 0)
@@ -503,10 +519,6 @@ class _Waiting extends StatelessWidget {
             'This code expires in ${(code.expiresIn / 60).ceil()} min.',
             style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
-        Text(
-          'Approve only if the page shows this code.',
-          style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-        ),
         const SizedBox(height: Space.x4),
         Semantics(
           liveRegion: true,
@@ -522,6 +534,33 @@ class _Waiting extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: Space.x2),
+        ExpansionTile(
+          key: ValueKey(elsewhere),
+          initiallyExpanded: elsewhere,
+          title: const Text('Use another device'),
+          shape: const Border(),
+          collapsedShape: const Border(),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            QrView(
+              data: code.verificationUriComplete,
+              size: 168,
+              label: 'QR code of the sign-in page. Scan it with a phone to approve there.',
+            ),
+            const SizedBox(height: Space.x3),
+            Text(
+              'Scan this with a phone, or enter the code at',
+              textAlign: TextAlign.center,
+              style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            SelectableText(
+              code.verificationUri,
+              textAlign: TextAlign.center,
+              style: AppText.mono(size: 13).copyWith(color: cs.onSurface),
+            ),
+          ],
         ),
       ],
     );
@@ -543,23 +582,6 @@ class _WaitingActions extends StatelessWidget {
         const SizedBox(height: Space.x3),
         OutlinedButton(onPressed: onCancel, child: const Text('Cancel')),
       ],
-    );
-  }
-}
-
-class _Failed extends StatelessWidget {
-  const _Failed({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return ProblemCard(
-      title: 'The sign-in did not finish',
-      message: message,
-      onRetry: onRetry,
-      retryLabel: 'Try again',
     );
   }
 }

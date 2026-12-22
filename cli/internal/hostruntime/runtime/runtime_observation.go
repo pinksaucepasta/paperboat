@@ -47,8 +47,11 @@ type runtimeObservationService struct {
 	// these posts (PR-03: every 10 s was 0.1 req/s, the whole idle budget).
 	heartbeat time.Duration
 	// wake sends an observation at once: a machine event that moved a policy this POST's response carries.
-	wake    <-chan struct{}
-	timeout time.Duration
+	wake <-chan struct{}
+	// servicesWake: the ports of some machine of the account changed. It matters only to a machine whose own ports the
+	// server refused at the sharing limit, since another machine may have freed a place; every other machine ignores it.
+	servicesWake <-chan struct{}
+	timeout      time.Duration
 	// servicesWatch is how often local listening ports are compared with the last announcement;
 	// zero uses machineServicesWatchInterval.
 	servicesWatch time.Duration
@@ -204,6 +207,14 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 		}
 		return err
 	}
+	wakeSend := func() {
+		next.Reset(s.runtimeObservationWait(send(), failures))
+		// The response just applied the policy that woke us: a port it lists is announced now, not at the next
+		// watch tick (2 s Linux, 5 s Windows, 10 s macOS).
+		if failures == 0 && s.sender.machineServicesChanged(ctx) {
+			next.Reset(s.runtimeObservationWait(send(), failures))
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -222,11 +233,10 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 				next.Reset(s.runtimeObservationWait(send(), failures))
 			}
 		case <-s.wake:
-			next.Reset(s.runtimeObservationWait(send(), failures))
-			// The response just applied the policy that woke us: a port it lists is announced now, not at the next
-			// watch tick (2 s Linux, 5 s Windows, 10 s macOS).
-			if failures == 0 && s.sender.machineServicesChanged(ctx) {
-				next.Reset(s.runtimeObservationWait(send(), failures))
+			wakeSend()
+		case <-s.servicesWake:
+			if s.sender.machineServicesRefused() {
+				wakeSend()
 			}
 		}
 	}

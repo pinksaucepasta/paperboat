@@ -43,7 +43,7 @@ pb tunnel policy [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Manage durable tunnels or start an ephemeral tunnel
+* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 * [pb tunnel policy allow](pb_tunnel_policy_allow.md)	 - Allow on-demand access to an exact machine port
 * [pb tunnel policy get](pb_tunnel_policy_get.md)	 - Show an on-demand port policy
 * [pb tunnel policy list](pb_tunnel_policy_list.md)	 - List on-demand port policies (their IDs and generations)

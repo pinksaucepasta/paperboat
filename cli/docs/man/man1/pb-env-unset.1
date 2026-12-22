@@ -2,7 +2,7 @@
 .TH "PB-ENV-UNSET" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-unset - Remove one environment variable
+pb-env-unset - Remove a variable
 
 
 .SH SYNOPSIS
@@ -10,13 +10,7 @@ pb-env-unset - Remove one environment variable
 
 
 .SH DESCRIPTION
-Remove one environment variable
-
-.PP
-Delete one ENV name from the selected personal, team, or host scope. The confirmation names the entry. Authorized devices receive refreshed encrypted layers with the deleted value omitted; running processes retain their environment.
-
-.PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Remove the value set for all your machines, or for one machine (--machine) or your team (--team). Only that value goes: one set for another place stays, and is then the one your machines use. Open terminals keep the old value.
 
 .PP
 JSON output is supported with --json.
@@ -28,19 +22,19 @@ JSON output is supported with --json.
 
 .PP
 \fB--json\fP[=false]
-	print redacted JSON metadata
+	print the result as JSON
 
 .PP
 \fB--machine\fP=""
-	Private device override in the active workspace; omitted uses your global values
+	one of your machines only
 
 .PP
-\fB--team\fP=""
-	team scope; cannot be combined with --machine
+\fB--team\fP[=false]
+	everyone in the active team workspace
 
 .PP
 \fB--vault\fP=""
-	remove the name from this named vault instead of your ENV
+	a vault that recipes read (pb env vault list)
 
 .PP
 \fB--yes\fP[=false]
@@ -62,6 +56,13 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb env unset API_URL
+  pb env unset API_URL --yes
+.EE
 
 
 .SH SEE ALSO

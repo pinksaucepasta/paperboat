@@ -9,6 +9,8 @@ import (
 )
 
 type TeamMember struct {
+	Email                string `json:"email,omitempty"`
+	DisplayName          string `json:"display_name,omitempty"`
 	AccountID            string `json:"account_id"`
 	MembershipGeneration uint64 `json:"membership_generation"`
 	Role                 string `json:"role"`
@@ -115,6 +117,9 @@ type TeamInvitation struct {
 	Generation   uint64    `json:"generation"`
 	State        string    `json:"state,omitempty"`
 	Resent       bool      `json:"resent,omitempty"`
+	// Who invited; sent when invitations are listed or shown.
+	DisplayName    string `json:"display_name,omitempty"`
+	CreatedByEmail string `json:"created_by_email,omitempty"`
 }
 type TeamGrantRequest struct {
 	OperationID        string `json:"operation_id"`

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,13 @@ type fakeInboxAPI struct {
 	openErr, deleteErr error
 	file               inboxdispatch.File
 	opened, deleted    []inboxdispatch.Request
+	held               []inboxdispatch.Request
+	holdErr            error
+}
+
+func (f *fakeInboxAPI) Hold(_ context.Context, request inboxdispatch.Request) (int64, error) {
+	f.held = append(f.held, request)
+	return 42, f.holdErr
 }
 
 func (f *fakeInboxAPI) List(_ context.Context, request inboxdispatch.Request) (inboxdispatch.Listing, error) {
@@ -174,5 +182,54 @@ func TestInboxHandlersRefuseStrangersMalformedIDsAndAnonymousCallers(t *testing.
 	}
 	if len(api.opened)+len(api.deleted) != 0 {
 		t.Fatalf("machine reached for a refused request: %d %d", len(api.opened), len(api.deleted))
+	}
+}
+
+type fakeInboxSender struct {
+	fakeInboxAuthority
+	prepareErr, recordErr error
+	recorded              []string
+}
+
+func (f *fakeInboxSender) PrepareInboxAppDelivery(_ context.Context, _, _, _ string) (string, error) {
+	return "delivery_1", f.prepareErr
+}
+
+func (f *fakeInboxSender) RecordInboxAppDelivery(_ context.Context, userID, appID, machineID, deliveryID string, size int64) error {
+	f.recorded = append(f.recorded, fmt.Sprint(userID, " ", appID, " ", machineID, " ", deliveryID, " ", size))
+	return f.recordErr
+}
+
+func TestInboxSendToAppRecordsOnlyWhatTheMachineHolds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sender  fakeInboxSender
+		holdErr error
+		body    string
+		status  int
+		code    string
+		held    int
+		records int
+	}{
+		"sent":             {body: `{"app_id":"app_1"}`, status: http.StatusOK, code: "delivery_1", held: 1, records: 1},
+		"stranger":         {sender: fakeInboxSender{fakeInboxAuthority: fakeInboxAuthority{err: usermachines.ErrNotFound}}, body: `{"app_id":"app_1"}`, status: http.StatusNotFound, code: "user_machine_not_found"},
+		"another's app":    {sender: fakeInboxSender{prepareErr: usermachines.ErrNotFound}, body: `{"app_id":"app_2"}`, status: http.StatusNotFound, code: "not_found"},
+		"machine full":     {holdErr: inboxdispatch.ErrNoRoom, body: `{"app_id":"app_1"}`, status: http.StatusConflict, code: "machine_storage_full", held: 1},
+		"file gone":        {holdErr: inboxdispatch.ErrFileNotFound, body: `{"app_id":"app_1"}`, status: http.StatusNotFound, code: "inbox_file_not_found", held: 1},
+		"too many waiting": {sender: fakeInboxSender{recordErr: usermachines.ErrAppDeliveryLimit}, body: `{"app_id":"app_1"}`, status: http.StatusTooManyRequests, code: "app_delivery_limit", held: 1, records: 1},
+	} {
+		api := &fakeInboxAPI{holdErr: tc.holdErr}
+		request := inboxHTTP(http.MethodPost, validInboxFile, true, nil)
+		request.Body = httpBody(tc.body)
+		recorder := httptest.NewRecorder()
+		inboxSendToApp(&tc.sender, api).ServeHTTP(recorder, request)
+		if recorder.Code != tc.status || !strings.Contains(recorder.Body.String(), `"`+tc.code+`"`) || len(api.held) != tc.held || len(tc.sender.recorded) != tc.records {
+			t.Errorf("%s: status=%d body=%s held=%+v recorded=%v", name, recorder.Code, recorder.Body, api.held, tc.sender.recorded)
+		}
+		if tc.held == 1 && (api.held[0].AppID != "app_1" || api.held[0].DeliveryID != "delivery_1" || api.held[0].FileID != validInboxFile) {
+			t.Errorf("%s: hold request %+v", name, api.held[0])
+		}
+		if tc.records == 1 && tc.sender.recorded[0] != "user_1 app_1 machine_1 delivery_1 42" {
+			t.Errorf("%s: recorded %v", name, tc.sender.recorded)
+		}
 	}
 }

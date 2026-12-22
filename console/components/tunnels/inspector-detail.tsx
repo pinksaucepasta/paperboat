@@ -59,7 +59,10 @@ export function CaptureRow({
     >
       <td className="font-mono text-code font-medium">{record.method}</td>
       <td className="truncate font-mono text-code">
-        {pathOf(record.url)}
+        {/* The row's keyboard way in; the row itself takes the click. */}
+        <button type="button" className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
+          {pathOf(record.url)}
+        </button>
         {replay && (
           <Badge variant="outline" className="ml-2 font-sans font-normal text-muted-foreground">
             Replay
@@ -76,7 +79,7 @@ export function CaptureRow({
 }
 
 const bodyStates: Record<string, string> = {
-  "": "Not captured. Turn on “Capture bodies” to record bodies.",
+  "": "Not captured. Turn on Bodies to record them.",
   unsupported: "Not shown: binary or streamed body.",
 
   expired: "Expired.",
@@ -181,7 +184,6 @@ export function CaptureDetail({
             size="sm"
             variant="outline"
             disabled={replaying || Boolean(record.replay_ineligible)}
-            title={replayBlocked(record.replay_ineligible)}
             onClick={() => void replay()}
           >
             <ArrowClockwiseIcon />
@@ -189,6 +191,9 @@ export function CaptureDetail({
           </Button>
         )}
       </div>
+      {onReplay && record.replay_ineligible && (
+        <p className="-mt-4 text-xs text-muted-foreground">{replayBlocked(record.replay_ineligible)}</p>
+      )}
       <Section title="Request headers">
         <Headers headers={record.request_headers} truncated={record.headers_truncated} />
       </Section>
@@ -215,11 +220,18 @@ export function CaptureDetail({
   )
 }
 
-/** Why a capture cannot be replayed, in words. */
+/** Why a capture cannot be replayed (cli/internal/inspector/capture.go), in words. */
 function replayBlocked(reason?: string) {
   if (!reason) return undefined
-  if (reason === "raw_disabled") return "Turn on Bodies before the request to replay it"
-  return `Can’t replay: ${reason.replaceAll("_", " ")}`
+  return `Can’t replay: ${replayReasons[reason] ?? "this request wasn’t kept in full"}.`
+}
+
+const replayReasons: Record<string, string> = {
+  raw_disabled: "Bodies was off when it arrived",
+  raw_expired: "its body has expired",
+  raw_truncated: "its body was too large to keep",
+  request_incomplete: "it never finished arriving",
+  stream_unsupported: "streams and WebSockets can’t be replayed",
 }
 
 /** Why a request got no response, in plain words; "none" and unknown codes say nothing specific. */

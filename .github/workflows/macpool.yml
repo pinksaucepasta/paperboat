@@ -18,18 +18,13 @@ on:
         type: choice
         options: ["1", "2", "3", "4", "5"]
         default: "2"
-      runner:
-        description: The runner image; a blacksmith label is paid by the minute (macpool.sh keep sets it)
-        type: choice
-        options: ["macos-latest", "blacksmith-6vcpu-macos-26"]
-        default: macos-latest
 
 permissions: {} # no checkout, no token use
 
 jobs:
   machine:
     name: macpool-${{ matrix.slot }}
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: macos-latest
     timeout-minutes: ${{ fromJSON('{"1":75,"2":135,"3":195,"4":255,"5":315}')[inputs.hours] }} # hours + 15 min
     concurrency: macpool-${{ matrix.slot }} # one machine per tunnel port
     strategy:
@@ -42,8 +37,6 @@ jobs:
         env:
           SLOT: ${{ matrix.slot }}
           HOURS: ${{ inputs.hours }}
-          # A Blacksmith Mac is paid by the minute: it ends once nothing has used its sshd for this long. 0: never.
-          IDLE_MINUTES: ${{ startsWith(inputs.runner, 'blacksmith') && '20' || '0' }}
           CONTROLLER_PUBKEY: ${{ vars.WINPOOL_CONTROLLER_PUBKEY }}
           TUNNEL_KEY: ${{ secrets.WINPOOL_TUNNEL_KEY }}
           TUNNEL_HOST: ${{ secrets.WINPOOL_TUNNEL_HOST }}
@@ -76,7 +69,6 @@ jobs:
           # pb install/pair/vault fail.
           cat > "$dir/aqua.sh" <<'AQUA'
           #!/bin/bash
-          touch "$(dirname "$0")/last-ssh" 2>/dev/null || true
           exec sudo -n launchctl asuser "$(id -u)" sudo -n -u "$USER" -H /bin/bash -c 'export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"; '"${SSH_ORIGINAL_COMMAND:-exec /bin/bash -l}"
           AQUA
           chmod 755 "$dir/aqua.sh"
@@ -93,14 +85,7 @@ jobs:
           printf '%s\n' "$TUNNEL_KNOWN_HOSTS" > "$known"
           stop=/tmp/macpool-stop # macpool.sh stop creates it
           deadline=$((SECONDS + HOURS * 3600))
-          touch "$dir/last-ssh"
-          idle() { # no login for IDLE_MINUTES and no session open now
-            [ "$IDLE_MINUTES" -gt 0 ] || return 1
-            if grep -qE '127\.0\.0\.1\.2222 +127\.0\.0\.1\.[0-9]+ +ESTABLISHED' <<<"$(netstat -an -p tcp)"; then touch "$dir/last-ssh"; return 1; fi
-            [ $(($(date +%s) - $(stat -f %m "$dir/last-ssh"))) -ge $((IDLE_MINUTES * 60)) ] || return 1
-            echo "no SSH session for $IDLE_MINUTES minutes: ending"
-          }
-          running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ] && ! idle; }
+          running() { [ $SECONDS -lt $deadline ] && [ ! -e "$stop" ]; }
           trap 'rm -f "$key"; sudo kill "$(cat "$dir/sshd.pid")" 2>/dev/null || true' EXIT
           while running; do
             ssh -N -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \

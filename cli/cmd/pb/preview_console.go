@@ -18,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/clip"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
@@ -159,6 +160,10 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = previewConsoleFailureText(userFacingError(v.err), fault, observed)
 			return m, nil
 		}
+		if v.action == "copy" {
+			m.status = v.output
+			return m, nil
+		}
 		if v.action == "open" {
 			m.status = "Opened preview in your browser."
 			return m, nil
@@ -205,6 +210,9 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		open, background, tunnel, stop, leave := m.bindings()
 		switch {
+		case v.String() == previewConsoleCopy:
+			m.busy = true
+			return m, m.perform("copy", "")
 		case key.Matches(v, stop, leave):
 			return m, tea.Quit
 		case key.Matches(v, open):
@@ -246,7 +254,7 @@ func (m previewConsoleModel) panelsContent() string {
 		case "target":
 			fmt.Fprintf(&b, "  Target      %s://%s\n", m.target.Scheme, m.target.Address)
 		case "access":
-			fmt.Fprintf(&b, "  Visibility  %s\n", m.visibility)
+			fmt.Fprintf(&b, "  Open to     %s\n", accessLabel(m.visibility))
 		case "expiry":
 			fmt.Fprintf(&b, "  Expires     %s\n", expiry)
 		case "domains":
@@ -283,7 +291,7 @@ func (m previewConsoleModel) content() string {
 		fmt.Fprintf(&b, "  %s\n\n", m.status)
 	}
 	keys := previewConsoleKeys(m.ctx)
-	fmt.Fprintf(&b, "  %s open browser   %s keep in background   %s make tunnel   %s stop\n  Esc / Ctrl+C stops the preview.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
+	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make tunnel   %s stop\n  Esc / Ctrl+C stops the preview.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
 	content := previewConsoleText(b.String())
 	if ui.Density == "compact" {
 		content = strings.TrimLeft(strings.ReplaceAll(content, "\n\n", "\n"), "\n")
@@ -307,6 +315,9 @@ func previewConsoleFailureText(message string, fault errorreport.Fault, observed
 	}
 	return message
 }
+
+// previewConsoleCopy copies the link; the other keys can be changed in Settings.
+const previewConsoleCopy = "c"
 
 func previewConsoleKeys(ctx context.Context) map[string]string {
 	keys := map[string]string{"preview_open": "o", "preview_background": "b", "preview_tunnel": "t", "preview_stop": "s"}
@@ -344,7 +355,7 @@ func (m previewConsoleModel) frame() ([]string, []string) {
 		footer = append(footer, "Tunnel name: "+m.input.View(), "Creates a durable tunnel with a new URL.")
 	}
 	open, background, tunnel, stop, leave := m.bindings()
-	actions := selector.Footer(0, open, background, tunnel, stop)
+	actions := selector.Footer(0, selector.Hint(previewConsoleCopy, "copy link", previewConsoleCopy), open, background, tunnel, stop)
 	footer = append(footer, strings.Split(ansi.Hardwrap(actions, max(1, m.width), true), "\n")...)
 	footer = append(footer, selector.Footer(m.width, leave, selector.Move(m.ctx, "scroll"), selector.Hint("PgUp/PgDn", "page", "pgup", "pgdown")))
 	for i := range header {
@@ -430,6 +441,11 @@ func runPreviewConsole(command *cobra.Command, lease preview.Lease, target previ
 			defer workers.Done()
 			result := previewConsoleResult{action: action}
 			switch action {
+			case "copy":
+				result.output = "Link copied."
+				if !clip.Copy(command.OutOrStdout(), lease.Endpoint) {
+					result.output = "Link sent to your terminal's clipboard."
+				}
 			case "open":
 				result.err = hostDependenciesOf(ctx).openBrowser(lease.Endpoint)
 			case "background":

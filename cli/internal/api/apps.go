@@ -93,6 +93,24 @@ func (c *Client) AppSendDescriptor(ctx context.Context, appID, sourceMachineID, 
 	return out, err
 }
 
+// HoldAppDelivery is POST /v1/apps/{id}/deliveries/{delivery_id}/held: the machine has every file of the delivery, so it
+// waits there until the app collects it, for as long as machines keep transfers. Until this call it lasts minutes.
+func (c *Client) HoldAppDelivery(ctx context.Context, appID, deliveryID string) error {
+	return c.do(ctx, http.MethodPost, "/v1/apps/"+url.PathEscape(appID)+"/deliveries/"+url.PathEscape(deliveryID)+"/held", map[string]any{}, nil)
+}
+
+// AppDevice is what an app says it runs on.
+type AppDevice struct {
+	Model      string `json:"model"`
+	OSVersion  string `json:"os_version"`
+	AppVersion string `json:"app_version"`
+}
+
+// SetAppDevice is PUT /v1/apps/{id}/device, for the calling app's own session.
+func (c *Client) SetAppDevice(ctx context.Context, appID string, device AppDevice) error {
+	return c.do(ctx, http.MethodPut, "/v1/apps/"+url.PathEscape(appID)+"/device", device, nil)
+}
+
 // AppDeliveries is GET /v1/app-deliveries: what waits for the calling app.
 func (c *Client) AppDeliveries(ctx context.Context) ([]AppDelivery, error) {
 	var out struct {

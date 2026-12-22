@@ -1,23 +1,23 @@
 package main
 
-const teamGenerationNote = `Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.`
+const teamGenerationNote = `The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.`
 
 var teamHelpTexts = map[string]helpText{
 	"pb team": {Example: `
   pb team list
   pb team get acme
-  pb team invite acme ana@example.test --generation 7`},
+  pb team invite acme ana@example.test`},
 	"pb team list": {
-		Long: `List the teams this account belongs to, one line each: team ID, owner account and current
-generation, sorted by team ID. Use pb team get for members, grants and machines.`,
+		Long: `List the teams this account belongs to: your role, and how many members and machines each
+has. Use pb team get for the members, permissions and machines themselves.`,
 		Example: `
   pb team list
   pb team list --json`},
 	"pb team get": {
 		Long: `Show one team: its owner, current generation, state (active, suspended or deleted), the
 members and resource grants, the machines shared with or owned by the team, and the team's ENV
-status. Every change to the team needs the generation printed here.`,
+status.`,
 		Example: `
   pb team get acme
   pb team get acme --json`},
@@ -45,7 +45,7 @@ The team needs a spare seat, otherwise the invitation is refused and you must ad
 ` + teamGenerationNote,
 		Example: `
   pb team get acme
-  pb team invite acme ana@example.test --generation 7`},
+  pb team invite acme ana@example.test`},
 	"pb team accept": {
 		Long: `Accept an invitation addressed to this account and join the team. Find the invitation ID
 with pb team invitations. The command prints the team as it is after you joined.`,
@@ -64,31 +64,31 @@ administrators can cancel invitations of their team; find the ID with pb team in
 ` + teamGenerationNote,
 		Example: `
   pb team invitations acme
-  pb team cancel-invite acme inv_abc123 --generation 8`},
+  pb team cancel-invite acme inv_abc123`},
 	"pb team role": {
 		Long: `Change one member's role: admin, billing, auditor or member. Admins may only change
 billing admins, auditors and members; appointing admins is an owner's job. The role changes who
 manages the team, not the resource grants the member already has.
 ` + teamGenerationNote,
 		Example: `
-  pb team role acme ana auditor --generation 8`},
+  pb team role acme ana@example.test auditor`},
 	"pb team remove": {
 		Long: `Remove a member from the team. Their team access and adopted defaults end at once.
 Independently granted Git access and files or secrets they already received remain with them.
 ` + teamGenerationNote,
 		Example: `
-  pb team remove acme ana --generation 9`},
+  pb team remove acme ana@example.test`},
 	"pb team leave": {
 		Long: `Leave a team yourself. An owner must transfer ownership first (pb team transfer) before
 leaving.
 ` + teamGenerationNote,
 		Example: `
-  pb team leave acme --generation 9`},
+  pb team leave acme`},
 	"pb team transfer": {
 		Long: `Transfer team ownership to another member's account. Only an owner can transfer ownership.
 ` + teamGenerationNote,
 		Example: `
-  pb team transfer acme ana --generation 9`},
+  pb team transfer acme ana@example.test`},
 	"pb team delete": {
 		Long: `Delete a team. Team-owned machines are revoked; personal resources stay with their owners.
 Check pb team get first for machines and attached resources.
@@ -96,7 +96,7 @@ Check pb team get first for machines and attached resources.
 --confirm must repeat the exact team ID, so a typo cannot delete the wrong team.
 ` + teamGenerationNote,
 		Example: `
-  pb team delete acme --confirm acme --generation 9`},
+  pb team delete acme --confirm acme`},
 	"pb team grant": {
 		Long: `Give one member a permission on one resource, or revoke it with --active=false. The
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
@@ -104,16 +104,16 @@ preview or tunnel. Each permission stands alone: manage does not imply inspect, 
 not imply replay. Team membership alone grants none of them.
 ` + teamGenerationNote,
 		Example: `
-  pb team grant acme ana env vault1 read --generation 9
-  pb team grant acme ana preview blog manage --generation 9
-  pb team grant acme ana preview blog manage --active=false --generation 10`},
+  pb team grant acme ana@example.test env vault1 read
+  pb team grant acme ana@example.test preview blog manage
+  pb team grant acme ana@example.test preview blog manage --active=false`},
 	"pb team attach": {
 		Long: `Attach one of your personal previews or tunnels to the team so team grants can refer to it,
 or detach it with --active=false. Only previews and tunnels can be attached.
 ` + teamGenerationNote,
 		Example: `
-  pb team attach acme preview blog --generation 9
-  pb team attach acme preview blog --active=false --generation 10`},
+  pb team attach acme preview blog
+  pb team attach acme preview blog --active=false`},
 	"pb team invitations": {
 		Long: `List pending invitations: the ones addressed to you, or with a team argument the ones
 that team has outstanding (owners and admins). Each line shows invitation ID, team, recipient,
@@ -132,8 +132,8 @@ invitations. This only displays it; use accept, decline or cancel-invite to act 
   pb team activity acme --action billing --since 7d
   pb team activity acme --result denied --json`},
 	"pb team machine": {Example: `
-  pb team machine share acme m_abc123 --generation 9
-  pb team machine grant acme m_abc123 --all-members --capability terminal --generation 10
+  pb team machine share acme m_abc123
+  pb team machine grant acme m_abc123 --all-members --capability terminal
   pb team machine requests acme`},
 	"pb team machine share": {
 		Long: `Share your personal machine with the team. You keep ownership; sharing alone lets nobody
@@ -141,35 +141,35 @@ use the machine, so add a grant with pb team machine grant. If the team requires
 new machines (pb team machine approval), the machine waits until an owner or admin accepts it.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine share acme m_abc123 --generation 9`},
+  pb team machine share acme m_abc123`},
 	"pb team machine unshare": {
 		Long: `Withdraw the team's access to a machine of yours. Its grants end and you stay the owner.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine unshare acme m_abc123 --generation 9`},
+  pb team machine unshare acme m_abc123`},
 	"pb team machine transfer-to-team": {
 		Long: `Give ownership of a machine you enrolled to the team. This changes who owns and can
 revoke the machine, so --confirm must repeat the exact machine ID.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine transfer-to-team acme m_abc123 --confirm m_abc123 --generation 9`},
+  pb team machine transfer-to-team acme m_abc123 --confirm m_abc123`},
 	"pb team machine transfer-to-personal": {
 		Long: `Return a team-owned machine to the personal account that enrolled it. --confirm must
 repeat the exact machine ID.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123 --generation 9`},
+  pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123`},
 	"pb team machine remove": {
 		Long: `Revoke a team-owned machine's enrollment without handing it to a person. --confirm must
 repeat the exact machine ID. If the device was lost or compromised, rotate the team's ENV keys
 afterwards.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine remove acme m_abc123 --confirm m_abc123 --generation 9`},
+  pb team machine remove acme m_abc123 --confirm m_abc123`},
 	"pb team machine grant": {Example: `
-  pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec --generation 9
-  pb team machine grant acme m_abc123 --member ana --capability terminal --generation 10
-  pb team machine grant acme m_abc123 --all-members --capability terminal --active=false --generation 11`},
+  pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec
+  pb team machine grant acme m_abc123 --member ana --capability terminal
+  pb team machine grant acme m_abc123 --all-members --capability terminal --active=false`},
 	"pb team machine approve": {
 		Long: `Accept a machine a member asked to add to the team (see pb team machine requests). Only
 owners and admins can. --generation is optional here: without it the command uses the team's

@@ -32,7 +32,7 @@ pb port [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb port front-desk](pb_port_front-desk.md)	 - Show or set where unnamed addresses of a machine go
 * [pb port name](pb_port_name.md)	 - Name machine ports for browser addresses
 

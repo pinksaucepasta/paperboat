@@ -338,7 +338,7 @@ func TestHelpCommandDoesNotCallBackend(t *testing.T) {
 	if err := app.Run([]string{"pb", "help"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "Usage:") || !strings.Contains(output.String(), "Available Commands:") {
+	if !strings.Contains(output.String(), "Usage:") || !strings.Contains(output.String(), "Use your machines:") {
 		t.Fatalf("help output = %q", output.String())
 	}
 }

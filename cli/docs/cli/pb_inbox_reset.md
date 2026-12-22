@@ -38,5 +38,5 @@ pb inbox reset [flags]
 
 ### SEE ALSO
 
-* [pb inbox](pb_inbox.md)	 - Manage the Paperboat Inbox
+* [pb inbox](pb_inbox.md)	 - See files sent to you and answer requests
 

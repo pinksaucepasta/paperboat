@@ -6,7 +6,8 @@ Send files or folders to a machine's Paperboat Inbox
 
 Send files or folders to a machine's Paperboat Inbox. Name the machine with --to. Without
 --to the command uses the saved default (pb send destination set) or, inside a terminal
-session, that session's destination; it refuses to guess when more than one machine fits.
+session, that session's destination. When neither is set, a terminal asks which machine; a script
+must name it. In a terminal, pb send without a path opens a file picker.
 
 A link named on the command line sends what it points to. A folder arrives as a folder of the
 same name; links and special files inside it are not sent and are counted as skipped. A name
@@ -24,12 +25,13 @@ account's transfer mode applies.
 JSON output is supported with --json.
 
 ```
-pb send <path>... --to <machine> [flags]
+pb send [path...] [--to <machine>] [flags]
 ```
 
 ### Examples
 
 ```
+  pb send
   pb send report.pdf --to db
   pb send ./dist --to laptop
   pb send notes.txt
@@ -58,7 +60,7 @@ pb send <path>... --to <machine> [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb send cancel](pb_send_cancel.md)	 - Cancel a file transfer batch
 * [pb send destination](pb_send_destination.md)	 - Show the default transfer destination
 * [pb send list](pb_send_list.md)	 - List file transfers

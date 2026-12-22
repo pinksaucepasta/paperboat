@@ -69,7 +69,7 @@ def main():
         return body.get('data', body)
 
     def scope(command):
-        code, body, _ = pb(command, '--workspace', team, 'env', 'list', '--team', team, '--json')
+        code, body, _ = pb(command, '--workspace', team, 'env', 'list', '--team', '--json')
         return body.get('data') if code == 0 and isinstance(body, dict) else None
 
     def sync_member():
@@ -93,7 +93,7 @@ def main():
         results['reset_creates_an_empty_scope'] = scope(args.owner_cmd)['names'] == []
 
         value = uuid.uuid4().hex
-        must(owner('--workspace', team, 'env', 'set', name, '--team', team, '--value-stdin', '--json', stdin=value), 'owner set')
+        must(owner('--workspace', team, 'env', 'set', name, '--team', '--value-stdin', '--json', stdin=value), 'owner set')
         first = scope(args.owner_cmd)
         if first['names'] != [name]:
             raise Failure('the owner does not list the team value')
@@ -110,7 +110,7 @@ def main():
             raise Failure('after grant and sync the member does not list the value at the owner\'s revision')
         results['grant_and_sync_give_access'] = True
 
-        if member('--workspace', team, 'env', 'set', name + '_X', '--team', team, '--value-stdin', '--json', stdin='denied')[0] == 0:
+        if member('--workspace', team, 'env', 'set', name + '_X', '--team', '--value-stdin', '--json', stdin='denied')[0] == 0:
             raise Failure('a read-only member set a team value')
         for verb in ('rotate', 'reset'):
             if member('env', 'team', verb, team, '--confirm', ('ROTATE' if verb == 'rotate' else 'RESET') + ' ENV TEAM ' + team, '--json')[0] == 0:

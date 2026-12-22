@@ -172,20 +172,12 @@ func HelpStyle(ctx context.Context) lipgloss.Style { return stylesForContext(ctx
 // ErrorStyle returns the context-specific style for validation and failure text.
 func ErrorStyle(ctx context.Context) lipgloss.Style { return stylesForContext(ctx).error }
 
-// Compact reports whether the shared TUI should use one row per item and hide
-// optional descriptions.
+// Compact reports whether the shared TUI hides optional descriptions.
 func Compact(ctx context.Context) bool {
 	return preferences.FromContext(ctx).TUI.Density == "compact"
 }
 
 func isCompact(ctx context.Context) bool { return Compact(ctx) }
-
-func itemRowHeight(ctx context.Context) int {
-	if isCompact(ctx) {
-		return 1
-	}
-	return 3 // title, description, blank separator
-}
 
 // KeyMatches accepts a configured key in addition to the fixed safety keys.
 // Enter/Esc/Ctrl+C remain available even when a preference adds another key.
@@ -250,6 +242,8 @@ func keyLabel(key string) string {
 		return "Esc"
 	case "enter":
 		return "Enter"
+	case "tab":
+		return "Tab"
 	}
 	if strings.HasPrefix(key, "ctrl+") || strings.HasPrefix(key, "alt+") {
 		parts := strings.SplitN(key, "+", 2)

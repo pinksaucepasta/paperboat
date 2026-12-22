@@ -4,7 +4,7 @@ List durable tunnels
 
 ### Synopsis
 
-List durable tunnels you can see: ID, name, address, access mode and state. Filter with --q
+List durable tunnels you can see: name, link, access, state and ID. Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
 --cursor and --limit (1-200, default 100). With --ephemeral the list shows temporary previews
 instead, and --all adds ones that ended in the last 30 days.
@@ -49,5 +49,5 @@ pb tunnel list [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Manage durable tunnels or start an ephemeral tunnel
+* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 

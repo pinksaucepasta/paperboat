@@ -41,7 +41,7 @@ func (m *fakeMachine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	m.seen++
 	m.mu.Unlock()
-	class := map[string]string{http.MethodGet: "inbox_read", http.MethodDelete: "inbox_delete"}[r.Method]
+	class := map[string]string{http.MethodGet: "inbox_read", http.MethodDelete: "inbox_delete", http.MethodPost: "inbox_hold"}[r.Method]
 	if r.URL.Path == "/v1/inbox-files" {
 		class = "inbox_list"
 	}
@@ -101,6 +101,39 @@ func TestOpenStreamsTheFileWithABoundSingleUseCredential(t *testing.T) {
 	}
 	if machine.lastClaims().MachineID != "machine_1" || machine.lastClaims().UserID != "actor_1" || machine.lastClaims().OperationID != "operation_inbox_1" || machine.lastClaims().AccountID != "owner_1" || machine.lastClaims().EnvironmentID != "env_1" || machine.lastClaims().IdempotencyKey != "" {
 		t.Fatalf("claims = %+v", machine.lastClaims())
+	}
+}
+
+func TestHoldNamesTheAppAndDeliveryAndMapsAnswers(t *testing.T) {
+	answer, body := http.StatusOK, `{"size":11}`
+	machine := &fakeMachine{handler: func(w http.ResponseWriter, r *http.Request, claims mint.CredentialClaims) {
+		if r.URL.Path != "/v1/inbox-files/0123456789abcdef" || claims.DeliveryClientID != "app_1" || claims.SessionID != "delivery_1" || claims.ResourceID != "0123456789abcdef" {
+			t.Errorf("path=%s claims=%+v", r.URL.Path, claims)
+		}
+		w.WriteHeader(answer)
+		_, _ = w.Write([]byte(body))
+	}}
+	dispatcher, _ := dispatcherFor(t, machine)
+	hold := request()
+	hold.AppID, hold.DeliveryID = "app_1", "delivery_1"
+	if size, err := dispatcher.Hold(t.Context(), hold); err != nil || size != 11 {
+		t.Fatalf("size=%d err=%v", size, err)
+	}
+	for status, want := range map[int]error{
+		http.StatusNotFound:              ErrFileNotFound,
+		http.StatusConflict:              ErrCapabilityDisabled,
+		http.StatusRequestEntityTooLarge: ErrFileTooLarge,
+		http.StatusInsufficientStorage:   ErrNoRoom,
+		http.StatusForbidden:             ErrMachineUnreachable,
+	} {
+		answer = status
+		if _, err := dispatcher.Hold(t.Context(), hold); !errors.Is(err, want) {
+			t.Errorf("%d: err=%v want %v", status, err, want)
+		}
+	}
+	answer, body = http.StatusOK, `{}`
+	if _, err := dispatcher.Hold(t.Context(), hold); !errors.Is(err, ErrMachineUnreachable) {
+		t.Errorf("an answer without a size: err=%v", err)
 	}
 }
 

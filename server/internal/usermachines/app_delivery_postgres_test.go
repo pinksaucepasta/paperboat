@@ -59,7 +59,6 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 		name, account, machine, to, cli string
 		want                            error
 	}{
-		{"offline app", f.account, f.machine, stale, desktop, ErrAppOffline},
 		{"another account's app", f.account, f.machine, mateApp, desktop, ErrNotFound},
 		{"a desktop session as app", f.account, f.machine, desktop, app, ErrNotFound},
 		{"an app sending to itself", f.account, f.machine, app, app, ErrInvalidTransferIntent},
@@ -89,6 +88,45 @@ func TestAppDeliveryHeldForTheAccountsOnlineAppPostgres(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, test.want)
 			}
 		})
+	}
+
+	// A closed app is sent files too: they wait. What waits shows on the app, and what the app says it runs on.
+	waiting, err := f.service.SendToApp(ctx, f.account, f.machine, stale, desktop, "fb_rx_closed", 3, intent)
+	if err != nil {
+		t.Fatalf("send to a closed app: %v", err)
+	}
+	if err := f.service.SetAppDevice(ctx, f.account, stale, AppDevice{Model: " Google Pixel 6a ", OSVersion: "16"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.service.GetApp(ctx, f.account, stale); err != nil || got.WaitingFiles != 3 || got.WaitingBytes != 10 || len(got.WaitingOn) != 1 || got.Model != "Google Pixel 6a" || got.OSVersion != "16" || got.AppVersion != "" || got.SignedInAt.IsZero() {
+		t.Fatalf("the closed app = %+v, %v", got, err)
+	}
+	if err := f.service.SetAppDevice(ctx, f.account, desktop, AppDevice{Model: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a desktop session reported a device: %v", err)
+	}
+	if err := f.service.SetAppDevice(ctx, f.account, stale, AppDevice{Model: "a\nb"}); !errors.Is(err, ErrInvalidAppDevice) {
+		t.Fatalf("a line break in a model: %v", err)
+	}
+	// Until the machine has every file a delivery lasts minutes; then as long as the machine keeps them.
+	lasts := func() time.Duration {
+		list, err := f.service.AppDeliveries(ctx, f.account, stale)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("waiting = %+v, %v", list, err)
+		}
+		return time.Until(list[0].ExpiresAt)
+	}
+	if left := lasts(); left > appDeliveryLifetime+time.Minute {
+		t.Fatalf("an unfinished upload lasts %v", left)
+	}
+	f.service.fileTransferPolicy.RetentionSeconds = 604800
+	if err := f.service.KeepAppDelivery(ctx, f.account, app, waiting.DeliveryID); err != nil || lasts() > appDeliveryLifetime+time.Minute {
+		t.Fatalf("another app's name kept the delivery: %v", err)
+	}
+	if err := f.service.KeepAppDelivery(ctx, f.account, stale, waiting.DeliveryID); err != nil || lasts() < 167*time.Hour {
+		t.Fatalf("a finished upload: %v", err)
+	}
+	if err := f.service.FinishAppDelivery(ctx, f.account, stale, waiting.DeliveryID); err != nil {
+		t.Fatal(err)
 	}
 
 	deliveries, err := f.service.AppDeliveries(ctx, f.account, app)
@@ -322,7 +360,6 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 		intent                      TransferIntent
 		want                        error
 	}{
-		{"an offline app", f.account, stale, sessions["own"], 1, intent, ErrAppOffline},
 		{"another account's app", f.account, mateApp, sessions["own"], 1, intent, ErrNotFound},
 		{"another account's terminal session", f.account, app, sessions["mate"], 1, intent, ErrNotFound},
 		{"a terminal session of the account's that is closed", f.account, app, sessions["closed"], 1, intent, ErrNotFound},

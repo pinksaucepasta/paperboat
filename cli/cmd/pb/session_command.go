@@ -18,7 +18,7 @@ import (
 
 // sessionCobraCommand declares `pb session` and its subcommands.
 func sessionCobraCommand() *cobra.Command {
-	group := &cobra.Command{Use: "session", Short: "Manage environment terminal sessions", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
+	group := &cobra.Command{Use: "session", Short: "List, reopen, share and close terminal sessions", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error {
 		if term.IsTerminal(int(os.Stdin.Fd())) {
 			return actionHomeSessions(command)
 		}
@@ -88,9 +88,9 @@ func sessionCobraCommand() *cobra.Command {
 		args             cobra.PositionalArgs
 		run              command.Action
 	}{
-		{"rename", "rename <environment> <session> <new-name>", "Rename a terminal session", cobra.ExactArgs(3), sessionRename},
-		{"close", "close <environment> [<session>]", "Close one or all terminal sessions", cobra.RangeArgs(1, 2), sessionClose},
-		{"delete", "delete <environment> [<session>]", "Delete a closed terminal session record", cobra.RangeArgs(1, 2), sessionDelete},
+		{"rename", "rename <machine> <session> <new-name>", "Rename a terminal session", cobra.ExactArgs(3), sessionRename},
+		{"close", "close <machine> [<session>]", "Close one or all terminal sessions", cobra.RangeArgs(1, 2), sessionClose},
+		{"delete", "delete <machine> [<session>]", "Delete a closed terminal session record", cobra.RangeArgs(1, 2), sessionDelete},
 	} {
 		entry := &cobra.Command{Use: child.use, Short: child.short, Args: commandArgs(child.args), RunE: actionRun(child.run)}
 		if child.name == "rename" {
@@ -185,7 +185,7 @@ func sessionListAll(c *command.Context, client *api.Client, maxItems int) error 
 
 func sessionRename(c *command.Context) error {
 	if c.Args().Len() != 3 {
-		return localArgumentError("usage: pb session rename <environment> <session> <new-name>")
+		return localArgumentError("usage: pb session rename <machine> <session> <new-name>")
 	}
 	if err := validateSessionName(c.Args().Get(2)); err != nil {
 		return err
@@ -219,7 +219,7 @@ func sessionRename(c *command.Context) error {
 func sessionClose(c *command.Context) error {
 	all := c.Bool("all")
 	if c.Args().Len() < 1 || c.Args().Len() > 2 || all && c.Args().Len() != 1 {
-		return localArgumentError("usage: pb session close <environment> [<session>] [--all] [--yes]")
+		return localArgumentError("usage: pb session close <machine> [<session>] [--all] [--yes]")
 	}
 	client, err := backendClient(c)
 	if err != nil {
@@ -322,7 +322,7 @@ func sessionClose(c *command.Context) error {
 func sessionDelete(c *command.Context) error {
 	all := c.Bool("all")
 	if c.Args().Len() < 1 || c.Args().Len() > 2 || all && c.Args().Len() != 1 {
-		return localArgumentError("usage: pb session delete <environment> [<session>] [--all] [--yes]")
+		return localArgumentError("usage: pb session delete <machine> [<session>] [--all] [--yes]")
 	}
 	client, err := backendClient(c)
 	if err != nil {

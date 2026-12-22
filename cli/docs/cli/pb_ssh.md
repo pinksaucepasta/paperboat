@@ -21,6 +21,7 @@ pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
 ### Examples
 
 ```
+  pb ssh
   pb ssh homelab
   pb ssh deploy@homelab
   pb ssh homelab -- -L 8080:localhost:80
@@ -45,7 +46,7 @@ pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb ssh doctor](pb_ssh_doctor.md)	 - Check SSH integration for a machine
 * [pb ssh trust-host](pb_ssh_trust-host.md)	 - Approve a changed SSH host identity
 

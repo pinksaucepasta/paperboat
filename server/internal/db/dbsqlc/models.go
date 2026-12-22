@@ -595,6 +595,9 @@ type CLIClientSession struct {
 	ApiTokenID         sql.NullString
 	RecipeID           sql.NullString
 	InstallationHash   sql.NullString
+	AppModel           sql.NullString
+	AppOsVersion       sql.NullString
+	AppVersion         sql.NullString
 }
 
 type CLIRefreshToken struct {

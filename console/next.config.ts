@@ -24,6 +24,10 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
+  // Icon files without the three weights the console never draws.
+  turbopack: {
+    rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
+  },
   cacheComponents: true,
   partialPrefetching: true,
   allowedDevOrigins: publicHost ? [publicHost] : [],
@@ -36,7 +40,7 @@ const nextConfig: NextConfig = {
   // Domains live on the Network page, Recordings on the Terminals page and Activity in Logs; old links still land there.
   async redirects() {
     return [
-      { source: "/domains", destination: "/network/addresses#domains", permanent: false },
+      { source: "/domains", destination: "/network/domains#domains", permanent: false },
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },

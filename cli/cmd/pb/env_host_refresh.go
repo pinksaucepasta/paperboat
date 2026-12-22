@@ -16,15 +16,15 @@ type envHostRefreshFailure struct {
 
 func (e *envHostRefreshFailure) Unwrap() error { return e.cause }
 func (e *envHostRefreshFailure) Error() string {
-	prefix := "Authorized ENV recipients could not be refreshed. "
+	prefix := "Some machines could not be given the variables. "
 	if e.operationCompleted {
-		prefix = "The ENV vault operation completed, but authorized devices still need refresh. "
+		prefix = "Done, but some machines still have to be given the variables. "
 	}
 	if e.sourceChanged {
-		prefix = "The encrypted ENV source change was saved, but authorized devices still need refresh. "
+		prefix = "The change is saved, but some machines still have to be given it. "
 	}
 	if e.publicationPending && !e.sourceChanged {
-		prefix = "The ENV recipient publication remains pending. "
+		prefix = "Some machines still have to be given the variables. "
 	}
 	return prefix + e.recovery()
 }
@@ -33,7 +33,7 @@ func (e *envHostRefreshFailure) recovery() string {
 		conflict, ok := cause.(*environmentmanager.LayerRefreshConflict)
 		return ok && conflict.RotationRequired
 	}) {
-		return "Complete the required Personal or Team ENV key rotation, then unlock to refresh the encrypted layers. The rejected layer operation was retired; no publication success was assumed."
+		return "Replace the key first (pb env rotate, or pb env team rotate <team>), then run pb env unlock."
 	}
 	if rejected, ok := environmentAPIErrorForRecovery(e.cause); ok {
 		if rejected.Code == "team_entitlement_required" {

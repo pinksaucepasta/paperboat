@@ -95,41 +95,44 @@
       // shell first): the filter must live through that swap. Export (owner only) shows once the workspace role is known.
       await open(
         "/logs",
-        () => /Any time/.test(text()) && [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Export"),
+        () => [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Filter") && [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Export"),
       )
-      const choose = async (current, wanted) => {
-        const trigger = [...main().querySelectorAll("button")].find((b) => b.textContent.trim() === current)
+      const chip = (key, wanted) => document.querySelector(`main [data-filter="${key}"]`)?.textContent.includes(wanted)
+      // Filter → the property → its value; the choice shows as a chip under the toolbar.
+      const choose = async (key, property, wanted) => {
+        const trigger = [...main().querySelectorAll("button")].find((b) => b.textContent.trim() === "Filter")
         if (!trigger) return false
         trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))
         click(trigger)
-        const find = () => [...document.querySelectorAll("[role=menuitemradio],[role=menuitem],[role=option]")].find((i) => i.textContent.trim() === wanted)
-        const item = await until(() => find() ?? (!trigger.isConnected && "replaced"), 5000)
-        if (item === "replaced") {
-          if (remade) return false
-          // The server page replaced the shell under an open menu and the menu went with it: its own failed step, then the
-          // choice is made again on the settled page, so the filter and export steps below are still checked.
-          pass("a filter menu opened on arrival stays open when the server page replaces the shell", false, current)
-          remade = true
-          await until(() => !document.querySelector(".shell-delay"), 30000)
-          return choose(current, wanted)
+        for (const [role, name] of [["menuitem", property], ["menuitemradio", wanted]]) {
+          const find = () => [...document.querySelectorAll(`[role=${role}]`)].find((i) => i.textContent.trim() === name)
+          const item = await until(() => find() ?? (!trigger.isConnected && !document.querySelector("[role=menu]") && "replaced"), 5000)
+          if (item === "replaced") {
+            if (remade) return false
+            // The server page replaced the shell under an open menu and the menu went with it: its own failed step, then the
+            // choice is made again on the settled page, so the filter and export steps below are still checked.
+            pass("a filter menu opened on arrival stays open when the server page replaces the shell", false, property)
+            remade = true
+            await until(() => !document.querySelector(".shell-delay"), 30000)
+            return choose(key, property, wanted)
+          }
+          if (!item) return false
+          click(item)
         }
-        if (!item) return false
-        click(item)
-        // The trigger shows the choice once the page took it.
-        return Boolean(await until(() => [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === wanted), 5000))
+        return Boolean(await until(() => chip(key, wanted), 5000))
       }
-      pass("Last 7 days can be chosen", await choose("Any time", "Last 7 days"))
+      pass("Last 7 days can be chosen", await choose("range", "Time", "Last 7 days"))
       // The server page has replaced the shell once nothing is hidden behind the shell delay and no skeleton is left.
       await until(() => !document.querySelector(".shell-delay") && !main().querySelector('[data-slot="skeleton"]'), 30000)
       // Not testable when the choice had to be made again on the settled page (that run already has its failed step).
       if (!remade)
         pass(
           "the filter chosen on arrival survives the server page replacing the shell",
-          [...main().querySelectorAll("button")].some((b) => b.textContent.trim() === "Last 7 days") && /[?&]period=week/.test(location.search),
+          chip("range", "Last 7 days") && /[?&]range=week/.test(location.search),
           location.search,
         )
       pass("the list asks the server for the period", seen.some((url) => /[?&]since=/.test(url)), seen.at(-1) ?? "")
-      pass("Only denied can be chosen", await choose("All results", "Only denied"))
+      pass("Only denied can be chosen", await choose("result", "Result", "Denied"))
       pass("the list asks for denied events only", seen.some((url) => /result=denied/.test(url)), seen.at(-1) ?? "")
       const exportButton = [...main().querySelectorAll("button")].find((b) => b.textContent.trim() === "Export")
       pass("Export is offered to the team owner", Boolean(exportButton))

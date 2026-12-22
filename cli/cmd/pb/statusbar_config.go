@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -105,7 +104,7 @@ func statusBarConfigCommand() *cobra.Command {
 	preview.PreRunE = func(command *cobra.Command, _ []string) error {
 		width, _ := command.Flags().GetInt("width")
 		if width != 0 && (width < 20 || width > 500) {
-			return invocationError(errors.New("--width must be between 20 and 500"))
+			return localArgumentError("--width must be between 20 and 500")
 		}
 		return nil
 	}
@@ -153,7 +152,7 @@ func setStatusBarValue(value *config.StatusBarConfig, key, raw string) error {
 	case "privacy", "terminal-title":
 		parsed, err := strconv.ParseBool(raw)
 		if err != nil {
-			return fmt.Errorf("%s must be true or false", key)
+			return localArgumentError(key + " must be true or false")
 		}
 		if key == "privacy" {
 			value.Privacy = parsed
@@ -190,7 +189,7 @@ func setStatusBarValue(value *config.StatusBarConfig, key, raw string) error {
 			value.Colors.Error = raw
 		}
 	default:
-		return fmt.Errorf("unknown status-bar key %q", key)
+		return localArgumentError("The key is one of mode, fullscreen, theme, privacy, terminal-title, notice-seconds, left, center, right, foreground, background, accent, warning, error.")
 	}
 	return nil
 }

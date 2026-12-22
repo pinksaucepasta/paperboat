@@ -19,6 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /** One menu, shown two ways for every table row: the row's "…" button and a right-click anywhere on it. */
 export type Entry =
@@ -78,17 +79,42 @@ function MenuEntries({ entries, parts }: { entries: Entry[]; parts: typeof dropd
   })
 }
 
+function RowAction({ label, icon: ActionIcon, disabled, onSelect }: { label: string; icon: Icon; disabled?: boolean; onSelect: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={label}
+            disabled={disabled}
+            onClick={onSelect}
+            className="relative z-10 text-muted-foreground hover:text-foreground"
+          />
+        }
+      >
+        <ActionIcon className="size-4" />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /**
  * Wraps a table row: right-clicking anywhere on it opens its menu, and the row receives the "…"
  * button that opens the same menu. Machines and terminals use it, so their rows behave alike.
  */
 export function RowMenus({
   label,
+  action,
   entries,
   dialogs,
   row,
 }: {
   label: string
+  /** What the row's object is mostly for, as a button beside the "…" (a machine's terminal, a phone's Send files). */
+  action?: { label: string; icon: Icon; disabled?: boolean; onSelect: () => void }
   entries: Entry[]
   dialogs?: React.ReactNode
   row: (actions: React.ReactNode) => React.ReactElement
@@ -115,7 +141,18 @@ export function RowMenus({
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger render={row(button)} />
+        <ContextMenuTrigger
+          render={row(
+            action ? (
+              <span className="inline-flex items-center">
+                <RowAction {...action} />
+                {button}
+              </span>
+            ) : (
+              button
+            ),
+          )}
+        />
         <ContextMenuContent className="w-56">
           <MenuEntries entries={entries} parts={contextParts} />
         </ContextMenuContent>

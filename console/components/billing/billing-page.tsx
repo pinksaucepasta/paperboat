@@ -22,6 +22,7 @@ import { Addons } from "@/components/billing/billing-addon"
 import { PlanActions, Seats, TopUps } from "@/components/billing/billing-sections"
 import { Row, Section } from "@/components/section"
 import { useTrack } from "@/lib/analytics"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -43,12 +44,7 @@ export function BillingPage() {
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
   if (!workspace || billing.isPending || !time.now) return <BillingSkeleton />
-  if (billing.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={billing.error} />
-      </p>
-    )
+  if (billing.isError) return <LoadError what="billing" error={billing.error} retry={() => billing.refetch()} />
   const subscribed = Boolean(billing.data.product_code) && !planEnded(billing.data, time.now)
   return (
     <div className="flex flex-col gap-10">
@@ -205,13 +201,9 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
   const products = useApiQuery(billingProductsQuery(workspace))
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const [terms, setTerms] = useShellState<string | null>("billing/billing-page.tsx:terms", null)
+  const [asked, setAsked] = useState(false)
   if (products.isPending) return <Skeleton className="h-24 w-full" />
-  if (products.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        <ErrorMessage error={products.error} />
-      </p>
-    )
+  if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} />
   const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
   if (!products.data.length) return null
   return (
@@ -239,10 +231,15 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
           product={product}
           canManage={billing.can_manage}
           terms={terms}
+          onMissingTerms={() => setAsked(true)}
           verb={subscribe ? "Subscribe" : "Upgrade"}
         />
       ))}
-      <CheckoutConsent terms={terms} onChange={setTerms} />
+      {billing.can_manage ? (
+        <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
+      ) : (
+        <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
+      )}
     </Section>
   )
 }
@@ -252,12 +249,14 @@ function PlanOffer({
   product,
   canManage,
   terms,
+  onMissingTerms,
   verb,
 }: {
   workspace: Workspace
   product: BillingProduct
   canManage: boolean
   terms: string | null
+  onMissingTerms: () => void
   verb: string
 }) {
   const queryClient = useQueryClient()
@@ -288,15 +287,8 @@ function PlanOffer({
           </span>
         </span>
         <Button
-          disabled={!canManage || terms === null || checkout.isPending}
-          title={
-            canManage
-              ? terms !== null
-                ? undefined
-                : "Tick the box below to continue."
-              : "Only the workspace owner can change billing."
-          }
-          onClick={() => checkout.mutate()}
+          disabled={!canManage || checkout.isPending}
+          onClick={() => (terms === null ? onMissingTerms() : checkout.mutate())}
         >
           {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
           {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}

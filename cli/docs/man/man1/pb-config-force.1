@@ -6,7 +6,7 @@ pb-config-force - Force a scoped configuration direction
 
 
 .SH SYNOPSIS
-\fBpb config force <pull|push> <environment> [path] [flags]\fP
+\fBpb config force <pull|push> <machine> [path] [flags]\fP
 
 
 .SH DESCRIPTION
@@ -50,6 +50,13 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb config force pull homelab
+  pb config force push homelab .zshrc --yes
+.EE
 
 
 .SH SEE ALSO

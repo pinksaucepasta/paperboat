@@ -2,7 +2,7 @@
 .TH "PB-ENV-RESET" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-reset - Replace personal ENV keys and delete every personal value
+pb-env-reset - Lost password and recovery code: delete your variables and start over
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-reset - Replace personal ENV keys and delete every personal value
 
 
 .SH DESCRIPTION
-Replace personal ENV keys and delete every personal value
+Lost password and recovery code: delete your variables and start over
 
 .PP
-Replace personal ENV keys and delete every personal value after exact account confirmation. This is destructive and differs from local lock, remove, or password change.
+Deletes every variable you set, for all your machines and for single ones, and the team keys you hold; ask a team admin for those again. Use pb env recover instead if you still have the recovery code.
 
 .PP
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 .PP
 JSON output is supported with --json.
@@ -36,11 +36,11 @@ JSON output is supported with --json.
 
 .PP
 \fB--password-file\fP=""
-	read the raw master password from an absolute owner-only file
+	read the raw environment password from an absolute owner-only file
 
 .PP
 \fB--password-stdin\fP[=false]
-	read the raw master password from non-interactive stdin
+	read the raw environment password from non-interactive stdin
 
 .PP
 \fB--recovery-file\fP=""

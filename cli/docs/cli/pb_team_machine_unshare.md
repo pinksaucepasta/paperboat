@@ -5,8 +5,8 @@ Withdraw the team's grants while retaining personal ownership
 ### Synopsis
 
 Withdraw the team's access to a machine of yours. Its grants end and you stay the owner.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -17,13 +17,13 @@ pb team machine unshare <team> <machine-id> [flags]
 ### Examples
 
 ```
-  pb team machine unshare acme m_abc123 --generation 9
+  pb team machine unshare acme m_abc123
 ```
 
 ### Options
 
 ```
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for unshare
       --json              print canonical JSON
 ```

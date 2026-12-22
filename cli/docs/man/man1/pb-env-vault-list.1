@@ -2,7 +2,7 @@
 .TH "PB-ENV-VAULT-LIST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-vault-list - List the workspace's named ENV vaults
+pb-env-vault-list - List the workspace's vaults
 
 
 .SH SYNOPSIS
@@ -10,9 +10,7 @@ pb-env-vault-list - List the workspace's named ENV vaults
 
 
 .SH DESCRIPTION
-List the named vaults of the active workspace with their key epoch, value revision and
-the recipes that read them. Values are never printed; pb env run shows them to a
-command on a machine that may read them.
+List the vaults of the active workspace and the recipes that read each. A vault holds variables that only machines set up by a recipe that lists it get. Values are never printed.
 
 .PP
 JSON output is supported with --json.

@@ -24,6 +24,7 @@ import { createNamedVault, unknownVault, VaultLockedError } from "@/lib/recipe-v
 import { sections } from "@/lib/sections"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { TokenOnce } from "@/components/recipes/token-once"
+import { SchemaHelp } from "@/components/schema-help"
 import { Button } from "@/components/ui/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -157,38 +158,41 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
           </Field>
         )}
         <Field className="gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <FieldLabel htmlFor="recipe-file">File</FieldLabel>
-              <Button type="button" variant="outline" onClick={() => upload.current?.click()}>
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel htmlFor="recipe-file">File</FieldLabel>
+            <div className="flex gap-2">
+              <SchemaHelp file="recipe" />
+              <Button type="button" variant="outline" size="lg" onClick={() => upload.current?.click()}>
                 <UploadSimpleIcon data-icon="inline-start" />
                 Upload
               </Button>
-              <input
-                ref={upload}
-                type="file"
-                accept=".jsonc,.json,text/plain,application/json"
-                className="hidden"
-                aria-label="Upload a recipe file"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  event.target.value = ""
-                  if (file) read(file)
-                }}
-              />
             </div>
-            <Textarea
-              id="recipe-file"
-              ref={area}
-              value={source}
-              rows={18}
-              spellCheck={false}
-              autoCapitalize="off"
-              placeholder={'{\n  "tags": ["ci"],\n  "max_machines": 20\n}\n'}
-              aria-invalid={found.length > 0}
-              className="min-h-72 font-mono text-xs leading-relaxed whitespace-pre"
-              onChange={(event) => setSource(event.target.value)}
+            <input
+              ref={upload}
+              type="file"
+              accept=".jsonc,.json,text/plain,application/json"
+              className="hidden"
+              aria-label="Upload a recipe file"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ""
+                if (file) read(file)
+              }}
             />
-          </Field>
+          </div>
+          <Textarea
+            id="recipe-file"
+            ref={area}
+            value={source}
+            rows={18}
+            spellCheck={false}
+            autoCapitalize="off"
+            placeholder={'{\n  "tags": ["ci"],\n  "max_machines": 20\n}\n'}
+            aria-invalid={found.length > 0}
+            className="min-h-72 font-mono text-xs leading-relaxed whitespace-pre"
+            onChange={(event) => setSource(event.target.value)}
+          />
+        </Field>
         {found.length > 0 && (
           <ul className="flex flex-col gap-1 text-sm text-destructive" data-recipe-errors>
             {found.map((item, index) => (
@@ -244,7 +248,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
         </div>
       </form>
       {/* Outside the form: the card is a form of its own, and a nested one would submit this one (password in the URL). */}
-      {locked && <EnvUnlock title="This recipe reads vaults. Unlock ENV to give it their keys, then save again." />}
+      {locked && <EnvUnlock title="This recipe reads vaults. Unlock your variables to give it their keys, then save again." />}
     </div>
   )
 }

@@ -175,7 +175,7 @@ func TestFlowIngestOnPostgres(t *testing.T) {
 		ended := now.Add(-2 * time.Minute)
 		batch := nativeflow.Batch{Flows: []nativeflow.Flow{
 			bad(func(*nativeflow.Flow) {}), // 0 valid
-			bad(func(fl *nativeflow.Flow) { fl.ID = strings.ToUpper(fl.ID) }),
+			bad(func(fl *nativeflow.Flow) { fl.ID = "A" + fl.ID[1:] }),
 			bad(func(fl *nativeflow.Flow) { fl.Outcome = "maybe" }),
 			bad(func(fl *nativeflow.Flow) { fl.Outcome = "allowed" }), // allowed with a reason
 			bad(func(fl *nativeflow.Flow) { fl.Reason = "policy" }),   // a server reason from a host

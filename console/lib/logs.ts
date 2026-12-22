@@ -169,7 +169,7 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
     case "preview":
       return "/previews"
     case "domain":
-      return "/network/addresses#domains"
+      return "/network/domains#domains"
     case "environment":
     case "environment_manifest":
       return "/environment"

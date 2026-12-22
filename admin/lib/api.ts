@@ -71,12 +71,13 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
   return body.data
 }
 
-export function useApiQuery<T>(key: QueryKey, path: string | null, refetchMs?: number): UseQueryResult<T, ApiError> {
+export function useApiQuery<T>(key: QueryKey, path: string | null, refetchMs?: number | ((data: T | undefined) => number), staleMs?: number): UseQueryResult<T, ApiError> {
   return useQuery<T, ApiError>({
+    ...(staleMs !== undefined && { staleTime: staleMs }),
     queryKey: key,
     queryFn: ({ signal }) => api<T>(path as string, signal),
     enabled: path !== null,
-    refetchInterval: refetchMs,
+    refetchInterval: typeof refetchMs === "function" ? (query) => refetchMs(query.state.data) : refetchMs,
   })
 }
 
@@ -121,9 +122,9 @@ export const referencePattern = /^[A-Za-z0-9_.:-]{1,128}$/
 
 export const operatorQuery = { key: ["operator"] as const, path: "/v1/operator/me" }
 
-/** The signed-in operator (cached by the shell); undefined while loading. */
+/** The signed-in operator (read by the shell); undefined while loading. Pages reuse it rather than ask again. */
 export function useOperator(): Operator | undefined {
-  return useApiQuery<Operator>(operatorQuery.key, operatorQuery.path).data
+  return useApiQuery<Operator>(operatorQuery.key, operatorQuery.path, undefined, Infinity).data
 }
 
 /** Relay, tunnel, hostname and control-operation writes need the operations role (or admin): the server refuses others. */

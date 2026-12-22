@@ -8,8 +8,8 @@ Delete a team. Team-owned machines are revoked; personal resources stay with the
 Check pb team get first for machines and attached resources.
 
 --confirm must repeat the exact team ID, so a typo cannot delete the wrong team.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -20,14 +20,14 @@ pb team delete <team> [flags]
 ### Examples
 
 ```
-  pb team delete acme --confirm acme --generation 9
+  pb team delete acme --confirm acme
 ```
 
 ### Options
 
 ```
       --confirm string    exact team identifier
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for delete
       --json              print canonical JSON
 ```
@@ -43,5 +43,5 @@ pb team delete <team> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

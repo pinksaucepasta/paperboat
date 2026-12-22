@@ -729,7 +729,6 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     override fun onDown(event: MotionEvent): Boolean {
       scroller.forceFinished(true)
       removeCallbacks(flingRunnable)
-      onRequestKeyboard?.invoke()
       return true
     }
 
@@ -739,6 +738,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       } else if (selectionActive) {
         clearSelection()
       } else {
+        // A tap, not every touch: scrolling back or selecting must not open the keyboard over what is being read.
+        onRequestKeyboard?.invoke()
         performClick()
       }
       return true

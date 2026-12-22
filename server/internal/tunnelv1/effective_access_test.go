@@ -57,3 +57,28 @@ func TestTunnelViewsCarryTheEffectiveAccess(t *testing.T) {
 		}
 	}
 }
+
+type attachedTunnelRepository struct{ *fakeTunnelRepository }
+
+func (attachedTunnelRepository) ViewFacts(_ context.Context, _ string, ids []string) (ViewFacts, error) {
+	return ViewFacts{AttachedTeams: map[string][]string{ids[0]: {"team_a"}}}, nil
+}
+
+// The teams a tunnel is attached to are its owner's to see: nobody it is shared with reads them.
+func TestOnlyTheOwnerReadsTheAttachedTeams(t *testing.T) {
+	builder, err := NewEndpointBuilder("https://tunnels.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for owner, want := range map[string]int{"acct_1": 1, "acct_other": 0} {
+		fake := &fakeTunnelRepository{tunnel: dbsqlc.Tunnel{ID: "tun_1", AccountID: owner, AccessMode: AccessPrivate}, managementOwner: owner}
+		service, err := NewService(attachedTunnelRepository{fake}, Config{EndpointBuilder: builder, CursorKey: bytes.Repeat([]byte{7}, 32), Now: func() time.Time { return testNow }, NewID: sequentialID()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := service.GetTunnel(context.Background(), testRequest(false), "tun_1")
+		if err != nil || len(got.AttachedTeamIDs) != want {
+			t.Fatalf("owner %s: attached teams = %v, %v, want %d", owner, got.AttachedTeamIDs, err, want)
+		}
+	}
+}

@@ -42,7 +42,7 @@ void main() {
     expect(find.text('Turn on the VPN'), findsOneWidget);
     expect(core.calls, isNot(contains('vpn.start')));
 
-    await tester.tap(find.text('Connect'));
+    await tester.tap(find.text('Turn on'));
     await settle(tester);
     expect(core.calls, contains('vpn.start'));
     expect(find.text('Turning on'), findsOneWidget);

@@ -4,7 +4,15 @@ import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phos
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
-import { ApiError, machineOverviewQuery, machinesQuery, useApiQuery, useWorkspace, workspacesQuery, type Workspace } from "@/lib/api"
+import {
+  ApiError,
+  machineOverviewQuery,
+  machinesQuery,
+  useApiQuery,
+  useWorkspace,
+  workspacesQuery,
+  type Workspace,
+} from "@/lib/api"
 import {
   cancelEnrollment,
   enrollmentQuery,
@@ -22,7 +30,7 @@ import { ShareMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { useTrack } from "@/lib/analytics"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
@@ -39,32 +47,42 @@ import { roleLabels } from "@/lib/teams"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** Install on a new computer in any workspace; in a team, also share one of your machines. */
+/** The Machines page's Add machine button and its window. */
 export function AddMachineDialog() {
-  const workspace = useWorkspace()
   const { data } = useApiQuery(machineOverviewQuery)
   const installUrl = installUrlFrom(data?.bootstrap_command)
   const [open, setOpen] = useShellState("add-machine-dialog.tsx:open", false)
-  const trigger = (
-    <>
-      <PlusIcon data-icon="inline-start" />
-      Add machine
-    </>
-  )
   // Loaded without an install command: this workspace can't add machines here.
   if (data && !installUrl) return null
 
   // While the install command loads the button looks and works the same; the dialog waits for it.
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="lg" />}>{trigger}</DialogTrigger>
+    <>
+      <Button size="lg" onClick={() => setOpen(true)}>
+        <PlusIcon data-icon="inline-start" />
+        Add machine
+      </Button>
+      <AddMachineWindow open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+/** Install on a new computer in any workspace; in a team, also share one of your machines. */
+export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const workspace = useWorkspace()
+  const { data } = useApiQuery({ ...machineOverviewQuery, enabled: open })
+  const installUrl = installUrlFrom(data?.bootstrap_command)
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add a machine</DialogTitle>
         </DialogHeader>
         {open &&
           (installUrl && workspace ? (
-            <AddMachineChoices installUrl={installUrl} workspace={workspace} onDone={() => setOpen(false)} />
+            <AddMachineChoices installUrl={installUrl} workspace={workspace} onDone={() => onOpenChange(false)} />
+          ) : data ? (
+            <p className="text-sm text-muted-foreground">You can’t add machines here. Switch to another workspace.</p>
           ) : (
             <Skeleton className="h-24 w-full" />
           ))}
@@ -239,7 +257,7 @@ function AddMachine({
 
   const finalName = name.replace(/-+$/, "")
   // Names are unique per workspace: a name another machine already has gets no command at all.
-  const { data: machines } = useApiQuery(machinesQuery(workspace))
+  const { data: machines } = useApiQuery({ ...machinesQuery(workspace), refetchInterval: false })
   const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
     ? installCommand(installUrl, shell)
@@ -311,18 +329,14 @@ function AddMachine({
             <OptionalLabel htmlFor="machine-name">Name</OptionalLabel>
             <Input
               id="machine-name"
-              placeholder="Uses the computer's name"
+              placeholder="Uses the computer’s name"
               value={name}
               onChange={(event) => setName(normalizeName(event.target.value))}
               aria-invalid={Boolean(problem)}
               autoComplete="off"
               spellCheck={false}
             />
-            {problem ? (
-              <FieldError>{problem}</FieldError>
-            ) : (
-              <p className="text-xs text-muted-foreground">Lowercase letters, numbers and dashes.</p>
-            )}
+            {problem && <FieldError>{problem}</FieldError>}
           </Field>
         </div>
       )}
@@ -339,11 +353,11 @@ function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: React
   )
 }
 
-/** Pairing refused because the workspace reached its plan's machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
+/** Pairing refused because the workspace reached its plan’s machine limit (no billing_url here). The enrollment answer carries no support reference, so none is shown. */
 const machineLimit = new ApiError(
   409,
   "machine_limit_reached",
-  "This workspace has reached its plan's machine limit. Remove machines you no longer use, or upgrade your plan.",
+  "This workspace has reached its plan’s machine limit. Remove machines you no longer use, or upgrade your plan.",
 )
 
 function EnrollmentStatus({
@@ -389,8 +403,8 @@ export function CommandBlock({
 }: {
   command: string
   label?: string
-  /** Wrap a long value (a code shown once) instead of scrolling it sideways. */
-  wrap?: boolean
+  /** Wrap a long value (a code shown once) or a text in `words` instead of scrolling it sideways. */
+  wrap?: boolean | "words"
 }) {
   const { copied, copy } = useCopy(command)
   // The text stays readable (screen readers read the command); only the copy icon is the labelled
@@ -403,12 +417,22 @@ export function CommandBlock({
       <code
         className={cn(
           "no-scrollbar min-w-0 flex-1 py-3 pr-12 pl-3.5 font-mono text-xs leading-relaxed",
-          wrap ? "break-all whitespace-normal" : "overflow-x-auto whitespace-pre",
+          wrap === "words"
+            ? "break-words whitespace-pre-wrap"
+            : wrap
+              ? "break-all whitespace-normal"
+              : "overflow-x-auto whitespace-pre",
         )}
       >
         {command}
       </code>
-      <span className="pointer-events-none absolute inset-y-0 right-0 flex items-start rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent py-3 pr-3 pl-8 group-hover/copy:from-accent">
+      <span
+        className={cn(
+          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3",
+          // A line that scrolls sideways fades out under the button; wrapped text ends before it.
+          !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
+        )}
+      >
         <button
           type="button"
           aria-label={copied ? "Copied" : label}

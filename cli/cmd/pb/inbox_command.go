@@ -8,7 +8,7 @@ import (
 // inboxCobraCommand declares `pb inbox`: where received files land and how team
 // file requests are answered.
 func inboxCobraCommand() *cobra.Command {
-	inbox := &cobra.Command{Use: "inbox", Short: "Manage the Paperboat Inbox", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
+	inbox := &cobra.Command{Use: "inbox", Short: "See files sent to you and answer requests", Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
 	child := func(use, short string, args cobra.PositionalArgs, run func(*cobra.Command, []string) error) *cobra.Command {
 		command := &cobra.Command{Use: use, Short: short, Args: commandArgs(args), RunE: run}
 		command.Flags().Bool("json", false, "print JSON")

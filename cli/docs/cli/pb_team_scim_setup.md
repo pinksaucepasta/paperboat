@@ -12,6 +12,12 @@ This command does not support --json output; it rejects that mode before executi
 pb team scim setup <team> [flags]
 ```
 
+### Examples
+
+```
+  pb team scim setup acme
+```
+
 ### Options
 
 ```

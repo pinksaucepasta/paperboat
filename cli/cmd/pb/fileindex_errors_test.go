@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
+// Without a home folder the send screen cannot search it: the files here are still offered, and the failure is reported.
 func TestHomeFileIndexConfigurationFailureIsObserved(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Setenv("USERPROFILE", "")
@@ -22,7 +26,11 @@ func TestHomeFileIndexConfigurationFailureIsObserved(t *testing.T) {
 		faults <- fault
 	})
 	defer restore()
-	primeHomeFileIndex(supportref.WithContext(t.Context(), reference))
+	script := &menuScript{t: t}
+	command := script.command(supportref.WithContext(t.Context(), reference))
+	if err := actionHomeSendToMachine(command, api.UserMachine{ID: "m_1", Alias: "studio"}); !errors.Is(err, selector.ErrCanceled) || len(script.menus) != 1 {
+		t.Fatalf("err = %v over %v, want the files here still offered", err, script.titles)
+	}
 	select {
 	case fault := <-faults:
 		if fault.Component != "paperboat-cli" || fault.Operation != "send" || fault.Stage != "command" || fault.Code != "command_failed" || fault.SupportReference != reference {

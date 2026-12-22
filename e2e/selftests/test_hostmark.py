@@ -12,7 +12,7 @@ from unittest import mock
 from e2e.core import platforms as P, verdict as V
 from e2e.core.context import T
 from e2e.core import meta
-from e2e.fixtures import blacksmith, devices, hostbudget, hostmark, pool
+from e2e.fixtures import devices, hostbudget, hostmark, pool
 from e2e.platforms.macos import MacDevice
 from e2e.platforms.windows import WindowsDevice
 from e2e.selftests import test_mac_last as mac_last
@@ -31,9 +31,6 @@ class Claims(unittest.TestCase):
             patcher = mock.patch.object(target, name, fake)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(blacksmith, 'KIND', {})  # no paid VM is ever asked for
-        patcher.start()
-        self.addCleanup(patcher.stop)
         # no waiting for another runner: the first pass over the pool is the only one
         patcher = mock.patch.object(pool.time, 'sleep', lambda seconds: self.fail('waited for a runner'))
         patcher.start()

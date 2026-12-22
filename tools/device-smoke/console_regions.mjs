@@ -33,7 +33,7 @@ const create = async (name) => {
   return dialog
 }
 try {
-  await page.goto(`${origin}/network`, { waitUntil: "domcontentloaded", timeout: 120000 })
+  await page.goto(`${origin}/network/regions`, { waitUntil: "domcontentloaded", timeout: 120000 })
   log(Boolean(await until(async () => (await page.getByRole("heading", { name: "Your regions" }).count()) > 0, 60000)), "Network has a Your regions section")
   await create("Row lab")
   log(Boolean(await until(async () => (await regions()).some((r) => r.name === "Row lab"))), "the region is created on the server")

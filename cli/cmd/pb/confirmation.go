@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -58,6 +59,14 @@ func confirmMutationWithArgs(command *cobra.Command, _, impact string, _ []strin
 		return nil
 	}
 	return prompt.ErrCanceled
+}
+
+// confirmationFailure is the outcome of a question that was not answered: without a terminal the command names --yes.
+func confirmationFailure(command *cobra.Command, err error) error {
+	if errors.Is(err, selector.ErrNotTerminal) {
+		return confirmationRequired(command)
+	}
+	return err
 }
 
 func confirmationRequired(command *cobra.Command) error {

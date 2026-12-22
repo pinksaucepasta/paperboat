@@ -308,13 +308,15 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		}
 		sender.updater = updaterClient
 		// The response of this POST carries the policies the server sets (machine services, transfer, capabilities, availability,
-		// recording): their topics send an observation at once, otherwise it is a 5-minute heartbeat plus a send on change.
+		// recording): their topics (config, recording_policy) send an observation at once, otherwise it is a 4-minute heartbeat
+		// plus a send on change.
 		ownerStoppedFile, goodbyeFile := environ(OwnerStoppedFileEnv), environ(GoodbyeFileEnv)
 		runtimeObservation = &runtimeObservationService{sender: sender, interval: 10 * time.Second, heartbeat: runtimeObservationHeartbeat, timeout: 10 * time.Second,
 			ownerStopped: func() bool {
 				return ownerStoppedFile != "" && hostdproto.OwnerStoppedAt(ownerStoppedFile) || goodbyeFile != "" && hostdproto.OwnerStoppedAt(goodbyeFile)
 			},
-			wake: machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicMachineServices, machineevents.TopicRecordingPolicy).Changed()}
+			wake:         machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicRecordingPolicy).Changed(),
+			servicesWake: machineEvents.Subscribe(machineevents.TopicMachineServices).Changed()}
 	}
 	workspaceRoot := environ("PAPERBOAT_WORKSPACE_ROOT")
 	if strings.TrimSpace(workspaceRoot) == "" {
@@ -389,7 +391,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	var engineTunnels *runtimeattachment.EngineTunnels
 	{
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicPrivateRoutes, machineevents.TopicTunnels).Changed()})
+		// Not private_routes: it moves for every preview and route of the whole account, and the attachment answer holds
+		// only this machine's edges, previews and tunnels.
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicTunnels).Changed()})
 		if attachErr != nil {
 			return nil, attachErr
 		}

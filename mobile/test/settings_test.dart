@@ -30,10 +30,6 @@ void main() {
     await openSettings(tester);
     expect(find.text('ada@example.test'), findsOneWidget);
     expect(find.text('Pixel 9'), findsOneWidget);
-    expect(
-      find.text('Signed in on this device as the Paperboat app'),
-      findsOneWidget,
-    );
   });
 
   testWidgets('the theme follows the system and can be set', (tester) async {
@@ -145,7 +141,9 @@ void main() {
   testWidgets('terminal text size steps and is saved', (tester) async {
     final models = await pumpApp(tester, FakeCore());
     await openSettings(tester);
-    await reveal(tester, find.text('14'));
+    await reveal(tester, find.text('Terminal settings'));
+    await tester.tap(find.text('Terminal settings'));
+    await settle(tester);
     expect(find.text('14'), findsOneWidget);
     await tester.tap(find.byTooltip('Larger terminal text'));
     await settle(tester);
@@ -225,7 +223,7 @@ void main() {
     expect(find.text('100.127.0.1'), findsOneWidget);
     await tester.tap(find.byTooltip('Copy VPN address'));
     await settle(tester);
-    expect(find.text('Copied vpn address'), findsOneWidget);
+    expect(find.text('Copied VPN address'), findsOneWidget);
   });
 
   testWidgets('This device can be renamed from Settings', (tester) async {
