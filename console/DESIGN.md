@@ -46,7 +46,11 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   focus. No gradients on controls. The one gradient is the sidebar's brand bar (the logo
   gradient, with the boat animation on page load; `.brand-bar` in globals.css).
 - Panels are filled (`surface` utility), not outlined. Lines inside lists use `border-divider`.
-- Large display panels (stat cards, edge tiles) use `surface-pattern`: the same fill with faint
+- A stat card answers one question: a label (a link when a page has the details), one figure, one quiet line at the
+  bottom. Cards side by side share the figure's line and the bottom line. Breakdowns go to the page behind the label.
+- Traffic is one chart everywhere (`components/usage/traffic.tsx`): bars whose height is the total, stacked in shades of
+  the brand blue (`--path-direct/relay/edge`), a legend without numbers, exact values on hover, touch or arrow keys.
+- Edge tiles use `surface-pattern` (stat cards and the Usage page are plain `surface`): the same fill with faint
   diagonal stripes drifting slowly (`--surface-pattern`, ΔL* 1.0 per theme, still under reduced
   motion). Controls, inputs and panels holding
   forms or lists stay plain `surface`.
@@ -131,6 +135,9 @@ Model every dialog on **Add machine** (`components/add-machine-dialog.tsx`):
   either `FieldError` or one muted `text-xs` hint.
 - Results and status sit directly under the thing they describe (status line under the command),
   not in a footer.
+- **Sharing** reads the same everywhere: "Share <name>" as the title, one main button in the footer, "Shared with" and
+  "Stop sharing" for what is shared, a toast that names the team. Never a button that only opens another page, except
+  "Create a team" for someone who has none. A machine is shared from either side in `components/share-machine-dialog.tsx`.
 - Footer buttons (`DialogFooter`, Cancel + primary, `size="lg"`) only for forms that commit on
   submit. Destructive confirmations use `AlertDialog` with a `destructive` action.
 - Mount dialog bodies only while open, so each opening starts from current data.
