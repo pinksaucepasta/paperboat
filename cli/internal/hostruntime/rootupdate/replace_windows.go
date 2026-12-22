@@ -126,3 +126,6 @@ func checkBinaryLocation(binary string) error {
 func isSyncUnsupported(err error) bool {
 	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_INVALID_HANDLE)
 }
+
+// ownBinary: user mode is Unix only.
+func ownBinary() bool { return false }

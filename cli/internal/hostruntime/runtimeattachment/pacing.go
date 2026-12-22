@@ -9,39 +9,40 @@ import "time"
 // going stale, server/internal/runtimeattachment/service.go:182), as the idle budget leaves 5 minutes (PR-03).
 const healthyRecheck = 5 * time.Minute
 
-// roundPacer decides which poll ticks run a full attachment round. While the carriers are healthy
-// a round runs every healthyRecheck, or sooner when half of the admission's remaining life has
-// passed; a carrier that stops being ready runs one at once. Failure backoff is the admission
-// poll's own (consecutive failures wait longer, Retry-After is honoured), so rounds after a failure
-// are not delayed further here.
+// maxUnsettledRecheck caps the wait after rounds the server answered that still leave the machine without a publisher.
+const maxUnsettledRecheck = 32 * time.Second
+
+// roundPacer decides which poll ticks run a full attachment round. While the carriers are healthy a round runs every
+// healthyRecheck, or sooner when half of the admission's remaining life has passed; a carrier that is lost runs one at
+// once. A round that could not connect a carrier is followed when that carrier may be dialed again: asking the server
+// every tick until then told it nothing new, 3,600 requests an hour from one machine whose edge did not answer. After a
+// failed request the next tick is due, as the admission poll's own backoff paces those (Retry-After honoured). Prior
+// art: tailscale waits out one backoff per failed map poll (control/controlclient/auto.go mapRoutine), cloudflared one
+// per failed connection (retry/backoffhandler.go); neither asks its control plane in between.
 type roundPacer struct {
-	next    time.Time
-	healthy bool
+	next      time.Time // zero: the next tick
+	unsettled int
 }
 
-// due reports whether this tick runs a round; carriersReady is true when every carrier the last
-// round connected is still ready and one of them publishes.
-func (p *roundPacer) due(now time.Time, carriersReady bool) bool {
-	if !p.healthy {
-		return true
-	}
-	return !carriersReady || !now.Before(p.next)
+// due reports whether this tick runs a round; lost is true when a carrier the last round left ready no longer is.
+func (p *roundPacer) due(now time.Time, lost bool) bool {
+	return lost || !now.Before(p.next)
 }
 
-// finished records a round. A healthy round (no error, every wanted carrier ready) waits until
-// the next recheck; any other round keeps the next tick due.
-func (p *roundPacer) finished(now time.Time, healthy bool, expiresAt time.Time) {
-	p.healthy = healthy
-	if !healthy {
-		p.next = time.Time{}
-		return
-	}
-	wait := healthyRecheck
-	if remaining := expiresAt.Sub(now) / 2; remaining < wait {
-		wait = remaining
-	}
-	p.next = now.Add(wait)
+// healthy records a round without error whose wanted carriers are all ready.
+func (p *roundPacer) healthy(now, expiresAt time.Time) {
+	p.unsettled = 0
+	p.next = now.Add(min(healthyRecheck, expiresAt.Sub(now)/2))
+}
+
+// unhealthy records any other round: the next one follows at retryAt, zero for the next tick.
+func (p *roundPacer) unhealthy(retryAt time.Time) { p.next = retryAt }
+
+// settling records a round that failed nowhere and is not healthy either: each further one waits twice as long.
+func (p *roundPacer) settling(now time.Time) {
+	p.next = now.Add(min(time.Second<<min(p.unsettled, 16), maxUnsettledRecheck))
+	p.unsettled++
 }
 
 // wake makes the next tick run a round: a machine event said what the last round fetched has changed.
-func (p *roundPacer) wake() { p.next = time.Time{} }
+func (p *roundPacer) wake() { p.next, p.unsettled = time.Time{}, 0 }

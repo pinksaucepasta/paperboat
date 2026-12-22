@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/files_models.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
 import '../state/errors.dart';
@@ -15,6 +16,7 @@ import 'machine_info.dart';
 import 'machine_picker.dart';
 import 'machine_row.dart';
 import 'open_url.dart';
+import 'rename_dialog.dart';
 import 'terminal/terminal_screen.dart';
 
 /// Opens [machine]'s terminals: [sessionId], a new one, or (neither) the ones open here, else its newest running session.
@@ -56,13 +58,15 @@ Future<void> newTerminal(BuildContext context) async {
   );
 }
 
-/// A tap on a machine: its page, as the console's machine page.
+/// A tap on a machine: its page, as the console's machine page. A phone hosts nothing, so its details are all there is.
 Future<void> openMachine(BuildContext context, Machine machine) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MachineDetailScreen(machineId: machine.id),
-      ),
-    );
+    machine.phone != null
+    ? showMachineDetails(context, machine)
+    : Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MachineDetailScreen(machineId: machine.id),
+        ),
+      );
 
 /// Sends [files] to [machine] and says so, with a way to the progress; true when the transfer started.
 Future<bool> startSending(
@@ -82,15 +86,40 @@ Future<bool> startSending(
   }
 }
 
+/// [startSending] to another phone of the account.
+Future<void> startSendingToPhone(
+  BuildContext context,
+  Phone phone,
+  List<LocalFile> files,
+) async {
+  final models = AppScope.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await models.files.sendToPhone(phone, files);
+    showMessageOn(messenger, 'Sending to ${phone.name}');
+  } catch (e) {
+    showMessageOn(messenger, errorText(e));
+  }
+}
+
 /// Picks files and sends them to [machine]; says why instead when it cannot take them. True when a transfer started.
 Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
-  if (!machine.filesReady) {
+  final toPhone = machine.phone != null; // a closed phone gets them later
+  if (!toPhone && !machine.filesReady) {
     await showWhyBlocked(context, machine, files: true);
     return false;
   }
   try {
     final files = await AppScope.of(context).files.pick();
     if (files.isEmpty || !context.mounted) return false;
+    if (toPhone) {
+      await startSendingToPhone(
+        context,
+        Phone(id: machine.id, name: machine.alias, online: machine.online),
+        files,
+      );
+      return true;
+    }
     return await startSending(context, machine, files);
   } catch (e) {
     if (context.mounted) showMessage(context, errorText(e));
@@ -169,6 +198,8 @@ Future<void> runMachineAction(
       await sendFilesTo(context, machine);
     case MachineAction.details:
       await showMachineDetails(context, machine);
+    case MachineAction.rename:
+      await showRenameMachine(context, machine);
     case MachineAction.changeIcon:
       await showMachineIconSheet(context, machine);
     case MachineAction.copyName:

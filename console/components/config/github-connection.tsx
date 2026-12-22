@@ -15,7 +15,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * Your GitHub account link, which lets you pick your GitHub repositories under Repositories:
- * connect (GitHub returns to /github/done and back here) or disconnect. It names no repository.
+ * connect (GitHub returns to /github/callback and back here) or disconnect. It names no repository.
  */
 export function GitHubConnection() {
   const queryClient = useQueryClient()
@@ -26,8 +26,8 @@ export function GitHubConnection() {
   // Busy from the click until the browser has left for GitHub (success only starts the navigation).
   const leaving = connect.isPending || connect.isSuccess
   if (!githubLive) return null
-  if (status.isPending)
-    return (
+  if (!status.data) {
+    const loading = (
       // The connected row (the usual case), its words as they are and the account as a placeholder.
       <Section
         title="GitHub account"
@@ -45,8 +45,12 @@ export function GitHubConnection() {
         </div>
       </Section>
     )
-  if (status.isError)
-    return <LoadError what="your GitHub account" error={status.error} retry={() => status.refetch()} />
+    return status.isError ? (
+      <LoadError what="your GitHub account" error={status.error} retry={() => status.refetch()} instead={loading} />
+    ) : (
+      loading
+    )
+  }
   const data = status.data
   return (
     <Section

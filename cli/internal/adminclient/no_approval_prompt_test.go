@@ -31,7 +31,7 @@ func TestInstallWithoutAnApprovalPromptRefusesWithTheAuthoredMessage(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"install"}, {"pair"}, {"uninstall"}, {"service", "start"}, {"set", "--user", "ana"}, {"doctor", "--repair"}} {
+	for _, args := range [][]string{{"install"}, {"pair"}, {"uninstall"}, {"daemon", "start"}, {"set", "--user", "ana"}, {"doctor", "--repair"}} {
 		e.Args = args
 		err := e.escalate(t.Context(), &adminapi.RoleError{Need: adminapi.RoleAdmin})
 		var refusal *Refusal

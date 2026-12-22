@@ -9,8 +9,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 export type PageTab<Id extends string = string> = {
   id: Id
   title: string
-  /** Rows behind the tab. A key that is present but undefined is still loading, and holds its place. */
-  count?: number
+  /** Rows behind the tab. A key that is present but undefined is still loading, and holds its place; null
+   *  failed to load: it shows nothing, and keeps that place. */
+  count?: number | null
   /** A tab that is a route of its own; without it the tab calls `onChange`. */
   href?: string
   /** An extra after the title, like the dot for unsaved changes. */
@@ -41,10 +42,16 @@ export function PageTabs<Id extends string>({
   // On a phone the open tab can start outside the sideways-scrolling row: bring it into view.
   const bar = useRef<HTMLElement>(null)
   useEffect(() => {
-    const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
-    if (!bar.current || !open) return
-    const row = bar.current.getBoundingClientRect()
-    if (open.left < row.left || open.right > row.right) bar.current.scrollLeft += open.right - row.right + row.width / 4
+    const show = () => {
+      const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
+      if (!bar.current || !open) return
+      const row = bar.current.getBoundingClientRect()
+      if (open.left < row.left || open.right > row.right)
+        bar.current.scrollLeft += open.right - row.right + row.width / 4
+    }
+    show()
+    // The web font is wider than its stand-in: a tab that fitted can end up cut.
+    void document.fonts.ready.then(show)
   }, [value])
   const className = (id: Id) =>
     cn(
@@ -58,6 +65,8 @@ export function PageTabs<Id extends string>({
       {"count" in tab &&
         (tab.count === undefined ? (
           <Skeleton className="h-2.5 w-[1ch]" />
+        ) : tab.count === null ? (
+          <span aria-hidden className="w-[1ch]" />
         ) : (
           <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
         ))}
@@ -80,7 +89,7 @@ export function PageTabs<Id extends string>({
               aria-selected={value === tab.id}
               tabIndex={value === tab.id ? 0 : -1}
               data-tab={tab.id}
-              data-count={tab.count}
+              data-count={tab.count ?? undefined}
               onClick={() => onChange(tab.id)}
               onKeyDown={(event) => {
                 const step = tabStep(event.key, index, tabs.length)
@@ -99,7 +108,7 @@ export function PageTabs<Id extends string>({
         <nav ref={bar} aria-label={label} className={row}>
           {tabs.map((tab) =>
             tab.href === undefined ? (
-              <span key={tab.id} className={className(tab.id)}>
+              <span key={tab.id} aria-current={value === tab.id ? "page" : undefined} className={className(tab.id)}>
                 {content(tab)}
               </span>
             ) : (

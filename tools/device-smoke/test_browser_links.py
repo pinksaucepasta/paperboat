@@ -63,7 +63,6 @@ class Rows(unittest.TestCase):
         for row in links.ROWS:
             self.assertIn('edge_addresses', preflight_fixtures.NEEDS[row])
         self.assertIn('edge_addresses', preflight_fixtures.VERIFIERS)
-        self.assertIn('| F9-10 |', (HERE.parents[1] / 'CHECKLIST.md').read_text())
 
 
 if __name__ == '__main__':

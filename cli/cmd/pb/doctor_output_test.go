@@ -94,7 +94,7 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 		},
 		"stopped by its owner": {
 			renderedDoctorState(t, "", account, doctorOwnerStoppedCheck(), passing("local", "local_state", "Local Paperboat state and identity are valid."), updates),
-			"✗ Paperboat is offline (stopped by you) → run `pb service start`\n" +
+			"✗ Paperboat is offline (stopped by you) → run `pb daemon start`\n" +
 				"\n" +
 				"✓ Account        signed in, accepted by the server\n" +
 				"✓ Updates        no update in progress\n" +
@@ -276,7 +276,7 @@ func runDoctorCommand(ctx context.Context, configPath string, args ...string) (i
 func TestDoctorNeverStartsAStoppedService(t *testing.T) {
 	ctx, configPath, installs := enrolledDoctorMachine(t)
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || !strings.Contains(stdout, "The Paperboat background service is not running") || !strings.Contains(stdout, "→ fix: pb service start") {
+	if code != 1 || *installs != 0 || !strings.Contains(stdout, "The Paperboat background service is not running") || !strings.Contains(stdout, "→ fix: pb daemon start") {
 		t.Fatalf("code=%d installs=%d stdout=%q stderr=%q", code, *installs, stdout, stderr)
 	}
 	code, stdout, _ = runDoctorCommand(ctx, configPath, "doctor", "--json")
@@ -314,13 +314,13 @@ func TestDoctorNamesDaemonStartWithoutSystemd(t *testing.T) {
 		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || !strings.Contains(stdout, "→ fix: pb daemon start") || strings.Contains(stdout, "pb service install") {
+	if code != 1 || !strings.Contains(stdout, "→ fix: pb daemon start") || strings.Contains(stdout, "pb install") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
-// A machine stopped with pb service stop is only reported; --repair, which the user asks for, starts it again
-// the way pb service start does (golden G-27).
+// A machine stopped with pb daemon stop is only reported; --repair, which the user asks for, starts it again
+// the way pb daemon start does (golden G-27).
 func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 	ctx, configPath, installs := enrolledDoctorMachine(t)
 	starts := 0
@@ -329,7 +329,7 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 		d.undoOwnerStop = func(context.Context) error { starts++; return nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || starts != 0 || !strings.HasPrefix(stdout, "✗ Paperboat is offline (stopped by you) → run `pb service start`\n") {
+	if code != 1 || *installs != 0 || starts != 0 || !strings.HasPrefix(stdout, "✗ Paperboat is offline (stopped by you) → run `pb daemon start`\n") {
 		t.Fatalf("code=%d installs=%d starts=%d stdout=%q stderr=%q", code, *installs, starts, stdout, stderr)
 	}
 	// G-27 reads the JSON: a check that says the service is stopped, with a pb command as its recovery.
@@ -343,7 +343,7 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 	for _, check := range report.Checks {
 		if check.Status != doctorpkg.StatusPass && stopped.MatchString(check.Summary) {
 			named++
-			if !strings.Contains(check.Recovery, "pb service start") {
+			if !strings.Contains(check.Recovery, "pb daemon start") {
 				t.Fatalf("check=%+v", check)
 			}
 		}
@@ -361,7 +361,7 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 	}
 }
 
-// G-27: after pb service stop the installed unit only needs starting. --repair undoes the owner's stop and asks
+// G-27: after pb daemon stop the installed unit only needs starting. --repair undoes the owner's stop and asks
 // paperboatd to repair (which starts its stopped unit), and the machine is healthy again. Before the fix --repair
 // waited for a daemon nobody started and failed operation_timeout.
 func TestDoctorRepairStartsTheStoppedInstalledService(t *testing.T) {

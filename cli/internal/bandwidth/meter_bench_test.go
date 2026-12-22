@@ -14,7 +14,7 @@ func (benchConn) Write(p []byte) (int, error) { return len(p), nil }
 // Self-contained and using only fields main also has, so the same file runs on both for a benchstat comparison.
 func BenchmarkMeteredConnReadWrite(b *testing.B) {
 	r := newTestRecorder(b, &testSink{})
-	conn := r.Wrap(benchConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, func(string) Path { return Path{Mode: "direct"} })
+	conn := r.Wrap(benchConn{}, Binding{AccessSessionID: "access", StreamID: "stream", Consumer: "terminal"}, directly)
 	buffer := make([]byte, 4096)
 	b.ReportAllocs()
 	for b.Loop() {

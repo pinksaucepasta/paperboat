@@ -157,7 +157,7 @@ class ServerTransferRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          FileTile(name: t.name),
+          FileTile(name: t.files.isEmpty ? '' : t.files.first.name),
           const SizedBox(width: Space.x3),
           Expanded(
             child: MergeSemantics(

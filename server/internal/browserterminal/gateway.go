@@ -8,6 +8,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"net/url"
 	"slices"
 	"sync"
@@ -40,6 +41,7 @@ type Decision struct {
 	InspectorCredentialID string
 	RecordingID           string
 	MachineID             string
+	Inbox                 bool // a machine channel that may manage the machine's Inbox
 	EnvironmentID         string
 	HostWSSURL            string
 	EdgeNodeID            string
@@ -120,7 +122,7 @@ func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decisio
 		}
 		return Ticket{}, "", Decision{}, unavailableCause(err)
 	}
-	if !validDecision(decision, userID, terminalSessionID) || decision.InspectorCredentialID != in.InspectorCredentialID || decision.RecordingID != in.RecordingID {
+	if !validDecision(decision, userID, terminalSessionID) || decision.InspectorCredentialID != in.InspectorCredentialID || decision.RecordingID != in.RecordingID || in.MachineID != "" && decision.MachineID != in.MachineID {
 		return Ticket{}, "", Decision{}, ErrForbidden
 	}
 	if decision.HostWSSURL == "" {
@@ -147,7 +149,7 @@ func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decisio
 	// The browser dials the runtime hostname itself: any managed edge answers it, and one that does not hold the
 	// machine's carrier forwards the TLS stream to the one that does. No edge is named, so none is pinned.
 	streamURL := runtimeURL.String()
-	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
+	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, MachineID: in.MachineID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
 	return ticket, streamURL, decision, err
 }
 
@@ -166,7 +168,7 @@ func sameDecision(a, b Decision) bool {
 // as Teleport's connection monitor ends a session for a lock or an expired certificate, never a proxy change
 // (lib/srv/monitor.go).
 func sameAccess(a, b Decision) bool {
-	return validDecision(b, a.UserID, a.TerminalSessionID) && a.GuestSessionID == b.GuestSessionID && a.Role == b.Role && a.PolicyGeneration == b.PolicyGeneration && a.TeamGeneration == b.TeamGeneration && a.MembershipGeneration == b.MembershipGeneration && a.BindingGeneration == b.BindingGeneration && a.MachineID == b.MachineID && a.InspectorCredentialID == b.InspectorCredentialID && a.RecordingID == b.RecordingID && a.EnvironmentID == b.EnvironmentID && a.OwnerAccountID == b.OwnerAccountID && a.WorkspaceID == b.WorkspaceID
+	return validDecision(b, a.UserID, a.TerminalSessionID) && a.GuestSessionID == b.GuestSessionID && a.Role == b.Role && a.PolicyGeneration == b.PolicyGeneration && a.TeamGeneration == b.TeamGeneration && a.MembershipGeneration == b.MembershipGeneration && a.BindingGeneration == b.BindingGeneration && a.MachineID == b.MachineID && a.Inbox == b.Inbox && a.InspectorCredentialID == b.InspectorCredentialID && a.RecordingID == b.RecordingID && a.EnvironmentID == b.EnvironmentID && a.OwnerAccountID == b.OwnerAccountID && a.WorkspaceID == b.WorkspaceID
 }
 
 func scopeForRole(role string) string {
@@ -231,6 +233,20 @@ func (g *Gateway) resolveTicketRole(ctx context.Context, ticket Ticket) (Decisio
 			return d, err
 		}
 		if d.Role != RoleRecording || d.RecordingID != ticket.RecordingID {
+			return Decision{}, ErrForbidden
+		}
+		return d, nil
+	}
+	if ticket.Role == machinechannel.Role {
+		a, ok := g.Authorizer.(MachineChannelAuthorizer)
+		if !ok || ticket.GuestSessionID != "" {
+			return Decision{}, ErrForbidden
+		}
+		d, err := a.ResolveMachineChannel(ctx, ticket.UserID, ticket.MachineID)
+		if err != nil {
+			return d, err
+		}
+		if d.Role != machinechannel.Role || d.MachineID != ticket.MachineID {
 			return Decision{}, ErrForbidden
 		}
 		return d, nil

@@ -4,8 +4,8 @@ var coreHelpTexts = map[string]helpText{
 	"pb config set": {
 		Long: `Set one local configuration key of this CLI installation. The keys are server (the
 Paperboat server URL: absolute http or https, without credentials, query or fragment),
-ssh-target-port (1-65535, the port registered for this machine's managed SSH target) and
-telemetry (on, off or default; on in release builds). Telemetry sends crash reports and anonymous
+ssh-target-port (1-65535, the port registered for this machine's managed SSH target),
+agent-skill (on or off; on by default) and telemetry (on, off or default; on in release builds). Telemetry sends crash reports and anonymous
 failure counts (fixed failure codes per release and OS; never your email, machine names, paths,
 addresses or content) so failures are fixed without you reporting them. Off sends nothing, for this
 CLI and the running daemon at once, without a restart (its other service processes within 30 s; they
@@ -13,11 +13,16 @@ drop what they had queued, and turning it back on resumes); local logs keep work
 PB_TELEMETRY=0 (or the older PB_SENTRY_ENABLED=false) does the same for one process; the
 environment wins over the config (PB_TELEMETRY first). error-reporting is an alias of telemetry.
 pb status and pb doctor show the current choice. Check the effective value afterwards with pb config show; pb config unset
-server removes the setting.`,
+server removes the setting.
+
+pb keeps a skill for AI agents (Claude Code, Codex, Cursor and others) in ~/.agents/skills/paperboat, and in
+the folders of Claude Code, Antigravity and Kiro when they are used here. It teaches them to use pb and gives them no
+access of its own. agent-skill off removes it and keeps it away. A copy you changed is yours: pb neither updates nor removes it.`,
 		Example: `
   pb config set server https://api.example.test
   pb config set ssh-target-port 2222
   pb config set telemetry off
+  pb config set agent-skill off
   pb config set server https://api.example.test --json`},
 	"pb config sync": {Example: `
   pb config sync path
@@ -45,15 +50,14 @@ server removes the setting.`,
 		Long: `Enroll this machine in the signed-in account and set it up: create its Inbox, install the
 running executable as the Paperboat service, and register its managed SSH target. Sign in with
 pb login first. --name chooses the machine name (the policy decides who may use what on it), and
---ssh-port names the loopback port of the SSH server already running here (default 22). A recovery key is written only where
---recovery-output says; store it carefully.
+--ssh-port names the loopback port of the SSH server already running here (default 22).
 
 On Windows, setup prepares OpenSSH first and may ask for administrator approval. On macOS a
 hostname such as Name.local is shortened to its first label for the machine name.`,
 		Example: `
   pb setup --name studio
   pb setup --name studio --ssh-port 2222
-  pb setup --recovery-output /root/pb-recovery.txt --json`},
+  pb setup --name studio --json`},
 	"pb install": {Example: `
   pb install
   pb install --json`},
@@ -102,7 +106,7 @@ computer only: nothing is sent or traced, and the command prints where the bundl
   pb bugreport --json`},
 	"pb status": {
 		Long: `Show this machine's Paperboat state, or the observed status of the machine you name. It is
-a snapshot, not a wait: use pb doctor for a deeper check, pb service status for the background
+a snapshot, not a wait: use pb doctor for a deeper check, pb daemon status for the background
 service and pb wait to wait for a condition. On a machine that is waiting to be added, status
 reports the signed-out state; run pb login.`,
 		Example: `
@@ -134,7 +138,4 @@ lost sample. A reachable transport does not mean the service on the machine is r
 	"pb resolve": {Example: `
   pb resolve studio
   pb resolve studio --json`},
-	"pb approve": {Example: `
-  pb approve 01JABCDEF
-  pb approve 01JABCDEF --json`},
 }

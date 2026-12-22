@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,81 +23,8 @@ import (
 
 type bootstrapClientFunc func(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error)
 
-type freshBootstrapClientFunc func(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error)
-
-func (f freshBootstrapClientFunc) E2EERoot(context.Context) (api.E2EERoot, error) {
-	return api.E2EERoot{}, &api.APIError{Status: 404, Code: "not_found"}
-}
-func (f freshBootstrapClientFunc) BootstrapE2EE(ctx context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	return f(ctx, operation, input)
-}
-func (f freshBootstrapClientFunc) BootstrapE2EEFresh(ctx context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	return f(ctx, operation, input)
-}
-func (freshBootstrapClientFunc) RequestCLIEndpoint(context.Context, api.CLIEndpointRequestInput) (api.PendingEndpointIdentity, error) {
-	return api.PendingEndpointIdentity{}, errors.New("fresh bootstrap must not request endpoint enrollment")
-}
-func (freshBootstrapClientFunc) EndpointCertificate(context.Context, string, uint64) (api.EndpointCertificateDocument, error) {
-	return api.EndpointCertificateDocument{}, errors.New("fresh bootstrap must not poll endpoint enrollment")
-}
-
-func (bootstrapClientFunc) E2EERoot(context.Context) (api.E2EERoot, error) {
-	return api.E2EERoot{}, &api.APIError{Status: 404, Code: "not_found"}
-}
 func (f bootstrapClientFunc) BootstrapE2EEFresh(ctx context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 	return f(ctx, operation, input)
-}
-func (bootstrapClientFunc) RequestCLIEndpoint(context.Context, api.CLIEndpointRequestInput) (api.PendingEndpointIdentity, error) {
-	return api.PendingEndpointIdentity{}, errors.New("existing-root enrollment must not run")
-}
-func (bootstrapClientFunc) EndpointCertificate(context.Context, string, uint64) (api.EndpointCertificateDocument, error) {
-	return api.EndpointCertificateDocument{}, errors.New("existing-root enrollment must not run")
-}
-
-type existingRootClient struct{ root api.E2EERoot }
-
-func (c existingRootClient) E2EERoot(context.Context) (api.E2EERoot, error) { return c.root, nil }
-func (existingRootClient) BootstrapE2EE(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	return api.E2EEBootstrapResult{}, errors.New("bootstrap must not run before pairing")
-}
-
-type newRootReplayClient struct {
-	bootstrap bootstrapClientFunc
-	root      api.E2EERoot
-	rootCalls int
-	requests  int
-}
-
-func (c *newRootReplayClient) E2EERoot(context.Context) (api.E2EERoot, error) {
-	c.rootCalls++
-	if len(c.root.TrustedKeys) == 0 {
-		return api.E2EERoot{}, &api.APIError{Status: http.StatusNotFound, Code: "not_found"}
-	}
-	return c.root, nil
-}
-
-func (c *newRootReplayClient) BootstrapE2EE(ctx context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	result, err := c.bootstrap(ctx, operation, input)
-	if err == nil {
-		public, decodeErr := base64.RawURLEncoding.Strict().DecodeString(input.RootPublicKey)
-		if decodeErr != nil {
-			return api.E2EEBootstrapResult{}, decodeErr
-		}
-		c.root = rootDocument(ed25519.PublicKey(public))
-	}
-	return result, err
-}
-func (c *newRootReplayClient) BootstrapE2EEFresh(ctx context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	return c.BootstrapE2EE(ctx, operation, input)
-}
-
-func (c *newRootReplayClient) RequestCLIEndpoint(context.Context, api.CLIEndpointRequestInput) (api.PendingEndpointIdentity, error) {
-	c.requests++
-	return api.PendingEndpointIdentity{}, errors.New("completed first-root enrollment must not request another certificate")
-}
-
-func (*newRootReplayClient) EndpointCertificate(context.Context, string, uint64) (api.EndpointCertificateDocument, error) {
-	return api.EndpointCertificateDocument{}, errors.New("completed first-root enrollment must not poll another certificate")
 }
 
 func TestEnrollCLIExistingAccountCreatesIndependentMachineIdentity(t *testing.T) {
@@ -107,11 +33,11 @@ func TestEnrollCLIExistingAccountCreatesIndependentMachineIdentity(t *testing.T)
 	rootDir := shorttemp.Dir(t)
 	store := config.ProfileStore{Path: rootDir, Secrets: config.FileSecretStore{Dir: filepath.Join(rootDir, "secrets")}}
 	var enrolledPublic []byte
-	client := freshBootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
+	client := bootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 		enrolledPublic, _ = base64.RawURLEncoding.Strict().DecodeString(input.RootPublicKey)
 		return bootstrapResult(input), nil
 	})
-	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return now }, PollInterval: time.Millisecond, Timeout: time.Second}
+	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return now }}
 	first, err := EnrollCLI(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -125,16 +51,9 @@ func TestEnrollCLIExistingAccountCreatesIndependentMachineIdentity(t *testing.T)
 		t.Fatalf("stored root=%x err=%v", storedRoot, err)
 	}
 	clear(storedRoot)
-	if _, err := store.ExportPeerAccountRootSeed(request.Issuer, request.AccountID); !errors.Is(err, config.ErrSecretNotFound) {
-		t.Fatalf("existing root private seed was created: %v", err)
-	}
 	if _, err := store.LoadPeerCertificate(request.Issuer, request.CLIClientSessionID); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func (f bootstrapClientFunc) BootstrapE2EE(ctx context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-	return f(ctx, operation, input)
 }
 
 func TestEnrollCLINewRootCreatesPersistsAndExactlyReplaysIdentity(t *testing.T) {
@@ -143,7 +62,7 @@ func TestEnrollCLINewRootCreatesPersistsAndExactlyReplaysIdentity(t *testing.T) 
 	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
 	var firstOperation string
 	var firstInput api.E2EEBootstrapInput
-	client := &newRootReplayClient{bootstrap: bootstrapClientFunc(func(_ context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
+	client := bootstrapClientFunc(func(_ context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 		if firstOperation == "" {
 			firstOperation, firstInput = operation, input
 		} else if operation != firstOperation || input != firstInput {
@@ -159,15 +78,15 @@ func TestEnrollCLINewRootCreatesPersistsAndExactlyReplaysIdentity(t *testing.T) 
 			t.Fatalf("certificate=%+v err=%v", certificate, err)
 		}
 		return bootstrapResult(input), nil
-	})}
-	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return now }, PollInterval: time.Millisecond, Timeout: time.Second}
+	})
+	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return now }}
 	first, err := EnrollCLI(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	second, err := EnrollCLI(context.Background(), request)
-	if err != nil || client.requests != 0 || second.RootFingerprint != first.RootFingerprint || second.CertificateFingerprint != first.CertificateFingerprint {
-		t.Fatalf("second enrollment did not replay: requests=%d result=%+v err=%v", client.requests, second, err)
+	if err != nil || second.RootFingerprint != first.RootFingerprint || second.CertificateFingerprint != first.CertificateFingerprint {
+		t.Fatalf("second enrollment did not replay: result=%+v err=%v", second, err)
 	}
 }
 
@@ -175,10 +94,10 @@ func TestFreshBootstrapPersistsIdentityBeforeReturning(t *testing.T) {
 	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	root := shorttemp.Dir(t)
 	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
-	client := freshBootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
+	client := bootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 		return bootstrapResult(input), nil
 	})
-	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_fresh", Now: func() time.Time { return now }, Fresh: true}
+	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_fresh", Now: func() time.Time { return now }}
 	result, err := EnrollCLI(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +119,7 @@ func TestFreshBootstrapUsesEndpointScopedSigningKeyAndExactlyReplays(t *testing.
 	now := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	root := shorttemp.Dir(t)
 	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
-	old, err := store.PeerIdentityKeys("https://api.example.test", "account_1", "cli_old")
+	old, err := store.FreshPeerIdentityKeys("https://api.example.test", "account_1", "cli_old")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +127,7 @@ func TestFreshBootstrapUsesEndpointScopedSigningKeyAndExactlyReplays(t *testing.
 	clearKeys(&old)
 
 	var firstOperation, firstPublic string
-	client := freshBootstrapClientFunc(func(_ context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
+	client := bootstrapClientFunc(func(_ context.Context, operation string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 		if firstOperation == "" {
 			firstOperation, firstPublic = operation, input.RootPublicKey
 		} else if operation != firstOperation || input.RootPublicKey != firstPublic {
@@ -216,7 +135,7 @@ func TestFreshBootstrapUsesEndpointScopedSigningKeyAndExactlyReplays(t *testing.
 		}
 		return bootstrapResult(input), nil
 	})
-	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_fresh", Now: func() time.Time { return now }, Fresh: true}
+	request := CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_fresh", Now: func() time.Time { return now }}
 	first, err := EnrollCLI(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +151,7 @@ func TestFreshBootstrapUsesEndpointScopedSigningKeyAndExactlyReplays(t *testing.
 	defer clear(freshPublic)
 	defer clear(oldPublic)
 	if bytes.Equal(freshPublic, oldPublic) {
-		t.Fatal("fresh enrollment reused the account-scoped signing identity")
+		t.Fatal("fresh enrollment reused another session's signing identity")
 	}
 }
 
@@ -242,7 +161,7 @@ func TestFreshCLICertificateRenewsWithoutAnotherMachine(t *testing.T) {
 	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
 	var signer string
 	var serials []uint64
-	client := freshBootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
+	client := bootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 		if signer == "" {
 			signer = input.RootPublicKey
 		} else if signer != input.RootPublicKey {
@@ -279,7 +198,7 @@ func TestFreshBootstrapBackdatesCertificateForBoundedWindowsClockSkew(t *testing
 	serverNow := clientNow.Add(-16 * time.Second)
 	root := shorttemp.Dir(t)
 	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
-	client := freshBootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
+	client := bootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
 		public, err := base64.RawURLEncoding.Strict().DecodeString(input.RootPublicKey)
 		if err != nil {
 			return api.E2EEBootstrapResult{}, err
@@ -297,47 +216,9 @@ func TestFreshBootstrapBackdatesCertificateForBoundedWindowsClockSkew(t *testing
 		}
 		return bootstrapResult(input), nil
 	})
-	_, err := EnrollCLI(context.Background(), CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_fresh", Now: func() time.Time { return clientNow }, Fresh: true})
+	_, err := EnrollCLI(context.Background(), CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_fresh", Now: func() time.Time { return clientNow }})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestEnrollCLIReplacesObsoleteLocalAccountRootWithMachineIdentity(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		seed bool
-	}{
-		{name: "verifier-only", seed: false},
-		{name: "root custody", seed: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := shorttemp.Dir(t)
-			store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
-			issuer, accountID, endpointID := "https://api.example.test", "account_1", "cli_1"
-			if tc.seed {
-				keys, err := store.PeerIdentityKeys(issuer, accountID, endpointID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				clearKeys(&keys)
-			} else {
-				public, _, err := ed25519.GenerateKey(nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := store.SavePeerAccountRootPublic(issuer, accountID, public); err != nil {
-					t.Fatal(err)
-				}
-			}
-			client := freshBootstrapClientFunc(func(_ context.Context, _ string, input api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error) {
-				return bootstrapResult(input), nil
-			})
-			_, err := EnrollCLI(context.Background(), CLIRequest{Store: store, Client: client, Issuer: issuer, AccountID: accountID, CLIClientSessionID: endpointID})
-			if err != nil {
-				t.Fatalf("err=%v", err)
-			}
-		})
 	}
 }
 
@@ -348,52 +229,9 @@ func TestBootstrapRejectsServerSubstitution(t *testing.T) {
 		input.Certificate.EndpointID = "other_cli"
 		return bootstrapResult(input), nil
 	})
-	_, err := Bootstrap(context.Background(), Request{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC) }})
+	_, err := EnrollCLI(context.Background(), CLIRequest{Store: store, Client: client, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1", Now: func() time.Time { return time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC) }})
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err=%v", err)
-	}
-}
-
-func TestBootstrapRequiresPairingWhenRemoteRootExistsWithoutLocalCustody(t *testing.T) {
-	root := shorttemp.Dir(t)
-	store := config.ProfileStore{Path: root, Secrets: config.FileSecretStore{Dir: filepath.Join(root, "secrets")}}
-	remotePublic, _, _ := ed25519.GenerateKey(nil)
-	_, err := Bootstrap(context.Background(), Request{Store: store, Client: existingRootClient{root: rootDocument(remotePublic)}, Issuer: "https://api.example.test", AccountID: "account_1", CLIClientSessionID: "cli_1"})
-	if !errors.Is(err, ErrPairingRequired) {
-		t.Fatalf("err=%v", err)
-	}
-	entries, readErr := filepath.Glob(filepath.Join(root, "secrets", "*"))
-	if readErr != nil || len(entries) != 0 {
-		t.Fatalf("secret entries=%v err=%v", entries, readErr)
-	}
-}
-
-func TestValidateRemoteRootRejectsFingerprintAndCanonicalEncodingSubstitution(t *testing.T) {
-	public, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	valid := rootDocument(public)
-	if got, err := validateRemoteRoot(valid); err != nil || len(got) != 1 || !bytes.Equal(got[0].PublicKey, public) {
-		t.Fatalf("valid root rejected: %v", err)
-	}
-	cases := []api.E2EERoot{
-		func() api.E2EERoot {
-			v := valid
-			v.TrustedKeys[0].Fingerprint = hex.EncodeToString(bytes.Repeat([]byte{0}, sha256.Size))
-			return v
-		}(),
-		func() api.E2EERoot {
-			v := valid
-			v.TrustedKeys[0].PublicKey = base64.URLEncoding.EncodeToString(public)
-			return v
-		}(),
-		func() api.E2EERoot { v := valid; v.TrustedKeys[0].Generation = 0; return v }(),
-	}
-	for index, candidate := range cases {
-		if _, err := validateRemoteRoot(candidate); !errors.Is(err, ErrInvalid) {
-			t.Errorf("case %d accepted substituted root: %v", index, err)
-		}
 	}
 }
 
@@ -402,15 +240,11 @@ func rootKeyID(public ed25519.PublicKey) string {
 	return "aek_" + hex.EncodeToString(fingerprint[:])
 }
 
-func rootDocument(public ed25519.PublicKey) api.E2EERoot {
-	fingerprint := sha256.Sum256(public)
-	return api.E2EERoot{Version: 1, TrustedKeys: []api.E2EEKey{{KeyID: rootKeyID(public), PublicKey: base64.RawURLEncoding.EncodeToString(public), Fingerprint: hex.EncodeToString(fingerprint[:]), Generation: 1}}}
-}
-
 func bootstrapResult(input api.E2EEBootstrapInput) api.E2EEBootstrapResult {
 	public, _ := base64.RawURLEncoding.DecodeString(input.RootPublicKey)
-	root := rootDocument(ed25519.PublicKey(public))
-	return api.E2EEBootstrapResult{KeyID: rootKeyID(ed25519.PublicKey(public)), TrustedKeys: root.TrustedKeys, Certificate: input.Certificate}
+	fingerprint := sha256.Sum256(public)
+	keyID := rootKeyID(ed25519.PublicKey(public))
+	return api.E2EEBootstrapResult{KeyID: keyID, TrustedKeys: []api.E2EEKey{{KeyID: keyID, PublicKey: input.RootPublicKey, Fingerprint: hex.EncodeToString(fingerprint[:]), Generation: 1}}, Certificate: input.Certificate}
 }
 
 func TestSameEndpointCertificateDocumentIgnoresCompatibilityOnlyRootFingerprint(t *testing.T) {

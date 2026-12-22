@@ -5,8 +5,7 @@ Delete endpoints and routes while preserving user DNS records
 ### Synopsis
 
 Delete a durable tunnel with its endpoints, routes and domain bindings. DNS records you keep
-at your own provider are not touched, and audit history stays. With --ephemeral, stop a
-temporary preview instead.
+at your own provider are not touched, and audit history stays.
 
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.
@@ -38,7 +37,6 @@ pb tunnel delete <tunnel> [flags]
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

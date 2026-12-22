@@ -25,7 +25,6 @@ func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 		{"inbox", "set", os.TempDir()},
 		{"config", "sync", "validate"},
 		{"config", "sync", "apply", "--yes"},
-		{"approve", "pbx"},
 		{"resolve", "pbx"},
 		{"status"},
 		{"wait", "pbx"},
@@ -83,13 +82,13 @@ func TestStoppedLocalServiceNamesServiceStart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("starting a stopped Windows service needs an administrator: its commands keep pb doctor --repair")
 	}
-	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
+	for _, command := range [][]string{{"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			_, configPath := localDaemonReadinessTestConfig(t, true)
 			isolateCommandCredentialLocation(t, shorttemp.Dir(t))
 			var stdout, stderr bytes.Buffer
 			code := run(noServiceStart(t), append(append([]string{"--config", configPath, "--no-customization"}, command...), "--json"), &stdout, &stderr)
-			if code == 0 || !strings.Contains(stdout.String(), `"code":"service_not_running"`) || !strings.Contains(stdout.String(), "`pb service start`") {
+			if code == 0 || !strings.Contains(stdout.String(), `"code":"service_not_running"`) || !strings.Contains(stdout.String(), "`pb daemon start`") {
 				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 			}
 		})
@@ -101,7 +100,7 @@ func TestSignedInUnaddedComputerNamesSetup(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a Windows command that cannot reach its service keeps pb doctor --repair")
 	}
-	for _, command := range [][]string{{"approve", "pbx"}, {"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
+	for _, command := range [][]string{{"resolve", "pbx"}, {"status"}, {"access", "tunnel", "pbx"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			if command[0] == "config" && command[1] == "sync" {
 				t.Setenv(localtestroot.EnvName, shorttemp.Dir(t)) // each init needs its own statedir.ConfigDir()

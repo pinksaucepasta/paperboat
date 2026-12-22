@@ -13,7 +13,8 @@ pb-api-token-create - Create an API token and print its secret once
 Create an API token in the active workspace that acts as you until it
 expires. --expires sets its lifetime in days (default 90d). --scope or
 --scope-file narrows it to a JSON list of {"dst", "allow", "ports"} entries
-using the policy's names. The secret is printed once; store it right away.
+using the policy's names: the token then sees and uses only what they cover.
+The secret is printed once; store it right away.
 
 .PP
 JSON output is supported with --json.

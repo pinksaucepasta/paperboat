@@ -39,7 +39,7 @@ func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []w
 		}
 		row := subnetHostRow{IP: ip.Unmap().String()}
 		for _, s := range n.MDNSServices {
-			row.Ports = unionPorts(row.Ports, strconv.Itoa(s.Port))
+			row.Ports = unionPorts(row.Ports, mdnsPort(s))
 		}
 		if len(n.Names) > 0 {
 			row.Name = n.Names[0]
@@ -58,6 +58,14 @@ func addSubnetHostsTx(ctx context.Context, tx *sql.Tx, service string, found []w
 	return added > 0, e
 }
 
+// mdnsPort is the port of an mDNS service in a port set.
+func mdnsPort(s wire.MDNSService) string {
+	if strings.HasSuffix(s.Type, "._udp") {
+		return wire.UDPPorts([]int{s.Port})
+	}
+	return strconv.Itoa(s.Port)
+}
+
 // publishSubnetHostsTx asks the machine to check the new hosts' ports and tells every daemon that lists the machine.
 func publishSubnetHostsTx(ctx context.Context, tx *sql.Tx, machine string) error {
 	if _, e := tx.ExecContext(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'lan_requests')`, machine); e != nil {
@@ -68,7 +76,7 @@ func publishSubnetHostsTx(ctx context.Context, tx *sql.Tx, machine string) error
 
 // UseSubnetHostTx gives a subnet's host an address the first time someone allowed to reach it opens a stream to it
 // (nativeprivateaccess). A known host costs one read, and one write an hour that keeps a host in use from being replaced.
-func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, ip netip.Addr, port int) error {
+func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, ip netip.Addr, protocol string, port int) error {
 	var known, stale bool
 	if e := tx.QueryRowContext(ctx, `SELECT h.ip IS NOT NULL OR EXISTS(SELECT 1 FROM paperboat.machine_port_names WHERE machine_id=$3 AND kind='host' AND target=$2::text),
  coalesce(h.last_seen<now()-interval '1 hour',false) FROM (SELECT 1) one LEFT JOIN paperboat.machine_subnet_hosts h ON h.service_id=$1 AND h.ip=$2::text::inet`, service, ip.String(), machine).Scan(&known, &stale); e != nil {
@@ -81,7 +89,7 @@ func UseSubnetHostTx(ctx context.Context, tx *sql.Tx, machine, service string, i
 	if known {
 		return nil
 	}
-	added, e := addSubnetHostsTx(ctx, tx, service, []wire.Neighbor{{IP: ip.String(), MDNSServices: []wire.MDNSService{{Port: port}}}}, false)
+	added, e := addSubnetHostsTx(ctx, tx, service, []wire.Neighbor{{IP: ip.String(), MDNSServices: []wire.MDNSService{{Type: "_used._" + protocol, Port: port}}}}, false)
 	if e != nil || !added {
 		return e
 	}

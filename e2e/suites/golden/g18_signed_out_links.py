@@ -40,7 +40,7 @@ def run(t):
         if preview.get('id'):
             t.cleanup(lambda: machine.pb('preview', 'stop', preview['id'], timeout=60), 'stop the preview')
         created = common.pb_json(t, machine, 'tunnel', 'create', t.unique('gate'), '--port', str(port),
-                                 '--duration', '30m', '--wait', '--timeout', '90s', '--json', timeout=150)
+                                 '--ttl', '30m', '--wait', '--timeout', '90s', '--json', timeout=150)
         identity = created['tunnel']['id']
         t.cleanup(lambda: confirmed(t, machine, 'tunnel', 'delete', identity), f'tunnel {identity}')
         urls = {'preview': preview_url + '/', 'tunnel': created['tunnel']['stable_endpoint'].rstrip('/') + '/'}

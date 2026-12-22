@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 
 	xterm "github.com/gitpod-io/xterm-go"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
@@ -149,7 +150,10 @@ func (m *Manager) BrowserScreenAttachment(sessionID, attachmentID, accountID, cl
 	if err != nil || state != Attached {
 		return nil, 0, ErrInvalidInput
 	}
-	checkpoint := xterm.NewSerializeAddon(session.screen).Serialize(nil)
+	// The size comes first, as the in-band request every resize sends (applyWindowSizeLocked): a client without a window
+	// of its own (an AI agent) draws the screen at the terminal's size.
+	checkpoint := fmt.Appendf(nil, "\x1b[8;%d;%dt", session.screen.Rows(), session.screen.Cols())
+	checkpoint = append(checkpoint, xterm.NewSerializeAddon(session.screen).Serialize(nil)...)
 	if session.continuation.overflow {
 		return nil, 0, ErrResourceLimit
 	}
@@ -215,9 +219,9 @@ func validParticipant(participant Participant, expectedGeneration uint64) bool {
 }
 
 // controllingOwner reports whether a participant's window may pace the PTY when the size rule makes it the
-// controller: a native owner or interactive window. Viewers never control; a browser is fed by the shared publisher.
+// controller: a native owner or interactive window. Viewers and agents never control; a browser is fed by the shared publisher.
 func controllingOwner(participant Participant) bool {
-	return participant.Role != "viewer" && !participant.Browser
+	return participant.window() && !participant.Browser
 }
 
 func (m *Manager) attachLocked(session *managedSession, attachmentID string, fromSequence uint64, controlOnly, backpressure bool) (AttachResult, error) {

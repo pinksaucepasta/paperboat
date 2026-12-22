@@ -1,5 +1,19 @@
 {
   "$defs": {
+    "accessMode": {
+      "description": "Who can open a preview or tunnel: public (anyone with the link), private (only the owner and the people they add) or team (team members the owner grants).",
+      "enum": [
+        "public",
+        "private",
+        "team"
+      ],
+      "examples": [
+        "public",
+        "private",
+        "team"
+      ],
+      "type": "string"
+    },
     "action": {
       "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, preview_manage, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service (deny only) and exit_node (allow only) on machines and tags, never part of *; inspect and replay on previews and tunnels; private_access on services; env_read and env_write on env:team.",
       "enum": [
@@ -87,6 +101,35 @@
       ],
       "pattern": "^(machine:\\*|tag:[a-z0-9][a-z0-9._-]{0,62})$",
       "type": "string"
+    },
+    "defaultAccess": {
+      "additionalProperties": false,
+      "description": "Who can open a new preview or tunnel that is created without a choice.",
+      "examples": [
+        {
+          "previews": "private",
+          "tunnels": "team"
+        }
+      ],
+      "properties": {
+        "previews": {
+          "$ref": "#/$defs/accessMode",
+          "default": "public",
+          "description": "Access of new previews; a TCP preview is always private.",
+          "examples": [
+            "private"
+          ]
+        },
+        "tunnels": {
+          "$ref": "#/$defs/accessMode",
+          "default": "public",
+          "description": "Access of new tunnels; a TCP tunnel that would get team is private.",
+          "examples": [
+            "team"
+          ]
+        }
+      },
+      "type": "object"
     },
     "port": {
       "description": "A port (5432) or an inclusive range (\"8000-8100\"), from 1 to 65535.",
@@ -456,6 +499,16 @@
         "$ref": "#/$defs/configSyncRule"
       },
       "type": "array"
+    },
+    "default_access": {
+      "$ref": "#/$defs/defaultAccess",
+      "description": "Who can open a new preview or tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already.",
+      "examples": [
+        {
+          "previews": "private",
+          "tunnels": "team"
+        }
+      ]
     },
     "groups": {
       "additionalProperties": {

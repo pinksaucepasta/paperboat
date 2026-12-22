@@ -36,7 +36,37 @@ func (c echoConn) Revoked() bool             { return c.revoked }
 
 var minuteStart = time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
 
-func relay(string) Path { return Path{Mode: "relay", NodeID: "node_1"} }
+// carried is a peer whose next up and down bytes a relay node carried; everything else went directly.
+type carried struct {
+	node     string
+	up, down int64
+}
+
+func (c *carried) Relayed(upload bool, n int64) map[string]int64 {
+	left := &c.down
+	if upload {
+		left = &c.up
+	}
+	claimed := min(n, *left)
+	*left -= claimed
+	if claimed == 0 {
+		return nil
+	}
+	return map[string]int64{c.node: claimed}
+}
+func (c *carried) LastRelay() (string, bool) { return c.node, c.node != "" }
+
+var (
+	directly = &carried{}
+	relay    = &carried{node: "node_1"}
+)
+
+// add counts bytes that are already attributed to path.
+func (r *Recorder) add(binding Binding, path Path, n int64, upload bool, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.addLocked(binding, path, n, upload, now)
+}
 
 func pending(t *testing.T, r *Recorder) ([]nativeflow.Flow, int64, uint64) {
 	t.Helper()
@@ -72,7 +102,7 @@ func TestFlowHostRulesStreamNamesPeerAccount(t *testing.T) {
 	r := newTestRecorder(t, &testSink{})
 	_ = r.Wrap(echoConn{}, Binding{AccessSessionID: "machine_self", StreamID: "s", Consumer: "exec", PeerAccountID: "acct_1"}, relay)
 	flows, _, _ := pending(t, r)
-	if len(flows) != 1 || flows[0].PeerAccountID != "acct_1" || flows[0].AccessSessionID != "" || flows[0].EndedAt != nil || flows[0].Mode != "unknown" {
+	if len(flows) != 1 || flows[0].PeerAccountID != "acct_1" || flows[0].AccessSessionID != "" || flows[0].EndedAt != nil || flows[0].Mode != "relay" {
 		t.Fatalf("flows %+v", flows)
 	}
 }
@@ -170,14 +200,14 @@ func TestFlowOpenFlowResentOnlyWhenChanged(t *testing.T) {
 func TestFlowDeniedCoalesceWithoutTarget(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
-	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed")
-	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed")
-	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed")
-	r.Denied("acct", "ep", "private_tcp", "22", "login_not_allowed")
-	r.Denied("acct", "ep", "no_such_consumer", "", "header_invalid")
-	r.Denied("acct", "ep", "health_probe", "", "header_invalid")
+	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
+	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
+	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed", directly)
+	r.Denied("acct", "ep", "private_tcp", "22", "login_not_allowed", directly)
+	r.Denied("acct", "ep", "no_such_consumer", "", "header_invalid", directly)
+	r.Denied("acct", "ep", "health_probe", "", "header_invalid", directly)
 	advance(time.Minute)
-	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed")
+	r.Denied("acct", "ep", "ssh", "root", "login_not_allowed", directly)
 	flows, _, _ := pending(t, r)
 	if len(flows) != 3 {
 		t.Fatalf("flows %+v, want three finished buckets (health_probe unlogged, next minute pending)", flows)
@@ -185,7 +215,7 @@ func TestFlowDeniedCoalesceWithoutTarget(t *testing.T) {
 	byConsumer := map[string]nativeflow.Flow{}
 	for _, f := range flows {
 		byConsumer[f.Consumer] = f
-		if f.Outcome != "denied" || f.EndedAt == nil || f.Mode != "unknown" || f.PeerAccountID != "acct" || f.PeerEndpointID != "ep" {
+		if f.Outcome != "denied" || f.EndedAt == nil || f.Mode != "direct" || f.PeerAccountID != "acct" || f.PeerEndpointID != "ep" {
 			t.Fatalf("denied flow %+v", f)
 		}
 	}
@@ -212,7 +242,7 @@ func TestFlowCapsCountDropped(t *testing.T) {
 	}
 	_ = over.Close()
 	for i := range maxDeniedBuckets + 1 {
-		r.Denied("acct", string(rune('a'+i%26))+time.Duration(i).String(), "ssh", "", "scope")
+		r.Denied("acct", string(rune('a'+i%26))+time.Duration(i).String(), "ssh", "", "scope", directly)
 	}
 	flows, dropped, token := r.flowsPending(nativeflow.MaxFlows)
 	if dropped != 2 || len(flows) != nativeflow.MaxFlows {
@@ -229,7 +259,7 @@ func TestFlowReceiptDropsRejected(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
 	for _, reason := range []string{"credential", "scope", "unavailable"} {
-		r.Denied("acct", "ep", "exec", "", reason)
+		r.Denied("acct", "ep", "exec", "", reason, directly)
 	}
 	advance(time.Minute)
 	flows, _, token := pending(t, r)
@@ -251,7 +281,7 @@ func TestFlowReceiptDropsRejected(t *testing.T) {
 func TestFlowNoReceiptKeepsFlows(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
-	r.Denied("acct", "ep", "exec", "", "scope")
+	r.Denied("acct", "ep", "exec", "", "scope", directly)
 	advance(time.Minute)
 	first, _, _ := pending(t, r)
 	second, _, _ := pending(t, r)
@@ -264,7 +294,7 @@ func TestFlowNoReceiptKeepsFlows(t *testing.T) {
 func TestFlowExpiresAfterDeliveryWindow(t *testing.T) {
 	advance := setFlowClock(t, minuteStart)
 	r := newTestRecorder(t, &testSink{})
-	r.Denied("acct", "ep", "exec", "", "scope")
+	r.Denied("acct", "ep", "exec", "", "scope", directly)
 	advance(retention + 2*time.Minute)
 	if flows, dropped, _ := pending(t, r); len(flows) != 0 || dropped != 1 {
 		t.Fatalf("flows %+v dropped %d, want expired into dropped", flows, dropped)
@@ -277,7 +307,7 @@ func TestFlowPersistenceRoundTripEndsOpenFlows(t *testing.T) {
 	r := newTestRecorder(t, &testSink{})
 	c := r.Wrap(echoConn{}, Binding{AccessSessionID: "a", StreamID: "s", Consumer: "file_transfer", PeerEndpointID: "ep"}, relay)
 	_, _ = c.Read(make([]byte, 9))
-	r.Denied("acct", "ep", "exec", "", "scope")
+	r.Denied("acct", "ep", "exec", "", "scope", directly)
 	r.flows.dropped = 4
 	lastSeen := minuteStart
 	advance(10 * time.Minute)
@@ -328,7 +358,7 @@ func TestFlowMarkDeniedTurnsTheSameFlow(t *testing.T) {
 	}
 	_, _ = conn.Write(make([]byte, 4)) // the refusal message: after the decision, not in the row
 	_ = conn.Close()
-	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed")
+	r.Denied("acct", "ep", "ssh", "admin", "login_not_allowed", directly)
 	if r.flows.allowed != 0 || r.flows.denied != 1 {
 		t.Fatalf("table counts allowed %d denied %d, want 0 and 1", r.flows.allowed, r.flows.denied)
 	}

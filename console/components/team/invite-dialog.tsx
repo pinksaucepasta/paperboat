@@ -147,8 +147,7 @@ function InviteForm({
         <ToggleGroup
           value={[role]}
           onValueChange={(next) => next[0] && setRole(next[0] as TeamRole)}
-          variant="outline"
-          spacing={0}
+          variant="segmented"
         >
           <ToggleGroupItem value="member">Member</ToggleGroupItem>
           <ToggleGroupItem

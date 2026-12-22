@@ -9,6 +9,9 @@ import (
 	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const machineCapabilitiesSchemaV1 = "paperboat.machine-capabilities/v1"
@@ -141,18 +144,20 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 	switch capability {
 	case "terminal.v1":
 		return desired.Terminal
+	case terminaldetails.Capability: // terminals' details or file lists; the answer asks for the one
+		return desired.Terminal || desired.Files
 	case "exec.v1":
 		return desired.Exec
 	case "ssh.v1":
 		return desired.ManagedSSH
-	case "file-transfer.v1", "inbox.list.v1", "inbox.read.v1", "inbox.delete.v1", "inbox.hold.v1":
+	case "file-transfer.v1", "inbox.list.v1", "inbox.read.v1", "inbox.delete.v1", "inbox.size.v1", "inbox.hold.v1":
 		return desired.Files
 	case "preview.launch.v1":
 		return desired.PreviewManage
 	case "private.access.v1":
 		return desired.PrivateAccess
-	case "config.compare.v1", "inspector.v1", "recording.v1":
-		return true // not services the policy turns off: config sync, the preview inspector, session recording
+	case "config.compare.v1", "inspector.v1", "recording.v1", machinechannel.Capability, "tunnel.create.v1":
+		return true // not services the policy turns off: config sync, the preview inspector, session recording, the console's machine channel (its Inbox requests ask for theirs), tunnels
 	default:
 		return false // a capability nobody named here is never admitted by accident
 	}

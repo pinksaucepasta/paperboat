@@ -1,10 +1,10 @@
 ## pb new
 
-Open a fresh terminal on this device in the current directory
+Open a fresh terminal on this machine in the current directory
 
 ### Synopsis
 
-Create and attach a fresh durable terminal on this enrolled device in the current directory. The device runtime must be running and the selected workspace must authorize this device. Use --name to name the new session; use pb session attach to reconnect later.
+Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 

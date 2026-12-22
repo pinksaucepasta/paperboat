@@ -20,6 +20,7 @@ final request = FileRequest(
   destinationId: 'm1',
   destinationName: 'nas',
   files: const [(name: 'invoice.pdf', size: 4096), (name: 'b.txt', size: 1)],
+  fileCount: 2,
   totalBytes: 4097,
   expiresAt: DateTime.now().add(const Duration(hours: 3)),
   generation: 7,
@@ -87,6 +88,46 @@ void main() {
     );
   });
 
+  testWidgets('a machine names the files the server knows only the number of', (
+    tester,
+  ) async {
+    const unnamed = FileRequest(
+      id: 'r3',
+      sourceName: 'laptop',
+      destinationName: 'nas',
+      fileCount: 2,
+      totalBytes: 2,
+    );
+    expect(unnamed.title, '2 files');
+    final core = FakeCore()
+      ..requests = [
+        unnamed,
+        const FileRequest(id: 'r4', fileCount: 1, totalBytes: 2),
+        const FileRequest(id: 'r5', fileCount: 2, totalBytes: 1),
+      ]
+      ..serverTransfers = [
+        const ServerTransfer(id: 's3', fileCount: 3, totalBytes: 9),
+      ]
+      ..fileNames = {
+        for (final id in ['r3', 'r4', 'r5'])
+          id: [(name: 'plan.pdf', size: 1), (name: 'b.txt', size: 1)],
+      };
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    expect(core.calls, contains('teamInbox.files r3,r4,r5,s3'));
+    expect(find.text('plan.pdf and 1 more'), findsOneWidget);
+    // A list that is not what the sender declared says so.
+    expect(
+      find.text('1 file declared, but the file list differs'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('2 files declared, but the file list differs'),
+      findsOneWidget,
+    );
+    expect(find.text('3 files'), findsOneWidget);
+  });
+
   testWidgets('a sealed request can be declined here, not approved', (
     tester,
   ) async {
@@ -114,7 +155,7 @@ void main() {
       ..serverTransfers = [
         const ServerTransfer(
           id: 's1',
-          name: 'big.iso',
+          files: [(name: 'big.iso', size: 4096)],
           destinationName: 'nas',
           committedBytes: 1024,
           totalBytes: 4096,
@@ -123,7 +164,8 @@ void main() {
         ),
         const ServerTransfer(
           id: 's2',
-          name: 'old.zip',
+          files: [(name: 'old.zip', size: 1)],
+          totalBytes: 1,
           sourceName: 'laptop',
           destinationName: 'nas',
           state: ServerTransferState.failed,

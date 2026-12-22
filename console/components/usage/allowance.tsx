@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 type Fair = NonNullable<ReturnType<typeof fairUse>>
 
-/** The hosted allowance's two kinds of traffic, in the bandwidth card's colours. */
+/** The hosted allowance's two kinds of traffic, in the traffic chart's colours. */
 const kinds = [
   { key: "relay", label: "Relay", dot: "bg-path-relay" },
   { key: "edge", label: "Edge", dot: "bg-path-edge" },
@@ -19,7 +19,7 @@ const kinds = [
 export function useHostedSplit(billing: BillingWorkspace | undefined, workspace: string) {
   const usage = useApiQuery(usageSinceQuery(workspace, billing ? usageWindowStart(billing) : ""))
   return {
-    byPath: usage.data && trafficBreakdown(usage.data.totals.by_path, "managed").byPath,
+    byPath: usage.data && trafficBreakdown(usage.data.totals, "managed").byPath,
     state: loadState(usage),
     retry: (): void => void usage.refetch(),
     retrying: usage.isFetching,
@@ -30,31 +30,17 @@ type Split = ReturnType<typeof useHostedSplit>
 /** The split before it is known. */
 export const allowanceLoading: Split = { byPath: undefined, state: "loading", retry: () => {}, retrying: false }
 
-/** What is left of the one pool; once it is used up, the slowed state (nothing is cut off) in its place. */
-export function AllowanceHeadline({ fair, until, speed }: { fair: Fair; until?: string; speed: string }) {
-  return (
-    <span className="flex flex-wrap items-baseline gap-x-2">
-      <span className="shrink-0 font-heading text-3xl font-semibold tracking-tight whitespace-nowrap">
-        {fair.throttled ? "Slowed" : formatBytes(Math.max(0, fair.amount - fair.used))}
-      </span>
-      <span className="text-sm text-muted-foreground" data-fair-use-state>
-        {fair.throttled ? `to ${speed}${until ? ` until ${until}` : ""}` : "left"}
-      </span>
-    </span>
-  )
-}
-
-/** The used part of the pool, split by relay and edge; one colour while the split is unknown. */
-export function AllowanceBar({ fair, split }: { fair: Fair; split: Split["byPath"] }) {
+/** The used part of the pool; with a `split`, by relay and edge. */
+export function AllowanceBar({ fair, split }: { fair: Fair; split?: Split["byPath"] }) {
   const hosted = split ? split.relay + split.edge : 0
   return (
     <div
       role="meter"
-      aria-label="Hosted allowance used"
+      aria-label="Included traffic used"
       aria-valuemin={0}
       aria-valuemax={fair.amount}
       aria-valuenow={Math.min(fair.used, fair.amount)}
-      className="flex h-1.5 overflow-hidden rounded-full bg-muted"
+      className="flex h-1.5 overflow-hidden rounded-full bg-foreground/10"
     >
       {split && hosted > 0 ? (
         kinds.map(({ key, label, dot }) => (
@@ -66,7 +52,7 @@ export function AllowanceBar({ fair, split }: { fair: Fair; split: Split["byPath
           />
         ))
       ) : (
-        <div className="bg-primary" style={{ width: `${fair.share * 100}%` }} />
+        <div className={cn("rounded-full", fair.throttled ? "bg-warning" : "bg-primary")} style={{ width: `${fair.share * 100}%` }} />
       )}
     </div>
   )
@@ -84,15 +70,15 @@ export function AllowanceLegend({ split }: { split: Split }) {
     )
   }
   return (
-    <div className="flex items-center gap-4 text-xs whitespace-nowrap text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs whitespace-nowrap text-muted-foreground">
       {kinds.map(({ key, label, dot }) => (
         <span key={key} className="flex items-center gap-1.5">
-          <span className={cn("size-2 shrink-0 rounded-full", dot)} />
+          <span className={cn("size-2 shrink-0 rounded-[2px]", dot)} />
           {label}
           {split.byPath ? (
             <span className="text-foreground tabular-nums">{formatBytes(split.byPath[key])}</span>
           ) : (
-            <Skeleton className="h-2.5 w-10" />
+            <Skeleton className="h-2.5 w-10 bg-foreground/10" />
           )}
         </span>
       ))}

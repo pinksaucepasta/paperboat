@@ -15,6 +15,9 @@ the receiving OS cannot store is sent under a safe form (CON.txt becomes _CON.tx
 each. The destination must be enrolled, not revoked, and the policy must allow you
 files on it (pb policy explain). Sending to this computer copies into its own Inbox.
 
+Your phones receive files too, by name or ID, from any machine of yours. A phone whose app is
+closed gets them when Paperboat is opened on it; the sending machine must be online then.
+
 Sends between your own machines need no approval. On a team that approves incoming files, the
 command waits for the recipient's decision (--no-wait asks and exits) and exits with an error
 if it is declined. The command succeeds only once the receiver has verified

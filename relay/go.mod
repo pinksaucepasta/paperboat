@@ -8,30 +8,21 @@ require (
 	github.com/pinksaucepasta/paperboat/shared v0.0.0
 	github.com/quic-go/quic-go v0.61.0
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	tailscale.com v1.103.0-pre.0.20260923014604-610b05c58e8d
 )
 
 require (
-	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
-	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
-	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/jsimonetti/rtnetlink v1.4.2 // indirect
-	github.com/mdlayher/netlink v1.11.2 // indirect
-	github.com/mdlayher/socket v0.7.0 // indirect
 	github.com/mholt/acmez/v3 v3.1.7 // indirect
-	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
-	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
-	golang.org/x/net v0.64.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
-	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 )
 
-replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261210040206-5ef9fc5d835c
+replace tailscale.com => github.com/pinksaucepasta/tailscale v1.103.0-pre.0.20261222091318-8b06f94c7d09
 
 replace github.com/pinksaucepasta/paperboat/shared => ../shared
 

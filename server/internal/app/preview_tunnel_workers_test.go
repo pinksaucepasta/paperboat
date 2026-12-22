@@ -54,6 +54,8 @@ type recordingTunnelExpiryReconciler struct {
 	err     error
 }
 
+func (*recordingTunnelExpiryReconciler) SettlePreviewHandovers(context.Context) error { return nil }
+
 func (r *recordingTunnelExpiryReconciler) SettleAddressMoves(_ context.Context, request tunnelv1.ExpiryReconcileRequest) error {
 	r.settle = request
 	return nil

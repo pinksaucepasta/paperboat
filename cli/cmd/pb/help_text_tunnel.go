@@ -7,46 +7,50 @@ status.`
 
 var tunnelHelpTexts = map[string]helpText{
 	"pb tunnel": {
-		Long: `Manage durable tunnels, or start a temporary preview. A durable tunnel keeps its address,
-routes, domains and access rules across sessions and restarts; manage it with create, list,
+		Long: `Manage durable tunnels. A durable tunnel keeps its address, routes, domains and access rules across sessions and restarts; manage it with create, list,
 show, route, domain, policy, pause, resume and delete. In a terminal, pb tunnel
 with no subcommand opens the share screen: the apps on this computer and every link.
 
-With --ephemeral and a target (a port, URL or path) the command behaves exactly like pb preview:
-a temporary preview with its own lifecycle. pb tunnel stop stops only previews; a durable tunnel
-is paused or deleted.`,
+For a link that ends by itself use pb preview; pb preview make-permanent turns it into a tunnel
+at the same address.`,
 		Example: `
   pb tunnel create web 8080
   pb tunnel list
-  pb tunnel --ephemeral 3000 --private
-  pb tunnel stop preview_abc123`},
+  pb tunnel status web`},
 	"pb tunnel create": {
 		Long: `Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
 not starting with punctuation, then what it serves: a local port, or an origin URL (http,
-https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
-up; without anything, a terminal opens the share screen.
+https, h2c, tcp, udp or unix). --port and --from say the same as flags, and --udp shares a local
+UDP port. Without a name one is made up; without anything, a terminal opens the share screen.
 
-Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
-a custom hostname after creation. By default the tunnel never expires; --duration sets a
-lifetime, and pb tunnel extend moves it later.
+A UDP tunnel (a game server, WireGuard, HTTP/3, VoIP, DNS) gets a host name and a port that anyone
+can send to without pb. A few services, such as DNS on port 53 or Memcached, are often abused to
+flood other people: pb asks once before it shares one, and --yes answers it.
+
+A tunnel is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
+link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
+--domain serves it at a verified custom domain too. --host-header sends a different Host to the app, for
+servers that allow-list one (a bare name without a port).
 
 ` + waitNote,
 		Example: `
   pb tunnel create web 8080
   pb tunnel create api http://127.0.0.1:9000 --private
   pb tunnel create docs 3000 --domain docs.example.com --wait
-  pb tunnel create temp 8080 --duration 24h`},
+  pb tunnel create temp 8080 --ttl 24h
+  pb tunnel create minecraft --udp 19132`},
 	"pb tunnel list": {
-		Long: `List durable tunnels you can see: name, link, access, state and ID. Filter with --q
+		Long: `List durable tunnels you can see: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
---cursor and --limit (1-200, default 100). With --ephemeral the list shows temporary previews
-instead, and --all adds ones that ended in the last 30 days.`,
+--cursor and --limit (1-200, default 100). Previews are in pb preview list.`,
 		Example: `
   pb tunnel list
   pb tunnel list --state active --limit 50
-  pb tunnel list --owner mine --json
-  pb tunnel --ephemeral list --all`},
+  pb tunnel list --owner mine --json`},
 	"pb tunnel show": {
 		Long: `Show one durable tunnel's identity, address, access mode and desired state. Name it by ID or
 exact name; if a name is ambiguous, retry with the tunnel's ID. --json prints the whole
@@ -82,17 +86,17 @@ uses it. Routes, connectors and access rules stay with the tunnel. Address chang
   pb tunnel address web helloworld
   pb tunnel address tunnel_abc123 helloworld --wait`},
 	"pb tunnel extend": {
-		Long: `Move a durable tunnel's expiry to now plus --duration, for example 24h. Use it when
+		Long: `Move a durable tunnel's time limit to now plus --ttl, for example 24h. Use it when
 pb tunnel status says the tunnel expired; it serves again once the change applies.
 
 ` + waitNote,
 		Example: `
-  pb tunnel extend web --duration 720h
-  pb tunnel extend tunnel_abc123 --duration 24h --wait`},
+  pb tunnel extend web --ttl 720h
+  pb tunnel extend tunnel_abc123 --ttl 24h --wait`},
 	"pb tunnel status": {
 		Long: `Show current health for one durable tunnel, by ID or name. A route that is configured is not
 necessarily ready to serve. --watch keeps refreshing every --interval (250ms to 1m, default 1s)
-until interrupted. With --ephemeral it shows a temporary preview's status instead.`,
+until interrupted.`,
 		Example: `
   pb tunnel status web
   pb tunnel status web --watch --interval 5s
@@ -116,25 +120,32 @@ happened; for the current state use pb tunnel status.`,
   pb tunnel logs web --limit 50 --json`},
 	"pb tunnel inspect": {
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a tunnel. Name the
-route with --route when the tunnel has several; filter with --id, and page with --cursor and
---limit (1-100, default 20). --enable and --disable turn capturing on or off, --purge deletes
+route with --route when the tunnel has several. --id shows one capture with its headers and
+bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with --cursor and --limit (1-100, default
+20). --min-size and --min-request-size leave out smaller bodies. The same requests are shown live in the console, on the tunnel's Requests page. --enable and --disable turn capturing on or off, --purge deletes
 the captured requests, and --body and --raw (bodies, exact requests for replay) apply only
 together with --enable.
 
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.`,
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.`,
 		Example: `
   pb tunnel inspect web --limit 10
+  pb tunnel inspect web --min-size 1MB
   pb tunnel inspect web --route route_xyz --id cap_123
+  pb tunnel inspect web --id cap_123 --curl
   pb tunnel inspect web --enable --body
   pb tunnel inspect web --purge`},
 	"pb tunnel replay": {
 		Long: `Send one captured HTTP request again to the same tunnel origin. This repeats whatever the
 request did, including side effects such as payments or writes. Name the capture by its ID
 (from pb tunnel inspect) and pass --route when the tunnel has several routes. An idempotency
-key is generated unless you pass --idempotency-key; reuse one key to retry safely.`,
+key is generated unless you pass --idempotency-key; reuse one key to retry safely.
+
+--request, --path, --header and --data change the request first; the rest is sent as captured.
+It always goes to the same service.`,
 		Example: `
   pb tunnel replay web cap_123
+  pb tunnel replay web cap_123 --header "X-Debug: 1" --data @body.json
   pb tunnel replay web cap_123 --route route_xyz --idempotency-key order-42`},
 	"pb tunnel pause": {
 		Long: `Stop new traffic to a durable tunnel while keeping its address, routes and domains.
@@ -152,19 +163,12 @@ machine is offline or the origin is down it will still fail; check pb tunnel sta
   pb tunnel resume web --wait`},
 	"pb tunnel delete": {
 		Long: `Delete a durable tunnel with its endpoints, routes and domain bindings. DNS records you keep
-at your own provider are not touched, and audit history stays. With --ephemeral, stop a
-temporary preview instead.
+at your own provider are not touched, and audit history stays.
 
 ` + confirmNote,
 		Example: `
   pb tunnel delete web
   pb tunnel delete web --yes --json`},
-	"pb tunnel stop": {
-		Long: `Stop a temporary preview (the ephemeral lifecycle) by its preview ID. A durable tunnel's ID
-(tunnel_...) is refused: use pb tunnel pause or pb tunnel delete for those.`,
-		Example: `
-  pb tunnel stop preview_abc123
-  pb tunnel --ephemeral stop preview_abc123`},
 	"pb tunnel route": {
 		Long: `List, add, update or remove the routes of a durable tunnel. A route ties a protocol, a match
 (a hostname and an optional path prefix) and an origin together, and a tunnel can have several.
@@ -175,8 +179,9 @@ Each change may return an operation that is still connecting; see pb tunnel stat
 	"pb tunnel route add": {
 		Long: `Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
 the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
-prefix, which may end in *. --protocol is http (the default), tcp, tls passthrough or
-tcp_private.
+prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
+tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
+--proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
 
 Origin options: --host-header or --preserve-host choose the Host the app sees; --tls-verification
 (system, custom_ca, pinned or insecure) with --tls-ca, --tls-pin and --tls-server-name decide
@@ -189,6 +194,7 @@ to 4).
 		Example: `
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432 --domain db.example.com
+  pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
 	"pb tunnel route list": {
 		Long: `List a durable tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
@@ -276,6 +282,20 @@ routes are not affected.`,
 		Example: `
   pb tunnel policy revoke pol_abc
   pb tunnel policy revoke pol_abc --generation 3`},
+	"pb tunnel access": {
+		Long: `Without anything else, show who can open this tunnel. Name public (anyone with the link), private
+(only you and the people you add) or team (teammates you grant access) to change it. The address stays
+the same, and people a stricter choice shuts out are signed out at once.
+
+--allow and --remove add and take off people by email address or *@domain; they sign in with that
+email. On a private tunnel they are the only ones who get in besides you. On a public one the list decides
+who can open it in a browser; APIs, webhooks and other programs keep passing without signing in. A tunnel with several HTTP
+routes has a list per route: name one with --route.`,
+		Example: `
+  pb tunnel access web
+  pb tunnel access web private --allow ana@example.com
+  pb tunnel access web --allow '*@example.com' --remove ana@example.com
+  pb tunnel access web public`},
 	"pb tunnel ip-rules": {Example: `
   pb tunnel ip-rules web
   pb tunnel ip-rules web --allow 203.0.113.0/24 --deny 203.0.113.7
@@ -286,18 +306,20 @@ means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https def
 80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written
 unix:///path).
 
-A preview is public by default. --private limits it to your account and --team requires an
-explicit team grant (they cannot be combined). --ttl limits its lifetime to at most 24h; 0
-keeps it until stopped. --host-header sends a different Host to the origin, for servers that
-allow-list one (a bare name without a port). --domain attaches a verified custom domain
-and waits up to 15 minutes for its DNS and certificate.
+A preview is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public preview sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+preview, --allow adds people by email, and pb preview access changes it later. --ttl sets how long the
+link stays up, at most 24h; without it the preview stays until you stop it. --domain serves it at a
+verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
+different Host to the app, for servers that allow-list one (a bare name without a port).
 
 The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
 computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. Use a tunnel (pb tunnel) for something permanent.
+restarts. pb preview make-permanent keeps the same link for good, as a tunnel.
 
 In a terminal, pb preview without a target opens the share screen: it lists the apps listening
-on this computer, and Enter makes a private link and copies it.`,
+on this computer, and Enter makes a link and copies it.`,
 		Example: `
   pb preview
   pb preview 3000
@@ -320,6 +342,14 @@ until your app starts.`,
 		Example: `
   pb preview status preview_abc123
   pb preview status preview_abc123 --json`},
+	"pb preview make-permanent": {
+		Long: `Turn a running preview into a durable tunnel in place. The link stays the same, and so do who can
+open it, the people you allowed, its IP rules, custom domains and team sharing; only the time limit
+goes, and it keeps working after a restart. --name names the tunnel (1 to 63 letters, digits, ".",
+"_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent. Afterwards manage it with pb tunnel.`,
+		Example: `
+  pb preview make-permanent preview_abc123
+  pb preview make-permanent preview_abc123 --name web --json`},
 	"pb preview stop": {
 		Long: `Stop one temporary preview, selected by its ID or name, and withdraw its published access. Other
 previews and durable tunnels are not affected. The command prints the stopped preview, or with
@@ -330,26 +360,46 @@ previews and durable tunnels are not affected. The command prints the stopped pr
 	"pb preview delete": {Example: `
   pb preview delete preview_abc123`},
 	"pb preview inspect": {
-		Long: `Read or manage the HTTP requests this machine's daemon captured for a preview. Filter with
---id, and page with --cursor and --limit (1-100, default 20). --enable and --disable turn
-capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
+		Long: `Read or manage the HTTP requests this machine's daemon captured for a preview. --id
+shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
+--cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
+bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
 requests for replay) apply only together with --enable. A preview has one origin, so unlike
 pb tunnel inspect there is no --route.
 
-Captures can contain sensitive traffic such as tokens and personal data. Treat the output
-accordingly.`,
+Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
+the captured visitor on your service.`,
 		Example: `
   pb preview inspect preview_abc123 --limit 10
+  pb preview inspect preview_abc123 --min-size 1MB
   pb preview inspect preview_abc123 --enable --body
+  pb preview inspect preview_abc123 --id cap_123 --curl
   pb preview inspect preview_abc123 --id cap_123 --json`},
 	"pb preview replay": {
 		Long: `Send one captured HTTP request again to the preview's origin, by capture ID (from
 pb preview inspect). This repeats whatever the request did, including side effects. Pass
 --idempotency-key when the origin supports one, to retry safely. A preview has one origin, so
-unlike pb tunnel replay there is no --route.`,
+unlike pb tunnel replay there is no --route.
+
+--request, --path, --header and --data change the request first; the rest is sent as captured.
+It always goes to the same service.`,
 		Example: `
   pb preview replay preview_abc123 cap_456
+  pb preview replay preview_abc123 cap_456 --path '/hooks?try=2'
   pb preview replay preview_abc123 cap_456 --idempotency-key order-42`},
+	"pb preview access": {
+		Long: `Without anything else, show who can open this preview. Name public (anyone with the link), private
+(only you and the people you add) or team (teammates you grant access) to change it. The address stays
+the same, and people a stricter choice shuts out are signed out at once.
+
+--allow and --remove add and take off people by email address or *@domain; they sign in with that
+email. On a private preview they are the only ones who get in besides you. On a public one the list decides
+who can open it in a browser; APIs, webhooks and other programs keep passing without signing in.`,
+		Example: `
+  pb preview access preview_abc123
+  pb preview access preview_abc123 private --allow ana@example.com
+  pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
+  pb preview access preview_abc123 public`},
 	"pb preview ip-rules": {Example: `
   pb preview ip-rules preview_abc123
   pb preview ip-rules preview_abc123 --allow 203.0.113.0/24

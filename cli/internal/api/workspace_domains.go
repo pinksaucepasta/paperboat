@@ -5,7 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // WorkspaceDomain is a domain added to the active workspace (GET/POST /v1/domains). Tunnel and preview
@@ -26,8 +27,10 @@ type WorkspaceDomain struct {
 		ExpiresAt string                  `json:"expires_at,omitempty"`
 		Failure   *WorkspaceDomainFailure `json:"failure,omitempty"`
 	} `json:"certificate"`
-	UsedBy    []WorkspaceDomainUse `json:"used_by"`
-	CreatedAt string               `json:"created_at"`
+	UsedBy []WorkspaceDomainUse `json:"used_by"`
+	// UsedByOthers counts the uses this account cannot see.
+	UsedByOthers int    `json:"used_by_others"`
+	CreatedAt    string `json:"created_at"`
 }
 
 type WorkspaceDomainRecord struct {
@@ -36,6 +39,8 @@ type WorkspaceDomainRecord struct {
 	Value    string `json:"value"`
 	Purpose  string `json:"purpose"` // verification, routing, apex_routing
 	Required bool   `json:"required"`
+	// Addresses is what an ANAME's value resolves to, once checked: the A and AAAA records for a provider without ALIAS.
+	Addresses []string `json:"addresses,omitempty"`
 }
 
 type WorkspaceDomainFailure struct {
@@ -51,7 +56,7 @@ type WorkspaceDomainUse struct {
 	CertificateState string `json:"certificate_state"`
 }
 
-var workspaceDomainIDPattern = regexp.MustCompile(`^wsd_[a-z0-9]{8,64}$`)
+var workspaceDomainIDPattern = lazyre.New(`^wsd_[a-z0-9]{8,64}$`)
 
 func (d WorkspaceDomain) valid() bool {
 	return workspaceDomainIDPattern.MatchString(d.ID) && d.Hostname != ""

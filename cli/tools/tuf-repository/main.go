@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/cli/tools/releaseplan"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
@@ -26,7 +27,7 @@ import (
 
 const windowsNativeQualificationSchema = "paperboat.windows-native-qualification/v1"
 
-var releaseVersionPattern = regexp.MustCompile(`^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$`)
+var releaseVersionPattern = lazyre.New(`^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$`)
 
 func windowsNativeQualificationTarget(architecture string) string {
 	return "windows-" + architecture + "-native-qualification.json"
@@ -104,9 +105,11 @@ func run(args []string) error {
 		return errors.New("production signing is restricted to the macOS release workstation")
 	}
 	if len(args) == 0 {
-		return errors.New("usage: paperboat-tuf <init|publish|promote|pause|quarantine|refresh|refresh-targets|status|validate-signers|verify-published>")
+		return errors.New("usage: paperboat-tuf <new-root|init|publish|promote|pause|quarantine|refresh|refresh-targets|status|validate-signers|verify-published>")
 	}
 	switch args[0] {
+	case "new-root":
+		return newRoot(args[1:])
 	case "init":
 		fs := flag.NewFlagSet("init", flag.ContinueOnError)
 		repo := fs.String("repository", "", "repository directory")

@@ -31,7 +31,7 @@ const MaxLimit = 200
 // Consumers is the closed set of flow_events.consumer, for ingest and the read filter: every logged peer consumer
 // (peerconsumer.HealthProbe is not logged) and "unknown". Migration 556's CHECK holds the same set
 // (TestPostgresFlowsConsumersMatchCheck).
-var Consumers = []string{peerconsumer.Terminal, peerconsumer.Exec, peerconsumer.SSH, peerconsumer.FileTransfer, peerconsumer.PrivateTCP,
+var Consumers = []string{peerconsumer.Terminal, peerconsumer.Exec, peerconsumer.SSH, peerconsumer.FileTransfer, peerconsumer.PrivateTCP, peerconsumer.PrivateUDP,
 	peerconsumer.PrivateHTTP, peerconsumer.Inspector, peerconsumer.Recording, peerconsumer.ConfigCompare, "unknown"}
 
 // Query filters the flow log. Every filter is optional; Since/Until bound started_at.

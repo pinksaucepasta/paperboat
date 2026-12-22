@@ -15,10 +15,10 @@ import (
 // fail the refresh), so this only covers a guard a few seconds old.
 var localAccessStartWait = 3 * time.Second
 
-// containerGuardStarting reports a root container whose foreground supervisor has not yet opened the machine
+// containerGuardStarting reports a container whose foreground supervisor has not yet opened the machine
 // guard's socket: the daemon's refresh would wait for it, so pb login says so first. A var so tests can set it.
 var containerGuardStarting = func() bool {
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 || !hostruntimecmd.InContainerMode() {
+	if runtime.GOOS != "linux" || !hostruntimecmd.InContainerMode() {
 		return false
 	}
 	_, err := os.Lstat(machineguard.DefaultSocket())

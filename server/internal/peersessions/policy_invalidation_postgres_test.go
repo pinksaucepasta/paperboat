@@ -101,6 +101,11 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'active','private',1,$3,$4,$5,$2)`, tunnel, owner, "endpoint_00000000-0000-4000-8000-"+tunnelLabel, "https://pi-"+tunnelLabel+".example.test", host)
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,generation,desired_state,created_by_actor_id,updated_by_actor_id) VALUES($1||'_r',$1,'web','http','catch_all','http','127.0.0.1:3000',1,'active',$2,$2)`, tunnel, owner)
 
+	// A scoped API token of the host's owner whose scope names one service, not published yet.
+	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,scope,expires_at) VALUES($1,$2,'ci',sha256(convert_to($1::text,'UTF8')),'[{"dst":["service:*"],"allow":["private_access"]}]',now()+interval '1 day')`, "pi_token_"+x, owner)
+	exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,0,'service',$2,'private_access','[1,65535]')`, "pi_token_"+x, "pn_named_"+x)
+	const publishService = `INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine',$2,$3,$4,$5)`
+
 	// Every case is one write and the parties it must name; "" cases must name none of the listed parties.
 	teamKeys := []string{"account:" + owner, "account:" + member, host}
 	cases := []struct {
@@ -139,7 +144,7 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 		{"binding generation", `UPDATE paperboat.team_resource_bindings SET generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, []any{team, host}, teamKeys, false},
 		// A terminal session is read only through an active access session naming it: without one, a write names nobody
 		// (a terminal opened or closed must not drop every document of the account or of the machine's mesh peers).
-		{"terminal session without access sessions", `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'one','/')`, []any{terminal, host, owner}, []string{host, "account:" + owner}, true},
+		{"terminal session without access sessions", `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'one')`, []any{terminal, host, owner}, []string{host, "account:" + owner}, true},
 		{"terminal viewer access session", `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,capabilities,operation_id,expires_at,terminal_session_id,terminal_role) VALUES('control_plane_signed',$1||'_tv',$1,$2,$3,$4,'https://m.example.test',$5,ARRAY['terminal'],$1||'_tvop',now()+interval '5 minutes',$5,'viewer')`, []any{host, owner, env, cli, terminal}, []string{"self:" + host, "self:" + cli}, false},
 		{"terminal session closed names its viewers", `UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, []any{terminal}, []string{host, cli}, false},
 		{"terminal session reopened leaves the account's other documents", `UPDATE paperboat.user_machine_terminal_sessions SET desired_state='open' WHERE id=$1`, []any{terminal}, []string{"account:" + owner}, true},
@@ -178,6 +183,13 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 		{"config sync status observed only", `UPDATE paperboat.control_config_sync_statuses SET observed_at=now() WHERE assignment_id=$1`, []any{assignment}, []string{host}, true},
 		{"config conflict", `UPDATE paperboat.control_config_sync_statuses SET conflicts='[{"path":"/a","revision":"r"}]'::jsonb WHERE assignment_id=$1`, []any{assignment}, []string{host, "account:" + owner}, false},
 		{"config compare admission", `INSERT INTO paperboat.config_compare_admissions(id,operation_id,account_id,environment_id,machine_id,installation_generation,assignment_id,assignment_version,config_path,conflict_revision,expected_remote_revision,native_cli_session_id,source_machine_id,workspace_id,expires_at) SELECT $1||'_cc','op',$2,$3,$1,1,$4,version,'/a',repeat('a',64),'r',$5,$1,'personal',now()+interval '1 minute' FROM paperboat.control_config_assignments WHERE id=$4`, []any{host, owner, env, assignment, cli}, []string{host, cli}, false},
+		// The peer configurations of a scoped token's session and of the machine depend on the services the scope names.
+		{"service no scope names published", publishService, []any{"pn_other_" + x, "other", 8081, host, owner}, []string{"account:" + owner}, true},
+		{"service no scope names unpublished", `DELETE FROM paperboat.machine_port_names WHERE id=$1`, []any{"pn_other_" + x}, []string{"account:" + owner}, true},
+		{"service a scope names published", publishService, []any{"pn_named_" + x, "named", 8080, host, owner}, []string{"account:" + owner}, false},
+		{"service a scope names unpublished", `DELETE FROM paperboat.machine_port_names WHERE id=$1`, []any{"pn_named_" + x}, []string{"account:" + owner}, false},
+		{"service under a scope of every service", `WITH r AS (UPDATE paperboat.api_token_scope_rules SET target_kind='all_services',target_id='' WHERE token_id=$6)
+ ` + publishService, []any{"pn_any_" + x, "any", 8082, host, owner, "pi_token_" + x}, []string{"account:" + owner}, false},
 		{"CLI session revoked", `UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, []any{cli}, []string{cli, "account:" + owner}, false},
 		{"CLI session last used only", `UPDATE paperboat.cli_client_sessions SET last_used_at=now() WHERE id=$1`, []any{cli}, []string{cli}, true},
 		{"machine deleted", `DELETE FROM paperboat.user_machines WHERE id=$1`, []any{host}, []string{host, "account:" + owner}, false},

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var smtpHostname = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
@@ -61,7 +63,7 @@ func publicSMTPAddress(ctx context.Context, resolver *net.Resolver, host string,
 
 func firstPublicSMTPAddress(addresses []netip.Addr, port int) (string, error) {
 	for _, address := range addresses {
-		if address.IsGlobalUnicast() && !address.IsPrivate() && !address.IsLoopback() && !address.IsLinkLocalUnicast() {
+		if _, refused := lanaddr.PublicOnly(address); !refused {
 			return net.JoinHostPort(address.String(), strconv.Itoa(port)), nil
 		}
 	}

@@ -28,7 +28,7 @@ const pathEligibilityPoll = 500 * time.Millisecond
 // relays counts. The engine picks one path per peer for every stream, so a transfer cannot route around a
 // relay other traffic uses: it can only wait.
 func (a *Authority) PathKind(endpointID string) (PathKind, error) {
-	path, err := a.PeerUsagePathDirection(endpointID, "")
+	path, err := a.PeerUsagePath(endpointID)
 	if err != nil {
 		return PathNone, err
 	}

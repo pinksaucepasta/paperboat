@@ -90,7 +90,7 @@ func patchMachine(handler http.HandlerFunc, user, machine, body string) *httptes
 
 // Bodies the handler refuses before it touches the service: nothing is read or written for them.
 func TestUserMachinePatchRefusesBadBodies(t *testing.T) {
-	handler := userMachineRename(nil)
+	handler := userMachineRename(nil, nil)
 	for name, tc := range map[string]struct{ body, code string }{
 		"empty object":        {`{}`, "invalid_request"},
 		"null type with name": {`{"alias":"ok","device_type":null}`, "invalid_request"},

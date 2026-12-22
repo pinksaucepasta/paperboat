@@ -51,7 +51,7 @@ def main():
     with serving('synthetic tunnel origin') as origin_port:
         port = str(origin_port)
         try:
-            created = run('tunnel', 'create', name, '--port', port, '--duration', '30m',
+            created = run('tunnel', 'create', name, '--port', port, '--ttl', '30m',
                           '--wait', '--timeout', '90s')
             identifier = created['tunnel']['id']
             endpoint = created['tunnel']['stable_endpoint']

@@ -3,11 +3,11 @@
  [2mApps on this computer[m
  [1;34m│[m [1;34m3000[m                                 [34mnode · shared: only you[m
    5432                                 [2mpostgres[m
+   [1;34mAnother port or address[m              [2mType it yourself[m
 
  [2mShared links[m
    quiet-river-7.preview.example.test   [2mport 3000 · Only you · until you stop it[m
    docs                                 [2mpaused · Anyone with the link · perma...[m
-
 
 
 

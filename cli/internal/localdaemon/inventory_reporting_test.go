@@ -45,7 +45,7 @@ func TestInventoryCompletionOutageRetainsProjectionAndReportsOncePerOwner(t *tes
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, Clock: func() time.Time { now = now.Add(time.Second); return now }, OnRefresh: inventoryRefreshObserver(ctx, recorder)})
+	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, Clock: func() time.Time { now = now.Add(20 * time.Second); return now }, OnRefresh: inventoryRefreshObserver(ctx, recorder)})
 	if err != nil {
 		t.Fatal(err)
 	}

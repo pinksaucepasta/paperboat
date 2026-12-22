@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -30,6 +31,12 @@ const (
 	// TopicPrivateRoutes moves when the private-access routes a machine can open change (a route becoming
 	// ready, stopping, moving edge or changing audience). Time-only expiry does not move it.
 	TopicPrivateRoutes = "private_routes"
+	// TopicPreviewRoutes moves when the route of any preview of the account changes, a public one's too. Only the app's
+	// account wait has it: no machine opens a public preview through us (migration 733).
+	TopicPreviewRoutes = "preview_routes"
+	// TopicMachineUpdates moves when the update state of a machine the account lists changes. Only WaitInventory (an open
+	// console) hears it: daemons do not show it, and a fleet update would make each of them list its machines at every step.
+	TopicMachineUpdates = "machine_updates"
 	// TopicRecordingPolicy moves when a team machine's recording policy may have changed (shared/recording).
 	TopicRecordingPolicy = "recording_policy"
 	// TopicStoredFiles moves when a stored (offline) team file becomes deliverable to a machine.
@@ -56,8 +63,8 @@ const (
 	// MaxWait, so 25 s made 24 of an idle machine's ~60 requests per 10 minutes (PR-03; Tailscale holds its map
 	// stream open without limit, control/controlclient/map.go).
 	MaxWait = 55 * time.Second
-	// recheckInterval re-reads the generations while waiting, as the backstop for a missed notification. Every
-	// listener session wakes all waiters when it starts or fails (listen, ListenFor), so a gap in listening loses
+	// recheckInterval re-reads the generations while waiting, as the backstop for a missed notification. A new or
+	// failed LISTEN connection wakes all waiters (listen, ListenFor), so a gap in listening loses
 	// nothing and the backstop fires at most once in a MaxWait wait: it used to run every 5 s, ~5 queries per held
 	// request, N/5 queries per second for N idle daemons.
 	recheckInterval = 50 * time.Second
@@ -66,11 +73,17 @@ const (
 	// MaxAccountWaits is how many WaitAccount requests one account may hold at once: each subscribes to every machine the
 	// account owns. The app holds one; the rest is room for its reconnect overlapping the old request's teardown.
 	MaxAccountWaits = 4
+	// MaxInventoryWait is the longest WaitInventory holds: below the console relay's 35 s and Cloudflare's 100 s.
+	MaxInventoryWait = 25 * time.Second
+	// MaxSessionInventoryWaits and MaxAccountInventoryWaits bound the WaitInventory requests held at once: one per open
+	// console tab, for one browser session and for all sessions of the account.
+	MaxSessionInventoryWaits = 6
+	MaxAccountInventoryWaits = 24
 )
 
 var (
 	ErrInvalid = errors.New("invalid machine event request")
-	// ErrTooManyWaits is WaitAccount refusing a request past MaxAccountWaits; the caller retries later.
+	// ErrTooManyWaits is WaitAccount or WaitInventory refusing a request past its cap; the caller retries later.
 	ErrTooManyWaits = errors.New("too many account event waits")
 )
 
@@ -96,15 +109,33 @@ func Publish(ctx context.Context, tx Execer, machineIDs []string, topic string) 
 	return err
 }
 
-// PublishAudience moves topic for every machine that can see machineID (its account's machines, its team's
-// members' machines, granted members' machines): paperboat.machine_audience, the set the inventory triggers use.
-// Used for real presence transitions only (a goodbye, an offline machine coming back), never for heartbeats: per
-// heartbeat fan-out woke every daemon (PLAN machine topic fan-out, ~107 updates/s).
-func PublishAudience(ctx context.Context, tx Execer, machineID, topic string) error {
-	if !ValidTopic(topic) || machineID == "" {
+// PublishAudience moves topic for the machines themselves and for every account that sees any of them (its owner, its
+// team's members, the people a rule lets reach it): paperboat.machines_audience_accounts, the set the inventory triggers
+// use. An account's topic wakes its machines and its own waits, so a member with no machine of their own hears it too.
+// Used for real transitions only (a goodbye, a tag), never for heartbeats: per heartbeat fan-out woke
+// every daemon (PLAN machine topic fan-out, ~107 updates/s).
+func PublishAudience(ctx context.Context, tx Execer, machineIDs []string, topic string) error {
+	if !ValidTopic(topic) || len(machineIDs) == 0 {
 		return ErrInvalid
 	}
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(paperboat.machine_audience($1), $2)`, machineID, topic)
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic($1::text[], $2), paperboat.publish_account_topic(paperboat.machines_audience_accounts($1::text[]), $2)`, machineIDs, topic)
+	return err
+}
+
+// PublishMachineUpdate moves TopicMachineUpdates for every account that sees the machine, on the key daemons do not hear.
+func PublishMachineUpdate(ctx context.Context, tx Execer, machineID string) error {
+	_, err := tx.Exec(ctx, `WITH bumped AS (
+ INSERT INTO paperboat.account_topic_bumps(account_id, topic) SELECT unnest(paperboat.machines_audience_accounts(ARRAY[$1::text])), $2 RETURNING account_id)
+SELECT pg_notify($3, 'app:'||account_id) FROM bumped`, machineID, TopicMachineUpdates, channel)
+	return err
+}
+
+// PublishAccount moves topic for one account: a change to something only that account lists (its phones).
+func PublishAccount(ctx context.Context, tx Execer, account, topic string) error {
+	if !ValidTopic(topic) || account == "" {
+		return ErrInvalid
+	}
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_account_topic(ARRAY[$1::text], $2)`, account, topic)
 	return err
 }
 
@@ -115,7 +146,10 @@ type Hub struct {
 	direct *pgxpool.Pool
 	mu     sync.Mutex
 	subs   map[string]map[chan struct{}]struct{}
-	// accountWaits counts the WaitAccount requests held per account (MaxAccountWaits), under mu.
+	// listenConn is the LISTEN connection kept between sessions; listening holds one session at a time and guards it.
+	listening  sync.Mutex
+	listenConn *pgx.Conn
+	// accountWaits counts the held requests per account (WaitAccount) and per inventory key (WaitInventory), under mu.
 	accountWaits map[string]int
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
 	// host waits again on a server that stays up instead of having its request reset (F21-09).
@@ -129,17 +163,22 @@ func NewHub(pool *db.Pool, direct *pgxpool.Pool) *Hub {
 
 // holdAccountWait takes one of the account's MaxAccountWaits slots; release gives it back (every exit path must).
 func (h *Hub) holdAccountWait(account string) (release func(), ok bool) {
+	return h.hold(account, MaxAccountWaits)
+}
+
+// hold takes one of key's limit slots; release gives it back.
+func (h *Hub) hold(key string, limit int) (release func(), ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.accountWaits[account] >= MaxAccountWaits {
+	if h.accountWaits[key] >= limit {
 		return nil, false
 	}
-	h.accountWaits[account]++
+	h.accountWaits[key]++
 	return func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.accountWaits[account]--; h.accountWaits[account] <= 0 {
-			delete(h.accountWaits, account)
+		if h.accountWaits[key]--; h.accountWaits[key] <= 0 {
+			delete(h.accountWaits, key)
 		}
 	}, true
 }
@@ -191,37 +230,65 @@ func (h *Hub) wakeAll() {
 }
 
 // ListenFor listens for notifications for up to d and then returns, so a supervising worker sees a
-// finished iteration every d. Waiters are woken at the start of each session and when a session
-// fails, so nothing published while no listener was attached is missed. A failed session is not an
-// error for the worker: it pauses briefly and the next session reconnects.
+// finished iteration every d. The LISTEN connection is kept across sessions (as peersessions ListenPolicy keeps its
+// own: a read timeout leaves a pgx connection usable and notifications queue on it meanwhile). Waiters are woken when a
+// connection starts listening and when it fails, so nothing published while no listener was attached is missed. A failed
+// session is not an error for the worker: it pauses briefly and the next session reconnects.
 func (h *Hub) ListenFor(ctx context.Context, d time.Duration) error {
+	h.listening.Lock()
+	defer h.listening.Unlock()
 	session, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	if err := h.listen(session); err != nil && session.Err() == nil {
+	if _ = h.listen(session); session.Err() == nil { // it returned before the session's end: the connection failed
 		h.wakeAll()
 		select {
 		case <-session.Done():
 		case <-time.After(time.Second):
 		}
 	}
+	if ctx.Err() != nil && h.listenConn != nil {
+		h.closeListenConn()
+	}
 	return ctx.Err()
 }
 
+func (h *Hub) closeListenConn() {
+	_ = h.listenConn.Close(context.Background())
+	h.listenConn = nil
+}
+
 func (h *Hub) listen(ctx context.Context) error {
-	conn, err := h.direct.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Release()
-	if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
-		return err
-	}
-	h.wakeAll() // anything published before LISTEN took effect
-	for {
-		notification, err := conn.Conn().WaitForNotification(ctx)
+	if h.listenConn != nil {
+		// A connection that died without a word would stay silent for as long as TCP keepalive allows: ask once a session.
+		check, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := h.listenConn.Ping(check)
+		cancel()
 		if err != nil {
-			// A broken connection must not go back to the pool.
-			_ = conn.Conn().Close(context.Background())
+			h.closeListenConn()
+		}
+	}
+	if h.listenConn == nil {
+		pooled, err := h.direct.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		// Taken out of the pool: it outlives a session and must not hold up the pool's Close.
+		h.listenConn = pooled.Hijack()
+		if _, err := h.listenConn.Exec(ctx, "LISTEN "+channel); err != nil {
+			h.closeListenConn()
+			return err
+		}
+		h.wakeAll() // anything published before LISTEN took effect
+	}
+	for {
+		notification, err := h.listenConn.WaitForNotification(ctx)
+		if err != nil {
+			if h.listenConn.IsClosed() || !errors.Is(err, context.DeadlineExceeded) {
+				h.closeListenConn()
+				if ctx.Err() != nil {
+					h.wakeAll() // broken just as the session ended: ListenFor does not see it as a failure
+				}
+			}
 			return err
 		}
 		h.wake(notification.Payload)
@@ -289,7 +356,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -334,6 +401,7 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 		}
 	}
 	watch(accountKey(account))
+	watch(appKey(account))
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	recheck := time.NewTicker(recheckInterval)
@@ -361,6 +429,51 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 			return map[string]int64{}, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
+		}
+	}
+}
+
+// WaitInventory returns the generation of everything account sees in its machine list (its own machines and phones, its
+// teams' machines and those shared with it), as soon as it differs from known, or known after maxWait or while draining.
+// The generation is the account's inventory and update topics, which every change to a listed machine moves for each
+// account that sees it, so two keys are enough however many machines there are, and nothing is read until one is notified.
+// session is the browser session that asks; past a cap it is ErrTooManyWaits.
+func (h *Hub) WaitInventory(ctx context.Context, account, session, known string, maxWait time.Duration) (string, error) {
+	if account == "" || session == "" || maxWait <= 0 || maxWait > MaxInventoryWait {
+		return "", ErrInvalid
+	}
+	releaseSession, ok := h.hold("inventory-session:"+session, MaxSessionInventoryWaits)
+	if !ok {
+		return "", ErrTooManyWaits
+	}
+	defer releaseSession()
+	releaseAccount, ok := h.hold("inventory-account:"+account, MaxAccountInventoryWaits)
+	if !ok {
+		return "", ErrTooManyWaits
+	}
+	defer releaseAccount()
+	// Subscribe before reading, so a change between the read and the wait is not lost.
+	wake, unsubscribe := h.subscribe(accountKey(account))
+	defer unsubscribe()
+	defer h.subscribeTo(appKey(account), wake)()
+	deadline := time.NewTimer(maxWait)
+	defer deadline.Stop()
+	for {
+		var generation string
+		if err := h.pool.QueryRow(ctx, `SELECT coalesce(sum(generation),0)::text FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation); err != nil {
+			return "", err
+		}
+		if generation != known {
+			return generation, nil
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			return known, nil
+		case <-h.draining:
+			return known, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
 		}
 	}
 }
@@ -408,6 +521,9 @@ func (h *Hub) changedAccount(ctx context.Context, account string, known map[stri
 	}
 	return changed, rows.Err()
 }
+
+// appKey is the key of the account topics no daemon hears (publish_preview_routes, PublishMachineUpdate).
+func appKey(account string) string { return "app:" + account }
 
 // accountKey is the subscription key, and the notification payload, of an account's topics.
 func accountKey(account string) string { return "account:" + account }

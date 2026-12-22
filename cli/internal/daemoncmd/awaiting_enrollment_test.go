@@ -15,6 +15,7 @@ import (
 
 	"github.com/adrg/xdg"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -65,6 +66,9 @@ func TestAwaitingEnrollmentServesIPCAndTransitions(t *testing.T) {
 				key := store.Current()
 				err = store.SaveRegistration(identity.Registration{ServerURL: "https://control.invalid", MachineID: "machine_test", EnvironmentID: "environment_test", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()})
 				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "identity", enrollment.RuntimeIdentityFile), []byte("{}"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -157,5 +161,29 @@ func TestDaemonReportsCredentialProfileFailureBeforeReadiness(t *testing.T) {
 	var native *os.PathError
 	if !errors.As(err, &native) || native.Op != "open" || strings.Contains(err.Error(), "PRIVATE_PROFILE_STORE") {
 		t.Fatal("daemon hid or exposed its credential-profile failure", err)
+	}
+}
+
+// A pairing killed after the registration and before the runtime identity is not enrolled: the host child keeps waiting
+// and the next pairing runs again, instead of hostd failing on the missing identity for ever.
+func TestAHalfFinishedEnrollmentIsNotEnrolled(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
+	store, err := runtimeIdentityStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.Current()
+	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://control.invalid", MachineID: "machine_test", EnvironmentID: "environment_test", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := configuredMachineID(); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("half finished: %q %v", id, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, enrollment.RuntimeIdentityFile), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := configuredMachineID(); err != nil || id != "machine_test" {
+		t.Fatalf("finished: %q %v", id, err)
 	}
 }

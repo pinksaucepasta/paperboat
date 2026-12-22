@@ -198,7 +198,8 @@ func addPasswordVaultCommands(root *cobra.Command) {
 				}
 				return vaultCredentialCommandError(err)
 			}
-			if action == "init" || action == "unlock" || action == "resume" || action == "recover" {
+			// Not after init: a new vault has no scopes to deliver, and the server names only grants made to its own key.
+			if action == "unlock" || action == "resume" || action == "recover" {
 				if err := refreshENVLayers(command, manager, false); err != nil {
 					return err
 				}

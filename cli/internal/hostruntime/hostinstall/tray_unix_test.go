@@ -19,7 +19,7 @@ func trayTestHost(t *testing.T) unixHost {
 	t.Helper()
 	h, _ := testHost(t, runtime.GOOS)
 	if runtime.GOOS == "darwin" {
-		h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+		h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	}
 	return h
 }

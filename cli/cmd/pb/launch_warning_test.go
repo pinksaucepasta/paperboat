@@ -51,3 +51,17 @@ func TestOfflineEnvironmentLaunchSaysItNeedsPaperboatOnline(t *testing.T) {
 		t.Fatalf("offline line=%q", line)
 	}
 }
+
+// A launch on the last known ENV is told once to a person, never in JSON output.
+func TestHeldEnvironmentLaunchIsOneLineAndNotInJSON(t *testing.T) {
+	event := tunnel.ExecEvent{OperationID: "operation_1", State: "started", Warnings: []string{"environment_held"}}
+	var out, errOut bytes.Buffer
+	ctx := &command.Context{Reader: strings.NewReader(""), Writer: &out, ErrWriter: &errOut}
+	if err := writeExecEvent(ctx, nil, event, false, false); err != nil || errOut.String() != "Paperboat did not answer; using the last known ENV.\n" || out.Len() != 0 {
+		t.Fatalf("stderr=%q stdout=%q err=%v", errOut.String(), out.String(), err)
+	}
+	errOut.Reset()
+	if err := writeExecEvent(ctx, json.NewEncoder(&out), event, false, true); err != nil || strings.Contains(out.String(), "warnings") || errOut.Len() != 0 {
+		t.Fatalf("json=%s stderr=%q err=%v", out.String(), errOut.String(), err)
+	}
+}

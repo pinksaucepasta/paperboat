@@ -13,7 +13,7 @@ func TestDescriptorUsesCanonicalNames(t *testing.T) {
 		Schema: DescriptorSchemaV1, Issuer: "https://api.paperboat.test", Connectable: true, ExpiresAt: expires,
 		Environment:  Environment{ID: "env_1", Kind: EnvironmentMachine, ResourceID: "machine_1", Alias: "demo", State: "ready", Root: "/workspace"},
 		Capabilities: []string{CapabilityTerminal, CapabilityFileTransfer},
-		Terminal:     &Terminal{Protocol: TerminalSubprotocol, SessionID: "session_1", CWD: "/workspace"},
+		Terminal:     &Terminal{Protocol: TerminalSubprotocol, SessionID: "session_1"},
 		FileTransfer: &FileTransfer{Endpoint: "https://machine_1/v1/file-transfers", Auth: Auth{Method: "bearer", Token: "token", ExpiresAt: expires, Scopes: []string{"file:transfer"}}, Policy: FileTransferPolicy{Revision: "file-transfer-v1", MaxBatchFiles: 10, AutomaticMaxBatchBytes: 500 << 20, MaxConcurrentTransfers: 2, RetentionSeconds: 604800, DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: 1 << 30}},
 		Status:       "ready", Reason: "ready",
 	}

@@ -368,14 +368,14 @@ PowerShell on windows); `pb(*args, timeout=60, input=None, env=None) -> Result`;
 syntax differs: use `device.is_windows`); `echo(text)`, `exit_with(code)`; `workdir`, `path(*parts)`,
 `write(path, bytes)`, `read(path)`, `exists(path)`, `sha256(path)`; `serve_http(body) -> port` and
 `stop_http(port)`; `daemon_stop()`, `daemon_start()`, `daemon_restart()`; `clean_stop(then=None)`, the user's
-`pb service stop` with `then(stopped_at)` run the moment it returns; `install_build(manifest)`,
+`pb daemon stop` with `then(stopped_at)` run the moment it returns; `install_build(manifest)`,
 `pair(name, token) -> Result`; `collect(directory, since)`; `cleanup()`.
 A row that says a service is running or the daemon is back proves paperboatd's host child (`pb daemon __host`: hostd, the work socket, config sync) too, with
-`lifecycle.host_up(t, device)` (`lifecycle.service_running` includes it): `pb service status` asks the daemon only. It
-reads `host_state()` (paperboatd.service, the LaunchDaemon `com.pinksaucepasta.paperboatd` or the `Paperboat` service
+`lifecycle.host_up(t, device)` (`lifecycle.service_running` includes it): `pb daemon status` asks the daemon only. It
+reads `host_state()` (paperboatd.service, the LaunchDaemon `paperboatd` or the `Paperboat` service
 running, and one `pb daemon __host` process of it; containers: the `daemon __host` process) and
 needs the same process 12 s later. Not for states where the host child is not meant to run: unpaired (`--no-setup`, signed
-out), stopped by the owner (`pb service stop`) or switched off, a container without `pb daemon --foreground`,
+out), stopped by the owner (`pb daemon stop`) or switched off, a container without `pb daemon --foreground`,
 and a non-root container user who only ran `pb login` (a detached user daemon without the foreground supervisor; not checked).
 `go_offline(timeout=45, then=None)` switches every Paperboat service of the machine off, `come_online()` brings them
 back. `then(stopped_at)` runs the moment the stop command returns. After a clean stop a row asserts Offline with
@@ -468,7 +468,7 @@ within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/e
 (Windows: the machine environment variable and `ProgramData\Paperboat\env-hook.json`) and leave the platform's leftover check clean.
 
 G-35 also checks the recipe machine list (L7): before the pairing `GET /v1/machines?source=recipe` is empty and the console's machine list shows no
-"Recipe machines" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
+"From recipes" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
 recipe's name, `source=direct` does not, `source=bogus` is 400, and the console lists it under the tab (`?tab=recipes`, `data-machine-tab`, `data-count`)
 and not under the default "Machines" tab. `console_machines.mjs` takes `recipe: true` to look for a row under that tab.
 
@@ -731,7 +731,7 @@ must fail. Selftests: `test_g58.py` (refusals, logs before the restart, the exac
 ## G-19 sweep: every console page loads, throws nothing and does not loop
 
 After its first-session pages, G-19 opens every console route (`browser/sweep.mjs` `ROUTES`: the routes of `console/lib/sections.ts`, the
-machine tabs, `/settings/api-tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
+machine tabs, `/access/tokens/new`, `/account`, `/account/delete`; four pages at a time, each in its own context with the session) and
 leaves it idle for 30 s. Each page must settle with no error-boundary text, no uncaught `pageerror` and no 5xx, and its `/api/` requests are
 judged by `judgeIdle`: `polling.mjs` `judgePolling` (no shared poll faster than every 3 s) plus, per endpoint, at most 3 fetches for the load and
 one per documented poll interval. The documented polls are the table `POLLS` (path, seconds, source file, pages), one row per `refetchInterval`
@@ -843,7 +843,7 @@ the device, its approval link is approved as the owner (`approve_cli_login`), an
 The row is LAST: the network cut, the logout and the reset sign the shared machine out or change its setup, so they run after the
 non-destructive checks, and the machine is signed in as the owner again before the row ends (also in cleanup).
 
-Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, `--recovery-output`, foreground)
+Not covered by this row: the `pb setup` options (`--name`, `--ssh-port`, foreground)
 have no smoke check on main beyond the interrupted and recovered setup above; `auth_lifecycle.py`'s signed-out commands run after its
 logout on the shared machine rather than under a throwaway HOME, because the check's own logout is what makes them signed out.
 

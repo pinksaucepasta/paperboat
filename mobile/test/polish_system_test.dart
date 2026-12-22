@@ -118,7 +118,7 @@ void main() {
     });
   });
 
-  group('lists kept on the device', () {
+  group('lists kept on the phone', () {
     testWidgets('a cold start shows the kept first page while the read runs', (
       tester,
     ) async {

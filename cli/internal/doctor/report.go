@@ -2,10 +2,11 @@ package doctor
 
 import (
 	"errors"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const SchemaV1 = "paperboat.doctor/v1"
@@ -20,7 +21,7 @@ const (
 	StatusPending = "pending"
 )
 
-var safeIdentifier = regexp.MustCompile(`^[a-z0-9][a-z0-9_.:-]{0,127}$`)
+var safeIdentifier = lazyre.New(`^[a-z0-9][a-z0-9_.:-]{0,127}$`)
 
 type Check struct {
 	Category string `json:"category"`

@@ -13,6 +13,7 @@ github.com/pinksaucepasta/paperboat/cli/cmd/pb
 github.com/pinksaucepasta/paperboat/cli/cmd/pb-tray
 github.com/pinksaucepasta/paperboat/cli/docs
 github.com/pinksaucepasta/paperboat/cli/internal/adminclient
+github.com/pinksaucepasta/paperboat/cli/internal/agentskill
 github.com/pinksaucepasta/paperboat/cli/internal/anonymize
 github.com/pinksaucepasta/paperboat/cli/internal/api
 github.com/pinksaucepasta/paperboat/cli/internal/atomicfile
@@ -149,7 +150,6 @@ github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkadaptation
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/portmapping
-github.com/pinksaucepasta/paperboat/cli/internal/peertransport/recoverykey
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/trustedkeys
@@ -166,6 +166,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/recording
 github.com/pinksaucepasta/paperboat/cli/internal/resolver
 github.com/pinksaucepasta/paperboat/cli/internal/selector
 github.com/pinksaucepasta/paperboat/cli/internal/selfupdate
+github.com/pinksaucepasta/paperboat/cli/internal/sendlist
 github.com/pinksaucepasta/paperboat/cli/internal/serve
 github.com/pinksaucepasta/paperboat/cli/internal/session
 github.com/pinksaucepasta/paperboat/cli/internal/shorttemp
@@ -180,6 +181,7 @@ github.com/pinksaucepasta/paperboat/cli/internal/transfername
 github.com/pinksaucepasta/paperboat/cli/internal/tray
 github.com/pinksaucepasta/paperboat/cli/internal/traybin
 github.com/pinksaucepasta/paperboat/cli/internal/tunnel
+github.com/pinksaucepasta/paperboat/cli/internal/udplink
 github.com/pinksaucepasta/paperboat/cli/internal/userpaths
 github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation
 github.com/pinksaucepasta/paperboat/cli/internal/windows/pipeauth
@@ -290,12 +292,14 @@ github.com/pinksaucepasta/paperboat/server/internal/keyedlock
 github.com/pinksaucepasta/paperboat/server/internal/lazyaccess
 github.com/pinksaucepasta/paperboat/server/internal/legalconsent
 github.com/pinksaucepasta/paperboat/server/internal/limits
+github.com/pinksaucepasta/paperboat/server/internal/machineaccess
 github.com/pinksaucepasta/paperboat/server/internal/machineaddress
 github.com/pinksaucepasta/paperboat/server/internal/machinealias
 github.com/pinksaucepasta/paperboat/server/internal/machineevents
 github.com/pinksaucepasta/paperboat/server/internal/machinelatency
 github.com/pinksaucepasta/paperboat/server/internal/machineservices
 github.com/pinksaucepasta/paperboat/server/internal/managedssh
+github.com/pinksaucepasta/paperboat/server/internal/mcpauth
 github.com/pinksaucepasta/paperboat/server/internal/metering
 github.com/pinksaucepasta/paperboat/server/internal/mint
 github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal
@@ -346,6 +350,7 @@ github.com/pinksaucepasta/paperboat/server/internal/testtopology
 github.com/pinksaucepasta/paperboat/server/internal/testutil
 github.com/pinksaucepasta/paperboat/server/internal/transactionalmail
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert
+github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch
 github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint
 github.com/pinksaucepasta/paperboat/server/internal/tunnelv1
 github.com/pinksaucepasta/paperboat/server/internal/usermachines
@@ -384,10 +389,13 @@ github.com/pinksaucepasta/paperboat/shared/httptransport
 github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
+github.com/pinksaucepasta/paperboat/shared/lazyre
 github.com/pinksaucepasta/paperboat/shared/logging
+github.com/pinksaucepasta/paperboat/shared/machinechannel
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
 github.com/pinksaucepasta/paperboat/shared/managedssh
+github.com/pinksaucepasta/paperboat/shared/mcpcatalog
 github.com/pinksaucepasta/paperboat/shared/metrics
 github.com/pinksaucepasta/paperboat/shared/metrics/schema
 github.com/pinksaucepasta/paperboat/shared/nativeflow
@@ -428,12 +436,14 @@ github.com/pinksaucepasta/paperboat/shared/supportref
 github.com/pinksaucepasta/paperboat/shared/teambucket
 github.com/pinksaucepasta/paperboat/shared/telemetry
 github.com/pinksaucepasta/paperboat/shared/telemetry/safe
+github.com/pinksaucepasta/paperboat/shared/terminaldetails
 github.com/pinksaucepasta/paperboat/shared/terminalend
 github.com/pinksaucepasta/paperboat/shared/terminalprotocol
 github.com/pinksaucepasta/paperboat/shared/tlscertwire
 github.com/pinksaucepasta/paperboat/shared/tufroot
 github.com/pinksaucepasta/paperboat/shared/tunnelrouterules
 github.com/pinksaucepasta/paperboat/shared/tunnelv1
+github.com/pinksaucepasta/paperboat/shared/udpflow
 github.com/pinksaucepasta/paperboat/shared/updateobservation
 github.com/pinksaucepasta/paperboat/shared/vaultprotocol
 github.com/pinksaucepasta/paperboat/shared/viewerallow

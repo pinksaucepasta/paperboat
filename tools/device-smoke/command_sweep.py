@@ -39,7 +39,7 @@ JSON_USES = {c: [] for c in (
     'inbox path', 'inbox requests', 'machine list', 'policy get', 'policy versions', 'service ls', 'exit status',
     'preview list', 'recordings list', 'relay list', 'session list', 'session shared', 'status',
     'team list', 'team invitations', 'tunnel list', 'tunnel policy list', 'update status', 'update settings', 'version',
-    'doctor', 'service status', 'send destination')}
+    'doctor', 'daemon status', 'send destination')}
 
 # CHECKLIST rows written before a rename, checked under the command's current name (release A: the vault custody commands
 # moved from `pb env vault <x>` to `pb env <x>`; `pb env vault` now manages named vaults)
@@ -58,11 +58,11 @@ MISSING = {
     'session attach': [NOPE], 'session close': [NOPE], 'session delete': [NOPE], 'session join': [NOPE],
     'session participants': [NOPE], 'session rename': [NOPE, 'x'], 'session share': [NOPE], 'session unshare': [NOPE],
     'session remove': [NOPE, NOPE],
-    'preview delete': [NOPE], 'preview status': [NOPE], 'preview stop': [NOPE], 'preview inspect': [NOPE],
+    'preview delete': [NOPE], 'preview make-permanent': [NOPE], 'preview status': [NOPE], 'preview stop': [NOPE], 'preview inspect': [NOPE],
     'preview replay': [NOPE, NOPE],
-    'tunnel show': [NOPE], 'tunnel status': [NOPE], 'tunnel logs': [NOPE], 'tunnel delete': [NOPE], 'tunnel stop': [NOPE],
+    'tunnel show': [NOPE], 'tunnel status': [NOPE], 'tunnel logs': [NOPE], 'tunnel delete': [NOPE],
     'tunnel pause': [NOPE], 'tunnel resume': [NOPE], 'tunnel doctor': [NOPE], 'tunnel rename': [NOPE, 'pbsweep-new'],
-    'tunnel inspect': [NOPE], 'tunnel address': [NOPE], 'tunnel extend': [NOPE, '--duration', '1h'],
+    'tunnel inspect': [NOPE], 'tunnel address': [NOPE], 'tunnel extend': [NOPE, '--ttl', '1h'],
     'tunnel route list': [NOPE], 'tunnel domain list': [NOPE], 'tunnel policy revoke': [NOPE],
     'inbox approve': [NOPE], 'inbox decline': [NOPE], 'send cancel': [NOPE], 'send status': [NOPE],
     'team get': [NOPE], 'team delete': [NOPE], 'team accept': [NOPE], 'team decline': [NOPE], 'team leave': [NOPE],

@@ -10,6 +10,7 @@ export const paths = [
   "/features/",
   ...features.map((item) => `/features/${item.slug}/`),
   ...useCases.map((item) => `/use-cases/${item.slug}/`),
+  "/apps/",
   "/compare/",
   ...compares.map((item) => `/compare/${item.slug}/`),
   "/pricing/",

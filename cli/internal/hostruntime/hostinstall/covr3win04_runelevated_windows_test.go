@@ -113,7 +113,7 @@ func TestCovR3Win04RunUnelevatedRunsHelperWithoutElevation(t *testing.T) {
 	resultPath := filepath.Join(t.TempDir(), "token.txt")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := runUnelevated(ctx, executable,
+	if _, err := runUnelevated(ctx, executable,
 		"-test.run=^TestCovR3Win04RunUnelevatedHelper$", "--",
 		covR3win04HelperModeArg+"="+covR3win04HelperModeRecord,
 		covR3win04HelperResultArg+"="+resultPath); err != nil {
@@ -148,7 +148,7 @@ func TestCovR3Win04RunUnelevatedFailureCarriesOnlyTheFirst256OutputBytes(t *test
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	err = runUnelevated(ctx, executable,
+	_, err = runUnelevated(ctx, executable,
 		"-test.run=^TestCovR3Win04RunUnelevatedHelper$", "--",
 		covR3win04HelperModeArg+"="+covR3win04HelperModeFailLong)
 	if err == nil {

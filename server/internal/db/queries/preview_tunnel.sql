@@ -73,13 +73,13 @@ RETURNING *;
 -- name: CreatePreviewTunnelRoute :one
 WITH allocator AS MATERIALIZED (
   SELECT pg_advisory_xact_lock(1885686836)
-  WHERE sqlc.arg(protocol)::text = 'tcp'
+  WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
   SELECT candidate::integer AS port
   FROM generate_series(sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer) AS candidate
-  WHERE sqlc.arg(protocol)::text = 'tcp'
+  WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
     AND (SELECT count(*) FROM allocator) = 1
-    AND NOT EXISTS (SELECT 1 FROM tunnel_routes WHERE public_tcp_port = candidate AND desired_state <> 'deleted')
+    AND NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
   ORDER BY candidate LIMIT 1
 )
 INSERT INTO tunnel_routes

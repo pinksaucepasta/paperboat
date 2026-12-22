@@ -2,7 +2,7 @@
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { teamQuery } from "@/lib/teams"
@@ -17,7 +17,6 @@ import {
 } from "@/lib/logs"
 import {
   activityAreas,
-  defaultLogFilters,
   logRanges,
   logViews,
   protocols,
@@ -88,26 +87,6 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
   const streaming = auditor && !tabMachine
   const view: LogView = filters.view === "streaming" && !streaming ? "activity" : filters.view
-
-  // Another workspace's members, actions and ranges mean nothing here: a switch starts over.
-  const shown = useRef(workspace?.id)
-  useEffect(() => {
-    if (shown.current === workspace?.id) return
-    const first = shown.current === undefined // the workspace query resolving is not a switch
-    shown.current = workspace?.id
-    if (first) return
-    setFilters(defaultLogFilters)
-    if (!tabMachine) {
-      // Its machine belongs to the old workspace too.
-      const url = new URL(location.href)
-      url.searchParams.delete("machine")
-      history.replaceState(null, "", url)
-      // A workspace switch is an external event: there is no render-time value to derive this from.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCrossed({ id: null })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace?.id])
 
   // Fixed once the clock is known (`now` is 0 until hydrated) or the range changes, so the list's key does not move every minute.
   const clockKnown = time.now > 0

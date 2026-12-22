@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 const linuxSystemTrustBundle = "/etc/ssl/certs/ca-certificates.crt"
@@ -33,6 +35,9 @@ var (
 // installLocalTrust runs as root in paperboatd's guard, the only account that can install NSS certutil (browser
 // trust below needs it). Missing tools leave trust pending after the system store is done, as the old install did.
 func installLocalTrust(ctx context.Context, _ Config, certificatePEM []byte) error {
+	if usermode.Enabled() {
+		return installUserModeTrust(ctx, certificatePEM)
+	}
 	toolsErr := trustPending(ctx, ensureTrustTools(ctx))
 	if err := installLinuxSystemTrust(ctx, linuxSystemTrustDirectory, linuxSystemTrustBundle, certificatePEM, runLinuxTrust); err != nil {
 		return err

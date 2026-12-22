@@ -269,30 +269,3 @@ func TestMachineMetadataValidation(t *testing.T) {
 		t.Fatalf("machine metadata JSON: %s %v", b, err)
 	}
 }
-
-func TestCanonicalTerminalLaunchCWD(t *testing.T) {
-	tests := []struct {
-		platform, cwd, want string
-		valid               bool
-	}{
-		{"linux", "/tmp/project", "/tmp/project", true},
-		{"darwin", "/Users/sailor/My Project", "/Users/sailor/My Project", true},
-		{"linux", "/tmp/space ", "/tmp/space ", true},
-		{"linux", "relative", "relative", false},
-		{"linux", "/tmp/../other", "/tmp/../other", false},
-		{"linux", "", "", false},
-		{"linux", "/tmp/\x00secret", "", false},
-		{"linux", "/" + strings.Repeat("x", 1024), "", false},
-		{"windows", `C:\Users\sailor\My Project`, `C:\Users\sailor\My Project`, true},
-		{"windows", `\\server\share\project`, `\\server\share\project`, true},
-		{"windows", `C:relative`, "", false},
-		{"windows", `\relative`, "", false},
-		{"windows", `C:\Users\..\Windows`, "", false},
-	}
-	for _, test := range tests {
-		got, valid := canonicalTerminalLaunchCWD(test.platform, test.cwd)
-		if valid != test.valid || got != test.want {
-			t.Errorf("canonicalTerminalLaunchCWD(%q, %q) = %q, %v; want %q, %v", test.platform, test.cwd, got, valid, test.want, test.valid)
-		}
-	}
-}

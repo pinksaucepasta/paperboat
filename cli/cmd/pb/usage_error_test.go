@@ -21,7 +21,6 @@ func TestUsageErrorShowsTheFailingCommandNotTheRootHelp(t *testing.T) {
 		{[]string{"access", "machine", "laptop"}, "The command arguments are invalid.", "--port int"},
 		{[]string{"ping", "a", "b"}, "The command arguments are invalid.", "pb ping <machine> [flags]"},
 		{[]string{"resolve"}, "pb resolve needs <query>. For example: `pb resolve studio`", "pb resolve <query> [flags]"},
-		{[]string{"approve"}, "pb approve needs <machine-id>. For example: `pb approve 01JABCDEF`", "pb approve <machine-id> [flags]"},
 	} {
 		var output bytes.Buffer
 		code := run(context.Background(), append([]string{"--config", t.TempDir() + "/config.json"}, tc.args...), &output, &output)

@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// listenerOwner scans both TCP tables with the existing readTCPTable helper
+// listenerOwner scans both TCP tables with the existing readTable helper
 // (discovery_windows.go) and names the smallest LISTEN pid found, so shared
 // listeners report deterministically. QueryFullProcessImageName follows the
 // pid-to-path pattern of machineguard/purge_windows.go; only the base name
@@ -17,7 +17,7 @@ import (
 func listenerOwner(port uint16) (string, int, bool) {
 	var pids []uint32
 	for _, family := range []uint32{windows.AF_INET, windows.AF_INET6} {
-		data, err := readTCPTable(family)
+		data, err := readTable(getExtendedTCPTable, family, tcpTableOwnerPIDAll)
 		if err != nil {
 			continue
 		}

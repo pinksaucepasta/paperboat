@@ -5,6 +5,7 @@ package operatorauth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -107,6 +108,11 @@ func passwordHash(password string) (string, error) {
 	key := argon2.IDKey([]byte(password), salt, 2, 19*1024, 1, 32)
 	return "argon2id$v=19$m=19456,t=2,p=1$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
 }
+
+// noPassword is checked in place of a password that does not exist, so the answer takes as long. It is an
+// all-zero hash; verifyPassword's result for it is never used as a yes.
+var noPassword = "argon2id$v=19$m=19456,t=2,p=1$" + strings.Repeat("A", 22) + "$" + strings.Repeat("A", 43)
+
 func verifyPassword(encoded, password string) bool {
 	fields := strings.Split(encoded, "$")
 	if len(fields) != 5 || fields[0] != "argon2id" || fields[1] != "v=19" || fields[2] != "m=19456,t=2,p=1" {
@@ -145,11 +151,35 @@ func (s *Service) Discover(ctx context.Context, email string) (string, error) {
 	}
 	return "", ErrInvalid
 }
-func (s *Service) Setup(ctx context.Context, email, password string) (Session, error) {
-	email = canonicalEmail(email)
-	if email == "" || email != canonicalEmail(s.BootstrapEmail) {
-		return Session{}, ErrInvalid
+
+// SetupToken is what the first operator enters besides their email: it follows from the server's encryption key, so
+// only someone who can read this server has it (`paperboat-server admin operator-setup-token` prints it). The first
+// setup consumes it for good.
+func (s *Service) SetupToken() (string, error) {
+	key, err := s.key()
+	if err != nil {
+		return "", err
 	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("operator-setup:" + canonicalEmail(s.BootstrapEmail)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// Setup sets a new operator's password: the first operator's with the server's setup token, anyone else's with the
+// token of their invitation.
+func (s *Service) Setup(ctx context.Context, email, token, password string) (Session, error) {
+	email = canonicalEmail(email)
+	want, err := s.SetupToken()
+	if err != nil {
+		return Session{}, err
+	}
+	if email == "" || email != canonicalEmail(s.BootstrapEmail) || !hmac.Equal([]byte(want), []byte(token)) {
+		return s.setupInvited(ctx, email, token, password)
+	}
+	return s.setupFirst(ctx, email, password)
+}
+
+func (s *Service) setupFirst(ctx context.Context, email, password string) (Session, error) {
 	encoded, err := passwordHash(password)
 	if err != nil {
 		return Session{}, err
@@ -213,16 +243,20 @@ func (s *Service) Login(ctx context.Context, email, password string) (session Se
 	var stored string
 	var lockedBefore sql.NullTime
 	err := s.Store.SQL().QueryRowContext(ctx, `SELECT password_hash,locked_until FROM paperboat.operator_accounts WHERE email=$1 AND status='active'`, email).Scan(&stored, &lockedBefore)
-	if operatorAuthNoRowsOnly(err) {
-		return Session{}, ErrInvalid
-	}
-	if err != nil {
+	unknown := operatorAuthNoRowsOnly(err)
+	if err != nil && !unknown {
 		return Session{}, err
 	}
+	// An unknown email, an invited operator without a password and a locked account take as long as a wrong
+	// password: the time of the answer must not tell which emails are operators.
+	if unknown || stored == unsetPassword {
+		verifyPassword(noPassword, password)
+		return Session{}, ErrInvalid
+	}
+	passwordOK := verifyPassword(stored, password)
 	if lockedBefore.Valid && time.Now().Before(lockedBefore.Time) {
 		return Session{}, ErrLocked
 	}
-	passwordOK := verifyPassword(stored, password)
 	var account Account
 	var encoded string
 	var locked sql.NullTime
@@ -270,9 +304,6 @@ func (s *Service) Login(ctx context.Context, email, password string) (session Se
 		return Session{}, err
 	}
 	expires := now.Add(pendingLifetime)
-	if _, err = tx.ExecContext(ctx, `UPDATE paperboat.operator_accounts SET failed_attempts=0,locked_until=NULL WHERE id=$1`, account.ID); err != nil {
-		return Session{}, err
-	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,operator_id,csrf_hash,expires_at,mfa_pending) VALUES($1,$2,$3,$4,true)`, hash(token), account.ID, hash(csrf), expires); err != nil {
 		return Session{}, err
 	}
@@ -282,7 +313,11 @@ func (s *Service) Login(ctx context.Context, email, password string) (session Se
 		return Session{}, err
 	}
 	if enrolled {
+		// Wrong codes share this counter, so only the correct code clears it (Verify): a known password
+		// must not buy fresh guesses at the code.
 		mfa = MFAVerify
+	} else if _, err = tx.ExecContext(ctx, `UPDATE paperboat.operator_accounts SET failed_attempts=0,locked_until=NULL WHERE id=$1`, account.ID); err != nil {
+		return Session{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return Session{}, err

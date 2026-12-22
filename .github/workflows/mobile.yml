@@ -97,72 +97,19 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      NDK_VERSION: 28.2.13676358
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with: {distribution: temurin, java-version: '17'}
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with: {packages: 'ndk;28.2.13676358 cmake;3.22.1 platform-tools'}
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with: {version: '0.17.0'}
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with: {channel: stable, flutter-version: 3.50.3}
-      - name: Point ANDROID_NDK_HOME at the pinned NDK
-        run: echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-
-      # Every step below runs even when an earlier one failed; the last step fails the job.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      # The later steps run even when an earlier one failed; the last step fails the job.
+      - id: build
+        continue-on-error: true
+        uses: ./.github/actions/android-apk
         with:
-          path: ~/.gradle/caches
-          key: gradle-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - id: ghostty-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: mobile/android/app/src/main/jniLibs
-          key: libghostty-vt-${{ hashFiles('mobile/tool/build-libghostty-android.sh', 'mobile/tool/libghostty-android-patches/*', 'mobile/native/libghostty-vt/VERSION') }}
-      - id: ghostty
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        run: mobile/tool/build-libghostty-android.sh
-      - id: core
+          server-url: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
+          dsn: ${{ vars.SENTRY_DSN_MOBILE }}
+      - id: resize
         if: ${{ !cancelled() }}
         continue-on-error: true
-        run: mobile/tool/build-core.sh
-      - id: pubget
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        working-directory: mobile
-        run: flutter pub get
-      - name: Point Gradle at the Maven Central mirror
-        run: mkdir -p ~/.gradle/init.d && cp mobile/tool/maven-mirror.init.gradle ~/.gradle/init.d/
-      - id: debugmeta
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        # sentry-android reads this to match a crash to the ProGuard map uploaded below under the same id.
-        run: |
-          set -euo pipefail
-          uuid=$(cat /proc/sys/kernel/random/uuid)
-          mkdir -p mobile/android/app/src/main/assets
-          echo "io.sentry.ProguardUuids=$uuid" > mobile/android/app/src/main/assets/sentry-debug-meta.properties
-          echo "uuid=$uuid" >> "$GITHUB_OUTPUT"
-      - id: universal
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        working-directory: mobile
-        run: |
-          DART_DEFINES=(--dart-define=PAPERBOAT_SERVER_URL=${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }} --dart-define=PAPERBOAT_MOBILE_DSN=${{ vars.SENTRY_DSN_MOBILE }} --dart-define=PAPERBOAT_RELEASE=dev-${GITHUB_SHA::10})
-          # Not --obfuscate: GlitchTip cannot read Dart obfuscation maps (sentry-cli dart-symbol-map upload is refused),
-          # so names stay readable; the split debug info still makes the Dart stack frames symbolicated.
-          DEBUG_INFO=(--split-debug-info=build/symbols)
-          for attempt in 1 2 3; do
-            flutter build apk --release --target-platform android-arm64,android-x64 "${DART_DEFINES[@]}" "${DEBUG_INFO[@]}" && exit 0
-            sleep 60
-          done
-          exit 1
+        run: mobile/tool/test-terminal-resize.sh
       # Upload the APK the moment it is built, so it can be downloaded before symbols and unit tests finish.
       - id: collect
         if: ${{ !cancelled() }}
@@ -170,7 +117,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p apk-out
-          cp mobile/build/app/outputs/flutter-apk/app-*release.apk apk-out/
+          # Named for its key: only release.yml signs with ours, and an APK signed with one key cannot update the other.
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk apk-out/app-debug-key.apk
           cd apk-out
           sha256sum -- *.apk > SHA256SUMS
           cat SHA256SUMS
@@ -185,33 +133,15 @@ jobs:
       - id: symbols
         if: ${{ !cancelled() }}
         continue-on-error: true
-        working-directory: mobile
-        # Dart debug symbols and the R8 map go to GlitchTip project "mobile", so its stack traces
-        # read as source. sentry-cli is the release binary pinned and checked like tools/console-sourcemaps.sh.
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_MOBILE_UPLOAD_TOKEN }}
-          SENTRY_ORG: paperboat
-          SENTRY_PROJECT: mobile
           DSN: ${{ vars.SENTRY_DSN_MOBILE }}
-          SENTRY_CLI_VERSION: 3.8.2
-          SENTRY_CLI_SHA256: c958865f9d4000183509ea21b1f04925d5390de6d8d87386b9e69f2b305070c3
-        run: |
-          set -euo pipefail
-          export SENTRY_URL=$(printf %s "$DSN" | sed -n 's#^https://[^@/]*@\([^/]*\)/.*#https://\1#p')
-          [ -n "$SENTRY_URL" ] && [ -n "$SENTRY_AUTH_TOKEN" ] || { echo "SENTRY_DSN_MOBILE or GLITCHTIP_MOBILE_UPLOAD_TOKEN is not set"; exit 1; }
-          curl -fsSL --max-time 180 -o sentry-cli "https://github.com/getsentry/sentry-cli/releases/download/$SENTRY_CLI_VERSION/sentry-cli-Linux-x86_64"
-          echo "$SENTRY_CLI_SHA256  sentry-cli" | sha256sum -c -
-          chmod 755 sentry-cli
-          status=0
-          ./sentry-cli debug-files upload build/symbols || status=1
-          ./sentry-cli upload-proguard --uuid '${{ steps.debugmeta.outputs.uuid }}' build/app/outputs/mapping/release/mapping.txt || status=1
-          rm -f sentry-cli
-          exit "$status"
+        run: mobile/tool/upload-symbols.sh '${{ steps.build.outputs.proguard-uuid }}'
       - id: junit
         if: ${{ !cancelled() }}
         continue-on-error: true
         working-directory: mobile/android
-        # gradlew is written by the flutter builds above. Retries: Maven Central answers 429 on shared runners.
+        # gradlew is written by the flutter build above. Retries: Maven Central answers 429 on shared runners.
         run: |
           for attempt in 1 2 3; do
             ./gradlew :app:testDebugUnitTest --no-daemon && exit 0
@@ -229,7 +159,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for result in '${{ steps.ghostty.outcome }}' '${{ steps.core.outcome }}' '${{ steps.pubget.outcome }}' '${{ steps.debugmeta.outcome }}' '${{ steps.universal.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
+          for result in '${{ steps.build.outcome }}' '${{ steps.resize.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
             [ "$result" = failure ] && status=1
           done
           exit "$status"
@@ -312,7 +242,7 @@ jobs:
         working-directory: console
         run: |
           bun install --frozen-lockfile
-          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1
       - name: Devices list and icon picker against a stub control plane
         working-directory: console
         env:
@@ -321,6 +251,14 @@ jobs:
           mkdir -p "$SHOTS"
           PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
             node scripts/check-device-type.mjs
+      - name: A phone's row, page and Send files against a stub control plane
+        if: ${{ !cancelled() }}
+        working-directory: console
+        env:
+          SHOTS: ${{ github.workspace }}/console-shots
+        run: |
+          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
+            node scripts/check-phone-edges.mjs
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

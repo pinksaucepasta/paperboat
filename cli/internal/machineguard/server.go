@@ -24,6 +24,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -46,6 +47,7 @@ type reservations struct {
 type guardedLease struct {
 	hostname, ip string
 	port         int
+	udp          bool // listener is a *udpSocket
 	uid          string
 	owner        controlConn // nil: inherited from the previous guard process, until its daemon re-acquires it
 	listener     net.Listener
@@ -109,7 +111,7 @@ var policyReport = errorreport.Streak{Operation: "access", Code: "local_access_f
 
 func Serve(ctx context.Context, cfg Config) (resultErr error) {
 	if cfg.StateDir == "" {
-		cfg.StateDir = DefaultStateDir
+		cfg.StateDir = stateDir()
 	}
 	activeCIDR := cfg.LoopbackCIDR
 	if strings.TrimSpace(activeCIDR) == "" {
@@ -349,7 +351,7 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 	defer g.wg.Done()
 	defer conn.Close()
 	uid, err := conn.Identity()
-	if err != nil {
+	if err != nil || usermode.Enabled() && uid != strconv.Itoa(os.Geteuid()) {
 		return
 	}
 	defer func() {
@@ -411,6 +413,7 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 		out := response{Status: status, Certificate: certificate, TCPListeners: listeners}
 		if in.Operation == "acquire" && err == nil {
 			out.IP = in.IP
+			_, out.Handoff = file.(handedOver)
 		}
 		if err != nil {
 			out.Error, out.ErrorCode = err.Error(), errorCode(err)
@@ -448,6 +451,8 @@ func errorCode(err error) string {
 	switch {
 	case errors.Is(err, ErrPortInUse):
 		return "port_in_use"
+	case IsLowPortsRefused(err):
+		return "low_ports_refused"
 	case errors.Is(err, ErrListenerRefused):
 		return "listener_refused"
 	case errors.Is(err, ErrNamesRefused):
@@ -487,7 +492,7 @@ func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
 			}
 		}
 	}
-	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot()}
+	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), CABundle: userModeCABundle()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -561,10 +566,17 @@ func validOwnedLoopbackAddress(ip string) bool {
 	return false
 }
 func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, in request) (net.Listener, error) {
-	key := net.JoinHostPort(in.IP, strconv.Itoa(in.Port))
+	if in.Protocol != "" && in.Protocol != "udp" {
+		return nil, errors.New("invalid protected listener protocol")
+	}
+	udp := in.Protocol == "udp"
+	key := ListenerKey(in.IP, in.Port, udp)
 	switch in.Operation {
 	case "acquire":
 		gateway := in.Hostname == splitdns.BrowserGatewayHostname && in.IP == splitdns.BrowserGatewayIP && gatewayPortAllowed(in.Port)
+		if gateway && udp {
+			return nil, errors.New("the browser gateway serves no UDP")
+		}
 		if gateway && gatewayRouting {
 			return g.acquireGatewayRoute(ctx, conn, uid, in)
 		}
@@ -596,18 +608,28 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err := g.reserveName(uid, in.Hostname); err != nil {
 			return nil, err
 		}
-		bind := key
+		bind := net.JoinHostPort(in.IP, strconv.Itoa(in.Port))
 		if portRedirects && !directBind.Load() {
-			bind = net.JoinHostPort(in.IP, "0") // the nat rule sends key here
+			bind = net.JoinHostPort(in.IP, "0") // the nat rule sends the lease's port here
 		}
-		listener, err := listenProtected(ctx, bind, g.cfg.LoopbackCIDR)
+		listen := listenProtected
+		if udp {
+			listen = listenProtectedUDP
+		}
+		listener, err := listen(ctx, bind, g.cfg.LoopbackCIDR)
 		if err != nil {
 			return nil, fmt.Errorf("create protected listener: %w", err)
 		}
-		lease := &guardedLease{hostname: in.Hostname, ip: in.IP, port: in.Port, uid: uid, owner: conn, listener: listener}
+		if usermode.Enabled() && !udp { // no firewall rule keeps others out: each caller is checked (UDP: AcquireMachineUDP)
+			if listener, err = checkedListener(listener, uid, in.Port); err != nil {
+				return nil, fmt.Errorf("create protected listener: %w", err)
+			}
+		}
+		lease := &guardedLease{hostname: in.Hostname, ip: in.IP, port: in.Port, udp: udp, uid: uid, owner: conn, listener: listener}
 		g.leases[key] = lease
 		// shortcut: a lease that cannot be stored still serves; it only is not kept across a guard replacement.
-		if size := g.storedNameSize(lease); size > 0 && storeLease(lease) == nil {
+		// Nor is a UDP one: it queues nothing for the next guard, and its daemon binds it again within seconds.
+		if size := g.storedNameSize(lease); size > 0 && !udp && storeLease(lease) == nil {
 			lease.storedName = size
 			g.storedNames += size
 		}
@@ -933,13 +955,20 @@ func (g *guardServer) sortedLeases() []*guardedLease {
 		if leases[i].ip != leases[j].ip {
 			return leases[i].ip < leases[j].ip
 		}
-		return leases[i].port < leases[j].port
+		if leases[i].port != leases[j].port {
+			return leases[i].port < leases[j].port
+		}
+		return !leases[i].udp && leases[j].udp
 	})
 	return leases
 }
 
 func (g *guardServer) applyRules(ctx context.Context) error {
 	leases := g.sortedLeases()
+	if !g.rulesSkipped && usermode.Enabled() { // no root, no rules: checkedListener checks every caller instead
+		g.rulesSkipped = true
+		directBind.Store(true)
+	}
 	if g.rulesSkipped {
 		return nil
 	}

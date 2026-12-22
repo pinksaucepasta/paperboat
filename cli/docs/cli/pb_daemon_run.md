@@ -6,9 +6,9 @@ Run Paperboat daemon under service supervision
 
 Run Paperboat daemon under service supervision
 
-Run the endpoint daemon in the foreground for service supervision. It remains active until stopped and uses the selected local configuration and server; use pb service for ordinary lifecycle control.
+Run the endpoint daemon in the foreground for service supervision. It remains active until stopped and uses the selected local configuration and server; use pb daemon start and stop for ordinary lifecycle control.
 
-The daemon owns this machine's background connectivity and local API. Normal lifecycle management uses pb service; daemon run is the foreground entrypoint used by service supervision.
+start, stop, restart and status act on this computer's one Paperboat service, paperboatd, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.
 
 This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
 
@@ -34,5 +34,5 @@ pb daemon run [flags]
 
 ### SEE ALSO
 
-* [pb daemon](pb_daemon.md)	 - Paperboat endpoint daemon
+* [pb daemon](pb_daemon.md)	 - Take this machine online or offline and show Paperboat's state
 

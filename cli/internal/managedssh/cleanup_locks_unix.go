@@ -29,7 +29,7 @@ func CleanupUnusedLocks(ctx context.Context, home string, ownerUID uint32) (resu
 	} else if err != nil {
 		return err
 	}
-	directoryFD, err := unix.Open(directory, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	directoryFD, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return err
 	}

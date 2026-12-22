@@ -3,13 +3,13 @@ package telemetry
 import (
 	"encoding/json"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/health"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
@@ -29,14 +29,14 @@ const (
 const DimensionControl health.Dimension = "control"
 
 var (
-	resourceIDPattern     = regexp.MustCompile(`^[A-Za-z0-9._:-]{3,128}$`)
+	resourceIDPattern     = lazyre.New(`^[A-Za-z0-9._:-]{3,128}$`)
 	healthResourceKindSet = map[string]struct{}{
 		"preview_lease": {}, "tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
 	}
 	actorTypeSet              = map[string]struct{}{"user": {}, "host": {}, "system": {}, "edge": {}}
-	metadataKeyPattern        = regexp.MustCompile(`(?i)(token|secret|private[_-]?key|authorization|password|cookie)`)
-	canonicalEventTypePattern = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,79}$`)
-	componentPattern          = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	metadataKeyPattern        = lazyre.New(`(?i)(token|secret|private[_-]?key|authorization|password|cookie)`)
+	canonicalEventTypePattern = lazyre.New(`^[a-z][a-z0-9_.]{0,79}$`)
+	componentPattern          = lazyre.New(`^[a-z][a-z0-9_]{0,39}$`)
 )
 
 type CanonicalHealthDimension struct {

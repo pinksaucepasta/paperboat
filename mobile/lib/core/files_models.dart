@@ -5,6 +5,31 @@ import 'models.dart';
 /// Where `inbox.save` put a received file.
 typedef SavedFile = ({String name, String folder});
 
+/// Another phone of the account, signed in with the app: files can be sent to it, open or closed.
+@immutable
+class Phone {
+  const Phone({
+    required this.id,
+    required this.name,
+    this.online = false,
+    this.lastSeenAt,
+  });
+
+  factory Phone.fromJson(Json j) => Phone(
+    id: asText(j['id']) ?? '',
+    name: asText(j['name']) ?? '',
+    online: j['online'] == true,
+    lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
+  );
+
+  final String id;
+  final String name;
+
+  /// Paperboat is open on it.
+  final bool online;
+  final DateTime? lastSeenAt;
+}
+
 /// One file in a machine's Inbox, as `machines.inbox` lists it.
 @immutable
 class RemoteFile {
@@ -83,6 +108,22 @@ class ShareLink {
   final String accessMode;
 }
 
+/// The files of a request, as the machine that holds the key to their sealed list names them.
+typedef FileNames = List<({String name, int size})>;
+
+/// "photo.jpg", "photo.jpg and 2 more", or "3 files" without the names. A list that is not the [count] files of
+/// [total] bytes the sender declared says so.
+String filesTitle(FileNames files, int count, int total) {
+  final counted = count == 1 ? '1 file' : '$count files';
+  if (files.isEmpty) return counted;
+  final size = files.fold(0, (sum, f) => sum + f.size);
+  if (files.length != count || size != total) {
+    return '$counted declared, but the file list differs';
+  }
+  final more = files.length - 1;
+  return more > 0 ? '${files.first.name} and $more more' : files.first.name;
+}
+
 /// A file another machine wants to send to one of yours, waiting for approval ("Waiting for you").
 @immutable
 class FileRequest {
@@ -104,10 +145,6 @@ class FileRequest {
     sourceName: asText(j['sourceMachineName']) ?? '',
     destinationId: asText(j['destinationMachineId']) ?? '',
     destinationName: asText(j['destinationMachineName']) ?? '',
-    files: [
-      for (final f in asJsonList(j['files']))
-        (name: asText(f['name']) ?? '', size: asInt(f['size'], -1)),
-    ],
     fileCount: asInt(j['fileCount']),
     totalBytes: asInt(j['totalBytes'], -1),
     stored: j['stored'] == true,
@@ -119,7 +156,9 @@ class FileRequest {
   final String sourceName;
   final String destinationId;
   final String destinationName;
-  final List<({String name, int size})> files;
+
+  /// Empty until one of the user's machines opened the sealed list ([withFiles]).
+  final FileNames files;
   final int fileCount;
   final int totalBytes;
 
@@ -130,14 +169,20 @@ class FileRequest {
   /// Sent back with the decision so a request that changed meanwhile is refused (`conflict`).
   final int generation;
 
-  int get count => files.isNotEmpty ? files.length : fileCount;
+  String get title => filesTitle(files, fileCount, totalBytes);
 
-  /// "photo.jpg", "photo.jpg and 2 more", or "3 files" when the names are sealed.
-  String get title {
-    if (files.isEmpty) return count == 1 ? '1 file' : '$count files';
-    final more = count - 1;
-    return more > 0 ? '${files.first.name} and $more more' : files.first.name;
-  }
+  FileRequest withFiles(FileNames? files) => FileRequest(
+    id: id,
+    sourceName: sourceName,
+    destinationId: destinationId,
+    destinationName: destinationName,
+    files: files ?? this.files,
+    fileCount: fileCount,
+    totalBytes: totalBytes,
+    stored: stored,
+    expiresAt: expiresAt,
+    generation: generation,
+  );
 }
 
 enum ServerTransferState { sending, paused, failed }
@@ -147,7 +192,7 @@ enum ServerTransferState { sending, paused, failed }
 class ServerTransfer {
   const ServerTransfer({
     required this.id,
-    required this.name,
+    this.files = const [],
     this.fileCount = 1,
     this.sourceName = '',
     this.destinationName = '',
@@ -160,7 +205,6 @@ class ServerTransfer {
 
   factory ServerTransfer.fromJson(Json j) => ServerTransfer(
     id: asText(j['requestId']) ?? '',
-    name: asText(j['name']) ?? '',
     fileCount: asInt(j['fileCount'], 1),
     sourceName: asText(j['sourceMachineName']) ?? '',
     destinationName: asText(j['destinationMachineName']) ?? '',
@@ -175,7 +219,7 @@ class ServerTransfer {
   );
 
   final String id;
-  final String name;
+  final FileNames files;
   final int fileCount;
   final String sourceName;
   final String destinationName;
@@ -185,11 +229,24 @@ class ServerTransfer {
   final String? pauseReason;
   final bool outgoing;
 
+  String get title => filesTitle(files, fileCount, totalBytes);
+
+  ServerTransfer withFiles(FileNames? files) => ServerTransfer(
+    id: id,
+    files: files ?? this.files,
+    fileCount: fileCount,
+    sourceName: sourceName,
+    destinationName: destinationName,
+    committedBytes: committedBytes,
+    totalBytes: totalBytes,
+    state: state,
+    pauseReason: pauseReason,
+    outgoing: outgoing,
+  );
+
   double? get progress => totalBytes > 0
       ? (committedBytes / totalBytes).clamp(0.0, 1.0).toDouble()
       : null;
-
-  String get title => fileCount > 1 ? '$name and ${fileCount - 1} more' : name;
 }
 
 /// The account's file transfer mode (console: Settings, File transfers).

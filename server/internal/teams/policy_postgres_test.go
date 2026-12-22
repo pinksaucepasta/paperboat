@@ -208,24 +208,12 @@ func TestPolicySaveReviewAndRights(t *testing.T) {
 	if _, err = f.service.SavePolicy(f.ctx, f.other, f.team, PolicySaveRequest{Policy: `{"rules": []}`, ExpectedVersion: 2}); !errors.Is(err, ErrPolicyForbidden) {
 		t.Fatalf("a member without shared machines cannot edit: %v", err)
 	}
-	// member owns web1 (shared): may change rules for it only.
-	view, _ := f.service.Policy(f.ctx, f.member, f.team, 0)
-	if view.CanEdit != "own_machines" {
-		t.Fatalf("%+v", view)
-	}
-	own := fmt.Sprintf(`{"rules": [{"src": ["role:admin"], "dst": ["env:team"], "allow": ["env_read", "env_write"]}, {"src": ["role:member"], "dst": ["machine:db1"], "allow": ["exec"]}, {"src": ["role:member"], "dst": ["machine:%s/web1"], "allow": ["files"]}]}`, f.email(f.member))
-	if _, err = f.service.SavePolicy(f.ctx, f.member, f.team, PolicySaveRequest{Policy: own, ExpectedVersion: 2}); err != nil && !errors.As(err, &unconfirmed) {
-		t.Fatalf("own machine edit refused: %v", err)
-	}
-	if _, err = f.service.SavePolicy(f.ctx, f.member, f.team, PolicySaveRequest{Policy: `{"rules": []}`, ExpectedVersion: 2}); !errors.Is(err, ErrPolicyForbidden) {
-		t.Fatalf("a member removed a rule for db1: %v", err)
-	}
 	// Explain: members about themselves only.
 	if _, err = f.service.ExplainPolicy(f.ctx, f.member, f.team, PolicyExplainRequest{Src: "user:" + f.email(f.other), Dst: "machine:db1", Action: "exec"}); !errors.Is(err, ErrPolicyExplainForbidden) {
 		t.Fatalf("%v", err)
 	}
 	ex, err := f.service.ExplainPolicy(f.ctx, f.member, f.team, PolicyExplainRequest{Src: "user:" + f.email(f.member), Dst: "machine:db1", Action: "exec"})
-	if err != nil || ex.Decision == nil || !ex.Decision.Allowed || ex.Decision.Rules[0] != "/rules/1" {
+	if err != nil || ex.Decision == nil || !ex.Decision.Allowed || ex.Decision.Rules != nil {
 		t.Fatalf("%+v %v", ex.Decision, err)
 	}
 	// A scoped API token is narrowed by its scope even where its creator is allowed.
@@ -613,5 +601,127 @@ func TestPolicyTagChangeRefreshesInventory(t *testing.T) {
 	f.save(cur.Policy) // a save with no tag change
 	if generation(f.runner) != runner {
 		t.Fatal("a save that changes no tags must not refresh inventories")
+	}
+}
+
+// A preview made permanent: the rules that name it apply to its tunnel, a deny over a broader allow above all. They stay
+// in the file while the tunnel exists, also after the preview ended, and go with it.
+func TestPreviewRulesFollowThePermanentTunnelPostgres(t *testing.T) {
+	f := newPolicyFixture(t)
+	preview, tunnel := "prv-"+f.team, "tun-"+f.team
+	hex := fmt.Sprintf("%012d", time.Now().UnixNano()%1e12)
+	f.exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,lease_deadline,terminal_state)
+VALUES('foreground',$1,'https://pv-'||$4||'.preview.example.test',$2,$2,$3,'s','http','127.0.0.1:3000',now()+interval '1 hour','active')`, preview, f.owner, f.db1, hex)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'preview',$2,$3)`, f.team, preview, f.owner)
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel)
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.preview_leases WHERE id=$1`, preview)
+	})
+	check := func(when, kind, id, actor string, want map[string]bool) {
+		t.Helper()
+		var source string
+		var inv policy.Inventory
+		if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+			cur, err := policyTx(ctx, tx, Workspace{TeamID: f.team})
+			if err != nil {
+				return err
+			}
+			inv, err = policyInventoryTx(ctx, tx, Workspace{TeamID: f.team})
+			source = string(external(cur.source, inv))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, c, errs := policy.Validate([]byte(source), inv, policy.Limits{})
+		if len(errs) > 0 {
+			t.Fatalf("%s: %v\n%s", when, errs, source)
+		}
+		for action, allowed := range want {
+			var sql bool
+			if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.workspace_policy_resource_allowed($1,$2,$3,$4,$5)`, actor, f.team, kind, id, action).Scan(&sql); err != nil {
+				t.Fatal(err)
+			}
+			if own := c.Decide(actor, policy.Target{Kind: kind, ID: id}, action, 0).Allowed; sql != allowed || own != allowed {
+				t.Errorf("%s: %s %s on the %s: SQL %v, shared/policy %v, want %v", when, actor, action, kind, sql, own, allowed)
+			}
+		}
+	}
+	none, both := map[string]bool{"inspect": false, "replay": false}, map[string]bool{"inspect": true, "replay": true}
+	other, admin := "user:"+f.email(f.other), "user:"+f.email(f.admin)
+	source := fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["machine:*"], "allow": ["inspect", "replay"]}, {"src": ["%s"], "dst": ["preview:%s"], "deny": ["inspect", "replay"]}]}`, other, other, preview)
+	f.save(source)
+	check("before", "preview", preview, f.other, none)
+
+	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,created_at,updated_at)
+VALUES($1,$2,$1,'active','team',1,$4,'https://tn-'||$5||'.preview.example.test',$3,$2,now(),now())`, tunnel, f.owner, f.db1, "endpoint_00000000-0000-4000-8000-"+hex, hex)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, f.team, tunnel, f.owner)
+	f.exec(`INSERT INTO paperboat.preview_handovers(preview_id,tunnel_id,policy_generation) VALUES($1,$2,1)`, preview, tunnel)
+	check("both serve", "tunnel", tunnel, f.other, none)
+	check("both serve", "preview", preview, f.other, none)
+
+	refresh := func() string {
+		t.Helper()
+		if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+			return refreshPolicyTx(ctx, tx, Workspace{TeamID: f.team}, f.owner)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var stored string
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT source FROM paperboat.workspace_policies WHERE team_id=$1`, f.team).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		return stored
+	}
+	f.exec(`SELECT paperboat.stop_permanent_preview($1)`, preview)
+	if stored := refresh(); !strings.Contains(stored, "preview:#"+preview) {
+		t.Fatalf("the rule left the file with the ended preview:\n%s", stored)
+	}
+	check("the preview ended", "tunnel", tunnel, f.other, none)
+	f.save(source) // the file can still name the preview
+	check("saved again", "tunnel", tunnel, f.other, none)
+
+	f.save(fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["preview:%s"], "allow": ["inspect", "replay"]}]}`, admin, preview))
+	check("an allow", "tunnel", tunnel, f.admin, both)
+	check("an allow", "tunnel", tunnel, f.other, none)
+	// The team page shows both rules as one access to the tunnel, and taking replay away there leaves inspect.
+	f.save(fmt.Sprintf(`{"rules": [{"src": ["%s"], "dst": ["preview:%s"], "allow": ["inspect", "replay"]}, {"src": ["%s"], "dst": ["tunnel:%s"], "allow": ["inspect"]}]}`, admin, preview, admin, tunnel))
+	var shown []string
+	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		shown = nil
+		cur, err := policyTx(ctx, tx, Workspace{TeamID: f.team})
+		if err != nil {
+			return err
+		}
+		inv, err := policyInventoryTx(ctx, tx, Workspace{TeamID: f.team})
+		if err != nil {
+			return err
+		}
+		d, errs := policy.Parse(external(cur.source, inv))
+		if len(errs) > 0 {
+			return errs
+		}
+		for _, g := range policyGrants(teamPolicy{parsed: true, inv: inv, document: d}, f.team) {
+			shown = append(shown, g.ResourceID+" "+g.Permission)
+		}
+		return nil
+	}); err != nil || strings.Join(shown, ",") != tunnel+" inspect,"+tunnel+" replay" {
+		t.Fatalf("grants shown = %q, %v", shown, err)
+	}
+	var generation uint64
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.Grant(f.ctx, f.owner, f.team, GrantRequest{OperationID: "op_old_" + hex, ExpectedGeneration: generation, AccountID: f.other, ResourceKind: "preview", ResourceID: preview, Permission: "replay", Active: true}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a grant on the old preview = %v, want refused", err)
+	}
+	if _, err := f.service.Grant(f.ctx, f.owner, f.team, GrantRequest{OperationID: "op_prv_" + hex, ExpectedGeneration: generation, AccountID: f.admin, ResourceKind: "tunnel", ResourceID: tunnel, Permission: "replay"}); err != nil {
+		t.Fatal(err)
+	}
+	check("replay taken away", "tunnel", tunnel, f.admin, map[string]bool{"inspect": true, "replay": false})
+
+	f.save(source)
+	f.exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, tunnel)
+	if stored := refresh(); strings.Contains(stored, preview) {
+		t.Fatalf("the rule outlived the tunnel:\n%s", stored)
 	}
 }

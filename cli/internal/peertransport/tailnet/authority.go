@@ -144,6 +144,8 @@ type Authority struct {
 	refreshSlot      chan struct{}
 	// refreshedFrom is when the last applied renewal sent its request (guarded by refreshSlot).
 	refreshedFrom time.Time
+	// announced is when the server last announced a change no applied renewal covers yet; nil when none is pending.
+	announced     atomic.Pointer[time.Time]
 	refreshWake   chan struct{}
 	refreshUrgent chan struct{}
 	refreshNow    chan struct{}
@@ -226,6 +228,13 @@ func (a *Authority) RequestUrgentRefresh() {
 	case a.refreshUrgent <- struct{}{}:
 	default:
 	}
+}
+
+// ChangeAnnounced records that the server announced a change (a machine event), so CatchUp applies it before the next
+// stream. The caller also asks Run to renew (RequestRefresh, RequestUrgentRefresh).
+func (a *Authority) ChangeAnnounced() {
+	now := time.Now()
+	a.announced.Store(&now)
 }
 
 func NewAuthority(options AuthorityOptions) (*Authority, error) {
@@ -692,14 +701,14 @@ func (a *Authority) Allows(peerID, resourceID, capability, direction string) boo
 	return false
 }
 
-// DialStanding is the scope a new terminal, exec or inspector stream to machineID dials on when its own access session
+// DialStanding is the scope a new terminal, exec, file transfer or inspector stream to machineID dials on when its own access session
 // is not in this document yet, mirroring the host's standing rule (native Session.standingResource): the machine's
 // standing machine_access rule for capability (a team host), else the personal mesh pair (the caller's own machine,
 // whose host admits its own account by its signed rules). Empty when neither is held. Like Tailscale's SSH, which
 // decides from the netmap it holds (ref/tailscale/ssh/tailssh/tailssh.go evalSSHPolicy), the stream then needs no
 // control-plane round trip; the host still verifies the operation credential and its own rules.
 func (a *Authority) DialStanding(peerID, machineID, capability string) string {
-	if machineID == "" || capability != "terminal" && capability != "exec" && capability != "inspector" {
+	if machineID == "" || !peernetwork.StandingStream(capability) {
 		return ""
 	}
 	if a.Allows(peerID, machineID, capability, "dial") {

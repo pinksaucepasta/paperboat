@@ -24,7 +24,7 @@ class FakeDevice:
 
     def daemon_start(self):
         self.events.append(('start', self.label))
-        raise V.CheckFailed('pb service start: not installed')
+        raise V.CheckFailed('pb daemon start: not installed')
 
     def collect(self, directory, since):
         pass

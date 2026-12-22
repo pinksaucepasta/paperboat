@@ -68,7 +68,7 @@ func TestProbeHostdWaitEndsWithTheContext(t *testing.T) {
 	}
 }
 
-// pb doctor and pb service status read hostd's health from paperboatd on every OS. Linux and macOS probed the
+// pb doctor and pb daemon status read hostd's health from paperboatd on every OS. Linux and macOS probed the
 // pre-one-service hostd binary and socket, so an installed machine was "no host service" and a down host never showed.
 func TestProbeHostdReadsPaperboatdStatus(t *testing.T) {
 	base := t.TempDir()

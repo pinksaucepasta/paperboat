@@ -6,7 +6,6 @@ import Link from "next/link"
 import { useWorkspace } from "@/lib/api"
 import { actionLabels, apiTokensQuery, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
-import { sections } from "@/lib/sections"
 import { targetName } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useNow } from "@/lib/use-now"
@@ -24,18 +23,18 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 type State = "active" | "ended"
 
-/** Settings → API tokens: credentials for scripts and agents that act as you in this workspace. */
+/** Access → API tokens: credentials for scripts and agents that act as you in this workspace. */
 export function ApiTokens() {
   const workspace = useWorkspace()
-  const [state, setState] = useShellState<State>("access/api-tokens.tsx:state", "active")
-  // The first page of active tokens counts both states; the ended ones are read once their tab opens.
+  const [status, setStatus] = useUrlFilter("status", "")
+  const state: State = status === "ended" ? "ended" : "active"
+  // The first page of active tokens counts both states; the ended ones are read once they are asked for.
   const [search, setSearch] = useUrlFilter("q", "")
   const q = useDebounced(search.trim(), 200)
   const active = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "active", q))
@@ -43,7 +42,7 @@ export function ApiTokens() {
   const [revoking, setRevoking] = useShellState<APIToken | null>("access/api-tokens.tsx:revoking", null)
   const counts = active.data?.pages[0]
   const create = (
-    <Button size="lg" render={<Link href={`${sections.apiTokens.href}/new`} />}>
+    <Button size="lg" render={<Link href="/access/tokens/new" />}>
       <PlusIcon data-icon="inline-start" />
       Create token
     </Button>
@@ -81,18 +80,20 @@ export function ApiTokens() {
   const tokens = query.data?.pages.flatMap((page) => page.api_tokens) ?? []
   const total = state === "active" ? counts?.total : counts?.ended_total
   return (
-    <div className="flex flex-col gap-6">
-      <PageTabs
-        label="API tokens"
-        value={state}
-        onChange={setState}
-        tabs={[
-          { id: "active", title: "Active", count: counts?.total },
-          { id: "ended", title: "Revoked and expired", count: counts?.ended_total },
-        ]}
-      />
-      <div {...tabPanelProps(state)} className="flex flex-col gap-3">
-        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}>
+    <>
+      <div className="flex flex-col gap-3">
+        <ListToolbar
+          search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}
+          filters={[
+            {
+              key: "status",
+              label: "Status",
+              value: status || undefined,
+              options: { ended: "Revoked and expired" },
+              onChange: (value) => setStatus(value ?? ""),
+            },
+          ]}
+        >
           {create}
         </ListToolbar>
         {query.isError ? (
@@ -121,7 +122,7 @@ export function ApiTokens() {
       {workspace && revoking && (
         <RevokeToken workspace={workspace.id} token={revoking} onClose={() => setRevoking(null)} />
       )}
-    </div>
+    </>
   )
 }
 

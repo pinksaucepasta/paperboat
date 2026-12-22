@@ -48,7 +48,7 @@ func TestClosedBrowserTerminalFreesItsSlotAtOncePostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'ba','linux','amd64','/w','online','occupied',true)`, machine, user)
 	for _, term := range []string{"ba_t1_" + x, "ba_t2_" + x} {
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,$1,'/w')`, term, machine, user)
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,$1)`, term, machine, user)
 	}
 	usage := New(store)
 	scope := planlimits.Scope{Account: user}
@@ -114,7 +114,7 @@ func TestTenBrowserTerminalsOpenAndClosedOnFreePostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'bt','linux','amd64','/w','online','occupied',true)`, machine, user)
 	for i := 0; i <= 10; i++ {
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,$1,'/w')`, fmt.Sprintf("bt_t%d_%s", i, x), machine, user)
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,$1)`, fmt.Sprintf("bt_t%d_%s", i, x), machine, user)
 	}
 	usage := New(store)
 	scope := planlimits.Scope{Account: user}
@@ -193,7 +193,7 @@ func TestResumedBrowserAttachmentIsTheEdgesAndOutlivesTheCutConnectionPostgres(t
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'br','linux','amd64','/w','online','occupied',true)`, machine, user)
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,$1,'/w')`, terminal, machine, user)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,$1)`, terminal, machine, user)
 	usage := New(store)
 	admittedUntil := time.Now().Add(2 * time.Minute)
 	if err := usage.RecordBrowserAdmission(ctx, attachment, machine, terminal, "node_br", user, admittedUntil); err != nil {

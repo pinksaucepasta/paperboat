@@ -145,7 +145,7 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			}
 		}
 		if err = apply(ctx, tx, t, m); err != nil {
-			return err
+			return refusalFor(m.Role, err)
 		}
 		if err = advance(ctx, tx, team); err != nil {
 			return err
@@ -298,12 +298,11 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			if actor.Role == "owner" {
 				return ErrForbidden
 			}
-			if actor.DirectoryManaged {
-				return ErrDirectoryManaged
-			}
 			if r.AccountID != "" && r.AccountID != account {
 				return ErrInvalid
 			}
+			// A member the directory added may leave too; their directory_user_id stays on the ended membership, so
+			// the sync does not add them again.
 			return RemoveMemberTx(ctx, tx, team, account)
 		case "transfer":
 			if actor.Role != "owner" || !found || r.AccountID == account {

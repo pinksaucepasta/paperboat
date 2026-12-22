@@ -54,7 +54,7 @@ func (r *APIResolver) ResolveShared(ctx context.Context, sessionID string) (Conn
 		if _, err := r.validateDescriptor(resp, target); err != nil {
 			return ConnectInfo{}, err
 		}
-		terminal := &TerminalTarget{Protocol: resp.Terminal.Protocol, EnvironmentID: resp.Environment.ID, Auth: mapAuth(resp.Terminal.Auth), SessionID: sessionID, CWD: resp.Terminal.CWD, ReplayHistory: true}
+		terminal := &TerminalTarget{Protocol: resp.Terminal.Protocol, EnvironmentID: resp.Environment.ID, Auth: mapAuth(resp.Terminal.Auth), SessionID: sessionID, ReplayHistory: true}
 		if !terminal.Shared() || terminal.Auth.ResourceID == "" {
 			return ConnectInfo{}, fmt.Errorf("%w: terminal role", ErrSharedSessionAuthority)
 		}

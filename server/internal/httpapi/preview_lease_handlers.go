@@ -29,6 +29,7 @@ type PreviewLeaseAPI interface {
 	Get(context.Context, previewtunnelapi.RequestContext, string) (previewv1.PreviewResult, error)
 	List(context.Context, previewtunnelapi.RequestContext, string, int) (previewv1.PreviewPage, error)
 	Renew(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.RenewResult, error)
+	SetAccess(ctx context.Context, request previewtunnelapi.RequestContext, previewID, accessMode string) (previewv1.PreviewResult, error)
 	Stop(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.StopResult, error)
 }
 
@@ -394,6 +395,36 @@ func previewLeaseRenew(service PreviewLeaseAPI, machineIdentities ...machineRequ
 	}
 }
 
+// previewLeaseSetAccess changes who can open a running preview; setting the mode it has changes nothing.
+func previewLeaseSetAccess(service PreviewLeaseAPI) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		raw, _, err := readPreviewLeaseJSON(r, true)
+		if err != nil {
+			writePreviewLeaseError(w, r, err)
+			return
+		}
+		var body struct {
+			AccessMode string `json:"access_mode"`
+		}
+		if err := decodePreviewLeaseBody(raw, &body); err != nil {
+			writePreviewLeaseError(w, r, err)
+			return
+		}
+		requestContext, ok := previewTunnelRequestContext(w, r)
+		if !ok {
+			return
+		}
+		result, err := service.SetAccess(r.Context(), requestContext, r.PathValue("preview_id"), body.AccessMode)
+		if err != nil {
+			writePreviewLeaseError(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store, no-transform")
+		w.Header().Set("ETag", result.ETag)
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: result.Preview})
+	}
+}
+
 func previewLeaseStop(service PreviewLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		previewID := r.PathValue("preview_id")
@@ -525,6 +556,8 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "idempotency_key_required", "A valid Idempotency-Key is required.", "unchanged", false, "retry_with_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrPreviewPublicationDenied):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "publication_not_granted", "Shared machine management does not allow public publication. Explicitly choose private or team access.", "unchanged", false, "choose_private_or_team"
+	case expectedHTTPErrorOnly(err, previewv1.ErrAccessOwnerOnly):
+		status, code, message, outcome, retryable, action = http.StatusForbidden, "preview_owner_required", "Only the person who shared this preview can open it to more people. You can make it private.", "unchanged", false, "ask_preview_owner"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden, previewtunnelapi.ErrHostActorRequired, previewv1.ErrOwnerDenied, previewtunnelstore.ErrOwnerNotFound):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this preview.", "unchanged", false, "authenticate_with_required_scope"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrNotFound):

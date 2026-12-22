@@ -113,10 +113,10 @@ func TestTunnelExtendPatchesOnlyTheExpiryFromNow(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelMutation{Tunnel: current, Operation: validCommandOperation("tunnel", current.ID), Changed: true}})
 	})
-	if out, _, err := executeAdversarialTunnelCommand(t, deps, "extend", "tun_1", "--duration", "24h"); err != nil || !strings.Contains(out, "now expires") {
+	if out, _, err := executeAdversarialTunnelCommand(t, deps, "extend", "tun_1", "--ttl", "24h"); err != nil || !strings.Contains(out, "now expires") {
 		t.Fatalf("extend: output=%q error=%v", out, err)
 	}
 	if _, _, err := executeAdversarialTunnelCommand(t, deps, "extend", "tun_1"); err == nil {
-		t.Fatal("extend without --duration must be refused")
+		t.Fatal("extend without --ttl must be refused")
 	}
 }

@@ -59,6 +59,18 @@ func ValidScope(kind, capability string) bool {
 	return slices.Contains(scopeCapabilities[kind], capability)
 }
 
+// StandingStream reports whether a new stream of capability is admitted by the host's standing machine_access rule for
+// its peer (published until revoked, server peersessions offlineCapabilities) when neither signed document names the
+// stream's own access session yet: the stream then waits for no document on either end. The host still verifies the
+// stream's signed credential first. managed_ssh is left out: its offline admission has rules of its own.
+func StandingStream(capability string) bool {
+	switch capability {
+	case "terminal", "exec", "file_transfer", "inspector":
+		return true
+	}
+	return false
+}
+
 // Scopes yields every valid (kind, capability), for the consumers' contract tests.
 func Scopes(yield func(kind, capability string) bool) {
 	for kind, capabilities := range scopeCapabilities {

@@ -48,6 +48,8 @@ type Profile struct {
 	Issuer             string  `json:"issuer"`
 	Account            Account `json:"account,omitempty"`
 	CLIClientSessionID string  `json:"cli_client_session_id"`
+	// MachineID is the machine id of the phone this sign-in is on; empty on a computer, whose daemon knows it.
+	MachineID string `json:"machine_id,omitempty"`
 	// ServerAuthorized marks a session the server authorizes per operation (an API token or recipe login): hosts hold no
 	// standing rules for it, so its exec asks Paperboat for each operation instead of the host's signed rules.
 	ServerAuthorized   bool      `json:"server_authorized,omitempty"`
@@ -458,7 +460,7 @@ func (s ProfileStore) removeCredential(issuer string, lock credentialLock) (cred
 	} else if !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, err)
 	}
-	errs = append(errs, s.Secrets.Delete(p.AccessSecretRef), s.Secrets.Delete(p.RefreshSecretRef), s.DeletePeerEndpointIdentity(p.Issuer, p.CLIClientSessionID), s.DeletePeerAccountRoot(p.Issuer, p.Account.ID))
+	errs = append(errs, s.Secrets.Delete(p.AccessSecretRef), s.Secrets.Delete(p.RefreshSecretRef), s.DeletePeerEndpointIdentity(p.Issuer, p.CLIClientSessionID))
 	for _, ref := range p.ObsoleteSecretRefs {
 		errs = append(errs, s.Secrets.Delete(ref))
 	}

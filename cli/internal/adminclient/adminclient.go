@@ -23,7 +23,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
@@ -111,7 +110,7 @@ func (e Escalator) Do(ctx context.Context, request adminapi.Request) (adminapi.R
 		return response, e.escalate(ctx, roleErr)
 	}
 	if errors.Is(err, adminapi.ErrUnavailable) {
-		return response, &Refusal{Message: "The Paperboat service is not running on this computer. Start it with `" + StartCommand() + "`.", Cause: err}
+		return response, &Refusal{Message: "The Paperboat service is not running on this computer. Start it with `" + StartCommand + "`.", Cause: err}
 	}
 	var apiErr *adminapi.Error
 	if errors.As(err, &apiErr) {
@@ -276,17 +275,9 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-// systemd reports a Linux service manager; a variable for tests.
-var systemd = func() bool { return systemenv.Host("linux").Systemd() }
-
-// StartCommand starts Paperboat when its service is not running: pb service start also starts a unit an
-// administrator stopped (P-14). Without systemd (a container) there is no unit: pb daemon start runs Paperboat.
-func StartCommand() string {
-	if runtime.GOOS == "linux" && !systemd() {
-		return "pb daemon start"
-	}
-	return "pb service start"
-}
+// StartCommand starts Paperboat when its service is not running: it also starts a unit an administrator stopped
+// (P-14) and, in a container without systemd, Paperboat itself.
+const StartCommand = "pb daemon start"
 
 func sentence(message string) string {
 	message = strings.TrimSpace(message)

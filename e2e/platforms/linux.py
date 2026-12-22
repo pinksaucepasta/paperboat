@@ -273,7 +273,7 @@ done
             'paperboat-units': self.unit_journals(window),
             'logs': pblogs.as_root(pblogs.log_files_script()),
             'renewal-state': pblogs.as_root(pblogs.renewal_state_script()),
-            'service': 'pb service status --json 2>&1; '
+            'service': 'pb daemon status --json 2>&1; '
                        'sudo -n systemctl list-units "paperboat*" --all --no-pager 2>&1; true',
             'doctor': 'timeout 90 pb doctor --json 2>&1; true',
             'diagnostics': pblogs.as_root(pblogs.diagnostics_script()),

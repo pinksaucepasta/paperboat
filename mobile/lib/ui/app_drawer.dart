@@ -12,7 +12,10 @@ enum Destination {
   terminals('Terminals', Icons.terminal_outlined, Icons.terminal),
   previews('Previews', Icons.visibility_outlined, Icons.visibility),
   tunnels('Tunnels', Icons.cable_outlined, Icons.cable),
-  files('Files', Icons.folder_outlined, Icons.folder);
+  files('Files', Icons.folder_outlined, Icons.folder),
+
+  /// Under Monitor, where the console has it; the other pages of that group open the console.
+  usage('Usage', Icons.bar_chart, Icons.bar_chart);
 
   const Destination(this.label, this.icon, this.selectedIcon);
 
@@ -25,7 +28,8 @@ enum Destination {
 typedef WebPage = ({String label, IconData icon, String path});
 
 /// The console sidebar (console/lib/sections.ts) 1:1: the same entries under the same headings, in the same order.
-/// Machines stands alone; Connect is Terminals, Previews, Tunnels, Files; the rest open the console.
+/// Machines stands alone; Connect is Terminals, Previews, Tunnels, Files; Usage is the app's own, first under Monitor;
+/// the rest open the console.
 const webGroups = <(String, List<WebPage>)>[
   (
     'Configure',
@@ -36,23 +40,12 @@ const webGroups = <(String, List<WebPage>)>[
       (label: 'Network', icon: Icons.share_outlined, path: '/network'),
     ],
   ),
-  (
-    'Monitor',
-    [
-      (label: 'Usage', icon: Icons.bar_chart, path: '/usage'),
-      (label: 'Logs', icon: Icons.history, path: '/logs'),
-    ],
-  ),
+  ('Monitor', [(label: 'Logs', icon: Icons.history, path: '/logs')]),
   (
     'Workspace',
     [
       (label: 'Team', icon: Icons.groups_outlined, path: '/team'),
       (label: 'Access', icon: Icons.verified_user_outlined, path: '/access'),
-      (
-        label: 'API tokens',
-        icon: Icons.lock_outline,
-        path: '/settings/api-tokens',
-      ),
       (label: 'Billing', icon: Icons.credit_card_outlined, path: '/billing'),
     ],
   ),
@@ -139,10 +132,14 @@ class AppDrawer extends StatelessWidget {
             const SizedBox(height: Space.x2),
             _destination(Destination.machines, waiting),
             _inset(const SectionHeader('Connect')),
-            for (final d in Destination.values.skip(1))
+            for (final d in Destination.values.sublist(
+              1,
+              Destination.usage.index,
+            ))
               _destination(d, waiting),
             for (final (group, pages) in webGroups) ...[
               _inset(SectionHeader(group)),
+              if (group == 'Monitor') _destination(Destination.usage, waiting),
               for (final p in pages)
                 _inset(
                   ListTile(

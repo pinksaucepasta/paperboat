@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../widgets/copy.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'open_url.dart';
@@ -17,6 +18,8 @@ typedef StateText = (String, Tone);
 StateText terminalState(String state, Machine? machine) => switch (state) {
   'attached' => ('In use', Tone.good),
   'detached' => ('Idle', Tone.idle),
+  // Until its machine says whether someone is in it.
+  'running' => ('Running', Tone.idle),
   'unavailable' => (
     machine?.online == true ? 'Machine not answering' : 'Machine offline',
     Tone.warn,
@@ -96,6 +99,7 @@ class TerminalsList extends StatelessWidget {
         q: q,
         offset: int.tryParse(next ?? '') ?? 0,
       ),
+      fill: (rows) => core.describeTerminals(rows, machineId: machine?.id),
       toItem: (t) {
         final seen = t.lastActiveAt;
         final (state, tone) = terminalState(
@@ -106,7 +110,10 @@ class TerminalsList extends StatelessWidget {
           title: t.name,
           subtitle: [
             if (machine == null) t.machine,
-            if (t.folder.isNotEmpty) t.folder,
+            if (t.folder.isNotEmpty)
+              t.folder
+            else if (machine != null && t.state != 'closed')
+              ' ', // the line its machine is about to fill
           ].join(' · '),
           state: state,
           tone: tone,
@@ -202,13 +209,20 @@ class TunnelsList extends StatelessWidget {
         final (state, tone) = tunnelState(t.state, t.status);
         // A paused or deleted tunnel has nothing to open.
         final url = t.state == 'active' ? t.url : '';
+        final opens = url.startsWith(
+          'https://',
+        ); // else the host:port of a TCP or UDP tunnel
         return ListItem(
           title: t.name.isEmpty ? _bareUrl(t.url) : t.name,
           subtitle: t.name.isEmpty ? '' : _bareUrl(t.url),
           state: state,
           tone: tone,
           url: url,
-          onTap: url.isEmpty ? null : () => openUrl(context, url),
+          onTap: url.isEmpty
+              ? null
+              : () => opens
+                    ? openUrl(context, url)
+                    : copyText(context, url, 'address'),
         );
       },
     );

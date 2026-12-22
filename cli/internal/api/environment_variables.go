@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/envname"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 func environmentNoStoreRequestHeaders(headers http.Header) http.Header {
@@ -239,5 +239,5 @@ func environmentVariableETag(machineID string, version int64) string {
 	return fmt.Sprintf(`"environment-machine-%s-%d"`, machineID, version)
 }
 
-var environmentVariableErrorCodePattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
-var environmentVariableDocumentIDPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var environmentVariableErrorCodePattern = lazyre.New(`^[a-z0-9_]{1,64}$`)
+var environmentVariableDocumentIDPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)

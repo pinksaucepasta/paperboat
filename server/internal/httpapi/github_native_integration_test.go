@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,28 +140,35 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 		id, body := capability(item)
 		return request("POST", "/v1/github/native-links/"+id+"/"+action, "", body, browser, want)
 	}
-	approve := func(item pbgithub.NativeLink) string {
+	// approve returns the OAuth state and the browser's cookies after it, which hold that state.
+	approve := func(item pbgithub.NativeLink) (string, []*http.Cookie) {
 		t.Helper()
+		rec := decide(item, "approve", cookies, 200)
 		var out struct {
 			Data struct {
 				AuthorizationURL string `json:"authorization_url"`
 			} `json:"data"`
 		}
-		if e := json.Unmarshal(decide(item, "approve", cookies, 200).Body.Bytes(), &out); e != nil {
+		if e := json.Unmarshal(rec.Body.Bytes(), &out); e != nil {
 			t.Fatal(e)
 		}
 		target, e := url.Parse(out.Data.AuthorizationURL)
 		if e != nil || target.Query().Get("redirect_uri") != service.DefaultCallbackURL() {
 			t.Fatal("callback changed")
 		}
-		return target.Query().Get("state")
+		return target.Query().Get("state"), withCookies(cookies, rec.Result().Cookies())
 	}
-	callback := func(state string, want string) {
+	// callback is GitHub's return: the API sends the browser to the console, which finishes with this browser's
+	// session and state cookie.
+	callback := func(state string, browser []*http.Cookie, code string, status int, want string) {
 		t.Helper()
 		rec := request("GET", "/v1/github/oauth/callback?code=provider-code&state="+url.QueryEscape(state), "", "", nil, http.StatusSeeOther)
-		location := rec.Header().Get("Location")
-		if !strings.HasPrefix(location, cfg.HTTP.BrowserLoginOrigin+"/github/done?") || !strings.Contains(location, want) {
-			t.Fatalf("callback redirect = %q; want %q", location, want)
+		if location := rec.Header().Get("Location"); !strings.HasPrefix(location, cfg.HTTP.BrowserLoginOrigin+"/github/callback?") {
+			t.Fatalf("callback redirect = %q", location)
+		}
+		body, _ := json.Marshal(map[string]string{"code": code, "state": state})
+		if rec = request("POST", "/v1/github/oauth/callback", "", string(body), browser, status); !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("callback = %s; want %q", rec.Body.String(), want)
 		}
 	}
 	request("POST", "/v1/github/native-links", "", "{}", nil, 401)
@@ -185,12 +193,19 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	otherCookies := loginCookies(t, router, "workos_native_github_other_"+suffix+":"+otherEmail+":Other")
 	decide(item, "review", otherCookies, 403)
 	decide(item, "approve", otherCookies, 403)
-	state := approve(item)
+	state, browser := approve(item)
 	decide(item, "approve", cookies, 409)
 	decide(item, "review", cookies, 409)
-	callback(state+"tampered", "code=github_link_expired")
-	callback(state, "login=native-test-provider&result=connected")
-	callback(state, "code=github_link_expired")
+	callback(state+"tampered", browser, "provider-code", 403, "oauth_state_failed")
+	// Whoever is handed the GitHub link cannot finish it: not without the approving browser's cookie, and not
+	// signed in as somebody else.
+	callback(state, cookies, "provider-code", 403, "oauth_state_failed")
+	callback(state, otherCookies, "provider-code", 403, "oauth_state_failed")
+	callback(state, nil, "provider-code", 401, "unauthenticated")
+	if got := decode(request("GET", path, first.AccessToken, "", nil, 200)); got.State != "authorizing" {
+		t.Fatalf("a stranger's callback moved the request to %q", got.State)
+	}
+	callback(state, browser, "provider-code", 200, `"login":"native-test-provider"`)
 	if got := decode(request("GET", path, first.AccessToken, "", nil, 200)); got.State != "completed" || got.BrowserURL != "" {
 		t.Fatal("poll completion invalid")
 	}
@@ -198,10 +213,17 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	// Connected without the App on the account: Approve goes to its installation, with this request's state.
 	provider.NotInstalled = true
 	uninstalled := start(first.AccessToken)
-	if body := decide(uninstalled, "approve", cookies, 200).Body.String(); !strings.Contains(body, "https://github.com/apps/paperboat-test/installations/new?state=pbnative_"+uninstalled.ID+".") {
+	if body := decide(uninstalled, "approve", cookies, 200).Body.String(); !strings.Contains(body, "https://github.com/apps/paperboat-test/installations/new?state=") {
 		t.Fatalf("approve without the app = %s", body)
 	}
 	provider.NotInstalled = false
+	// Declining on GitHub ends the request for the CLI's poll.
+	item = start(first.AccessToken)
+	state, browser = approve(item)
+	callback(state, browser, "", 410, "github_link_expired")
+	if got := decode(request("GET", "/v1/github/native-links/"+item.ID, first.AccessToken, "", nil, 200)); got.State != "failed" {
+		t.Fatalf("a declined request is %q", got.State)
+	}
 	// The console's Cancel ends the request for the CLI too.
 	item = start(first.AccessToken)
 	decide(item, "cancel", cookies, 200)
@@ -211,9 +233,9 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	}
 	// Cancellation, expiry, restart replacement and client revocation fence approval and callback.
 	item = start(first.AccessToken)
-	state = approve(item)
+	state, browser = approve(item)
 	request("DELETE", "/v1/github/native-links/"+item.ID, first.AccessToken, "", nil, 200)
-	callback(state, "code=github_link_expired")
+	callback(state, browser, "provider-code", 410, "github_link_expired")
 	item = start(first.AccessToken)
 	if _, err := store.SQL().Exec(`UPDATE paperboat.github_native_links SET expires_at=now()-interval '1 second' WHERE id=$1`, item.ID); err != nil {
 		t.Fatal(err)
@@ -225,15 +247,15 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	old := start(first.AccessToken)
 	item = start(first.AccessToken)
 	decide(old, "review", cookies, 404)
-	state = approve(item)
+	state, browser = approve(item)
 	if _, err := store.SQL().Exec(`UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, first.CLIClientSessionID); err != nil {
 		t.Fatal(err)
 	}
-	callback(state, "result=error")
+	callback(state, browser, "provider-code", 410, "github_link_expired")
 	request("GET", "/v1/github/native-links/"+item.ID, first.AccessToken, "", nil, 401)
 	// A revocation racing the provider exchange must prevent credential persistence.
 	item = start(second.AccessToken)
-	state = approve(item)
+	state, browser = approve(item)
 	var beforeVersion int64
 	if err := store.SQL().QueryRow(`SELECT version FROM paperboat.github_oauth_tokens WHERE user_id=$1`, owner).Scan(&beforeVersion); err != nil {
 		t.Fatal(err)
@@ -243,13 +265,11 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	callback(state, "result=error")
+	callback(state, browser, "provider-code", 410, "github_link_expired")
 	var afterVersion int64
 	if err := store.SQL().QueryRow(`SELECT version FROM paperboat.github_oauth_tokens WHERE user_id=$1`, owner).Scan(&afterVersion); err != nil || afterVersion != beforeVersion {
 		t.Fatal("revoked client changed provider credential")
 	}
-	// A console-started state is sent to the console, which completes it with the session.
-	request("GET", "/v1/github/oauth/callback?state=ordinary-browser-state&code=provider-code", "", "", nil, http.StatusSeeOther)
 	// Status names the connected account; disconnect clears it.
 	var status struct {
 		Data pbgithub.Status `json:"data"`
@@ -267,4 +287,16 @@ func TestGitHubNativeLinkAuthenticatedLifecycle(t *testing.T) {
 	if e := json.Unmarshal(request("DELETE", "/v1/github/connection", "", "", cookies, 200).Body.Bytes(), &disconnected); e != nil || disconnected.Data.Connected || disconnected.Data.Login != "" {
 		t.Fatalf("disconnect = %+v %v", disconnected.Data, e)
 	}
+}
+
+// withCookies is a browser's cookies after a response set some: one value per name, none that were cleared.
+func withCookies(browser, set []*http.Cookie) []*http.Cookie {
+	out := []*http.Cookie{}
+	for _, cookie := range append(slices.Clone(browser), set...) {
+		out = slices.DeleteFunc(out, func(old *http.Cookie) bool { return old.Name == cookie.Name })
+		if cookie.MaxAge >= 0 {
+			out = append(out, cookie)
+		}
+	}
+	return out
 }

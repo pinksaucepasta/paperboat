@@ -130,12 +130,10 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 		wantScopes = []string{"terminal:operate"}
 	case "file_transfer":
 		wantScopes = []string{"file:transfer"}
-	case "inbox_list":
-		wantScopes = []string{"inbox:list"}
-	case "inbox_read":
-		wantScopes = []string{"inbox:read"}
-	case "inbox_delete":
-		wantScopes = []string{"inbox:delete"}
+	case "tunnel_create":
+		wantScopes = []string{"tunnel:create"}
+	case "inbox_size":
+		wantScopes = []string{"inbox:size"}
 	case "inbox_hold":
 		wantScopes = []string{"inbox:hold"}
 	case "preview_launch":
@@ -159,8 +157,8 @@ func (v *Verifier) VerifyHelperAccess(ctx context.Context, token string) (admiss
 	// from a browser or a CLI request, so it binds the authenticated user and
 	// operation but deliberately has no CLI client-session claim. Interactive
 	// terminal and transfer credentials remain client-session bound.
-	// The inbox credentials are control-plane-to-host credentials too: a console request, no CLI session.
-	requiresClientSession := parsed.CredentialClass != "preview_launch" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
+	// The inbox and tunnel_create credentials are control-plane-to-host credentials too: a console request, no CLI session.
+	requiresClientSession := parsed.CredentialClass != "preview_launch" && parsed.CredentialClass != "tunnel_create" && parsed.CredentialClass != "browser_terminal_operation" && !strings.HasPrefix(parsed.CredentialClass, "inbox_")
 	if parsed.CredentialClass == "browser_terminal_operation" {
 		digest, e := base64url.Decode(parsed.BrowserPublicKeySHA256)
 		if e != nil || len(digest) != 32 || parsed.BrowserAttachmentID == "" || parsed.SessionID == "" || parsed.ExpectedGeneration < 1 || parsed.PolicyGeneration < 1 || parsed.CLIClientSessionID != "" || parsed.SourceMachineID != "" || parsed.AccountID != parsed.UserID || parsed.Subject != parsed.UserID {

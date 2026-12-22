@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
@@ -25,21 +26,38 @@ type menuStep struct {
 
 // menuScript answers every menu, question and command a screen opens and records them.
 type menuScript struct {
-	t       *testing.T
-	steps   []menuStep
-	titles  []string
-	menus   []selector.Options
-	answers map[string]string // text prompts, by title
-	yes     bool
-	asked   []string
-	output  func([]string) (string, error) // what a pb command prints
-	runs    [][]string
-	shown   []string
-	copied  []string
+	t             *testing.T
+	steps         []menuStep
+	titles        []string
+	menus         []selector.Options
+	answers       map[string]string // text prompts, by title
+	yes           bool
+	cancelAnswers bool // Esc on every text prompt, which is then listed in asked
+	asked         []string
+	output        func([]string) (string, error) // what a pb command prints
+	runs          [][]string
+	shown         []string
+	texts         []string // the text of each shown page
+	copied        []string
 }
 
 func (s *menuScript) menu(options selector.Options) (selector.Result, error) {
 	s.t.Helper()
+	if options.RefreshNow { // what the open menu does by itself, until nothing runs behind it any more
+		for {
+			rows, err := options.Refresh(options.Context)
+			if err == nil {
+				options.Items = rows
+			}
+			if options.Busy == nil || options.Busy() == "" {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if options.FreshSubtitle != nil {
+			options.Subtitle = options.FreshSubtitle()
+		}
+	}
 	s.titles, s.menus = append(s.titles, options.Title), append(s.menus, options)
 	if len(s.steps) == 0 {
 		return selector.Result{}, selector.ErrCanceled
@@ -87,6 +105,10 @@ func (s *menuScript) command(ctx context.Context) *cobra.Command {
 			return s.yes, nil
 		}
 		d.promptText = func(options prompt.TextOptions) (string, error) {
+			if s.cancelAnswers {
+				s.asked = append(s.asked, options.Title)
+				return "", prompt.ErrCanceled
+			}
 			value, ok := s.answers[options.Title]
 			if !ok {
 				s.t.Fatalf("unexpected question %q", options.Title)
@@ -101,7 +123,10 @@ func (s *menuScript) command(ctx context.Context) *cobra.Command {
 		d.loading = func(command *cobra.Command, _, _ string, work func(context.Context) error) error {
 			return work(command.Context())
 		}
-		d.showText = func(_ *cobra.Command, title, _ string) error { s.shown = append(s.shown, title); return nil }
+		d.showText = func(_ *cobra.Command, title, text string) error {
+			s.shown, s.texts = append(s.shown, title), append(s.texts, text)
+			return nil
+		}
 		d.copy = func(_ io.Writer, text string) bool { s.copied = append(s.copied, text); return true }
 		d.newRoot = func() *cobra.Command {
 			root := &cobra.Command{Use: "pb", SilenceErrors: true, SilenceUsage: true, DisableFlagParsing: true, Args: cobra.ArbitraryArgs}

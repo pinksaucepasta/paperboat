@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 )
@@ -68,7 +70,7 @@ type MeterBinding struct {
 	PeerEndpointID, Target string
 	Session                context.Context
 	Reverse                bool
-	Path                   func(string) (string, string)
+	Carriage               *tailnet.PeerCarriage // what carried the stream's bytes
 }
 
 // MeterIncoming measures authorized host application I/O. Reverse is used for
@@ -84,13 +86,7 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 	if header.Offline {
 		peerAccountID = s.binding.AccountID
 	}
-	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Path: func(direction string) (string, string) {
-		path, err := s.owner.authority.PeerUsagePathDirection(s.peerID, direction)
-		if err != nil {
-			return "unknown", ""
-		}
-		return path.Mode, path.NodeID
-	}})
+	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
 }
 
 // sessionContext ends when the native session's QUIC connection does.
@@ -129,6 +125,9 @@ func (s *Session) HTTP3Connection() (*quic.Conn, error) {
 func (s *Session) AuthorizeHTTP3(ctx context.Context, header streamauth.Header, authorize func(context.Context, streamauth.Header) (string, error)) error {
 	if !s.IsPrivateHTTP3() || authorize == nil {
 		return ErrInvalid
+	}
+	if s.owner.catchUp != nil {
+		s.owner.catchUp(ctx)
 	}
 	var resource string
 	_, reason, err := s.authorizeIncoming(ctx, header, "private_access", func(ctx context.Context, h streamauth.Header) (string, error) {
@@ -191,11 +190,25 @@ func (s *Session) Path() string {
 // Peer is the account and endpoint a native session proved.
 type Peer struct{ AccountID, EndpointID string }
 
+// Datagrams is what the UDP channels of this session's QUIC association share; nil when it carries none.
+func (s *Session) Datagrams() *udpflow.Mux { return s.quic.Datagrams() }
+
 type peerContextKey struct{}
+
+type datagramsContextKey struct{}
 
 // ContextWithPeer names the session's peer in ctx, for the host application that serves its streams.
 func ContextWithPeer(ctx context.Context, s *Session) context.Context {
+	ctx = context.WithValue(ctx, datagramsContextKey{}, s)
 	return context.WithValue(ctx, peerContextKey{}, Peer{AccountID: s.binding.AccountID, EndpointID: s.binding.EndpointID})
+}
+
+// DatagramsFromContext is Datagrams of the session ContextWithPeer named.
+func DatagramsFromContext(ctx context.Context) *udpflow.Mux {
+	if s, ok := ctx.Value(datagramsContextKey{}).(*Session); ok {
+		return s.Datagrams()
+	}
+	return nil
 }
 
 // PeerFromContext returns the peer ContextWithPeer named.
@@ -283,7 +296,7 @@ func (s *Session) OpenAuthorized(ctx context.Context, header streamauth.Header, 
 }
 
 // dialStandingResource is the scope that stands for the stream's access session (tailnet.Authority.DialStanding): a
-// new terminal, exec or inspector stream, or a terminal resume; empty otherwise.
+// new stream of a standing capability, or a terminal resume; empty otherwise.
 func (s *Session) dialStandingResource(header streamauth.Header, capability string) string {
 	if header.Resume != "" && capability != "terminal" {
 		return ""
@@ -323,6 +336,9 @@ func (s *Session) Admit(ctx context.Context, connection net.Conn, authorize func
 	capability := peerconsumer.NetworkCapability(header.Consumer)
 	if capability == "" {
 		return s.rejectAuthorizedStream(connection, header, DenyHeaderInvalid, tailnet.ErrAdmission)
+	}
+	if s.owner.catchUp != nil {
+		s.owner.catchUp(ctx)
 	}
 	if header.Offline {
 		admitted, reason, err := s.acceptOffline(ctx, connection, header, capability)
@@ -686,7 +702,7 @@ var _ interface{ CloseWrite() error } = (*streamConn)(nil)
 
 // authorizeIncoming validates the operation credential, then returns the resource whose signed scope admits the stream:
 // the credential's access session when the host already holds its scope, else the host itself when its standing rule
-// admits the peer (terminal and exec), else the access session after an on-demand refresh of the host's signed state (a new, valid operation may have
+// admits the peer, else the access session after an on-demand refresh of the host's signed state (a new, valid operation may have
 // committed after the host's last signed network snapshot). A valid credential whose scope a successful refresh still
 // lacks reads its own write: the host refreshes again for up to scopeCatchUp before it denies (F21-164: 50 viewers joining
 // at once, the signed state lagged the access sessions just issued and 14 joins were denied for good). Concurrent joins
@@ -766,12 +782,12 @@ const (
 
 // standingResource is the host's own machine id when its signed rules already let this peer start capability here (the
 // server publishes one standing rule per capability the peer's account may use, until revoked; inspector only for the
-// host's own account). A terminal, exec or inspector request
+// host's own account). Such a request
 // then needs no per-operation scope, so no host refresh and no server request per stream; the credential was verified
 // above, and a withdrawn rule closes the stream through its scope lease like any other. Revoking one access session
 // therefore no longer ends a running stream by itself: the server withdraws the rule when it revokes the user's access.
 func (s *Session) standingResource(capability string) string {
-	if capability != "terminal" && capability != "exec" && capability != "inspector" {
+	if !peernetwork.StandingStream(capability) {
 		return ""
 	}
 	self, err := s.owner.authority.Self()

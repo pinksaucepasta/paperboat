@@ -59,9 +59,9 @@ capabilities enabled by default.
 CLI sign-in uses the device authorization and rotating client-session contract in
 [CLI authorization](contracts/cli-authorization.md). Machine reads require
 `machines:read`; native connection descriptors and readiness require `machines:connect`.
-`GET /v1/apps` (the account's signed-in phones and TVs, paged by `limit`, `q` and `cursor`)
-also answers a console session, and a raw `pbat_` API token reads it as its creator, as a
-CLI session does.
+`GET /v1/machines` lists the account's signed-in phones with its computers in the personal
+workspace; a phone carries `phone`, and a route that needs a terminal, command, port or
+tunnel answers 409 `machine_is_a_phone` for one.
 Browser approval and dashboard installation tokens are approval methods for the same
 CLI session authority, token policy, refresh and revocation system. Installation
 bootstrap retains its machine setup behavior; interactive CLI login uses browser approval.
@@ -94,15 +94,21 @@ access from a machine (`pb access`) stays with the account that owns the resourc
 A private preview or private HTTP tunnel route takes `owner`, `specific_emails` or
 `email_domain`; `public` and `team` are refused with `409 native_access_widening_denied`.
 When a team owns it, or owns its machine, a listed viewer must also have that team's access
-to it, so the list only narrows. A team resource takes only `owner`; a public preview takes
-only `public`. A lazy preview has no viewer policy. A policy also narrows machine
+to it, so the list only narrows. A team resource takes only `owner`. A lazy preview has no viewer policy.
+
+On a public preview or public HTTP tunnel route a saved list decides who may open its pages in
+a browser, on every plan. Page loads sign in, and an answer that is a page is withheld (`401`, or the
+app's own error status) from any request that did not, whatever headers or method it sends. Everything else
+passes without signing in: APIs, webhooks, WebSockets, scripts and files, and every answer to a POST. Make
+the resource private to close those too. On the Free plan page loads sign in without a list as well (its owner only), and
+`public` is refused with `409 browser_public_needs_pro`. A public preview on a paid plan takes
+`specific_emails`, `email_domain` or `public`. A policy also narrows machine
 credentials, and never adds one.
 
 `pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.
 
-Changes revoke existing browser sessions. Native-public HTTP tunnel routes can switch
-between public and restricted browser audiences. The saved tunnel policy reports
+Changes revoke existing browser sessions. The saved tunnel policy reports
 `serving_state`: `fencing` while an old public edge grant can still be used, `pending`
 while the replacement edge assignment awaits readiness, and `ready` once the exact
 mode and policy generation are serving. `PUT` returns `202` with `Retry-After: 1` while
@@ -110,6 +116,24 @@ serving is not ready; clients should reload the policy until it reports `ready`.
 Preview policies report `not_applicable` because they do not use tunnel edge assignments.
 Unsupported edge transitions return `409 edge_policy_transition_required` without saving.
 Other stale-generation or owner changes also return `409` and require reloading the policy.
+
+## Creating and Opening Up Previews and Tunnels
+
+A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
+or public. `GET /v1/workspaces` names it.
+
+`POST /v1/machines/{machine_id}/tunnels` creates a tunnel from the web console (a browser session
+with CSRF protection; no API tokens). `POST /v1/tunnels` still takes only a machine's own signed
+request, so the server asks the machine to send one: the machine must be the caller's own enrolment,
+online, and allowed to publish in the workspace the body names. It gets a credential that lives 90
+seconds, works once, and is bound to the machine, the person and the hash of the body. A refusal of
+the machine's request is answered as it was; `409 machine_offline` and `503 machine_unreachable`
+mean nothing answered. A repeat with the same `Idempotency-Key` answers the same tunnel.
+
+`PATCH /v1/previews/{preview_id}` with `access_mode` changes who can open a running preview. Its
+address stays; browser sessions and machine credentials of the old mode end, and open connections
+close. Only the preview's own account may open it to more people (`403 preview_owner_required`);
+someone who manages it may make it private.
 
 ## Terminal Sessions
 
@@ -119,14 +143,11 @@ retained names across the owner’s machines. Names and opaque session IDs are s
 identifiers. 
 `POST /v1/machines/{machine_id}/connection-descriptor` accepts
 `source_machine_id` plus either `terminal_session_id` or
-`create_session: {name, idempotency_key, cwd?}`. Create-and-connect returns the
-created durable session and descriptor together. Optional `cwd` is a canonical
-absolute target-platform path of at most 1024 UTF-8 bytes; explicit CWD requires
-an owned source machine matching the target. Omission uses the enrolled workspace
-root. Replay returns the original session and directory, even if the retry supplies
-another directory. Invalid paths return `400 invalid_terminal_session_cwd` before
-creation. The host validates directory existence at launch and never substitutes
-another directory on failure. Authorized source and target may be the same enrolled
+`create_session: {name, idempotency_key, client_starts?}`. Create-and-connect returns the
+created durable session and descriptor together. The server never learns the folder: with
+`client_starts` the client starts the shell itself in the folder it chose, and the server's own
+start waits a minute. Without it the shell starts in the machine's workspace root. The host
+validates directory existence at launch and never substitutes another directory on failure. Authorized source and target may be the same enrolled
 machine; normal CLI authentication and exact resource authorization still apply.
 
 `GET /v1/machines/{machine_id}/connection-readiness` accepts the same optional
@@ -156,26 +177,14 @@ Owner terminal inventories count and select durable records in one database snap
 so concurrent creation or deletion cannot produce contradictory pagination. Live runtime
 metadata is fetched afterward and may be unavailable without hiding the selected record.
 
-Session list records contain `id`, editable `name`, automatic application `title`, terminal-host `machine`,
-stable launch directory `started_in`, `state`, nullable `attached_count`, terminal-I/O-only
+Session list records contain `id`, editable `name`, terminal-host `machine`, `state`,
 `last_active_at`, `created_at`, `updated_at`, and optional `expires_at`. Open sessions omit
 `expires_at`; once a non-default close is confirmed, it is 30 days after that close. Expired
-closed rows are hidden, their server metadata is scrubbed, and a host record-deletion
-operation is queued in bounded worker batches. The operation remains pending while the host
-is offline. State is
-`attached` or `detached` after a successful live observation, `running` when the host reported
-the process alive but no live look was taken, `closed` for an ended process, and `unavailable`
-when live metadata cannot be established; unavailable data is never guessed.
-
-`title` comes from the running application's OSC 0/2 output. Optional `foreground_process`
-provides a process-name fallback when the application has not supplied a title. Optional
-`current_directory` is a live host observation, never the launch directory relabeled.
-The dashboard shows the editable name first, activity second, and the live directory;
-when live directory observation is unavailable it explicitly says `Started in` instead.
-These fields are not persisted as user-authored metadata. Missing/offline observations
-return an empty title and omit the live directory/process. Display metadata strips control
-and bidirectional-control characters and bounds title/process to 128 characters and paths
-to 1024. The same fields and authorization rules apply to the shared-session catalog.
+closed rows are hidden and a host record-deletion operation is queued in bounded worker batches.
+The operation remains pending while the host is offline. State is `running` when the host reported
+the process alive, `closed` for an ended process, and `unavailable` when its machine does not
+report it. The title, the folders, the foreground program and who is attached are not here: see
+`POST /v1/terminal-sessions/details`.
 
 Recent replay output is persisted and byte-bounded by the paired CLI host while a terminal runs.
 The updated host clears that output when the process closes or exits, and on recovery of an
@@ -202,6 +211,13 @@ can revoke existing attachments; the browser gateway rechecks authorization ever
 current browser email, domain, or team policy. `browser_only: true` means the reported role
 applies only to the browser console; it grants no native join or machine access. Catalog
 entries use the same current verified-email decision as browser stream admission.
+
+Lists hold what the server knows: name, machine, state and sharing. What a terminal shows (title, current folder,
+foreground program, size) and who is attached only its machine says, and only to the viewer, end-to-end encrypted.
+`POST /v1/terminal-sessions/details` with `{ "session_ids": [...] }` signs one-minute grants for the caller's own
+client to ask; pb and the app ask over a native stream, the console over its machine channel. API tokens and cloud MCP
+clients get no grants. `POST /v1/team-inbox/files` with `{ "request_ids": [...] }` does the same for the file names of
+sends: a request holds only the sealed list, the number of files and their size.
 
 - `GET /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session.
 - `PUT /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session
@@ -259,8 +275,10 @@ return `202` with a null descriptor (poll
 descriptor route). Stored sends return `202` with `stored:true` and a null
 descriptor. The `operation_id` idempotency key makes byte-identical retries
 return the same request. It needs the descriptor's `machines:connect` bearer
-scope and is refused for scoped API tokens and recipe sessions, like the inbox
-route it folds; error codes are the inbox and descriptor routes' own codes,
+scope and is refused for recipe sessions, like the inbox route it folds. A scoped
+API token may send from the machine it signed in on to its creator's own machines
+its scope gives `files` on, never to a teammate. A send to a teammate carries its file list sealed (`sealed_manifest`,
+`sealed_keys`), one to an own machine only `file_count` and `total_bytes`; error codes are the inbox and descriptor routes' own codes,
 except that an offline destination answers `409 machine_offline` (the send's
 offline grace waits on it) and the SDK limit answers `429 sdk_limit_reached`.
 
@@ -406,7 +424,7 @@ unpublishes and `POST /v1/services/{service_id}/wake` sends Wake-on-LAN from the
 (409 `no_mac` without a MAC from discovery). `GET /v1/services/{service_id}/hosts` pages a subnet's hosts
 that have an address (`q`, `limit`, `offset`: `{ip, address, ports, name?, ports_checking}`; `host_count` on
 the service counts them); a host gets one when a scan finds it or someone first uses it, and `POST` with
-`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100`); there is
+`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100,53/udp`); there is
 no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN neighbours (ARP and mDNS;
 managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
 `GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The
@@ -461,7 +479,7 @@ privacy policy, reporting configuration and retention are documented in
 
 `GET /v1/usage?start=<RFC3339>&end=<RFC3339>&workspace=<personal-or-team>`
 returns accepted upload/download measurements for the authenticated active workspace.
-Optional `actor_account_id`, `resource_id`, `mode` (`direct`, `relay`, `edge`, `unknown`) and `hosting`
+Optional `actor_account_id`, `resource_id`, `mode` (`direct`, `relay`, `edge`) and `hosting`
 (`managed`, `self_hosted`, `none`, `unknown`) filter both totals and details. Windows
 span at most 90 days; history retains the past 90 days. Measurement interval ends
 fall in the half-open `[start,end)` window. Series use UTC hours through 48 hours
@@ -532,8 +550,8 @@ Invalid filters return 400 `invalid_flows_query`.
 `totals.by_path` and each series point's `by_path` contain
 `{mode, hosting, upload_bytes, download_bytes}` aggregates over all matching
 measurements, independently of resource/path pagination, and add up to the
-combined totals. Modes are `direct`, `relay`, `edge`, and `unknown` for bytes a
-machine sent while it could not tell its path; hosting is `managed`,
+combined totals. Modes are `direct`, `relay` and `edge`: what a relay or an edge
+did not carry went directly. Hosting is `managed`,
 `self_hosted`, `none`, and `unknown` when the relay or edge is not identified.
 Empty breakdowns are `[]`. Current
 machine reporting coverage excludes retired installations and former workspaces.

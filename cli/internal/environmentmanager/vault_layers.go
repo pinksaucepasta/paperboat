@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -36,78 +37,128 @@ type VaultLayerClient interface {
 	PutVaultLayer(context.Context, string, string, api.VaultLayerPut) (api.VaultLayerDelivery, error)
 }
 
+// sourceRecipients is what the server answers about who a source goes to.
+type sourceRecipients struct {
+	machines []api.VaultLayerRecipient
+	team     *api.VaultTeamState // the members, for a Team source
+	err      error
+}
+
+func (v PasswordVault) readSourceRecipients(ctx context.Context, c VaultDataClient, kind, owner, machine string) (out sourceRecipients) {
+	layers, ok := v.Client.(VaultLayerClient)
+	if !ok {
+		out.err = env.ErrInvalid
+		return out
+	}
+	var teamErr error
+	reads := []func(){func() {
+		out.machines, out.err = layers.VaultLayerRecipients(ctx, api.VaultLayerCoordinate{WorkspaceID: v.scopeWorkspace(kind, owner), OwnerKind: kind, OwnerID: owner, MachineID: machine})
+	}}
+	if kind == "team" {
+		reads = append(reads, func() {
+			var state api.VaultTeamState
+			state, teamErr = c.GetVaultTeam(ctx, owner)
+			out.team = &state
+		})
+	}
+	together(reads)
+	if out.err == nil {
+		out.err = teamErr
+	}
+	return out
+}
+
 // RefreshSource delivers a complete encrypted source to its currently authorized
 // recipients. Recipient discovery grants no new device or Team access.
 func (v PasswordVault) RefreshSource(ctx context.Context, kind, owner, machine string) (int, error) {
 	count := 0
-	err := v.withVaultKeys(ctx, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
-		layers, ok := v.Client.(VaultLayerClient)
-		if !ok {
-			return env.ErrInvalid
-		}
-		scope, err := v.ensureRecordAnchor(ctx, local, keys, c, kind, owner, machine)
+	var state api.VaultScopeState
+	var stateErr error
+	var recipients sourceRecipients
+	err := v.withVaultKeysBeside(ctx, func(c VaultDataClient) {
+		together([]func(){
+			func() {
+				state, stateErr = readScopedVaultSource(ctx, c, v.scopeWorkspace(kind, owner), kind, owner, machine)
+			},
+			func() { recipients = v.readSourceRecipients(ctx, c, kind, owner, machine) },
+		})
+	}, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
+		scope, err := v.ensureRecordAnchor(ctx, local, keys, state, stateErr, kind, owner, machine)
 		if err != nil {
 			return err
 		}
-		key, err := v.recordKey(keys, scope)
-		if err != nil {
-			return err
+		if stateErr != nil { // the scope is new: the server had no recipients to name for it before
+			recipients = v.readSourceRecipients(ctx, c, kind, owner, machine)
 		}
-		defer clear(key)
-		coordinate := api.VaultLayerCoordinate{WorkspaceID: scope.Claims.WorkspaceID, OwnerKind: kind, OwnerID: owner, MachineID: machine}
-		recipients, err := layers.VaultLayerRecipients(ctx, coordinate)
-		if err != nil {
-			return err
-		}
-		var team *api.VaultTeamState
-		if kind == "team" {
-			state, err := c.GetVaultTeam(ctx, owner)
-			if err != nil {
-				return err
-			}
-			team = &state
-		}
-		seen := map[string]bool{}
-		for _, recipient := range recipients {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if seen[recipient.MachineID] {
-				return ErrIntegrity
-			}
-			seen[recipient.MachineID] = true
-			if !v.mayReceiveLayer(scope.Claims, team, recipient) {
-				continue
-			}
-			public, err := base64.RawURLEncoding.Strict().DecodeString(recipient.HostPublic)
-			if err != nil {
-				return ErrIntegrity
-			}
-			var previous env.DocumentID
-			if recipient.DeliveryGeneration > 0 {
-				previous, err = env.ParseDocumentID(recipient.DocumentID)
-				if err != nil {
-					return ErrIntegrity
-				}
-			} else if recipient.DocumentID != "" {
-				return ErrIntegrity
-			}
-			layer, err := env.SealVaultScopeKey(ctx, env.VaultLayerClaims{Issuer: v.Issuer, RecipientAccount: recipient.RecipientAccount, MachineID: recipient.MachineID, InstallationGeneration: recipient.InstallationGeneration, HostKeyGeneration: recipient.HostKeyGeneration, HostPublic: public, DeliveryGeneration: recipient.DeliveryGeneration + 1, Previous: previous[:], FenceGeneration: recipient.FenceGeneration, Source: env.VaultLayerSource{WorkspaceID: scope.Claims.WorkspaceID, OwnerKind: kind, OwnerID: owner, MachineID: machine, KeyEpoch: scope.Claims.KeyEpoch, Revision: scope.Claims.Revision, Digest: scope.ID[:]}, WriterAccount: v.AccountID, WriterVaultGeneration: local.Head.Generation}, keys.WriterSeed, key)
-			if err != nil {
-				return err
-			}
-			operation, err := newVaultOperationID()
-			if err != nil {
-				return err
-			}
-			if err = v.stageOperation(ctx, local, "layer-put", kind, owner, recipient.MachineID, api.VaultLayerPut{OperationID: operation, Envelope: vaultEncoded(layer.Raw)}); err != nil {
-				return err
-			}
-			count++
-		}
-		return nil
+		count, err = v.deliverSource(ctx, local, keys, scope, recipients)
+		return err
 	})
 	return count, err
+}
+
+// layerUpload is one machine's layer in a "layer-put" operation. The layers of one source that are uploaded together are
+// saved together as that one operation, each with its own operation ID, so a resume repeats each exactly.
+type layerUpload struct {
+	MachineID string            `json:"machine_id"`
+	Layer     api.VaultLayerPut `json:"layer"`
+}
+
+// deliverSource seals scope's key to every recipient this writer may give it to and uploads the layers,
+// maximumTogether at a time. It returns how many machines were given it.
+func (v PasswordVault) deliverSource(ctx context.Context, local *config.PasswordVaultRecord, keys *env.VaultKeys, scope env.VaultScope, recipients sourceRecipients) (int, error) {
+	if recipients.err != nil {
+		return 0, recipients.err
+	}
+	key, err := v.recordKey(keys, scope)
+	if err != nil {
+		return 0, err
+	}
+	defer clear(key)
+	source := scope.Claims
+	var uploads []layerUpload
+	seen := map[string]bool{}
+	for _, recipient := range recipients.machines {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if seen[recipient.MachineID] {
+			return 0, ErrIntegrity
+		}
+		seen[recipient.MachineID] = true
+		if !v.mayReceiveLayer(source, recipients.team, recipient) {
+			continue
+		}
+		public, err := base64.RawURLEncoding.Strict().DecodeString(recipient.HostPublic)
+		if err != nil {
+			return 0, ErrIntegrity
+		}
+		var previous env.DocumentID
+		if recipient.DeliveryGeneration > 0 {
+			previous, err = env.ParseDocumentID(recipient.DocumentID)
+			if err != nil {
+				return 0, ErrIntegrity
+			}
+		} else if recipient.DocumentID != "" {
+			return 0, ErrIntegrity
+		}
+		layer, err := env.SealVaultScopeKey(ctx, env.VaultLayerClaims{Issuer: v.Issuer, RecipientAccount: recipient.RecipientAccount, MachineID: recipient.MachineID, InstallationGeneration: recipient.InstallationGeneration, HostKeyGeneration: recipient.HostKeyGeneration, HostPublic: public, DeliveryGeneration: recipient.DeliveryGeneration + 1, Previous: previous[:], FenceGeneration: recipient.FenceGeneration, Source: env.VaultLayerSource{WorkspaceID: source.WorkspaceID, OwnerKind: source.OwnerKind, OwnerID: source.OwnerID, MachineID: source.MachineID, KeyEpoch: source.KeyEpoch, Revision: source.Revision, Digest: scope.ID[:]}, WriterAccount: v.AccountID, WriterVaultGeneration: local.Head.Generation}, keys.WriterSeed, key)
+		if err != nil {
+			return 0, err
+		}
+		operation, err := newVaultOperationID()
+		if err != nil {
+			return 0, err
+		}
+		uploads = append(uploads, layerUpload{MachineID: recipient.MachineID, Layer: api.VaultLayerPut{OperationID: operation, Envelope: vaultEncoded(layer.Raw)}})
+	}
+	count := 0
+	for batch := range slices.Chunk(uploads, maximumTogether) {
+		if err := v.stageOperation(ctx, local, "layer-put", source.OwnerKind, source.OwnerID, "", batch); err != nil {
+			return count, err
+		}
+		count += len(batch)
+	}
+	return count, nil
 }
 
 // mayReceiveLayer refuses recipients the control plane may list but this writer
@@ -130,35 +181,83 @@ func (v PasswordVault) mayReceiveLayer(c env.VaultScopeClaims, team *api.VaultTe
 	_, ok := vaultTeamActor(*team, r.RecipientAccount, "read")
 	return ok
 }
+
+// publishLayerOperation uploads the saved layers together. Those the server took, and those it refused for good, leave
+// the saved operation; any whose outcome is not proven stay in it, unchanged, for the next resume.
 func (v PasswordVault) publishLayerOperation(ctx context.Context, local *config.PasswordVaultRecord) error {
 	client, ok := v.Client.(VaultLayerClient)
 	if !ok {
 		return env.ErrInvalid
 	}
 	op := local.Operation
-	var in api.VaultLayerPut
-	if op == nil || json.Unmarshal(op.Request, &in) != nil {
+	var uploads []layerUpload
+	if op == nil || local.Pending != nil || json.Unmarshal(op.Request, &uploads) != nil || len(uploads) == 0 || len(uploads) > maximumTogether {
 		return ErrIntegrity
 	}
-	out, err := client.PutVaultLayer(ctx, op.WorkspaceID, op.MachineID, in)
+	outcomes := make([]error, len(uploads))
+	runs := make([]func(), len(uploads))
+	for i, upload := range uploads {
+		runs[i] = func() { outcomes[i] = v.publishLayer(ctx, client, local, upload) }
+	}
+	together(runs)
+	var kept []layerUpload
+	var unproven error
+	var refused *LayerRefreshConflict
+	for i, err := range outcomes {
+		if err == nil {
+			continue
+		}
+		if refusal, final := err.(*LayerRefreshConflict); final {
+			// A needed rotation is the one refusal the person must act on, so it is the one told.
+			if refused == nil || refusal.RotationRequired && !refused.RotationRequired {
+				refused = refusal
+			}
+			continue
+		}
+		kept = append(kept, uploads[i])
+		if unproven == nil {
+			unproven = err
+		}
+	}
+	if unproven == nil && refused == nil {
+		return nil
+	}
+	result := unproven
+	if unproven == nil {
+		result = refused
+		local.Operation = nil
+	} else {
+		request, err := json.Marshal(kept)
+		if err != nil {
+			return &LayerPublicationPending{Cause: errors.Join(unproven, err)}
+		}
+		remaining := *op
+		remaining.Request = request
+		local.Operation = &remaining
+	}
+	if err := v.Store.SavePasswordVault(*local); err != nil {
+		return &LayerPublicationPending{Cause: errors.Join(result, err)}
+	}
+	return result
+}
+
+// publishLayer uploads one saved layer. It returns nil when the server holds exactly that layer, a
+// *LayerRefreshConflict when the server refused it for good, and any other error when the outcome is not proven.
+// It only reads local: several run at once.
+func (v PasswordVault) publishLayer(ctx context.Context, client VaultLayerClient, local *config.PasswordVaultRecord, upload layerUpload) error {
+	out, err := client.PutVaultLayer(ctx, local.Operation.WorkspaceID, upload.MachineID, upload.Layer)
 	if err != nil {
 		var rejected *api.APIError
 		if errors.As(err, &rejected) && (rejected.Status == 403 && rejected.Code == "forbidden" || rejected.Status == 409 && rejected.Code == "rotation_required") {
-			if local.Pending != nil {
-				return &LayerPublicationPending{Cause: err}
-			}
-			local.Operation = nil
-			if saveErr := v.Store.SavePasswordVault(*local); saveErr != nil {
-				return &LayerPublicationPending{Cause: errors.Join(err, saveErr)}
-			}
 			return &LayerRefreshConflict{Cause: err, AuthorityRevoked: rejected.Status == 403, RotationRequired: rejected.Code == "rotation_required"}
 		}
-		if errors.As(err, &rejected) && rejected.Status == 409 && rejected.Code == "version_conflict" {
-			return v.reconcileLayerConflict(ctx, local, in, err)
+		// 404: the machine, or the scope, is gone. The inventory says which: a retry for a removed machine never succeeds.
+		if errors.As(err, &rejected) && rejected.Status == 409 && rejected.Code == "version_conflict" || vaultAPIResourceAbsentOnly(err) {
+			return v.reconcileLayerConflict(ctx, local, upload, err)
 		}
 		return &LayerPublicationPending{Cause: err}
 	}
-	if out.Envelope != in.Envelope {
+	if out.Envelope != upload.Layer.Envelope {
 		return ErrIntegrity
 	}
 	return nil
@@ -175,7 +274,8 @@ func (e *LayerPublicationPending) Unwrap() error { return e.Cause }
 // across all workspaces, then current Team globals. Server discovery restricts
 // read-only members to their own devices.
 func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
-	if err := v.SyncTeamGrants(ctx); err != nil {
+	data, err := v.dataClient()
+	if err != nil {
 		return 0, err
 	}
 	inventory, ok := v.Client.(interface {
@@ -184,9 +284,21 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 	if !ok {
 		return 0, env.ErrInvalid
 	}
-	heads, err := inventory.GetVaultPersonalScopes(ctx)
-	if err != nil {
+	var grants []api.VaultGrantState
+	var heads api.VaultPersonalScopes
+	var grantsErr, headsErr error
+	together([]func(){
+		func() { grants, grantsErr = data.GetVaultGrants(ctx) },
+		func() { heads, headsErr = inventory.GetVaultPersonalScopes(ctx) },
+	})
+	if grantsErr != nil {
+		return 0, grantsErr
+	}
+	if err := v.syncTeamGrants(ctx, grants); err != nil {
 		return 0, err
+	}
+	if headsErr != nil {
+		return 0, headsErr
 	}
 	count := 0
 	seen := map[string]bool{}
@@ -203,14 +315,6 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 		if err != nil {
 			return count, err
 		}
-	}
-	data, err := v.dataClient()
-	if err != nil {
-		return count, err
-	}
-	grants, err := data.GetVaultGrants(ctx)
-	if err != nil {
-		return count, err
 	}
 	teams := map[string]bool{}
 	for _, grant := range grants {
@@ -237,10 +341,11 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 }
 
 // A typed CAS rejection is reconciled against the authorized current source and
-// recipient cursor. Ambiguous network failures retain the exact ciphertext.
-func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config.PasswordVaultRecord, in api.VaultLayerPut, rejected error) error {
+// recipient cursor, with publishLayer's meaning of the result. Ambiguous network
+// failures retain the exact ciphertext.
+func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config.PasswordVaultRecord, upload layerUpload, rejected error) error {
 	pending := func(err error) error { return &LayerPublicationPending{Cause: errors.Join(rejected, err)} }
-	if local.Pending != nil || local.Operation == nil || local.Operation.Kind != "layer-put" || len(local.Payload) == 0 {
+	if len(local.Payload) == 0 {
 		return pending(ErrIntegrity)
 	}
 	keys, err := env.ParseVaultKeys(local.Payload)
@@ -250,7 +355,7 @@ func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config
 	defer keys.Clear()
 	signer := ed25519.NewKeyFromSeed(keys.WriterSeed)
 	defer clear(signer)
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(in.Envelope)
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(upload.Layer.Envelope)
 	if err != nil {
 		return pending(ErrIntegrity)
 	}
@@ -260,7 +365,7 @@ func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config
 	}
 	claims := candidate.Claims
 	op := local.Operation
-	if claims.Issuer != v.Issuer || claims.WriterAccount != v.AccountID || claims.WriterVaultGeneration != local.Head.Generation || claims.Source.WorkspaceID != op.WorkspaceID || claims.MachineID != op.MachineID {
+	if claims.Issuer != v.Issuer || claims.WriterAccount != v.AccountID || claims.WriterVaultGeneration != local.Head.Generation || claims.Source.WorkspaceID != op.WorkspaceID || claims.MachineID != upload.MachineID {
 		return pending(ErrIntegrity)
 	}
 	data, err := v.dataClient()
@@ -295,10 +400,6 @@ func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config
 			continue
 		}
 		if r.RecipientAccount == claims.RecipientAccount && (r.InstallationGeneration > claims.InstallationGeneration || r.HostKeyGeneration > claims.HostKeyGeneration) {
-			local.Operation = nil
-			if err := v.Store.SavePasswordVault(*local); err != nil {
-				return pending(err)
-			}
 			return &LayerRefreshConflict{Cause: rejected}
 		}
 		if r.RecipientAccount != claims.RecipientAccount || r.InstallationGeneration != claims.InstallationGeneration || r.HostKeyGeneration != claims.HostKeyGeneration || r.HostPublic != base64.RawURLEncoding.EncodeToString(claims.HostPublic) || r.FenceGeneration < claims.FenceGeneration {
@@ -308,10 +409,6 @@ func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config
 		superseded := r.DeliveryGeneration >= claims.DeliveryGeneration || r.FenceGeneration > claims.FenceGeneration || source.Claims.KeyEpoch > claims.Source.KeyEpoch || source.Claims.Revision > claims.Source.Revision
 		if !committed && !superseded {
 			return pending(ErrIntegrity)
-		}
-		local.Operation = nil
-		if err := v.Store.SavePasswordVault(*local); err != nil {
-			return pending(err)
 		}
 		if committed {
 			return nil
@@ -329,10 +426,6 @@ func (v PasswordVault) reconcileLayerConflict(ctx context.Context, local *config
 		_, complete = vaultTeamActor(team, v.AccountID, "write")
 	}
 	if complete {
-		local.Operation = nil
-		if err := v.Store.SavePasswordVault(*local); err != nil {
-			return pending(err)
-		}
 		return &LayerRefreshConflict{Cause: rejected}
 	}
 	return pending(ErrIntegrity)
@@ -348,6 +441,6 @@ func (e *LayerRefreshConflict) Error() string {
 	if e.AuthorityRevoked {
 		return "ENV delivery authority was revoked; the saved source remains unchanged"
 	}
-	return "ENV delivery changed; resume to refresh current authorized devices from the saved source"
+	return "ENV delivery changed; resume to refresh the machines authorized now from the saved source"
 }
 func (e *LayerRefreshConflict) Unwrap() error { return e.Cause }

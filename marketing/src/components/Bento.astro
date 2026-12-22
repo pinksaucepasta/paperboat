@@ -12,7 +12,10 @@ const fits = [
   ["Network adapter", "Adds one", "None"],
   ["Routes and DNS", "Changed", "Untouched"],
   ["Your company VPN", "Can clash", "Keeps running"],
-  ["In a container", "Needs /dev/net/tun", "Runs as is"],
+  // Without a TUN device: tailscale 1.107 cmd/containerboot/settings.go:111,259-272 (userspace by default, its
+  // destination settings refused) and docs "userspace networking"; netbird 752646a client/Dockerfile-rootless and docs
+  // "no outbound connections except via socks proxy".
+  ["In a container without extra rights", "Programs need a proxy to reach machines", "The same as on your laptop"],
   ["How you reach a machine", "Its 100.x address", `127.100.x.y, or *.${localDomain}`],
 ]
 // Your laptop with its company VPN on: the VPN has its adapter (utun3 on a Mac), Paperboat adds none and still connects.

@@ -48,6 +48,11 @@ func dialLocal(ctx context.Context, socketPath string, timeout time.Duration) (n
 	return dialTrustedLocalPipe(dialCtx, socketPath)
 }
 
+// dialTrusted is dialLocal, which already refuses a pipe of another account.
+func dialTrusted(ctx context.Context, socketPath string, timeout time.Duration) (net.Conn, error) {
+	return dialLocal(ctx, socketPath, timeout)
+}
+
 func validPipePath(path string) bool {
 	const prefix = `\\.\pipe\`
 	if !strings.HasPrefix(strings.ToLower(path), prefix) || len(path) <= len(prefix) || len(path) > 256 {

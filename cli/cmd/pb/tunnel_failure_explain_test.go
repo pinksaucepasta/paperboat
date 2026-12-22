@@ -83,6 +83,10 @@ func TestTunnelStatusStaysOneLineWhenReady(t *testing.T) {
 	if got := tunnelStatusText(health); got != "tun_1\tready\tTunnel is ready to accept traffic." {
 		t.Fatalf("ready status = %q", got)
 	}
+	health.RepairAction = "Allow outgoing UDP on that network."
+	if got := tunnelStatusText(health); !strings.HasSuffix(got, "\n  What to do: Allow outgoing UDP on that network.") {
+		t.Fatalf("a ready tunnel hides its advice: %q", got)
+	}
 }
 
 // Edge abuse plan 6.4: when Paperboat's flood protection refused some of the tunnel's traffic, status

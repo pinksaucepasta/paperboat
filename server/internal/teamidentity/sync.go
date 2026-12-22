@@ -297,6 +297,11 @@ func desired(state OrganizationState, roles map[string]string, mappedOnly bool) 
 	return out
 }
 
+// directoryOutSQL: the person (person.id in the directory) left the team or declined its invitation, so the sync adds
+// and invites them no more. The team can still invite them by hand; leaving the directory forgets it (applyDirectoryTx).
+const directoryOutSQL = `(EXISTS(SELECT 1 FROM paperboat.team_members m WHERE m.team_id=$1 AND NOT m.active AND m.directory_user_id=person.id)
+ OR EXISTS(SELECT 1 FROM paperboat.team_invitations i WHERE i.team_id=$1 AND i.directory_user_id=person.id AND i.recipient_account IS NOT NULL AND i.cancelled_at IS NOT NULL AND i.accepted_at IS NULL))`
+
 // planDirectory counts the members a reconcile will add, so their seats can be bought first.
 func (s *Service) planDirectory(ctx context.Context, team string, state OrganizationState) (directoryPlan, error) {
 	var plan directoryPlan
@@ -312,17 +317,18 @@ func (s *Service) planDirectory(ctx context.Context, team string, state Organiza
 		return plan, err
 	}
 	want := desired(state, roles, mappedOnly)
-	emails := make([]string, 0, len(want))
+	ids, emails := make([]string, 0, len(want)), make([]string, 0, len(want))
 	for _, u := range want {
-		emails = append(emails, u.Email)
+		ids, emails = append(ids, u.ID), append(emails, u.Email)
 	}
 	err = s.db.SQL().QueryRowContext(ctx, `SELECT
  (SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active) +
  (SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now()),
- (SELECT count(*) FROM unnest($2::text[]) e WHERE NOT EXISTS(
-   SELECT 1 FROM paperboat.team_members m JOIN paperboat.users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active AND u.primary_email=e)
-  AND NOT EXISTS(SELECT 1 FROM paperboat.team_invitations i WHERE i.team_id=$1 AND i.recipient_email=e AND i.accepted_at IS NULL AND i.cancelled_at IS NULL))`,
-		team, emails).Scan(&plan.seatsUsed, &plan.newMembers)
+ (SELECT count(*) FROM unnest($2::text[],$3::text[]) AS person(id,email) WHERE NOT EXISTS(
+   SELECT 1 FROM paperboat.team_members m JOIN paperboat.users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active AND u.primary_email=person.email)
+  AND NOT EXISTS(SELECT 1 FROM paperboat.team_invitations i WHERE i.team_id=$1 AND i.recipient_email=person.email AND i.accepted_at IS NULL AND i.cancelled_at IS NULL)
+  AND NOT `+directoryOutSQL+`)`,
+		team, ids, emails).Scan(&plan.seatsUsed, &plan.newMembers)
 	return plan, err
 }
 
@@ -343,7 +349,8 @@ func (s *Service) readGroupRoles(ctx context.Context, team string) (map[string]s
 	return roles, rows.Err()
 }
 
-// applyDirectoryTx makes the team's directory-managed members equal to the directory.
+// applyDirectoryTx makes the team's directory-managed members equal to the directory. It adds people by itself only
+// where the team proved the email's domain is its own; anyone else gets an invitation to accept.
 func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, state OrganizationState) error {
 	if state.Directory == nil {
 		return teams.UnlinkDirectoryTx(ctx, tx, team)
@@ -376,12 +383,18 @@ func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, 
 	for _, id := range ids {
 		u := want[id]
 		var account string
-		err := tx.QueryRow(ctx, `SELECT coalesce((SELECT m.account_id FROM team_members m WHERE m.team_id=$1 AND m.active AND m.directory_user_id=$2),
- (SELECT u.id FROM users u WHERE u.primary_email=$3 AND u.status='active' AND u.email_verified ORDER BY u.created_at LIMIT 1),'')`, team, u.ID, u.Email).Scan(&account)
+		var member, verified, out bool
+		err := tx.QueryRow(ctx, `SELECT person.account,EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=$1 AND m.account_id=person.account AND m.active),
+ EXISTS(SELECT 1 FROM team_sso_domains d WHERE d.team_id=$1 AND d.domain=split_part($3,'@',2)),`+directoryOutSQL+`
+ FROM (SELECT $2::text AS id,coalesce((SELECT m.account_id FROM team_members m WHERE m.team_id=$1 AND m.active AND m.directory_user_id=$2),
+ (SELECT u.id FROM users u WHERE u.primary_email=$3 AND u.status='active' AND u.email_verified ORDER BY u.created_at LIMIT 1),'') AS account) person`, team, u.ID, u.Email).Scan(&account, &member, &verified, &out)
 		if err != nil {
 			return err
 		}
-		if account == "" {
+		if !member && out {
+			continue
+		}
+		if !member && (account == "" || !verified) {
 			held, err := teams.HoldDirectoryInvitationTx(ctx, tx, team, u.Email, u.Groups[0], u.ID, s.invitationLifetime)
 			if err != nil {
 				return err
@@ -392,6 +405,11 @@ func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, 
 		did, err := teams.ProvisionMemberTx(ctx, tx, team, account, u.Groups[0], u.ID, "")
 		if err != nil {
 			return err
+		}
+		if did { // an invitation held until now is settled by the membership
+			if _, err := tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$3,accepted_at=now() WHERE team_id=$1 AND directory_user_id=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, u.ID, account); err != nil {
+				return err
+			}
 		}
 		changed = changed || did
 	}
@@ -417,6 +435,10 @@ func (s *Service) applyDirectoryTx(ctx context.Context, tx *db.Tx, team string, 
 			return err
 		}
 		changed = true
+	}
+	// Who is out of the directory starts afresh when it lists them again.
+	if _, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND NOT active AND directory_user_id IS NOT NULL AND NOT (directory_user_id = ANY($2))`, team, ids); err != nil {
+		return err
 	}
 	if changed {
 		return teams.AdvanceTx(ctx, tx, team)

@@ -12,7 +12,6 @@ export const queryKeys = {
   machineList: (workspace: string, text: string, filters: object, page: number, source?: string) =>
     ["machines", workspace, "list", text, filters, page, ...(source ? [source] : [])] as const,
   /** One page of the Machines page's Apps tab: search text, page number. Under "machines", so a workspace change refetches it too. */
-  appList: (workspace: string, text: string) => ["machines", workspace, "apps", text] as const,
   usage: (workspace: string, period: string) => ["usage", period, workspace],
   billing: (workspace: string) => ["billing", workspace],
   billingProducts: (workspace: string) => ["billing-products", workspace],
@@ -20,22 +19,24 @@ export const queryKeys = {
   /** A workspace's API tokens of one `state`, searched by `q`; without `state` it is the prefix of every list (to invalidate). */
   apiTokens: (workspace: string, state?: "active" | "ended", q = "") =>
     state ? (["api-tokens", workspace, state, q] as const) : (["api-tokens", workspace] as const),
+  mcpClients: ["mcp-clients"],
+  mcpApproval: (id: string) => ["mcp-approvals", id] as const,
   /** A workspace's recipes (the list), or one recipe by name; `["recipes", workspace]` is the prefix of both. */
   recipes: (workspace: string, name?: string) =>
     name ? (["recipes", workspace, name] as const) : (["recipes", workspace] as const),
+  /** A workspace's policy; the prefix of its versions, tests and tags. */
+  policy: (workspace: string) => ["policy", workspace],
   tags: (workspace: string) => ["policy", workspace, "tags"],
   githubStatus: ["github-status"],
   /** A tunnels page; `options` as tunnelsPageQuery takes them (lib/tunnels.ts). */
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
-  configStatus: (options: object) => ["config-sync", options],
+  configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
   configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,
   teamConfigDefault: (team: string) => ["config-sync", "team-default", team] as const,
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],
-  /** A signed-in phone, by its app id. */
-  app: (id: string) => ["machines", "app", id] as const,
   /** One page of a workspace's services (or of one machine's); `["services"]` is the prefix of every list and host. */
   services: (workspace: string, machineId: string | undefined, q: string, page: number) =>
     ["services", workspace, "list", machineId ?? "all", q, page] as const,
@@ -50,9 +51,16 @@ export const queryKeys = {
   /** Your own regions; `scope` is "account:" or "team:<id>" (lib/network.ts scopeOf). */
   regions: (scope: string) => ["selfhost", "regions", scope] as const,
   machine: (id: string) => ["machines", "one", id],
+  /** One terminal with its sharing (lib/terminal/queries.ts). */
+  terminal: (id: string) => ["terminal-sessions", id] as const,
+  preview: (id: string) => ["preview", id] as const,
+  tunnel: (id: string) => ["tunnel", id] as const,
+  tunnelRoutes: (id: string) => ["tunnel", id, "routes"] as const,
+  /** The last change the server told of (lib/presence-live.ts). */
+  presence: ["machines", "events"],
   machineSummary: (workspace: string) => ["machines", workspace, "summary"],
-  /** One page of Terminals (yours across workspaces): open or closed, search, page, machine. */
-  terminalPage: (options: { closed: boolean; q: string; page: number; machine?: string }) =>
+  /** One page of a workspace's terminals: open or closed, search, page, machine. */
+  terminalPage: (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>
     ["terminal-sessions", "page", options] as const,
 } as const
 

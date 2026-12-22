@@ -226,7 +226,7 @@ func TestMetricsAreLocalOnly(t *testing.T) {
 	}
 	router := NewRouter(Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), TelemetryMetrics: typed})
 	local := httptest.NewRecorder()
-	localReq := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	localReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/metrics", nil)
 	localReq.RemoteAddr = "127.0.0.1:1234"
 	router.ServeHTTP(local, localReq)
 	if local.Code != http.StatusOK || !strings.Contains(local.Body.String(), "device_requested_total") {
@@ -241,6 +241,27 @@ func TestMetricsAreLocalOnly(t *testing.T) {
 	router.ServeHTTP(remote, remoteReq)
 	if remote.Code != http.StatusForbidden {
 		t.Fatalf("remote status = %d, body = %s", remote.Code, remote.Body.String())
+	}
+	// A proxy on the same host connects from loopback too, whether or not it is a trusted one.
+	for _, trusted := range [][]string{nil, {"127.0.0.0/8"}} {
+		cfg := config.Default()
+		cfg.HTTP.TrustedProxyCIDRs = trusted
+		router := NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), TelemetryMetrics: typed})
+		for name, proxied := range map[string]*http.Request{
+			"public name":       httptest.NewRequest(http.MethodGet, "https://api.example.test/metrics", nil),
+			"forwarding header": httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/metrics", nil),
+			"diagnostics":       httptest.NewRequest(http.MethodGet, "https://api.example.test/diagnostics", nil),
+		} {
+			proxied.RemoteAddr = "127.0.0.1:1234"
+			if name == "forwarding header" {
+				proxied.Header.Set("X-Forwarded-For", "127.0.0.1")
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, proxied)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s through a local proxy (trusted %v) = %d", name, trusted, rec.Code)
+			}
+		}
 	}
 }
 

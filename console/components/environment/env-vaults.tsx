@@ -18,7 +18,7 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerZone, SectionHeading } from "@/components/section"
-import { TableRowsSkeleton } from "@/components/skeletons"
+import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -54,6 +54,8 @@ export function VaultList() {
     <section className="flex flex-col gap-3">
       {vaults.isError && !vaults.data ? (
         <LoadError what="vaults" error={vaults.error} retry={() => vaults.refetch()} />
+      ) : !vaults.data && lastRows === 0 ? (
+        <EmptySkeleton />
       ) : vaults.data?.length === 0 ? (
         <Empty className="py-16">
           <EmptyHeader>
@@ -81,7 +83,7 @@ export function VaultList() {
             </thead>
             <tbody className="divide-y divide-divider border-b border-divider">
               {!vaults.data ? (
-                <TableRowsSkeleton rows={lastRows || 3} columns={[{ bar: "w-32" }, { bar: "w-28" }]} />
+                <TableRowsSkeleton rows={lastRows ?? 3} columns={[{ bar: "w-32" }, { bar: "w-28" }]} />
               ) : (
                 vaults.data.map((vault) => (
                   <tr key={vault.name} className="relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3">

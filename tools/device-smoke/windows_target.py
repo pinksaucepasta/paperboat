@@ -219,8 +219,8 @@ def inbox_verify_script(expected, marker, size=None, glob=None):
 
 
 def restart_service_detached_script(pb_exe):
-    """Restart this machine's daemon a second from now without waiting, as the Unix `(sleep 1; pb service restart)&`."""
-    command = "Start-Sleep 1; & %s service restart" % winhost.ps_quote(pb_exe)
+    """Restart this machine's daemon a second from now without waiting, as the Unix `(sleep 1; pb daemon restart)&`."""
+    command = "Start-Sleep 1; & %s daemon restart" % winhost.ps_quote(pb_exe)
     return ("Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList '-NoProfile','-NonInteractive',"
             "'-EncodedCommand','%s'" % base64.b64encode(command.encode('utf-16-le')).decode())
 

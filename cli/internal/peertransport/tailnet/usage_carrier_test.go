@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"testing"
 	"time"
 
@@ -46,30 +47,27 @@ func TestUsageCarrierActualNodeAndDirection(t *testing.T) {
 	if err := c.Send(peer, data); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.usageNode(peer, "download", time.Now()); got != node.NodeID {
-		t.Fatalf("send path = %q", got)
-	}
-	if got := r.usageNode(peer, "upload", time.Now()); got != "" {
-		t.Fatal("send observation attributed to upload")
+	if got := r.usageNode(peer, time.Now()); got != "" {
+		t.Fatal("one direction named the node of both")
 	}
 	if _, generation, err := c.RecvDetail(); err != nil || generation != 7 {
 		t.Fatal("receive contract changed")
 	}
-	if got := r.usageNode(peer, "", time.Now()); got != node.NodeID {
+	if got := r.usageNode(peer, time.Now()); got != node.NodeID {
 		t.Fatalf("bidirectional actual node = %q", got)
 	}
-	if got := r.usageNode(peer, "download", time.Now().Add(2*time.Second)); got != "" {
+	if got := r.usageNode(peer, time.Now().Add(2*time.Second)); got != "" {
 		t.Fatal("stale observation accepted")
 	}
-	c.record(peer, true, time.Now())
+	c.record(peer, true, len(data), time.Now())
 	r.usagePeers[peer].receive.node.NodeID = "another-node"
-	if got := r.usageNode(peer, "", time.Now()); got != "" {
+	if got := r.usageNode(peer, time.Now()); got != "" {
 		t.Fatal("asymmetric relay paths guessed")
 	}
 	r.usagePeers[peer].send = relayUsageSample{}
 	fake.err = errors.New("send failed")
 	_ = c.Send(peer, data)
-	if got := r.usageNode(peer, "download", time.Now()); got != "" {
+	if got := r.usageNode(peer, time.Now()); got != "" {
 		t.Fatal("failed send recorded")
 	}
 	fake.err = nil
@@ -82,12 +80,69 @@ func TestUsageCarrierActualNodeAndDirection(t *testing.T) {
 	if len(r.usagePeers) != 1 || !r.usagePeers[peer].send.at.IsZero() {
 		t.Fatal("unadmitted/discovery packet recorded")
 	}
-	c.record(peer, false, time.Now())
+	c.record(peer, false, len(data), time.Now())
+	c.record(peer, true, len(data), time.Now())
+	if got := r.usageNode(peer, time.Now()); got != node.NodeID {
+		t.Fatalf("node after both directions = %q", got)
+	}
 	grant := r.grants[node.NodeID]
 	grant.NodeGeneration++
 	r.grants[node.NodeID] = grant
-	if got := r.usageNode(peer, "download", time.Now()); got != "" {
+	if got := r.usageNode(peer, time.Now()); got != "" {
 		t.Fatal("stale generation recorded")
+	}
+}
+
+// A stream's bytes are the relay's for what the carriers carried in that direction, and direct for the rest: a peer that
+// was only ever relayed, one that moves to a direct path and back, and one relayed over two nodes.
+func TestPeerCarriageClaimsWhatRelaysCarried(t *testing.T) {
+	a, cfg, signer, _ := networkTestAuthority(t)
+	id := cfg.Peers[0].Identity.EndpointID
+	if got := a.PeerCarriage(id).Relayed(true, 10); len(got) != 0 {
+		t.Fatalf("an unconfigured authority relayed %v", got)
+	}
+	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	peer, err := publicKey(cfg.Peers[0].Identity.WireGuardPublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carriage := a.PeerCarriage(id)
+	if _, relayed := carriage.LastRelay(); relayed {
+		t.Fatal("a peer nothing was relayed for is on a relay")
+	}
+	one := &usageObservedCarrier{authority: &a.relay, node: RegionalNode{NodeID: "relay_1"}}
+	two := &usageObservedCarrier{authority: &a.relay, node: RegionalNode{NodeID: "relay_2"}}
+	claim := func(upload bool, n int64, want map[string]int64) {
+		t.Helper()
+		if got := carriage.Relayed(upload, n); !maps.Equal(got, want) {
+			t.Fatalf("of %d bytes (upload %v) relays carried %v, want %v", n, upload, got, want)
+		}
+	}
+	now := time.Now()
+	one.record(peer, true, relayedOverhead+1000, now) // the first bytes of a session
+	one.record(peer, true, relayedOverhead-2, now)    // a keepalive carries nothing
+	claim(false, 400, map[string]int64{})
+	claim(true, 400, map[string]int64{"relay_1": 400})
+	claim(true, 5000, map[string]int64{"relay_1": 600}) // the path became direct after 600 more
+	claim(true, 5000, map[string]int64{})
+	if node, relayed := carriage.LastRelay(); !relayed || node != "relay_1" {
+		t.Fatalf("last relay %q %v", node, relayed)
+	}
+	// A configuration refresh keeps the peer's record, and the path falls back to another relay.
+	a.mu.Lock()
+	a.relay.mu.Lock()
+	a.relay.updateUsagePeersLocked(a.installedPeersLocked())
+	a.relay.mu.Unlock()
+	a.mu.Unlock()
+	two.record(peer, false, relayedOverhead+700, now.Add(-2*relayUsageFreshness))
+	claim(false, 1000, map[string]int64{"relay_2": 700})
+	a.relay.mu.Lock()
+	a.relay.usagePeers[peer].receive.at = now.Add(-2 * relayUsageFreshness)
+	a.relay.mu.Unlock()
+	if node, relayed := carriage.LastRelay(); relayed {
+		t.Fatalf("a peer whose relayed data stopped is still on %q", node)
 	}
 }
 

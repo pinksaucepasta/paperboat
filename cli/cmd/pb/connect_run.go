@@ -12,7 +12,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/statusbar"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -234,7 +234,9 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 			return
 		}
 		launchWarned.Do(func() {
-			if useStatusBar {
+			if useStatusBar && line == environmentHeldMessage {
+				bar.Notice(line)
+			} else if useStatusBar {
 				bar.Notice("ENV not applied: delivery pending (pb env unlock)")
 			} else {
 				fmt.Fprintln(os.Stderr, line)
@@ -971,16 +973,16 @@ func friendlyAPIError(err error) string {
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
 	case "team_suspended":
 		return apiErr.Error()
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "account_deletion_console_only", "transfer_too_large", "team_limit",
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached", "account_deletion_console_only", "transfer_too_large", "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",
 		"confirmation_required", "recipe_invalid", "recipe_expired", "recipe_replaced", "recipe_full", "recipe_machine_exists", "recipe_session_used", "vault_in_use", "vault_name_taken":
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
 		return apiErr.Message
-	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_edit_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
+	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
 		"team_sso_required", "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
 	case "edge_policy_transition_required":
-		return "A public preview takes a list of emails or domains as it runs; to make it private or team-only, publish it again."
+		return "A public preview takes a list of emails or domains as it runs; to make it private or team-only, change its access first."
 	case "credits_exhausted":
 		return "credits are exhausted; top up credits in Paperboat, then retry"
 	case "entitlement_lost", "payment_required":
@@ -989,6 +991,8 @@ func friendlyAPIError(err error) string {
 		return "the secure tunnel is not available yet; retry in a moment"
 	case "machine_not_ready":
 		return "the machine is not ready yet; retry in a moment"
+	case api.PhoneRefused: // the server's sentence names the phone
+		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
 	case "machine_unreachable": // a preview create the server could not hand to the machine: its own words
 		return apiErr.Message
 	case "machine_offline":
@@ -1011,7 +1015,7 @@ func parseAuthExpiry(value string) time.Time {
 
 // terminalEnvKeyPattern mirrors the terminal RPC environment schema; an invalid
 // key or oversized value would reject the whole attach, so filter locally.
-var terminalEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var terminalEnvKeyPattern = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const maxTerminalEnvValueChars = 8_192
 

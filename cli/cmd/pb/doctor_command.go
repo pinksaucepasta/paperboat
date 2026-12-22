@@ -205,7 +205,7 @@ func doctorCommandV1() *cobra.Command {
 			if repair && len(args) != 0 {
 				return localArgumentError("doctor --repair does not accept a machine")
 			}
-			// A machine its owner stopped (pb service stop) is only reported; --repair starts it again.
+			// A machine its owner stopped (pb daemon stop) is only reported; --repair starts it again.
 			ownerStopped := doctorDependenciesOf(command.Context()).ownerStopped(command.Context())
 			var snapshot localapi.Snapshot
 			var err error
@@ -699,7 +699,7 @@ func doctorMachineProbes(machine localapi.MachineStatus) []doctorpkg.Probe {
 			if machine.Eligible && machine.RuntimeState == "ready" {
 				return doctorpkg.Check{Category: "machine", Code: "machine_runtime", Status: doctorpkg.StatusPass, Summary: "The selected machine runtime is ready."}
 			}
-			return doctorpkg.Check{Category: "machine", Code: "machine_runtime", Status: doctorpkg.StatusFail, Summary: "The selected machine runtime is not ready.", Recovery: "On " + machine.Alias + ", run `pb service start`."}
+			return doctorpkg.Check{Category: "machine", Code: "machine_runtime", Status: doctorpkg.StatusFail, Summary: "The selected machine runtime is not ready.", Recovery: "On " + machine.Alias + ", run `pb daemon start`."}
 		}},
 		{Code: "selected_path", Run: func(context.Context) doctorpkg.Check {
 			switch machine.SelectedPath {

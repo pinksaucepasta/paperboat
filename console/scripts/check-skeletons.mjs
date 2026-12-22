@@ -1,7 +1,7 @@
 // Loading states must look like the page they stand in for. For each route it captures three states
 // at the same viewport and compares them with the loaded page:
-//   - shell: the HTML with JavaScript off, i.e. the static shell that paints before the streamed,
-//     server-filled page arrives (what a slow load shows first);
+//   - shell: the static shell that paints before the streamed, server-filled page arrives (what a slow
+//     load shows first): its HTML and inline scripts, without the bundles or the swap to that page;
 //   - loading: JavaScript on, every browser /api/v1 read held;
 //   - loaded: the reads released.
 // It fails a route when, in the shell or the loading state:
@@ -15,6 +15,8 @@
 // usage: ORIGIN=<console origin> STATE=<playwright storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core
 //        index.mjs>] [OUT=<screenshot dir>] [VIEWPORT=1440x900|390x844] [SCHEME=light|dark] [MACHINE=<machine id>] [REGION=<region slug>]
 //        [WARM=1: visit each route once first, as a returning visitor whose lists remember their row counts]
+//        [FAILED=1: the reads are refused instead of released (with STATE of the pages stub's "failing" account the server's
+//        reads fail too), and only what moves counts: an error keeps the room of what it stands in for]
 //        node check-skeletons.mjs [route…]
 // Read only: it only navigates. Exits 1 when a route fails.
 import { mkdirSync, readdirSync, readFileSync } from "node:fs"
@@ -30,8 +32,8 @@ const tabs = ["", "/terminals", "/previews", "/tunnels", "/files", "/environment
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
-      "/", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions",
-      "/usage", "/logs", "/team", "/access", "/settings/api-tokens", "/recipes", "/billing", "/account",
+      "/", "/?tab=services", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network/domains", "/network/regions",
+      "/usage", "/logs", "/team", "/access", "/access?tab=tokens", "/recipes", "/billing", "/account",
       ...(region ? [`/network/regions/${region}`] : []),
       ...(machine ? tabs.map((tab) => `/machines/${machine}${tab}`) : []),
     ]
@@ -40,7 +42,6 @@ if (out) mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 const options = { viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce", storageState: process.env.STATE }
 const context = await browser.newContext(options)
-const shellContext = await browser.newContext({ ...options, javaScriptEnabled: false })
 await context.addInitScript(() => {
   window.__shifts = []
   new PerformanceObserver((list) => {
@@ -137,14 +138,6 @@ const name = (route) => (route === "/" ? "machines" : route.slice(1).replace(/[/
 const shot = (page, route, state) => out && page.screenshot({ path: `${out}/${name(route)}-${scheme}-${width}-${state}.png` })
 const rows = []
 for (const route of routes) {
-  const shellPage = await shellContext.newPage()
-  await shellPage.goto(origin + route, { waitUntil: "load" })
-  // The shell is hidden for its first 300 ms (globals.css .shell-delay); judge it once visible.
-  await shellPage.waitForTimeout(500)
-  const shell = await shellPage.evaluate(leaves)
-  await shot(shellPage, route, "shell")
-  await shellPage.close()
-
   if (process.env.WARM) {
     const warm = await context.newPage()
     await warm.goto(origin + route)
@@ -152,11 +145,24 @@ for (const route of routes) {
     await warm.waitForTimeout(1500)
     await warm.close()
   }
+  const shellPage = await context.newPage()
+  await shellPage.route("**/*", (r) => (r.request().resourceType() === "script" ? r.abort() : r.continue()))
+  // React's inline call that puts the streamed page in the shell's place: ignored, so the shell stays.
+  await shellPage.addInitScript(() => Object.defineProperty(window, "$RC", { value: () => {}, writable: false }))
+  await shellPage.goto(origin + route, { waitUntil: "load" })
+  // The shell is hidden for its first 300 ms (globals.css .shell-delay); judge it once visible.
+  await shellPage.waitForTimeout(500)
+  const shell = await shellPage.evaluate(leaves)
+  await shot(shellPage, route, "shell")
+  await shellPage.close()
+
   const page = await context.newPage()
   let release
   const released = new Promise((resolve) => (release = resolve))
   await page.route("**/api/v1/**", async (r) => {
     await released
+    if (process.env.FAILED && r.request().method() === "GET")
+      return r.fulfill({ status: 503, json: { error: { code: "internal_error", message: "Try again in a moment." } } }).catch(() => {})
     await r.continue().catch(() => {})
   })
   await page.goto(origin + route, { waitUntil: "domcontentloaded" })
@@ -167,7 +173,8 @@ for (const route of routes) {
   const releasedAt = await page.evaluate(() => performance.now())
   release()
   await page.waitForLoadState("networkidle").catch(() => {})
-  await page.waitForTimeout(2500)
+  // A failed read is tried three times, about 7 s, before its error shows.
+  await page.waitForTimeout(process.env.FAILED ? 11_000 : 2500)
   const loadedControls = await page.evaluate(controls)
   const loaded = await page.evaluate(leaves)
   await shot(page, route, "loaded")
@@ -202,7 +209,7 @@ const describe = (label, c) => {
   return lines
 }
 for (const r of rows) {
-  const problems = [...describe("shell", r.shell), ...describe("loading", r.loading)]
+  const problems = process.env.FAILED ? [] : [...describe("shell", r.shell), ...describe("loading", r.loading)]
   const ok = r.cls < 0.001 && r.moved.length === 0 && problems.length === 0
   if (!ok) failed++
   console.log(

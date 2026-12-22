@@ -61,7 +61,7 @@ func TestPreviewTunnelV1SchemaVectors(t *testing.T) {
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if seenValid != 19 || seenInvalid != 10 {
+	if seenValid != 20 || seenInvalid != 10 {
 		t.Fatalf("unexpected fixture coverage: valid=%d invalid=%d", seenValid, seenInvalid)
 	}
 }

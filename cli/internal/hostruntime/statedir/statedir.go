@@ -117,7 +117,7 @@ func RootRoute() string {
 	return strings.TrimSpace(string(data))
 }
 
-// OfflineFile present means the login user chose to go offline (pb service stop): paperboatd keeps running but
+// OfflineFile present means the login user chose to go offline (pb daemon stop): paperboatd keeps running but
 // does not start the host child.
 func OfflineFile() string { return filepath.Join(RootDir(), "offline") }
 

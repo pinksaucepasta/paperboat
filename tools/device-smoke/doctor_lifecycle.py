@@ -76,22 +76,22 @@ def main():
                            ', '.join(name for name, ok in state.items() if not ok))
     if healthy['needs_action'] or any(c['status'] in ('warning', 'fail') for c in healthy['checks']):
         raise RuntimeError('healthy doctor reported a problem')
-    if run('service', 'stop')[0]:
+    if run('daemon', 'stop')[0]:
         raise RuntimeError('could not stop the daemon service for the failure case')
     try:
         # Contract (cli/cmd/pb/doctor_command.go): pb doctor never starts anything. With the service stopped it
-        # reports that as a failure, names pb service start, and the next run still finds it stopped.
+        # reports that as a failure, names pb daemon start, and the next run still finds it stopped.
         for _ in range(2):
             daemon = next(c for c in doctor()['checks'] if c['code'] == 'daemon')
-            if daemon['status'] != 'fail' or daemon.get('fix') != 'pb service start':
+            if daemon['status'] != 'fail' or daemon.get('fix') != 'pb daemon start':
                 raise RuntimeError('doctor did not report the stopped service with its fix: ' + str(daemon))
         code, out, err = run('doctor')
-        if code != 1 or 'pb service start' not in out:
+        if code != 1 or 'pb daemon start' not in out:
             raise RuntimeError('doctor did not name the command for a stopped service (exit %s)' % code)
     finally:
-        if run('service', 'start')[0]:
+        if run('daemon', 'start')[0]:
             run('doctor', '--repair')
-    wait_for(lambda: doctor()['overall'] == 'healthy', 90, 'recovery after pb service start')
+    wait_for(lambda: doctor()['overall'] == 'healthy', 90, 'recovery after pb daemon start')
     wait_for(lambda: exec_works(args.target), 90, 'exec after repair')
     wait_for(lambda: terminal_works(args.target), 90, 'terminal after repair')
     print(json.dumps({'check': 'doctor-lifecycle', 'target': args.target, 'status': 'PASS',

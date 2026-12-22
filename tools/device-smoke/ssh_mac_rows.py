@@ -16,6 +16,7 @@ test-systemd image, signed in as the account under test) and REVOKE_CLIENT_BIN (
 make one with revoke_client.sh before the step and remove it after, even on failure; a failed creation is a FAIL, not a SKIP.
 """
 from dev_targets import get_setting
+import mac_names
 import argparse, functools, json, os, re, secrets, shlex, subprocess, sys, time
 
 ANCHOR = 'com.apple/pbsmoke'
@@ -47,7 +48,7 @@ def daemon_pids():
     finds the user's own `pb daemon ...` commands."""
     if WIN:
         return WIN.daemon_pids()
-    match = re.search(r'^\s*pid = (\d+)$', mac('sudo -n launchctl print system/com.pinksaucepasta.paperboatd'), re.MULTILINE)
+    match = re.search(r'^\s*pid = (\d+)$', mac('sudo -n launchctl print system/' + mac_names.DAEMON), re.MULTILINE)
     return [match.group(1)] if match else []
 
 

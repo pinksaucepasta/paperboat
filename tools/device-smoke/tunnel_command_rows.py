@@ -9,7 +9,7 @@ import winhost
 from install_lifecycle import registration
 import pairing_lifecycle
 from pairing_lifecycle import command_result, confirmed_command, invoke
-from tunnel_domain import FixtureDns, BODY, ephemeral, fetch, serving, wait
+from tunnel_domain import FixtureDns, BODY, fetch, serving, wait
 
 
 class CheckFailure(RuntimeError):
@@ -32,8 +32,8 @@ def redacted(value):
 
 
 # C102 (tunnel domain instructions) and C105 (tunnel domain verify) are gone: hostnames inherit their
-# workspace domain's verification.
-ROWS = [f'C{i:03d}' for i in range(98, 124) if i not in (102, 105)] + ['C242', 'C279']
+# workspace domain's verification. C123 (tunnel stop) is gone: `pb preview stop` ends a preview.
+ROWS = [f'C{i:03d}' for i in range(98, 123) if i not in (102, 105)] + ['C242', 'C279']
 
 
 class Suite:
@@ -127,7 +127,6 @@ class Suite:
             'C119': ['route', 'remove', self.missing, 'absent-route'],
             'C120': ['route', 'update', self.missing, 'absent-route', '--path', '/x'],
             'C121': ['show', self.missing], 'C122': ['status', self.missing],
-            'C123': ['stop', 'preview_' + self.args.run],
             'C242': ['rename', self.missing, self.name + '-renamed'],
             'C279': ['create', 'bad name!', '--port', '3000'],
         }
@@ -266,7 +265,7 @@ class Suite:
         tunnel = created['tunnel']
         require(tunnel['name'] == self.name and tunnel['id'] and tunnel['stable_endpoint'].startswith('https://'), 'create receipt lacks the tunnel name, id or https endpoint')
         require(tunnel.get('access_mode', 'public') == 'public', 'a plain create was not public')
-        second = self.command('create', self.name + '-from', '--from', 'http://127.0.0.1:' + self.port, '--private', '--duration', '30m', '--wait', '--timeout', '90s', timeout=150)['tunnel']
+        second = self.command('create', self.name + '-from', '--from', 'http://127.0.0.1:' + self.port, '--private', '--ttl', '30m', '--wait', '--timeout', '90s', timeout=150)['tunnel']
         try:
             require(second['access_mode'] == 'private', '--private did not create a private tunnel')
         finally:
@@ -278,13 +277,12 @@ class Suite:
             self.port = str(port)
             try:
                 try:
-                    created = self.command('create', self.name, '--port', self.port, '--duration', '30m', '--wait', '--timeout', '90s', timeout=150)
+                    created = self.command('create', self.name, '--port', self.port, '--ttl', '30m', '--wait', '--timeout', '90s', timeout=150)
                     self.tunnel = created['tunnel']['id']; self.endpoint = created['tunnel']['stable_endpoint']
                     self.check('C279', 'main', lambda: self.created_tunnel(created))
                     self.lifecycle(); self.domains(); self.check('C098', 'main', self.delete)
                 except Exception as error:
                     self.rows['C098']['failures'].append({'mode': 'prerequisite', 'reason': str(error), 'command': self.last})
-                self.check('C123', 'main', lambda: ephemeral(self.pb, int(self.port)))
             finally:
                 if self.policy:
                     try: self.revoke()

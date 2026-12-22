@@ -50,7 +50,7 @@ func (s *Server) authenticate(p *peerConn, kind byte, body []byte) error {
 		disco = key.DiscoPublicFromRaw32(mem.B(body[32:64]))
 		count = binary.BigEndian.Uint32(body[64:68])
 		body = body[68:]
-		if namespace == ([32]byte{}) || disco.IsZero() {
+		if namespace == ([32]byte{}) || disco.IsLowOrder() {
 			return ErrProtocol
 		}
 	default:

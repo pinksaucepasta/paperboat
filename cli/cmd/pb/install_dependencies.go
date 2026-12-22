@@ -38,6 +38,7 @@ type installDependencies struct {
 	guardStatus        func(context.Context) (machineguard.RuntimeStatus, error) // the only owner of the local access domain
 	applyLocalAccess   func(context.Context, *config.Config, string) error
 	disconnectMachine  func(*command.Context) error
+	agentSkill         func(ctx context.Context, executable string) []string // the folders that hold pb's skill for AI agents
 	serverAnswers      func(context.Context, string) error
 	awaitingEnrollment func(context.Context) bool // the local daemon says this computer is signed out or not added
 	inheritedServer    func() (string, bool)      // saved or installed server a plain pb install keeps (known=false: cannot tell)
@@ -47,6 +48,7 @@ func defaultInstallDependencies() installDependencies {
 	return installDependencies{
 		installService:     installCurrentUserService,
 		installExecutable:  hostruntimecmd.InstallRunningBinary,
+		agentSkill:         installedAgentSkill,
 		runningSource:      installsource.Current,
 		verifySetupSource:  hostruntimecmd.VerifyInstallSource,
 		setupBackend:       backendClient,

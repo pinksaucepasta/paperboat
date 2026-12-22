@@ -44,7 +44,7 @@ export function lockVault() {
 
 function start(): Worker {
   if (worker) return worker
-  const next = new Worker("/environment-vault/worker.js", { name: "paperboat-environment-vault" })
+  const next = new Worker(`/environment-vault/worker.js?v=${process.env.NEXT_PUBLIC_VAULT_VERSION}`, { name: "paperboat-environment-vault" })
   next.onmessage = ({ data }: MessageEvent<{ id: number; reply: string }>) => {
     const call = waiting.get(data.id)
     waiting.delete(data.id)

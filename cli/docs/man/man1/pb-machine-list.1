@@ -10,8 +10,9 @@ pb-machine-list - List enrolled machines
 
 
 .SH DESCRIPTION
-List enrolled machines, one per line: name, state, operating system, owner (personal or
-team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
+List your machines, phones included, online ones first, one per line: name,
+state, when it was last seen and its system. Owner, tags and what you may do show when they differ between
+machines; --wide always shows them, with the IDs. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
 more exist.
 
@@ -53,6 +54,10 @@ JSON output is supported with --json.
 .PP
 \fB--tag\fP=[]
 	only machines with this tag (repeat for several)
+
+.PP
+\fB--wide\fP[=false]
+	add IDs and what you may do on each machine
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

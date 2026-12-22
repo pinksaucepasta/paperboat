@@ -90,7 +90,7 @@
 
     const type = (text) => {
       // Looked up per use: the server's page replaces the static shell's box after a navigation.
-      const input = document.querySelector('#machines-table input[placeholder="Search devices"]')
+      const input = document.querySelector('#machines-table input[placeholder="Search machines"]')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text)
       input.dispatchEvent(new Event("input", { bubbles: true }))
     }

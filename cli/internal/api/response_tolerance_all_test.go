@@ -79,7 +79,7 @@ func withNewerFields(value any) any {
 func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 	for _, prototype := range []any{
 		Favorite{}, ConfigRepository{}, ConfigRepositoryCandidate{}, ConfigAssignment{}, ConfigMachineRule{}, ConfigTeamDefault{},
-		ConfigWarningFacts{}, ConfigOperation{}, E2EEBootstrapResult{}, PendingEndpointIdentity{},
+		ConfigWarningFacts{}, ConfigOperation{}, E2EEBootstrapResult{},
 		MachineEnrollmentStart{}, UserMachine{}, AuthenticatedMachineInstallation{}, MachineControlCredential{}, Me{},
 		AvailabilityPolicy{}, ManagedSSHTarget{}, ManagedSSHHostKeySet{}, ManagedSSHUserCAs{},
 		ManagedSSHCertificate{}, SendPrepareResponse{}, TransferDestinationDefault{}, ConnectionDescriptor{}, ExecDescriptor{},

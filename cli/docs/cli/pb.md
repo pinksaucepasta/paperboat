@@ -50,13 +50,12 @@ pb [environment] [new] [flags]
 * [pb access](pb_access.md)	 - Open a private link or machine port on this computer
 * [pb account](pb_account.md)	 - Manage your Paperboat account
 * [pb api-token](pb_api-token.md)	 - Create, list and revoke workspace API tokens
-* [pb approve](pb_approve.md)	 - Approve a peer machine for local access
 * [pb auth](pb_auth.md)	 - Sign in, sign out and switch accounts
 * [pb bugreport](pb_bugreport.md)	 - Upload a redacted diagnostic bundle and print its support reference
 * [pb completion](pb_completion.md)	 - Generate the autocompletion script for the specified shell
 * [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb connect](pb_connect.md)	 - Open a terminal on a machine
-* [pb daemon](pb_daemon.md)	 - Paperboat endpoint daemon
+* [pb daemon](pb_daemon.md)	 - Take this machine online or offline and show Paperboat's state
 * [pb discover](pb_discover.md)	 - Find hosts on a machine's network to publish
 * [pb doctor](pb_doctor.md)	 - Find out what is wrong and repair it
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
@@ -71,7 +70,8 @@ pb [environment] [new] [flags]
 * [pb logout](pb_logout.md)	 - Sign out on this computer
 * [pb ls](pb_ls.md)	 - List your machines (short for pb machine list)
 * [pb machine](pb_machine.md)	 - List, add, rename and remove machines
-* [pb new](pb_new.md)	 - Open a fresh terminal on this device in the current directory
+* [pb mcp](pb_mcp.md)	 - Let AI agents use Paperboat on this computer
+* [pb new](pb_new.md)	 - Open a fresh terminal on this machine in the current directory
 * [pb pair](pb_pair.md)	 - Pair this machine from a recipe token or a one-shot enrollment token
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
 * [pb policy](pb_policy.md)	 - Read, test and change the workspace access policy
@@ -85,7 +85,7 @@ pb [environment] [new] [flags]
 * [pb rsync](pb_rsync.md)	 - Run rsync with Paperboat machine resolution
 * [pb scp](pb_scp.md)	 - Run scp with Paperboat machine resolution
 * [pb send](pb_send.md)	 - Send files or folders to a machine's Paperboat Inbox
-* [pb service](pb_service.md)	 - Publish Services, or take this machine online or offline and show the Paperboat service's state
+* [pb service](pb_service.md)	 - Publish Services: names for ports and LAN hosts of a machine
 * [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 * [pb set](pb_set.md)	 - Change which account uses Paperboat on this computer (administrator)
 * [pb setup](pb_setup.md)	 - Set up this machine for Paperboat

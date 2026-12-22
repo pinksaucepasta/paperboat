@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
 // Standing-rule operations have no descriptor to release. For the others, keep
@@ -22,7 +23,8 @@ func releaseOperationCredentials(ctx context.Context, d *deps, machineID, operat
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	client := api.New(d.cfg.ServerURL, config.Credential{}, nil)
+	ctx = localapi.AfterCommand(ctx)
+	client := api.New(d.cfg.ServerURL, config.Credential{}, serverHTTPClient(ctx))
 	client.SetCredentialSource(source.WithContext(ctx))
 	_ = client.ReleaseOperationAccess(ctx, machineID, operationID, capability)
 }

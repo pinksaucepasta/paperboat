@@ -2,11 +2,11 @@
 // Chromium). window.__online: an online machine id whose Inbox holds window.__file (sent with
 // `pb send --to <machine>`); window.__offline: an offline machine id. Checks: /files without a
 // machine lists the machines to choose from; ?machine=<online> lists the file (read
-// from GET /v1/machines/{id}/inbox); ?machine=<offline> says "<name> is offline"
-// and lists nothing; no request goes to /v1/inbox. Prints the steps.
-// With window.__content (the file's exact text) the file's download link must return exactly that; with window.__delete
-// the file is then removed through its row menu and its confirm dialog, and must be gone from the list and the machine's
-// Inbox. Without them nothing is changed.
+// from the machine itself over the page's encrypted channel); ?machine=<offline> says "<name> is offline"
+// and lists nothing; the server is asked for a ticket only, never for the Inbox. Prints the steps.
+// With window.__content (the file's exact text) clicking the file must save exactly that; with window.__delete
+// the file is then removed through its row menu and its confirm dialog, and must be gone from the list (the caller looks
+// on the machine). Without them nothing is changed.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
@@ -37,16 +37,21 @@
     window.next.router.push(`/files?machine=${online}`)
     const row = await until(() => [...main().querySelectorAll("tbody tr")].find((tr) => tr.innerText.includes(name)))
     pass("an online machine's Inbox lists its file", Boolean(row), row?.innerText.replace(/\s+/g, " ").slice(0, 100))
-    pass("it is read from that machine's Inbox", asked.some((path) => path === `/api/v1/machines/${online}/inbox`))
+    pass("the page asked the server for a ticket to that machine", asked.some((path) => path === `/api/v1/machines/${online}/browser-ticket`))
     window.next.router.push(`/files?machine=${offline}`)
     const off = await until(() => main().querySelector("[data-inbox-offline]") && / is offline/.test(text()))
     pass("an offline machine says so and lists nothing", Boolean(off) && !main().querySelector("tbody tr"), text().slice(0, 120))
-    pass("no workspace-wide Inbox request", !asked.includes("/api/v1/inbox"))
+    pass("no Inbox request goes to the server", !asked.some((path) => /\/inbox(\/|$)/.test(path)), asked.filter((path) => path.includes("inbox")).join(" "))
     if (window.__content) {
       window.next.router.push(`/files?machine=${online}`)
-      const link = await until(() => [...main().querySelectorAll("a[download]")].find((a) => a.textContent.trim() === name))
-      const body = link ? await (await realFetch(link.href, { credentials: "include" })).text() : null
-      pass("the file's download returns its exact content", body === window.__content, body === null ? "no download link" : `${body.length} bytes`)
+      const file = await until(() => main().querySelector(`button[title="Download ${name}"]`))
+      const saved = []
+      const realURL = URL.createObjectURL
+      URL.createObjectURL = (blob) => (saved.push(blob), realURL.call(URL, blob))
+      file?.click()
+      const blob = await until(() => saved[0])
+      URL.createObjectURL = realURL
+      pass("the file's download returns its exact content", (await blob?.text()) === window.__content, blob ? `${blob.size} bytes` : "nothing was saved")
     }
     if (window.__delete) {
       const rowOf = () => [...main().querySelectorAll("tbody tr")].find((tr) => tr.innerText.includes(name))
@@ -57,8 +62,6 @@
       const confirm = await until(() => [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].flatMap((d) => [...d.querySelectorAll("button")]).find((b) => b.textContent.trim() === "Delete"))
       confirm?.click()
       pass("Delete asks for confirmation and removes the file from the list", Boolean(await until(() => !rowOf())), item && confirm ? "" : "menu or confirm button not found")
-      const listed = await (await realFetch(`/api/v1/machines/${online}/inbox`, { credentials: "include" })).text()
-      pass("the machine's Inbox no longer holds it", !listed.includes(name))
     }
   } finally {
     window.fetch = realFetch

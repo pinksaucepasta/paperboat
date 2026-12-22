@@ -23,6 +23,7 @@ type MachineServicesSnapshot struct {
 	StartedAt              time.Time            `json:"started_at"`
 	Generation             uint64               `json:"generation"`
 	Services               []MachineServicePort `json:"services"`
+	UDPServices            []MachineServicePort `json:"udp_services"`
 }
 
 // MachineServices contains only ports authorized for the authenticated account.
@@ -39,6 +40,7 @@ type MachineServicesMachine struct {
 	MachineID              string               `json:"machine_id"`
 	Alias                  string               `json:"alias"`
 	Services               []MachineServicePort `json:"services"`
+	UDPServices            []MachineServicePort `json:"udp_services"`
 	ExpiresAt              time.Time            `json:"expires_at"`
 	// PortNames name listed ports as <name>.<alias>.<domain>; TopLevelNames as <name>.<domain>.
 	PortNames     []PortName `json:"port_names"`

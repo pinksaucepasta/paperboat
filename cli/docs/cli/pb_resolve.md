@@ -6,7 +6,7 @@ Resolve a peer machine's loopback address and forwarded ports
 
 Resolve a peer machine's loopback address and forwarded ports
 
-Ask the local daemon to resolve a peer machine query into authorized address, forwarding, and tag information. The IP is the address this computer's ports for that machine listen on: connect raw TCP (a database, SSH, a game server) to that IP and port. Machine names resolve to the local web gateway and reach HTTP, HTTPS and WebSocket only. This reports locally known peer state; it does not approve a new machine.
+Ask the local daemon to resolve a peer machine query into authorized address, forwarding, and tag information. The IP is the address this computer's ports for that machine listen on: connect any TCP or UDP app (a database, SSH, a game server) to that IP and port. Machine names resolve to the local web gateway and reach HTTP, HTTPS and WebSocket only. This reports locally known peer state; it does not approve a new machine.
 
 JSON output is supported with --json.
 

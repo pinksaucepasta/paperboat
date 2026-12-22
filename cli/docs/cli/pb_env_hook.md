@@ -18,7 +18,7 @@ pb env hook [bash|zsh|fish|powershell] [flags]
   -h, --help        help for hook
       --install     add the hook line to the shell startup file and record the account and workspace
       --status      show whether the hook is installed and whose ENV it loads
-      --system      with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; recipe machines get it automatically)
+      --system      with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; machines from recipes get it automatically)
       --uninstall   remove the hook line from every shell startup file and forget the recorded choice
 ```
 
