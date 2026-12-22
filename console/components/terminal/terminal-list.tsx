@@ -201,16 +201,16 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
               <colgroup>
                 <col />
                 {!scope && <col className="hidden w-[16%] md:table-column" />}
-                {running && <col className="hidden w-[22%] lg:table-column" />}
+                {running && <col className="hidden w-[18%] xl:table-column" />}
                 <col className="hidden w-[24%] lg:table-column" />
-                <col className="hidden w-[14%] sm:table-column" />
+                <col className="hidden w-44 sm:table-column" />
                 <col className="w-12" />
               </colgroup>
               <thead className="border-b border-divider text-left text-xs text-muted-foreground">
                 <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
                   <th>Terminal</th>
                   {!scope && <th className="hidden md:table-cell">Machine</th>}
-                  {running && <th className="hidden lg:table-cell">Running</th>}
+                  {running && <th className="hidden xl:table-cell">Running</th>}
                   <th className="hidden lg:table-cell">Folder</th>
                   <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
                   <th className="w-12" aria-label="Actions" />
@@ -233,7 +233,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                     columns={[
                       { bar: "w-48", second: "w-32 sm:hidden" },
                       !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                      running && { className: "hidden lg:table-cell", bar: "w-16" },
+                      running && { className: "hidden xl:table-cell", bar: "w-16" },
                       { className: "hidden lg:table-cell", bar: "w-28" },
                       { className: "hidden sm:table-cell", bar: "w-24", second: view === "open" ? "w-16" : undefined },
                       { empty: true },
@@ -462,7 +462,7 @@ function Row({
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{session.target.name}</td>}
       {/* Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away. */}
-      {showRunning && <td className="hidden truncate text-muted-foreground lg:table-cell">{away ? "" : activity}</td>}
+      {showRunning && <td className="hidden truncate text-muted-foreground xl:table-cell">{away ? "" : activity}</td>}
       <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{folder}</td>
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {open ? (
@@ -524,7 +524,8 @@ function SpanShown({ scope, running, children }: { scope: boolean; running: bool
     ["sm:hidden", 2],
     ["hidden sm:table-cell md:hidden", 3],
     ["hidden md:table-cell lg:hidden", md],
-    ["hidden lg:table-cell", md + 1 + (running ? 1 : 0)],
+    ["hidden lg:table-cell xl:hidden", md + 1],
+    ["hidden xl:table-cell", md + 1 + (running ? 1 : 0)],
   ]
   return spans.map(([display, span]) => (
     <th key={display} colSpan={span} className={cn("px-3 pt-4 pb-2 text-left text-xs font-normal", display)}>

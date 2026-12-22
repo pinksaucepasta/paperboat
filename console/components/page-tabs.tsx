@@ -99,7 +99,7 @@ export function PageTabs<Id extends string>({
         <nav ref={bar} aria-label={label} className={row}>
           {tabs.map((tab) =>
             tab.href === undefined ? (
-              <span key={tab.id} className={className(tab.id)}>
+              <span key={tab.id} aria-current={value === tab.id ? "page" : undefined} className={className(tab.id)}>
                 {content(tab)}
               </span>
             ) : (

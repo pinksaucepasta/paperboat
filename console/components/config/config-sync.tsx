@@ -232,17 +232,17 @@ function MachineTable(props: {
         <colgroup>
           <col className="md:w-[16%]" />
           <col className="hidden md:table-column" />
-          <col className="hidden w-[17%] lg:table-column" />
+          <col className="hidden w-[17%] xl:table-column" />
           <col className="hidden w-[12%] xl:table-column" />
           <col className="hidden w-[8%] sm:table-column" />
           <col className="w-[45%] sm:w-[20%]" />
-          <col className="hidden w-[14%] sm:table-column" />
+          <col className="hidden w-36 sm:table-column" />
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
           <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
             <th>Machine</th>
             <th className="hidden md:table-cell">Repository</th>
-            <th className="hidden lg:table-cell">Direction</th>
+            <th className="hidden xl:table-cell">Direction</th>
             <th className="hidden xl:table-cell">Chosen by</th>
             <th className="hidden text-right sm:table-cell">Files</th>
             <th>Status</th>
@@ -256,7 +256,7 @@ function MachineTable(props: {
               columns={[
                 { bar: "w-28", second: "w-20 md:hidden" },
                 { className: "hidden md:table-cell", bar: "w-40" },
-                { className: "hidden lg:table-cell", bar: "w-20" },
+                { className: "hidden xl:table-cell", bar: "w-20" },
                 { className: "hidden xl:table-cell", bar: "w-16" },
                 { className: "hidden text-right sm:table-cell", bar: "w-6" },
                 { bar: "w-14" },
@@ -288,7 +288,7 @@ function MachineTable(props: {
                   {environment.repository_name}
                 </td>
                 <td
-                  className="hidden truncate text-muted-foreground lg:table-cell"
+                  className="hidden truncate text-muted-foreground xl:table-cell"
                   title={directionLabels[environment.mode ?? ""]}
                 >
                   {directionLabels[environment.mode ?? ""]}
@@ -303,7 +303,11 @@ function MachineTable(props: {
                   <span
                     className={`flex items-center gap-2 ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
                   >
-                    <StatusDot online={state.ok} warn={state.attention} className={state.danger ? "bg-destructive" : undefined} />
+                    <StatusDot
+                      online={state.ok}
+                      warn={state.attention}
+                      className={state.danger ? "bg-destructive" : undefined}
+                    />
                     <span className="truncate">{state.label}</span>
                   </span>
                 </td>

@@ -106,19 +106,19 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           <colgroup>
             <col />
             {!scope && <col className="hidden w-[15%] md:table-column" />}
-            <col className="hidden w-[18%] lg:table-column" />
+            <col className="hidden w-[18%] xl:table-column" />
             <col className="hidden w-36 sm:table-column" />
             <col className="hidden w-24 md:table-column" />
-            <col className="hidden w-24 lg:table-column" />
+            <col className="hidden w-24 xl:table-column" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
               <th>Recording</th>
               {!scope && <th className="hidden md:table-cell">Machine</th>}
-              <th className="hidden lg:table-cell">Person</th>
+              <th className="hidden xl:table-cell">Person</th>
               <th className="hidden sm:table-cell">Started</th>
               <th className="hidden md:table-cell">Duration</th>
-              <th className="hidden text-right lg:table-cell">Size</th>
+              <th className="hidden text-right xl:table-cell">Size</th>
             </tr>
           </thead>
           {query.isPending ? (
@@ -128,10 +128,10 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                 columns={[
                   { bar: "w-40", second: "w-24" },
                   !scope && { className: "hidden md:table-cell", bar: "w-24" },
-                  { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden sm:table-cell", bar: "w-28" },
                   { className: "hidden md:table-cell", bar: "w-14" },
-                  { className: "hidden lg:table-cell", bar: "w-12" },
+                  { className: "hidden xl:table-cell", bar: "w-12" },
                 ]}
               />
             </tbody>
@@ -212,11 +212,11 @@ function Row({
             <span className="truncate text-xs text-muted-foreground">
               {/* What the hidden columns would say, on a phone. */}
               {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
-              <span className="lg:hidden">{person}</span>
+              <span className="xl:hidden">{person}</span>
               <span className="sm:hidden"> · {relative(recording.started_at)}</span>
               {detail.length > 0 && (
                 <>
-                  <span className="lg:hidden"> · </span>
+                  <span className="xl:hidden"> · </span>
                   {detail.join(" · ")}
                 </>
               )}
@@ -232,14 +232,14 @@ function Row({
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
-      <td className="hidden truncate text-muted-foreground lg:table-cell">{person}</td>
+      <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>
       <td className="hidden text-muted-foreground sm:table-cell">
         <Time iso={recording.started_at} relative />
       </td>
       <td className="hidden text-muted-foreground md:table-cell">
         {ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null}
       </td>
-      <td className="hidden text-right text-muted-foreground tabular-nums lg:table-cell">
+      <td className="hidden text-right text-muted-foreground tabular-nums xl:table-cell">
         {formatBytes(recording.bytes)}
       </td>
     </tr>

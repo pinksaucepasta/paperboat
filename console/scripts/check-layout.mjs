@@ -87,6 +87,19 @@ await dialog.waitFor({ state: "detached", timeout: 10000 }).catch(() => {})
 await page.waitForTimeout(200)
 log(await add.evaluate((button) => button === document.activeElement), "closing it puts the focus back on its button")
 
+// The open tab is in sight when its row is wider than the page.
+await page.setViewportSize({ width: 390, height: 844 })
+await open("/machines/m1/usage")
+const current = page.locator('nav[aria-label="Machine"] a[aria-current="page"]')
+await current.waitFor({ timeout: 30000 }).catch(() => {})
+await page.waitForTimeout(1500)
+const seen = await current.evaluate((tab) => {
+  const [a, b] = [tab.getBoundingClientRect(), tab.parentElement.getBoundingClientRect()]
+  return a.left >= b.left && a.right <= b.right
+})
+log(seen, "a machine page's open tab is in sight on a phone")
+await page.setViewportSize({ width: 1280, height: 900 })
+
 // A list that could not load keeps its message while it is tried again: no placeholders, no headers above nothing.
 let hold = 0
 await page.route(/\/api\/v1\/.*recordings/, async (route) => {
