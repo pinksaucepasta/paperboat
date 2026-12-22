@@ -126,6 +126,10 @@ func uninstallRetryHint(err error, steps []string) string {
 	if errors.As(err, &unreadable) {
 		return " Uninstall stopped: " + unreadable.Error() + "." // a plain retry fails the same way; it says the way out
 	}
+	var home *hostinstall.HomeCleanupError
+	if errors.As(err, &home) {
+		return " Paperboat could not clean up the login user's home, and another uninstall cannot either. By hand: " + home.ByHand + "."
+	}
 	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
 		return " Run `sudo pb uninstall` to finish removing Paperboat."
 	}

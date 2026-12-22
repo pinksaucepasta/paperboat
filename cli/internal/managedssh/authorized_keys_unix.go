@@ -98,7 +98,7 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 }
 
 // RemoveManagedAuthorizedKeys takes Paperboat's lines out of owner's authorized_keys at an uninstall and leaves every
-// other line and the file's mode as they are. A link is left alone: Paperboat never writes through one.
+// other line and the file's mode as they are. Paperboat never writes through a link: our line behind one is an error.
 func RemoveManagedAuthorizedKeys(home string, ownerUID uint32) error {
 	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
 	if errors.Is(err, unix.ENOENT) {
@@ -114,7 +114,10 @@ func RemoveManagedAuthorizedKeys(home string, ownerUID uint32) error {
 	}
 	defer unlock()
 	existing, mode, err := readForRemoval(directoryFD, "authorized_keys", ownerUID, maxAuthorizedKeysBytes)
-	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ELOOP) || existing != nil && !bytes.Contains(existing, []byte(managedAuthorizedKeyMarker)) {
+	if errors.Is(err, unix.ELOOP) {
+		return managedKeyBehindLink(filepath.Join(home, ".ssh", "authorized_keys"), ownerUID)
+	}
+	if errors.Is(err, unix.ENOENT) || existing != nil && !bytes.Contains(existing, []byte(managedAuthorizedKeyMarker)) {
 		return nil
 	}
 	if err != nil {
@@ -125,6 +128,28 @@ func RemoveManagedAuthorizedKeys(home string, ownerUID uint32) error {
 		return err
 	}
 	return writeAuthorizedKeysAt(directoryFD, ownerUID, next, mode)
+}
+
+// managedKeyBehindLink fails when the file link leads to holds our line, naming both. A file the owner cannot read
+// passes: sshd reads it as the owner too, so no line in it lets anybody in.
+func managedKeyBehindLink(link string, ownerUID uint32) error {
+	target, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		return nil
+	}
+	value, _, _ := readForRemoval(unix.AT_FDCWD, target, ownerUID, maxAuthorizedKeysBytes)
+	if !bytes.Contains(value, []byte(managedAuthorizedKeyMarker)) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s is a link and was not changed; delete the line containing %s from %s", ErrAuthorizedKeysConflict, link, managedAuthorizedKeyMarker, target)
+}
+
+// RemoveByHand says which lines of Paperboat to delete from home's ~/.ssh when the uninstall could not.
+func RemoveByHand(home string) string {
+	directory := filepath.Join(home, ".ssh")
+	return fmt.Sprintf("delete the line containing `%s` from %s and the line containing `%s` from %s, if they are there "+
+		"(if the file is a link, from the file it points to)", managedAuthorizedKeyMarker, filepath.Join(directory, "authorized_keys"),
+		openSSHIncludeMarker, filepath.Join(directory, "config"))
 }
 
 // readForRemoval reads the owner's file in ~/.ssh that Paperboat's part is taken out of, and its mode. Others may read
@@ -168,7 +193,7 @@ func openOwnSSHDirectory(directory string, ownerUID uint32) (int, error) {
 
 // openSSHDirectoryForRemoval opens owner's ~/.ssh to take Paperboat's files out of it. Like OpenSSH it asks only that
 // nobody else can write there. Every Paperboat writer leaves its lock behind, so a refused ~/.ssh (others can write to
-// it or to the home, another owner, a link) without one never held anything of Paperboat: unix.ENOENT, nothing to take out.
+// it or to the home, the owner cannot, another owner, a link) without one never held anything of Paperboat: unix.ENOENT, nothing to take out.
 func openSSHDirectoryForRemoval(home string, ownerUID uint32) (int, error) {
 	if !filepath.IsAbs(home) {
 		return -1, ErrOpenSSHConfigConflict
@@ -178,6 +203,11 @@ func openSSHDirectoryForRemoval(home string, ownerUID uint32) (int, error) {
 	fd, stat, err := openSSHDirectoryOf(directory, ownerUID)
 	if err == nil && (stat.Mode&0o022 != 0 || validateOwnedDirectory(home, ownerUID, false) != nil) {
 		fd, err = -1, errors.Join(ErrAuthorizedKeysConflict, unix.Close(fd))
+	}
+	if err == nil {
+		if err = unix.Access(directory, unix.W_OK|unix.X_OK); err != nil { // 0500, or mounted read-only
+			fd, err = -1, errors.Join(err, unix.Close(fd))
+		}
 	}
 	if err != nil && !slices.ContainsFunc(managedLocks, func(name string) bool {
 		_, err := os.Lstat(filepath.Join(directory, name))
