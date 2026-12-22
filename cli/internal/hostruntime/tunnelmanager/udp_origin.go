@@ -340,7 +340,9 @@ func (o *udpOrigin) replies(client *udpClient) {
 			case neterr.Refused(err):
 				o.refusedBy(client)
 			default:
-				time.Sleep(10 * time.Millisecond) // passing (no memory, no route); an idle client's socket closes anyway
+				// Passing (no memory, no route); an idle client's socket closes anyway.
+				//paperboat:allow-source-policy sleep owner=tunnelmanager reason=bounded-pause-after-a-passing-socket-error
+				time.Sleep(10 * time.Millisecond)
 			}
 			continue
 		}
