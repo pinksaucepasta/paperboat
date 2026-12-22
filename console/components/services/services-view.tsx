@@ -23,7 +23,8 @@ import { useLastCount } from "@/lib/last-count"
 import { connectLines, portsText } from "@/lib/service-commands"
 import { browserUrl, servicesQuery, unpublishService, type Service } from "@/lib/services"
 import { usePageParam } from "@/lib/use-page-param"
-import { useShellState } from "@/lib/use-shell-state"
+import { useShellHtml, useShellState } from "@/lib/use-shell-state"
+import { useWorkspaceId } from "@/lib/workspace"
 import { CopyText } from "@/components/copy-button"
 import { InfoTip } from "@/components/info-tip"
 import { ListPager } from "@/components/list-pager"
@@ -35,6 +36,7 @@ import { ExitNodes } from "@/components/services/exit-nodes"
 import { PublishDialog, type PublishDraft } from "@/components/services/publish-dialog"
 import { ChangePortDialog, OpenPortDialog, RenameDialog } from "@/components/services/service-dialogs"
 import { ServicePanel, useWake } from "@/components/services/service-panel"
+import { RememberedEmpty } from "@/components/remembered-empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -62,7 +64,13 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q ? undefined : items?.length)
   const selected = items?.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
   const team = workspace?.kind === "team"
-  const empty = list.isSuccess && !list.isPlaceholderData && list.data.total === 0 && !q
+  const none = list.isSuccess && !list.isPlaceholderData ? list.data.total === 0 : undefined
+  const shellHtml = useShellHtml()
+  // Whether there were none last time: they load as the empty state then, not as a table.
+  const lastEmpty = useLastCount(
+    `services-empty:${useWorkspaceId()}:${machine?.id ?? ""}`,
+    q || none === undefined ? undefined : Number(none),
+  )
 
   const published = (service: Service) => {
     setPublishing(null)
@@ -78,94 +86,108 @@ export function ServicesView({ machine }: { machine?: Machine }) {
     </Button>
   )
 
+  const form = (empty: boolean) => (
+    <div className="flex flex-col gap-3">
+      {empty ? (
+        <Empty className="py-16">
+          <EmptyHeader className="max-w-md">
+            <EmptyMedia variant="icon">
+              <ShareNetworkIcon />
+            </EmptyMedia>
+            <EmptyTitle>No services yet</EmptyTitle>
+            <EmptyDescription>{meaning}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>{publish}</EmptyContent>
+        </Empty>
+      ) : (
+        <>
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search services" }}>
+            {publish}
+          </ListToolbar>
+          <div>
+            <table className="w-full table-fixed text-sm">
+              <colgroup>
+                <col />
+                <col className="w-[52%] sm:w-[34%]" />
+                <col className="hidden w-[18%] md:table-column" />
+                {!machine && <col className="hidden w-[14%] lg:table-column" />}
+                {team && <col className="hidden w-[14%] lg:table-column" />}
+                <col className="w-12" />
+              </colgroup>
+              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                  <th>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="trim-cap">Service</span>
+                      <InfoTip label="About services">
+                        {meaning} Port names are now services.
+                      </InfoTip>
+                    </span>
+                  </th>
+                  <th>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="trim-cap">Address</span>
+                      <InfoTip label="About addresses">
+                        The 127.100 address works in every app on your computers. The name is the same service in your
+                        browser, with HTTPS.
+                      </InfoTip>
+                    </span>
+                  </th>
+                  <th className="hidden md:table-cell">Ports</th>
+                  {!machine && <th className="hidden lg:table-cell">Machine</th>}
+                  {team && <th className="hidden lg:table-cell">Published by</th>}
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-divider border-b border-divider">
+                {list.isPending && (
+                  <TableRowsSkeleton
+                    rows={lastRows || 5}
+                    list={machine ? undefined : "services:{workspace}:"}
+                    columns={[
+                      { bar: "w-24", second: "w-28" },
+                      // The address over the name; in the whole workspace's list most services have only the name.
+                      machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" },
+                      { className: "hidden md:table-cell", bar: "w-20" },
+                      !machine && { className: "hidden lg:table-cell", bar: "w-16" },
+                      team && { className: "hidden lg:table-cell", bar: "w-20" },
+                      { empty: true },
+                    ]}
+                  />
+                )}
+                {items?.map((service) => (
+                  <Row
+                    key={service.id}
+                    service={service}
+                    machine={machine}
+                    team={team}
+                    onOpen={() => setOpen(service.id)}
+                  />
+                ))}
+              </tbody>
+            </table>
+            {list.isError && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
+            {items?.length === 0 && (
+              <p className="py-12 text-center text-sm text-muted-foreground">No services match</p>
+            )}
+            {list.data && (
+              <ListPager page={list.data.page} size={cursorPageSize} total={list.data.total} go={pages.go} />
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+
   return (
     <>
-      <section id="services" className="flex scroll-mt-20 flex-col gap-3">
-        {empty ? (
-          <Empty className="py-16">
-            <EmptyHeader className="max-w-md">
-              <EmptyMedia variant="icon">
-                <ShareNetworkIcon />
-              </EmptyMedia>
-              <EmptyTitle>No services yet</EmptyTitle>
-              <EmptyDescription>{meaning}</EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>{publish}</EmptyContent>
-          </Empty>
+      <section id="services" className="scroll-mt-20">
+        {shellHtml ? (
+          <RememberedEmpty name="services-empty" empty={form(true)}>
+            {form(false)}
+          </RememberedEmpty>
         ) : (
-          <>
-            <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search services" }}>
-              {publish}
-            </ListToolbar>
-            <div>
-              <table className="w-full table-fixed text-sm">
-                <colgroup>
-                  <col />
-                  <col className="w-[52%] sm:w-[34%]" />
-                  <col className="hidden w-[18%] md:table-column" />
-                  {!machine && <col className="hidden w-[14%] lg:table-column" />}
-                  {team && <col className="hidden w-[14%] lg:table-column" />}
-                  <col className="w-12" />
-                </colgroup>
-                <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-                  <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                    <th>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="trim-cap">Service</span>
-                        <InfoTip label="About services">
-                          {meaning} Port names are now services.
-                        </InfoTip>
-                      </span>
-                    </th>
-                    <th>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="trim-cap">Address</span>
-                        <InfoTip label="About addresses">
-                          The 127.100 address works in every app on your computers. The name is the same service in your
-                          browser, with HTTPS.
-                        </InfoTip>
-                      </span>
-                    </th>
-                    <th className="hidden md:table-cell">Ports</th>
-                    {!machine && <th className="hidden lg:table-cell">Machine</th>}
-                    {team && <th className="hidden lg:table-cell">Published by</th>}
-                    <th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-divider border-b border-divider">
-                  {list.isPending && (
-                    <TableRowsSkeleton
-                      rows={lastRows || 5}
-                      columns={[
-                        { bar: "w-24", second: "w-28" },
-                        { bar: "w-28", second: "w-40" },
-                        { className: "hidden md:table-cell", bar: "w-20" },
-                        !machine && { className: "hidden lg:table-cell", bar: "w-16" },
-                        team && { className: "hidden lg:table-cell", bar: "w-20" },
-                        { empty: true },
-                      ]}
-                    />
-                  )}
-                  {items?.map((service) => (
-                    <Row
-                      key={service.id}
-                      service={service}
-                      machine={machine}
-                      team={team}
-                      onOpen={() => setOpen(service.id)}
-                    />
-                  ))}
-                </tbody>
-              </table>
-              {list.isError && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
-              {items?.length === 0 && (
-                <p className="py-12 text-center text-sm text-muted-foreground">No services match</p>
-              )}
-              {list.data && (
-                <ListPager page={list.data.page} size={cursorPageSize} total={list.data.total} go={pages.go} />
-              )}
-            </div>
-          </>
+          form(!q && (none ?? (list.isPending && lastEmpty === 1)))
         )}
       </section>
       {!machine && (

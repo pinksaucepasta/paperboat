@@ -63,6 +63,8 @@ export function UsageLimits() {
         what="the included traffic"
         query={billing}
         ready={Boolean(workspace)}
+        // As tall as its allowance form, which loads first: without a limit there is less to show.
+        className="min-h-37.5"
         skeleton={<IncludedSkeleton />}
       >
         {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
