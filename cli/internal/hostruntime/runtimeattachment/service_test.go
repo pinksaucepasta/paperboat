@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -637,21 +638,77 @@ func TestRoundPacerRechecksHealthyCarriersAndRunsAtOnceWhenOneDrops(t *testing.T
 	if !pacer.due(now, false) {
 		t.Fatal("first round must run")
 	}
-	pacer.finished(now, true, now.Add(time.Hour))
-	if pacer.due(now.Add(time.Second), true) || !pacer.due(now.Add(healthyRecheck), true) {
+	pacer.healthy(now, now.Add(time.Hour))
+	if pacer.due(now.Add(time.Second), false) || !pacer.due(now.Add(healthyRecheck), false) {
 		t.Fatal("healthy carriers must be rechecked after healthyRecheck, not every tick")
 	}
-	if !pacer.due(now.Add(time.Second), false) {
+	if !pacer.due(now.Add(time.Second), true) {
 		t.Fatal("a carrier that is no longer ready must run a round at once")
 	}
-	pacer.finished(now, true, now.Add(10*time.Second))
-	if pacer.due(now.Add(4*time.Second), true) || !pacer.due(now.Add(5*time.Second), true) {
+	pacer.healthy(now, now.Add(10*time.Second))
+	if pacer.due(now.Add(4*time.Second), false) || !pacer.due(now.Add(5*time.Second), false) {
 		t.Fatal("a short admission must be rechecked at half its remaining life")
 	}
-	pacer.finished(now, false, now.Add(time.Hour))
-	if !pacer.due(now.Add(time.Millisecond), true) {
-		t.Fatal("after an unhealthy round every tick runs (the admission poll paces failures)")
+	pacer.unhealthy(time.Time{})
+	if !pacer.due(now.Add(time.Millisecond), false) {
+		t.Fatal("after a failed request every tick runs (the admission poll paces failures)")
 	}
+	pacer.unhealthy(now.Add(8 * time.Second))
+	if pacer.due(now.Add(7*time.Second), false) || !pacer.due(now.Add(7*time.Second), true) || !pacer.due(now.Add(8*time.Second), false) {
+		t.Fatal("a carrier that did not connect is asked about when it may be dialed again, or when another one is lost")
+	}
+	for _, want := range []time.Duration{1, 2, 4, 8, 16, 32, 32} {
+		pacer.settling(now)
+		if got := pacer.next.Sub(now); got != want*time.Second {
+			t.Fatalf("wait = %v, want %v", got, want*time.Second)
+		}
+	}
+}
+
+// A machine whose edge cannot be reached asked the server for its attachment every second (3,606 times in an hour,
+// 2026-12-22): each tick between two dials fetched the same answer again. It now asks once per dial.
+func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var document admission
+		var asked, dialed atomic.Int32
+		service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+			asked.Add(1)
+			payload, err := json.Marshal(struct {
+				Data admission `json:"data"`
+			}{document})
+			if err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(payload)), Request: request}, nil
+		}))
+		store, err := identity.Open(identity.Config{StateRoot: service.config.StateRoot})
+		if err != nil {
+			t.Fatal(err)
+		}
+		public := store.Current().Public()
+		digest := sha256.Sum256(public)
+		document = admission{Schema: "paperboat.runtime-carrier/v1", RouteKind: "runtime_https_wss", Hostname: "runtime.example.test", EdgeEndpoints: []string{"h2://edge.example.test:8443"}, ExpiresAt: time.Now().Add(2 * time.Hour),
+			ActiveEdgeNodeID: "edge-test", ActiveEdgeProcessEpoch: "epoch-1234567890123456789012345678",
+			Binding: binding{AccountID: "account-test", HostID: "machine-test", TunnelID: "machine-test", ConnectorID: "machine-test", SessionID: "session-test", ProcessGeneration: 1, ConfigGeneration: 1, InstallationGeneration: 1, RouteID: "route-test", EdgeNodeID: "edge-test", EdgeProcessEpoch: "epoch-1234567890123456789012345678",
+				MachineIdentityPublicKey: base64.RawURLEncoding.EncodeToString(public), MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:]), EdgeCarrierServerSPKISHA256: "sha256:" + strings.Repeat("a", 64)}}
+		service.sessions, err = preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(connector.DataCarrierIdentity, connector.DataCarrierPoolConfig, connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
+			dialed.Add(1)
+			return connector.DataCarrierSessionSource{}, errors.New("edge does not answer")
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Minute)
+		if err := service.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if a, d := asked.Load(), dialed.Load(); d < 30 || a > d+1 {
+			t.Fatalf("asked the server %d times for %d dials in 10 minutes, want one per dial and a dial at least every 17 s", a, d)
+		}
+	})
 }
 
 // Edge restart (12:30Z incident): one placement candidate is unresponsive while
@@ -1132,15 +1189,15 @@ func TestDrainEndsTheBrowserTerminalsItHoldsAfterTheHandover(t *testing.T) {
 func TestPacerRunsARoundAtOnceWhenAnEventWakesIt(t *testing.T) {
 	now := time.Now()
 	pacer := roundPacer{}
-	pacer.finished(now, true, now.Add(time.Hour))
-	if pacer.due(now.Add(time.Second), true) {
+	pacer.healthy(now, now.Add(time.Hour))
+	if pacer.due(now.Add(time.Second), false) {
 		t.Fatal("a healthy carrier asked again after a second")
 	}
 	if healthyRecheck != 5*time.Minute {
 		t.Fatalf("healthyRecheck = %v, want 5 minutes", healthyRecheck)
 	}
 	pacer.wake()
-	if !pacer.due(now.Add(time.Second), true) {
+	if !pacer.due(now.Add(time.Second), false) {
 		t.Fatal("a woken pacer did not run a round at once")
 	}
 }
