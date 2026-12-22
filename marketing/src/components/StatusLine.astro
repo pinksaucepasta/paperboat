@@ -63,14 +63,14 @@ import { linkTarget, statusUrl } from "../site"
     color: #fff;
   }
 
-  /* An empty inline-block sits on the baseline; raised by half the x-height less its own half, it is centred on the lowercase letters. */
+  /* An empty inline-block sits on the baseline. The text beside it starts with a capital, so it is centred on capitals (Geist: 0.1em above the middle of the lowercase letters). */
   i {
     display: inline-block;
     width: var(--dot);
     height: var(--dot);
     margin-right: 8px;
     border-radius: 50%;
-    vertical-align: calc(0.5ex - var(--dot) / 2);
+    vertical-align: calc(0.5ex + 0.1em - var(--dot) / 2);
     background: rgb(255 255 255 / 0.4);
   }
 
