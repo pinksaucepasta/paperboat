@@ -14,7 +14,7 @@
 A preview serves a port of the computer that `pb preview` runs on.
 
 ```sh
-pb preview 3000 --private --background --json
+pb preview 3000 --private --ttl 8h --background --json
 pb preview list --json
 pb preview stop preview_abc123
 ```
@@ -23,7 +23,7 @@ pb preview stop preview_abc123
 - `--ttl 2h` ends the link by itself; the most is 24h. The link shows the app as it is now, so a change needs no new one.
 - Start the app so that it runs on after your command ends, or the link shows "App not responding".
 - The person opens a private link in any browser, also on their phone, signed in to the same Paperboat account.
-- For an app on another machine, run it there: `pb exec homelab -- pb preview 3000 --private --background --json`.
+- For an app on another machine, run it there: `pb exec homelab -- pb preview 3000 --private --ttl 8h --background --json`.
 - If a dev server refuses the public host name, add `--host-header localhost`.
 - `pb preview make-permanent preview_abc123 --name web` keeps the same link as a tunnel.
 
@@ -33,10 +33,13 @@ pb preview stop preview_abc123
 pb tunnel create web 8080 --private --wait --json
 pb tunnel status web --json
 pb tunnel list --json
-pb tunnel delete web --yes
 ```
 
-Deleting ends the link for everyone, so ask first.
+Deleting ends the link for everyone. Only after the person said yes:
+
+```sh
+pb tunnel delete web --yes
+```
 
 ## Who can open a link
 
@@ -54,7 +57,8 @@ open it, which is always fine: `pb tunnel access web --json`.
 ## Services
 
 A service gives a machine's port, or a device on its network, an address that works on the person's other machines.
-Only the person can reach a new one.
+Without an access rule only the person can reach a new one, but a rule that is there already may let others in, so ask
+before you publish.
 
 ```sh
 pb service ls --json
@@ -73,5 +77,6 @@ Letting others in is an access rule in the team's policy. That is the person's d
 pb access machine db --port 5432 --listen 127.0.0.1:5432
 ```
 
-This runs until you stop it, so start it in the background and end it when you are done. Never listen on `0.0.0.0`
+This runs until you stop it, so start it in the background and end it when you are done. Without `--listen` it picks a
+free port and prints it. Never listen on `0.0.0.0`
 without asking: that opens the port to the whole network.

@@ -14,6 +14,7 @@ On another machine: `pb exec homelab --cwd /srv/app -- pb env run -- ./deploy.sh
 - Let the program read the variable itself. Do not run `env`, `printenv`, `echo $NAME` or a debug mode that prints it.
 - Do not write a value to a file, a log, a commit or a command line.
 - `pb env run` gives the command every value of the workspace, so run only programs the person trusts.
+- If ENV is locked, the person runs `pb env unlock`; it asks for their password.
 - If a name is missing, tell the person which one and let them set it themselves: `pb env set STRIPE_API_KEY` asks for the
   value without showing it. Do not ask them to paste a secret into the chat.
 - If a value shows up in some output anyway, do not repeat it. Say which name it was so they can replace it.
