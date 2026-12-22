@@ -40,6 +40,14 @@ func askSendMode(ctx context.Context, client *api.Client, source, destination st
 	return answer
 }
 
+// ownSendMode is the answer for the caller's own machine, which its owner account already gives. Were it wrong (the
+// machine changed hands since the daemon looked), the server refuses the call with send_mode_changed and is asked.
+func ownSendMode() <-chan sendModeAnswer {
+	answer := make(chan sendModeAnswer, 1)
+	answer <- sendModeAnswer{TeamInboxSendMode: api.TeamInboxSendMode{Own: true}}
+	return answer
+}
+
 // sentList is the sealed file list a teammate was asked about and its key K, which also seals the parts of a stored
 // send; empty for an own machine.
 type sentList struct{ sealed, key []byte }

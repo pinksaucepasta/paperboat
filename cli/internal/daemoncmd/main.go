@@ -295,6 +295,11 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	// about it rarely instead of once per loop iteration.
 	controlTransport := &controlbackoff.Transport{Base: errorreport.ReferenceTransport(peerHTTPTransport, cfg.ServerURL), Host: controlHost(cfg.ServerURL)}
 	source.HTTPClient = &http.Client{Transport: controlTransport}
+	// Without the daemon's own backoff: what a person asks for is sent at once, as it is without the daemon.
+	serverRelay, err := localapi.NewServerRelay(cfg.ServerURL, peerHTTPTransport)
+	if err != nil {
+		return err
+	}
 	// steps is the daemon's one step tracker: failing start steps and loops show in pb status and pb doctor.
 	steps := health.New(buildinfo.Version, nil, nil)
 	authorityHealth := func(err error) {
@@ -484,7 +489,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 				}
 				return ended
 			},
-			Paths: paths, Source: source, ManagedSSH: managedConfig, IssuePeerStream: source.IssuePeerStream,
+			ServerRelay: serverRelay, Paths: paths, Source: source, ManagedSSH: managedConfig, IssuePeerStream: source.IssuePeerStream,
 			LAN:      lan,
 			OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 			SharedSSHMachines: teamShared.sshMachines,

@@ -78,8 +78,11 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		return fmt.Errorf("prepare local peer transport: %w", err)
 	}
 	var destination api.UserMachine
+	known := false // from the daemon's snapshot: the server decides on the prepare call, and is asked why it refused
 	if strings.TrimSpace(destinationRef) != "" {
-		destination, err = resolveMachineOrPhone(ctx.Context, client, destinationRef)
+		if destination, known = resolveWarmUserMachine(ctx.Context, destinationRef); !known {
+			destination, err = resolveMachineOrPhone(ctx.Context, client, destinationRef)
+		}
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -102,7 +105,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			return friendlyCommandError(defaultErr)
 		}
 		if configured.Configured && configured.Machine != nil {
-			destination = *configured.Machine
+			if destination, err = inItsWorkspace(ctx.Context, client, signedInAccount(cobraCommand).ID, *configured.Machine); err != nil {
+				return friendlyCommandError(err)
+			}
 		} else if sessionID != "" {
 			eligible, eligibleErr := sessionWriterMachines(ctx.Context, client, sessionID)
 			if eligibleErr != nil {
@@ -135,14 +140,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			return localArgumentError("Name the receiving machine with --to <machine> (or set a default with `pb send destination set <machine>`).")
 		}
 	}
-	if destination.State == "revoked" || destination.State == "disconnected" || destination.State == "deleted" {
-		return errors.New("destination machine is revoked")
-	}
-	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
-	}
-	if sessionID == "" && destination.PolicyOff("files") {
-		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+	if !known {
+		if err := destinationRefusal(destination, sessionID); err != nil {
+			return err
+		}
 	}
 
 	if !jsonOutput {
@@ -153,7 +154,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		warmPeerSessionBeforeDescriptor(ctx.Context, dependencies.peerLocal, destination)
 	}
 	var sendMode <-chan sendModeAnswer
-	if destination.ID != sourceMachineID {
+	if account := signedInAccount(cobraCommand).ID; destination.ID != sourceMachineID && account != "" && destination.OwnerAccount == account {
+		sendMode = ownSendMode()
+	} else if destination.ID != sourceMachineID {
 		sendMode = askSendMode(ctx.Context, client, sourceMachineID, destination.ID)
 	}
 	preparedPaths := make([]string, len(paths))
@@ -201,7 +204,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// One round trip replaces creating the inbox request, reading the transfer-mode preference and issuing the
 		// descriptor: each was a full trip to a control plane that can be 150 ms away.
 		var response api.SendPrepareResponse
-		response, list, err = prepareSend(ctx.Context, client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
+		response, list, err = prepareSend(sureOffline(ctx.Context, destination), client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
 		defer clear(list.key)
 		acceptance, prepared_ = response.Request, &response
 		if acceptance.Status == "consumed" {
@@ -212,6 +215,16 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	if err != nil {
 		if limit := serverTransferLimit(err, prepared.Sources); limit != nil {
 			return limit
+		}
+		if known && !machineOfflineError(err) && !api.Unreachable(err) {
+			// The machine as the server has it now says more than the refusal: revoked, or its policy turned files off.
+			current, currentErr := client.GetUserMachine(ctx.Context, destination.ID)
+			if currentErr == nil {
+				currentErr = destinationRefusal(current, sessionID)
+			}
+			if currentErr != nil {
+				return friendlyCommandError(currentErr)
+			}
 		}
 		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 	}
@@ -249,6 +262,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		return fmt.Errorf("file transfer was not accepted: %s", acceptance.Status)
 	}
 	var batch filetransfer.Batch
+	var closeErr error
 	if destination.ID == sourceMachineID {
 		// This computer is the destination: the files are copied into its own Inbox, with no transfer.
 		batch, err = deliverToThisComputer(batchID, sourceMachineID, destination.ID, destination.OwnerAccount, prepared.Sources)
@@ -348,7 +362,6 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			var progress *transferProgress
 			if acceptance.Status == "approved" && acceptance.RequestID != "" {
 				progress = newTransferProgress(client, acceptance.RequestID, declared.Mode)
-				progress.set("sending", "")
 			}
 			output := newSendTransferOutput(cobraCommand.ErrOrStderr(), jsonOutput, declared.Bytes)
 			nativeClient.Committed = func(id string, offset int64) {
@@ -359,7 +372,14 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			}
 			var lookup func(context.Context)
 			if declared.Mode == "automatic" {
-				lookup = func(ctx context.Context) { output.reportBandwidth(ctx, client, destination.OwnerTeamID) }
+				lookup = func(ctx context.Context) {
+					// A send that is over before anyone could wonder why it is slow does not ask.
+					select {
+					case <-ctx.Done():
+					case <-time.After(slowSendNotice):
+						output.reportBandwidth(ctx, client, destination.OwnerTeamID)
+					}
+				}
 			}
 			stopOutput := output.start(ctx.Context, lookup)
 			nativeClient.DestinationName = destination.Alias
@@ -376,26 +396,24 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			})
 			stopOutput(err == nil)
 			if progress != nil {
-				if err != nil {
-					progress.finish("failed", 0)
-				} else {
-					progress.finish("done", declared.Bytes)
-				}
+				progress.end(err)
 			}
 			err = folderChanged(destinationBusy(destination.Alias, destinationFileTooLarge(destination.Alias, destinationStorageFull(destination.Alias, destinationGone(destination.Alias, err)))))
-			if closeErr := nativeClient.Close(); closeErr != nil {
-				err = errors.Join(err, closeErr)
-			}
+			closeErr = nativeClient.Close()
 		}
 		if err != nil {
+			if closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
 			return transferCut(err)
 		}
 	}
 	if acceptance.Status == "approved" {
-		if err := client.CompleteTeamInboxRequest(ctx.Context, acceptance.RequestID, acceptance.ManifestDigest); err != nil {
+		if err := client.CompleteTeamInboxRequest(localapi.AfterCommand(ctx.Context), acceptance.RequestID, acceptance.ManifestDigest); err != nil {
 			reportDeliveredReceiptFailure(ctx.Context, cobraCommand.ErrOrStderr(), jsonOutput, err)
 		}
 	}
+	warnTransferClose(cobraCommand.ErrOrStderr(), closeErr)
 	if jsonOutput {
 		return json.NewEncoder(cobraCommand.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": batch})
 	}
@@ -411,6 +429,13 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		fmt.Fprintf(cobraCommand.OutOrStdout(), "%s: delivered to %s on %s%s\n", item.Basename, path, destination.Alias, note)
 	}
 	return nil
+}
+
+// warnTransferClose tells of a connection that did not close after every file arrived: the send itself succeeded.
+func warnTransferClose(writer io.Writer, err error) {
+	if err != nil {
+		fmt.Fprintf(writer, "Warning: the files were delivered, but closing the connection failed: %v\n", err)
+	}
 }
 
 // transferCutError is a transfer whose stream ended early and outlived the client's own resume window (GO-4F): the
@@ -532,8 +557,38 @@ func unlimitedFlagMode(command *cobra.Command) string {
 	return ""
 }
 
+// destinationRefusal is why this machine takes no send, or nil.
+func destinationRefusal(destination api.UserMachine, sessionID string) error {
+	if destination.State == "revoked" || destination.State == "disconnected" || destination.State == "deleted" {
+		return errors.New("destination machine is revoked")
+	}
+	if sessionID == "" && !destination.Capabilities.FileReceive.Configured {
+		return &api.APIError{Code: "machine_capability_unavailable", Message: "This machine is not configured to receive files."}
+	}
+	if sessionID == "" && destination.PolicyOff("files") {
+		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
+	}
+	return nil
+}
+
+// inItsWorkspace binds client to the workspace of a saved destination, which belongs to the account and not to the
+// selected workspace: its team's, or personal. A teammate's own machine does not say which team shares it, so it is looked up.
+func inItsWorkspace(ctx context.Context, client *api.Client, account string, machine api.UserMachine) (api.UserMachine, error) {
+	switch {
+	case machine.OwnerTeamID != "":
+		return machine, client.SetWorkspace(machine.OwnerTeamID)
+	case account == "" || machine.OwnerAccount == "" || machine.OwnerAccount == account:
+		return machine, client.SetWorkspace("personal")
+	}
+	return resolveMachineOrPhone(ctx, client, machine.ID)
+}
+
+// slowSendNotice is how long a send runs before the plan's reduced speed is looked up.
+const slowSendNotice = 3 * time.Second
+
 // The transfer's result is independent of releasing its short-lived credentials.
 func releaseTransferAccess(ctx context.Context, client *api.Client, ids []string) {
+	ctx = localapi.AfterCommand(ctx)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_ = client.ReleaseFileTransferSessions(ctx, ids)

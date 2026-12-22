@@ -134,7 +134,7 @@ func TestMachineTableShowsOnlyColumnsThatSaySomething(t *testing.T) {
 	shared := api.UserMachine{ID: "machine_3", Alias: "ci", State: "revoked", Platform: "linux", Ownership: "team", OwnerTeamID: "team_1", Permissions: []string{"terminal", "managed_ssh"}, Tags: []string{"tag:ci"}}
 	table := func(wide bool, machines ...api.UserMachine) string {
 		var out strings.Builder
-		if err := writeMachineTable(&out, machines, wide); err != nil {
+		if err := writeMachineTable(&out, machines, wide, false); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()

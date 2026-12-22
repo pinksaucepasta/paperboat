@@ -43,10 +43,13 @@ func newExitFake(t *testing.T) (*exitFake, string) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/client-configuration":
 			writeAPIData(t, w, map[string]string{"version": "1", "machines_url": "https://console.example.test/machines", "console_url": "https://console.example.test", "installer_base_url": "https://install.example.test"})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_exit1":
+			if fake.online && fake.listed && fake.exitNode {
+				t.Error("the machine of an allowed exit node was read: the services answer already says it is online")
+			}
 			writeAPIData(t, w, machine)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machine-services":
 			items := []map[string]any{}
-			if fake.listed {
+			if fake.listed && fake.online { // as the server: only online machines are listed
 				items = append(items, map[string]any{"machine_id": "mch_exit1", "alias": "exit-box", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": fake.exitNode})
 			}
 			writeAPIData(t, w, map[string]any{"items": items})

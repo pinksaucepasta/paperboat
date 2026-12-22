@@ -283,13 +283,15 @@ func resolveMachineOrPhone(ctx context.Context, client *api.Client, requested st
 	// The server filters by a case-insensitive substring of name and ID, so a machine named or
 	// identified exactly by requested is always in this page; the account is not listed in full
 	// (audit A2: ~50 serial pages at 10,000 machines).
+	workspaces, end := askWorkspaces(ctx, client, requested)
+	defer end()
 	machines, err := client.ListUserMachinesFiltered(ctx, url.Values{"q": {requested}})
 	if err != nil {
 		return api.UserMachine{}, err
 	}
 	machine, err := resolveUserMachineIn(machines, requested)
 	if err != nil {
-		machine, err = resolveInOtherWorkspaces(ctx, client, requested, err)
+		machine, err = resolveInOtherWorkspaces(ctx, client, requested, workspaces, err)
 	}
 	return phoneIfNotFound(ctx, client, requested, machine, err)
 }
@@ -411,7 +413,7 @@ func warmUserMachine(ctx context.Context, requested string, anyState bool) (api.
 	if err != nil || !status.Eligible || status.Generation == 0 || (status.RuntimeState != "ready" && !anyState) {
 		return api.UserMachine{}, false
 	}
-	return api.UserMachine{ID: status.ID, EnvironmentID: status.EnvironmentID, WorkspaceRoot: status.WorkspaceRoot, Alias: status.Alias, Platform: status.Platform, State: "ready", Online: true, InstallationGeneration: int64(status.Generation), SSHUser: status.SSHUser, SSHPort: status.SSHPort, SSHHostKeys: status.SSHHostKeys}, true
+	return api.UserMachine{ID: status.ID, OwnerAccount: status.OwnerAccount, OwnerTeamID: status.OwnerTeamID, EnvironmentID: status.EnvironmentID, WorkspaceRoot: status.WorkspaceRoot, Alias: status.Alias, Platform: status.Platform, State: "ready", Online: true, InstallationGeneration: int64(status.Generation), SSHUser: status.SSHUser, SSHPort: status.SSHPort, SSHHostKeys: status.SSHHostKeys}, true
 }
 
 // controlPlaneProbeTimeout bounds the health request that decides whether a new terminal asks Paperboat at all.

@@ -11,8 +11,9 @@ import (
 )
 
 // writeMachineTable prints one machine per line. A column that says nothing (no tags at all, one owner for every
-// machine, full access everywhere) is left out, so the usual list fits a normal terminal; wide prints all of them.
-func writeMachineTable(out io.Writer, machines []api.UserMachine, wide bool) error {
+// machine, full access everywhere) is left out, so the usual list fits a normal terminal; wide prints all of them. lastKnown rows come from the running service while
+// the server is unreachable: an online machine is one that was online.
+func writeMachineTable(out io.Writer, machines []api.UserMachine, wide, lastKnown bool) error {
 	header := []string{"NAME", "STATE", "LAST SEEN", "SYSTEM", "OWNER", "TAGS", "YOU MAY"}
 	oneOwner, noTags, fullAccess := true, true, true
 	rows := make([][]string, 0, len(machines))
@@ -24,11 +25,13 @@ func writeMachineTable(out io.Writer, machines []api.UserMachine, wide bool) err
 		if wide && machine.OwnerTeamID != "" {
 			owner = "team:" + machine.OwnerTeamID
 		}
-		seen := relativeTime(machine.LastSeenAt)
-		if machine.Online {
+		state, seen := machineListState(machine), relativeTime(machine.LastSeenAt)
+		if machine.Online && lastKnown {
+			state = "was online"
+		} else if machine.Online {
 			seen = "now"
 		}
-		rows = append(rows, []string{machine.Alias, machineListState(machine), seen, firstNonEmpty(platformLabel(machine.Platform), "-"),
+		rows = append(rows, []string{machine.Alias, state, seen, firstNonEmpty(platformLabel(machine.Platform), "-"),
 			firstNonEmpty(owner, "-"), firstNonEmpty(strings.Join(machine.Tags, ","), "-"), machineAccessLabel(machine, wide), machine.ID})
 	}
 	hidden := map[string]bool{"OWNER": oneOwner, "TAGS": noTags, "YOU MAY": fullAccess}

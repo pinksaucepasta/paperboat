@@ -747,6 +747,11 @@ func quote(value string) string {
 
 func writeTestProfile(t *testing.T, dir, configPath, serverURL string) {
 	t.Helper()
+	writeTestProfileOf(t, dir, configPath, serverURL, config.Account{})
+}
+
+func writeTestProfileOf(t *testing.T, dir, configPath, serverURL string, account config.Account) {
+	t.Helper()
 	isolateCommandCredentialLocation(t, dir)
 	profileDir := filepath.Join(dir, "credentials")
 	configJSON := `{"server_url":` + quote(serverURL) + `,"auth":{"allow_file_fallback":true,"profile_dir":` + quote(profileDir) + `},"connect":{"ready_timeout_seconds":30,"poll_interval_seconds":1,"dial_retries":0}}`
@@ -755,7 +760,7 @@ func writeTestProfile(t *testing.T, dir, configPath, serverURL string) {
 	}
 	store := config.ProfileStore{Path: profileDir, Secrets: config.FileSecretStore{Dir: filepath.Join(profileDir, "secrets")}}
 	expires := time.Now().Add(time.Hour)
-	err := store.Save(config.Profile{Issuer: serverURL, CLIClientSessionID: "cls_test", AccessExpiresAt: expires}, config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires})
+	err := store.Save(config.Profile{Issuer: serverURL, Account: account, CLIClientSessionID: "cls_test", AccessExpiresAt: expires}, config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}

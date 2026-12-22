@@ -1607,3 +1607,15 @@ func TestInventoryRestartsTheOutageBackoffWhenTheStreamRecovers(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// Home and pb ls draw a machine from the service's entry: what they show and offer must be in it.
+func TestMapMachinesKeepsWhatTheMachineListsShow(t *testing.T) {
+	machine := api.UserMachine{ID: "m", Alias: "box", State: "online", Online: true, CanManage: true, Permissions: []string{}, InstallationGeneration: 1}
+	machine.Availability.DesiredMode = "allow_sleep"
+	machine.Capabilities.TerminalHost = api.MachineCapability{Configured: true, Observed: true}
+	machine.Capabilities.EnvironmentInjection.Configured = true
+	got := mapMachines([]api.UserMachine{machine})[0]
+	if got.State != "online" || !got.CanManage || got.Permissions == nil || got.AvailabilityMode != "allow_sleep" || got.TerminalReadiness != "ready" || !got.EnvironmentInjection {
+		t.Fatalf("entry = %+v", got)
+	}
+}

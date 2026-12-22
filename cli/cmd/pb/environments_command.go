@@ -47,5 +47,5 @@ func environmentsList(c *command.Context) error {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"machines": machines, "total": total})
 	}
 	defer writeListFooter(c.ErrWriter, len(machines), total, "machines")
-	return writeMachineTable(c.Writer, machines, false)
+	return writeMachineTable(c.Writer, machines, false, false)
 }

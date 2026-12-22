@@ -475,7 +475,7 @@ func (t *PeerTerminalTunnel) PrepareNativeFileTransfer(ctx context.Context, info
 	// The transfer descriptor admits the exact remote machine. Native network
 	// bindings authenticate that peer, including a teammate's account; loading
 	// its private account-scoped certificate here would reject shared machines.
-	authority, err := clientauthority.ResolveLocal(ctx, clientauthority.Request{
+	authority, err := t.authorities.ResolveLocal(ctx, clientauthority.Request{
 		Store: t.config.Store, Client: client, Issuer: t.config.Issuer,
 		AccountID: profile.Account.ID, CLIClientSessionID: profile.CLIClientSessionID,
 		Now: t.config.Now().UTC(),
@@ -483,7 +483,7 @@ func (t *PeerTerminalTunnel) PrepareNativeFileTransfer(ctx context.Context, info
 	if err != nil {
 		return nil, err
 	}
-	runtime, consumed, err := t.acquireNativeRuntime(ctx, profile.Account.ID, profile.CLIClientSessionID, authority, nil)
+	runtime, consumed, err := t.acquireNativeRuntime(ctx, profile.Account.ID, profile.CLIClientSessionID, authority, hostRulesAdmission(info.Terminal, info.MachineID, peerconsumer.NetworkCapability(peerconsumer.FileTransfer)))
 	if !consumed {
 		authority.Clear()
 	}

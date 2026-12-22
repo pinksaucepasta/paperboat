@@ -173,6 +173,7 @@ func WorkspaceScopedPath(path string) bool {
 		"/v1/environment/grants",
 		"/v1/environment/users",
 		"/v1/team-inbox",
+		"/v1/sends",
 	} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true

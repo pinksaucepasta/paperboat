@@ -393,34 +393,22 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 	if err != nil || !inserted {
 		return err
 	}
-	// A host admits exec and terminal from its standing machine_access rule (peersessions offlineCapabilities), and an
-	// account's own machines are always in each other's peer network: a new personal exec or terminal session needs
-	// no host wake, and waking per exec would put a register and a config refresh on the host for each one. Team access
-	// can come from an account new to the host's signed peer network, and every other capability still needs a
-	// per-session scope: those wake both refreshes now instead of leaving the connection to wait for the periodic ones.
-	_, tokenSource := auth.SDKSessionFromContext(ctx)
-	if !wakePeers && !tokenSource && onlyStandingRuleCapabilities(input.Capabilities) {
+	// A personal session needs no host wake: the account's own machines are always in each other's peer network, most
+	// capabilities are admitted from the host's standing machine_access rule (peersessions offlineCapabilities), and a
+	// stream that names a grant the host does not hold yet makes it ask for that grant itself (tailnet
+	// RefreshForAdmission). Team access can come from an account new to the host's signed peer network, and an API token
+	// has no standing rule: those renew that network. Neither moves machine_access, which only made the host read its SSH
+	// keys, its withdrawn credentials and its whole machine list again: about eleven requests for every pb connect.
+	if _, tokenSource := auth.SDKSessionFromContext(ctx); !wakePeers && !tokenSource {
 		return nil
 	}
-	return s.publishAccessSession(ctx, []string{input.UserMachineID}, wakePeers)
+	return s.renewPeerNetwork(ctx, input.UserMachineID)
 }
 
-func onlyStandingRuleCapabilities(capabilities []string) bool {
-	for _, capability := range capabilities {
-		if capability != "exec" && capability != "terminal" {
-			return false
-		}
-	}
-	return true
-}
-
-// publishAccessSession wakes the hosts after the access transaction commits,
+// renewPeerNetwork wakes the machines' signed peer network after the access transaction commits,
 // keeping its authority locks out of the machine topic's write queue. A crash
 // between commit and publish leaves the host to its periodic refresh.
-func (s *Service) publishAccessSession(ctx context.Context, machineIDs []string, peers bool) error {
-	if _, err := s.db.Pool().Exec(ctx, `SELECT paperboat.publish_access_session_topic($1::text[])`, machineIDs); err != nil || !peers {
-		return err
-	}
+func (s *Service) renewPeerNetwork(ctx context.Context, machineIDs ...string) error {
 	return machineevents.Publish(ctx, s.db.Pool(), machineIDs, machineevents.TopicPeerNetwork)
 }
 
@@ -474,6 +462,29 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 		return nil, dbsqlc.UserMachine{}, err
 	}
 	return boundContext, host, nil
+}
+
+// terminalSessionContext is ctx in the workspace the terminal session belongs to, whatever workspace the request
+// names. A credential held to one workspace stays there. Whether the user may still act in that workspace is the
+// caller's check: createAccessSession makes it in its own transaction.
+func (s *Service) terminalSessionContext(ctx context.Context, userID, sessionID string) (context.Context, error) {
+	var ownerTeam sql.NullString
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT owner_team_id FROM user_machine_terminal_sessions
+		WHERE id=$1 AND owner_account=$2 AND deleted_at IS NULL`, sessionID, userID).Scan(&ownerTeam)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTerminalSessionNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	scope := workspace.Scope{ID: "personal"}
+	if ownerTeam.Valid {
+		scope = workspace.Scope{ID: ownerTeam.String, TeamID: ownerTeam.String}
+	}
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin != scope {
+		return nil, ErrTerminalSessionNotFound
+	}
+	return workspace.WithContext(ctx, scope), nil
 }
 
 // lockTransferSession applies the selected scope (or the scope derived from
