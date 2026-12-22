@@ -438,25 +438,34 @@ func getMachineForCapability(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.G
 	if err != nil {
 		return row, err
 	}
-	if token, ok := auth.APITokenFromContext(ctx); ok {
-		allowed, err := q.APITokenScopeAllows(ctx, dbsqlc.APITokenScopeAllowsParams{TokenID: token, MachineID: row.ID, Capability: in.Capability})
-		if err != nil {
-			return dbsqlc.UserMachine{}, err
-		}
-		if !allowed {
-			return dbsqlc.UserMachine{}, auth.ErrOutsideTokenScope
-		}
-	}
-	if recipeID, check := auth.RecipeReachCheck(ctx, row.ID); check {
-		allowed, err := q.RecipeReachAllows(ctx, dbsqlc.RecipeReachAllowsParams{RecipeID: recipeID, MachineID: row.ID, Capability: in.Capability})
-		if err != nil {
-			return dbsqlc.UserMachine{}, err
-		}
-		if !allowed {
-			return dbsqlc.UserMachine{}, auth.ErrOutsideReach
-		}
+	if err := heldToCredential(ctx, q, row.ID, in.Capability); err != nil {
+		return dbsqlc.UserMachine{}, err
 	}
 	return row, nil
+}
+
+// heldToCredential refuses a machine action the request's own credential does not cover: an API token's scope or a
+// recipe's reach. What the account may do is the caller's separate check.
+func heldToCredential(ctx context.Context, q *dbsqlc.Queries, machineID, capability string) error {
+	if token, ok := auth.APITokenFromContext(ctx); ok {
+		allowed, err := q.APITokenScopeAllows(ctx, dbsqlc.APITokenScopeAllowsParams{TokenID: token, MachineID: machineID, Capability: capability})
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return auth.ErrOutsideTokenScope
+		}
+	}
+	if recipeID, check := auth.RecipeReachCheck(ctx, machineID); check {
+		allowed, err := q.RecipeReachAllows(ctx, dbsqlc.RecipeReachAllowsParams{RecipeID: recipeID, MachineID: machineID, Capability: capability})
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return auth.ErrOutsideReach
+		}
+	}
+	return nil
 }
 
 func getTerminalSession(ctx context.Context, q *dbsqlc.Queries, in dbsqlc.GetUserMachineTerminalSessionParams) (dbsqlc.UserMachineTerminalSession, error) {
