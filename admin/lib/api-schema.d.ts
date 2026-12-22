@@ -13563,6 +13563,12 @@ export interface components {
             allow: string[];
             deny: string[];
         };
+        IPRulesAnswer: {
+            allow: string[];
+            deny: string[];
+            /** @description What lists that name only IPv4 or only IPv6 addresses miss, as sentences for the owner. Links answer on both. */
+            notes: string[];
+        };
         OperatorActionInput: {
             /** Format: int64 */
             revision: number;
@@ -14838,6 +14844,8 @@ export interface components {
                 record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked";
                 /** @description What DNS answers for this record's name (the wildcard is probed with _pb-probe.<domain>). */
                 observed_values: string[];
+                /** @description ANAME records only, after the first check: the IPv4 and IPv6 addresses the value resolves to. Without ALIAS, ANAME or CNAME flattening at the DNS provider, add them as A and AAAA records. */
+                addresses?: string[];
             }[];
             observed_records: string[];
             /**
@@ -20083,7 +20091,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -20147,7 +20155,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -20207,7 +20215,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };
@@ -20271,7 +20279,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["IPRules"];
+                        data: components["schemas"]["IPRulesAnswer"];
                     };
                 };
             };

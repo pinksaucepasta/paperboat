@@ -290,6 +290,7 @@ analytics_unavailable
 ancestor
 ancestors
 anchor
+anchors
 and
 and/or
 android
@@ -4011,6 +4012,9 @@ managed_endpoint
 managed_exact
 managed_file
 managed_hostname_reserved
+managed_ingress_ipv6_check_failed
+managed_ingress_ipv6_published
+managed_ingress_ipv6_withdrawn
 managed_ingress_verify_failed
 managed_keys
 managed_open

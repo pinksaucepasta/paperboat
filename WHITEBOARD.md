@@ -360,11 +360,6 @@ systemd container (`--privileged`, systemd as PID 1). The standard shape (Tailsc
 official image: `pb daemon` in the foreground as the main process, pairing from a one-time key in an
 environment variable, state on a volume, no extra privileges. Covers Docker hosts, Kubernetes and CI.
 
-### Dual-stack edges (IPv6) — after launch (coordinator decision 2026-11-12)
-
-The launch edges are Hetzner hosts with native IPv6 (falkenstein-1 already listens on it); no AAAA record points at them yet. Later: AAAA for the edge,
-API and preview wildcard names, then owner IP rules and `--host-header` checked with real IPv6 client addresses (the IPv6 part of row X-20).
-
 ### Edge and relay regions by where machines are — after launch (user 2026-11-20)
 
 - Launch with one edge+relay region in the US and one in the EU; add the next region (likely Singapore for Asia/India) when machines there reach about 10–15% of active machines.

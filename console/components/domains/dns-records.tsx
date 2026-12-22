@@ -108,7 +108,9 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
   // Offending values are those DNS returns that none of the expected records for this name has.
-  const expected = new Set(all.filter((other) => other.name === record.name).map((other) => other.value))
+  const expected = new Set(
+    all.filter((other) => other.name === record.name).flatMap((other) => [other.value, ...(other.addresses ?? [])]),
+  )
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
   return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
@@ -138,7 +140,13 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
       {record.type === "ANAME" && (
         <p data-dns-apex-note className="text-sm text-muted-foreground">
           A root domain cannot have a CNAME. Use your provider&apos;s ALIAS, ANAME or CNAME flattening to {record.value}
-          ; without one, add A and AAAA records with the addresses {record.value} resolves to.
+          ; without one, add{" "}
+          {record.addresses?.length ? "these" : "A and AAAA records with the addresses it resolves to"}.
+          {record.addresses?.map((address) => (
+            <span key={address} className="block font-mono text-code break-all">
+              {address.includes(":") ? "AAAA" : "A"} {address}
+            </span>
+          ))}
         </p>
       )}
       {note && (

@@ -87,6 +87,39 @@ func ParsePrefix(entry string) (netip.Prefix, error) {
 	return prefix.Masked(), nil
 }
 
+// Notes says what lists that name only one kind of address do to a visitor who arrives over the other: links answer on
+// both, and one visitor often has both. r is normalized.
+func (r Rules) Notes() []string {
+	notes := []string{}
+	allow4, allow6 := families(r.Allow)
+	deny4, deny6 := families(r.Deny)
+	switch {
+	case allow4 && !allow6:
+		notes = append(notes, "Visitors who arrive over IPv6 are refused.")
+	case allow6 && !allow4:
+		notes = append(notes, "Visitors who arrive over IPv4 are refused.")
+	}
+	open := !allow4 && !allow6 // with an allow list, a family it does not name is refused anyway
+	switch {
+	case deny4 && !deny6 && (open || allow6):
+		notes = append(notes, "The deny list does not stop the same visitor over IPv6.")
+	case deny6 && !deny4 && (open || allow4):
+		notes = append(notes, "The deny list does not stop the same visitor over IPv4.")
+	}
+	return notes
+}
+
+func families(entries []string) (v4, v6 bool) {
+	for _, entry := range entries {
+		if strings.Contains(entry, ":") {
+			v6 = true
+		} else {
+			v4 = true
+		}
+	}
+	return v4, v6
+}
+
 // Store reads and writes the rules; callers authorize the actor's scope first (API token scopes).
 type Store struct{ db *db.DB }
 
