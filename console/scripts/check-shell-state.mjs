@@ -5,7 +5,7 @@
 // a shell (tunnels, terminals, config, activity, files, recipes list, [name], [name]/edit,
 // and every page under /machines/[machineId]/ via the machine layout's own leaf); the
 // Files shell has no machine picked (its Inbox filename filter needs one), so it has no case. For each case:
-// hold the server's render (every control-plane read waits on a promise: no sleeping), push the target on the
+// hold the page and every control-plane read (they wait on a promise: no sleeping), push the target on the
 // client, enter state on the SHELL (the live tree stays interactive throughout), release, and assert the server
 // page has the same state. The server releases a held render by itself after ~3 s, so everything between the
 // push and the release stays event-driven and scoped to the shell's own tree (whole-page quiescence can outlast
@@ -203,6 +203,11 @@ try {
   browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } })
   await context.addCookies([{ name: "pb-dev-session", value: "fixture-session", url: ORIGIN }])
+  // On a click the server reads nothing, so the page itself is held as well as the reads.
+  await context.route("**/*", async (route) => {
+    if (route.request().headers().rsc) await world.hold
+    await route.continue().catch(() => {})
+  })
   const page = await context.newPage()
   const errors = []
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 80)))

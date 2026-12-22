@@ -80,6 +80,14 @@ test("a change is read at once, and an idle tab asks 3 or 4 times a minute", asy
   await advance(5)
   change()
   expect((await advance(0.5)).reads).toBe(1)
+  // More changes right after it are read together, at most every 3 s.
+  const before = reads
+  for (let i = 0; i < 12; i++) {
+    change()
+    await advance(1)
+  }
+  expect(reads - before).toBeLessThanOrEqual(4)
+  expect(reads - before).toBeGreaterThanOrEqual(3)
   await advance(60)
   const idle = await advance(60)
   expect(idle.reads).toBe(1)

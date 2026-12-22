@@ -286,7 +286,7 @@
  * invisible for 300 ms: when the server answers sooner, which is the usual case, the first thing
  * on screen is the real page; on a slow connection the shell (its matching skeleton) appears then.
  */
-.shell-delay {
+.shell-delay:not([data-known]) {
   animation: shell-reveal 0s linear 300ms both;
 }
 

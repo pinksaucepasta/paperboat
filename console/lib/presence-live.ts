@@ -35,7 +35,7 @@ async function follow(client: QueryClient, signal: AbortSignal) {
         continue
       }
       readPresence()
-      await pause(second, signal) // many machines changing together are read together
+      await pause(3 * second, signal) // many machines changing together (a fleet update) are read together
     } catch (error) {
       if (signal.aborted) return
       setPresenceLive(false) // back to the timers

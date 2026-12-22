@@ -15,5 +15,9 @@ export function ShellDelay({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the reads on screen are known once they are mounted
     if (active.every((query) => query.state.status !== "pending")) setKnown(true)
   }, [client])
-  return <div className={known ? "flex min-h-0 flex-1 flex-col" : "shell-delay flex min-h-0 flex-1 flex-col"}>{children}</div>
+  return (
+    <div className="shell-delay flex min-h-0 flex-1 flex-col" data-known={known || undefined}>
+      {children}
+    </div>
+  )
 }
