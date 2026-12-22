@@ -22,15 +22,16 @@ func (i *Inventory) LocalChange() { signal(i.localWake) }
 func (i *Inventory) Run(ctx context.Context) error {
 	var started, listed time.Time // when the last pass, and the last one that lists machines, began
 	var pending <-chan time.Time
-	var due, asked time.Time // when the pending pass is due, and its latest wake
-	var wanted Reads         // what the pending pass reads
+	var due time.Time // when the pending pass is due
+	var asked uint64  // the order of its latest wake
+	var wanted Reads  // what it reads
 	outages := 0
 	timer := time.NewTimer(i.refreshInterval)
 	defer timer.Stop()
 	schedule := func(delay time.Duration, reads Reads) {
 		wanted |= reads
-		asked = time.Now()
-		next := asked.Add(delay)
+		asked = i.order.Add(1)
+		next := time.Now().Add(delay)
 		if pending == nil || next.Before(due) {
 			due = next
 			pending = time.After(delay)
@@ -89,7 +90,7 @@ func (i *Inventory) Run(ctx context.Context) error {
 		i.mu.Lock()
 		defer i.mu.Unlock()
 		takeWakes()
-		skip := reads == 0 && (i.askedPassAt.After(asked) ||
+		skip := reads == 0 && (i.askedPassOrder > asked ||
 			wanted == readCompletions && i.failed.Load()) // a key press does not hurry an outage's retry
 		if wanted != 0 {
 			reads = (reads | wanted) &^ onlyIfChanged // this pass answers a wake too
@@ -199,10 +200,10 @@ func (i *Inventory) Refresh(ctx context.Context) error {
 			if !mine {
 				return // the loop's own pass answered it, or everyone left
 			}
-			began := time.Now()
+			began := i.order.Add(1)
 			err := i.refresh(passCtx, ReadAll)
 			if err == nil {
-				i.askedPassAt = began
+				i.askedPassOrder = began
 			}
 			ask.finish(err)
 		}()

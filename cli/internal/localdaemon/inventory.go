@@ -141,7 +141,8 @@ type Inventory struct {
 	mu                sync.Mutex    // held for a whole pass
 	askMu             sync.Mutex    // guards ask and its waiters
 	ask               *refreshAsk   // the Refresh callers whose pass has not begun
-	askedPassAt       time.Time     // when the last successful pass of a Refresh began; guarded by mu
+	order             atomic.Uint64 // numbers wakes and asked passes: a coarse clock gives both the same time
+	askedPassOrder    uint64        // the last successful pass of a Refresh; guarded by mu
 	setupSince        time.Time     // first local-access reconcile attempt (after start or pairing); bounds the grace
 	reconciledOnce    bool          // a local-access reconcile has succeeded since start; guarded by store.Update
 	completionMu      sync.RWMutex
