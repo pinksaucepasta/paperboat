@@ -207,6 +207,7 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 	defer timer.Stop()
 	var pending string
 	delay := s.config.PollInterval
+	due := time.Now().Add(delay)
 	for {
 		select {
 		case <-ctx.Done():
@@ -215,6 +216,11 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		// Only the server is asked less often after failures: an exit node chosen or turned off here is not kept waiting.
+		if time.Now().Before(due) && !proxy.exitChanged(ctx) {
+			timer.Reset(s.config.PollInterval)
+			continue
 		}
 		attempt, cancel := context.WithTimeout(ctx, 15*time.Second)
 		s.mu.Lock()
@@ -267,7 +273,8 @@ func (s *AccessService) monitor(ctx context.Context, proxy *AccessProxy, done ch
 		// A failing poll backs off (a revoked or signed-out machine would otherwise ask the
 		// server every few seconds forever); the first success returns to the normal cadence.
 		delay = nextPollDelay(delay, s.config.PollInterval, err != nil)
-		timer.Reset(delay)
+		due = time.Now().Add(delay)
+		timer.Reset(s.config.PollInterval)
 	}
 }
 

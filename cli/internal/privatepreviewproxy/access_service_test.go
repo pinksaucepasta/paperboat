@@ -687,3 +687,31 @@ func (*hangingSource) Snapshot(ctx context.Context) ([]AccessRoute, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
+
+// While the server fails its polls back off to a minute; choosing an exit node must not wait for the next one.
+func TestAccessServicePublishesANewExitDuringTheBackoff(t *testing.T) {
+	source, lan := &accessTestSource{}, &lanTestSource{}
+	service, err := NewAccessService(AccessServiceConfig{Proxy: AccessProxyConfig{Source: source, LAN: lan}, Configurator: &accessConfiguratorStub{}, PollInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Shutdown(context.Background())
+	source.mu.Lock()
+	source.snapshot = ErrAccessTemporarilyUnavailable
+	source.mu.Unlock()
+	time.Sleep(1400 * time.Millisecond) // the next poll is now a second away
+	lan.mu.Lock()
+	lan.routes = lanroute.Routes{Exit: "  return proxy; // exit\n"}
+	lan.mu.Unlock()
+	for deadline := time.Now().Add(800 * time.Millisecond); ; time.Sleep(5 * time.Millisecond) {
+		if url, ok := service.PACURL(); ok && strings.Contains(readServicePAC(t, url), "// exit") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the exit node waits for the server's next poll")
+		}
+	}
+}

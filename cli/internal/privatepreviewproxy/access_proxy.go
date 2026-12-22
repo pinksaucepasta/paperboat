@@ -708,6 +708,16 @@ func (p *AccessProxy) snapshot(ctx context.Context) ([]AccessRoute, error) {
 	return p.source.Snapshot(ctx)
 }
 
+// exitChanged reports whether the exit rule is another one than the published PAC has.
+func (p *AccessProxy) exitChanged(ctx context.Context) bool {
+	reading, done := context.WithTimeout(ctx, publishReadTimeout)
+	defer done()
+	exit := p.lanRoutes(reading).Exit
+	p.pacMu.RLock()
+	defer p.pacMu.RUnlock()
+	return exit != p.pacExit
+}
+
 // publishReadTimeout bounds each of the two reads of publishPAC, whose callers give it 15 s.
 const publishReadTimeout = 5 * time.Second
 

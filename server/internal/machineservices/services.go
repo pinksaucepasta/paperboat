@@ -288,7 +288,7 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, in w
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE paperboat.machine_port_names SET port=nullif($2::integer,0),ports=nullif($3,''),
  ports_check_requested_at=CASE WHEN kind='host' THEN now() END WHERE id=$1`, id, in.Port, ports)
-		if e == nil && in.Kind == wire.KindPort { // a deny on the service follows it, also once it is unpublished
+		if e == nil && in.Port != held.Port { // a deny on the service follows it, also once it is unpublished
 			_, e = tx.ExecContext(ctx, `UPDATE paperboat.workspace_policy_rules SET service_port=$2 WHERE target_kind='service' AND target_id=$1`, id, in.Port)
 		}
 	case machineServiceRowMissing(e):
