@@ -12,7 +12,8 @@ pb-preview-inspect - Show daemon-local HTTP captures
 .SH DESCRIPTION
 Read or manage the HTTP requests this machine's daemon captured for a preview. --id
 shows one capture with its headers and bodies, and --curl prints it as a curl command; page with
---cursor and --limit (1-100, default 20). --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
+--cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
+bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
 requests for replay) apply only together with --enable. A preview has one origin, so unlike
 pb tunnel inspect there is no --route.
 
@@ -61,6 +62,14 @@ JSON output is supported with --json.
 	maximum captures per request (1-100)
 
 .PP
+\fB--min-request-size\fP=""
+	only captures whose request body is at least this big
+
+.PP
+\fB--min-size\fP=""
+	only captures whose response body is at least this big, for example 100KB or 2MB
+
+.PP
 \fB--purge\fP[=false]
 	purge retained captures for this resource
 
@@ -89,6 +98,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb preview inspect preview_abc123 --limit 10
+  pb preview inspect preview_abc123 --min-size 1MB
   pb preview inspect preview_abc123 --enable --body
   pb preview inspect preview_abc123 --id cap_123 --curl
   pb preview inspect preview_abc123 --id cap_123 --json

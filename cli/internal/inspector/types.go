@@ -29,8 +29,10 @@ const (
 	ResourceMaxRecords = 500
 	// Retention is how long a record can be read and replayed, unless newer ones push it out first.
 	Retention = 24 * time.Hour
-	// PendingRetention ends the capture (never the traffic) of a request that is still running.
-	PendingRetention       = 15 * time.Minute
+	// CutAfter is when a request whose answer still runs (an event stream) is recorded with what has arrived.
+	CutAfter = 15 * time.Minute
+	// PendingRetention ends the capture (never the traffic) of a request that was not recorded by then.
+	PendingRetention       = CutAfter + time.Minute
 	MetadataMaxBytes       = 16 << 10
 	URLMaxBytes            = 2048
 	URLInputMaxBytes       = 64 << 10

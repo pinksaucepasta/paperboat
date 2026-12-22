@@ -37,6 +37,7 @@ type Kind = InspectorScope["kind"]
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 const STATUSES = { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx", none: "No answer" }
+const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over 1 MB", "10000000": "Over 10 MB" }
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
 /** Requests: what reached a preview or a tunnel, live (PLAN F17). */
@@ -227,6 +228,8 @@ function Inspector({
   const [first, setFirst] = useState("")
   const [method, setMethod] = useShellState<string>("tunnels/inspector-page.tsx:method")
   const [status, setStatus] = useShellState<string>("tunnels/inspector-page.tsx:status")
+  const [response, setResponse] = useShellState<string>("tunnels/inspector-page.tsx:response")
+  const [request, setRequest] = useShellState<string>("tunnels/inspector-page.tsx:request")
   const [slower, setSlower] = useShellState<string>("tunnels/inspector-page.tsx:slower")
   const [search, setSearch] = useShellState("tunnels/inspector-page.tsx:search", "")
   const text = useDeferredValue(search.trim())
@@ -259,10 +262,12 @@ function Inspector({
         (status === "none"
           ? !record.response_status && statusOf(record) > 0
           : String(statusOf(record)).startsWith(status[0]))) &&
+      (!response || record.response_bytes > Number(response)) &&
+      (!request || record.request_bytes > Number(request)) &&
       (!slower || durationMs(record) > Number(slower)) &&
       matches(record),
   )
-  const filtered = Boolean(method || status || slower || text)
+  const filtered = Boolean(method || status || slower || response || request || text)
   const pickedRecord = feed.records.find((record) => record.id === picked)
   /** Narrowing the list lets go of the picked request, so what is open is one of those listed. */
   const narrow =
@@ -305,6 +310,8 @@ function Inspector({
             },
             { key: "status", label: "Status", value: status, options: STATUSES, onChange: narrow(setStatus) },
             { key: "duration", label: "Duration", value: slower, options: DURATIONS, onChange: narrow(setSlower) },
+            { key: "response", label: "Response size", value: response, options: SIZES, onChange: narrow(setResponse) },
+            { key: "request", label: "Request size", value: request, options: SIZES, onChange: narrow(setRequest) },
           ]}
           summary={filtered ? `${shown.length} of ${feed.records.length}` : undefined}
         >

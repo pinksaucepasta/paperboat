@@ -357,3 +357,63 @@ func TestInspectorKeepsEventStreams(t *testing.T) {
 		t.Fatalf("record = %+v", record)
 	}
 }
+
+// A stream that outlives the capture is recorded with what has arrived, marked as cut, and the visitor keeps getting it.
+func TestInspectorRecordsALongStreamWhileItGoesOn(t *testing.T) {
+	more := make(chan struct{})
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: one\n\n"))
+		w.(http.Flusher).Flush()
+		<-more
+		_, _ = w.Write([]byte("data: two\n\n"))
+	}))
+	defer origin.Close()
+	store := inspector.NewStore()
+	if err := store.SetPolicy("route_regression", inspector.ResourcePolicy{Enabled: true, CaptureRaw: true, CaptureResponseBody: true}); err != nil {
+		t.Fatal(err)
+	}
+	forwarder := OriginStreamForwarder{Transport: &OriginHTTPTransport{}, Inspector: store, cutAfter: 300 * time.Millisecond}
+	route := inspectorTestRoute(origin.Listener.Addr().String())
+	route.ID = "route_regression"
+	daemon, client := net.Pipe()
+	defer client.Close()
+	_ = client.SetDeadline(time.Now().Add(30 * time.Second))
+	go func() { _ = forwarder.serveHTTP(context.Background(), daemon, route, forwarder.Transport) }()
+	request, _ := http.NewRequest(http.MethodGet, "http://public.example.test/events", nil)
+	go func() { _ = request.Write(client) }()
+	response, err := http.ReadResponse(bufio.NewReader(client), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make([]byte, 11)
+	if _, err := io.ReadFull(response.Body, first); err != nil {
+		t.Fatal(err)
+	}
+	list := func() inspector.Page {
+		page, err := store.List(context.Background(), inspectorTestCredential("route_regression"), "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	page := list()
+	for deadline := time.Now().Add(20 * time.Second); len(page.Records) == 0 && time.Now().Before(deadline); page = list() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(page.Records) != 1 || len(page.Open) != 0 {
+		t.Fatalf("page = %+v", page)
+	}
+	record := page.Records[0]
+	if !record.Cut || string(record.ResponseBody) != "data: one\n\n" || record.ResponseBodyState != inspector.StateTruncated || record.ReplayIneligible != "" {
+		t.Fatalf("record = %+v", record)
+	}
+	close(more)
+	rest, err := io.ReadAll(response.Body)
+	if err != nil || string(rest) != "data: two\n\n" {
+		t.Fatalf("the visitor got %q, %v", rest, err)
+	}
+	if after := list(); len(after.Records) != 1 {
+		t.Fatalf("the stream was recorded %d times", len(after.Records))
+	}
+}

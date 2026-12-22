@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -271,6 +273,7 @@ func buildRecord(pending *Pending, policy ResourcePolicy, completed CompletedCap
 		StartedAt:          started,
 		RespondedAt:        completed.RespondedAt.UTC(),
 		FinishedAt:         finished,
+		Cut:                completed.Cut,
 		RequestBytes:       completed.RequestBytes,
 		ResponseBytes:      completed.ResponseBytes,
 		EstimatedBytes:     estimated,
@@ -298,7 +301,7 @@ func dropOneHeader(header http.Header) {
 // sanitizeBody applies the opt-in policy: disabled modes report dropped
 // without storing bytes and unsupported streams report unsupported. Every
 // other body is stored as sent (binary and non-UTF-8 bytes included; the wire
-// layer labels the encoding), compressed bodies decoded (gzip, deflate, zstd),
+// layer labels the encoding), compressed bodies decoded (gzip, deflate, zstd, br),
 // and a body over BodyMaxBytes keeps its prefix and reports truncated.
 func sanitizeBody(body []byte, header http.Header, truncated, unsupported, enabled bool) ([]byte, CaptureState) {
 	if unsupported {
@@ -333,7 +336,8 @@ func sanitizeBody(body []byte, header http.Header, truncated, unsupported, enabl
 func decodeBounded(body []byte, encoding string) (decoded []byte, more bool) {
 	var reader io.Reader
 	var err error
-	switch strings.ToLower(strings.TrimSpace(encoding)) {
+	encoding = strings.ToLower(strings.TrimSpace(encoding))
+	switch encoding {
 	case "gzip":
 		reader, err = gzip.NewReader(bytes.NewReader(body))
 	case "deflate":
@@ -345,6 +349,8 @@ func decodeBounded(body []byte, encoding string) (decoded []byte, more bool) {
 			defer decoder.Close()
 			reader = decoder
 		}
+	case "br":
+		reader = brotli.NewReader(bytes.NewReader(body))
 	default:
 		return nil, false
 	}
@@ -352,7 +358,8 @@ func decodeBounded(body []byte, encoding string) (decoded []byte, more bool) {
 		return nil, false
 	}
 	decoded, err = io.ReadAll(io.LimitReader(reader, BodyMaxBytes+1))
-	if err != nil && len(decoded) == 0 {
+	// Brotli has no signature: bytes that are not in it may decode to a little nonsense before the error.
+	if err != nil && (len(decoded) == 0 || encoding == "br" && !errors.Is(err, io.ErrUnexpectedEOF)) {
 		return nil, false
 	}
 	return decoded, err != nil || int64(len(decoded)) > BodyMaxBytes

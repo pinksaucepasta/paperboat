@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,9 @@ func captureText(record inspectorCapture) string {
 			took += ", first answer after " + record.RespondedAt.Sub(record.StartedAt).Round(time.Millisecond).String()
 		}
 		line("%s", took)
+	}
+	if record.Cut {
+		line("The answer was still running: this is what had arrived by then")
 	}
 	line("Capture: %s (%s)", record.ID, record.State)
 	if record.ReplayIneligible != "" {
@@ -58,6 +62,25 @@ func captureText(record inspectorCapture) string {
 		part("Response", record.ResponseHeaders, record.ResponseBody, record.ResponseBodyEnc, record.ResponseBodyState, record.ResponseBytes)
 	}
 	return printable(strings.TrimRight(out.String(), "\n"))
+}
+
+// parseByteSize reads a size such as 500, 100KB (1000 each) or 2MiB (1024 each).
+func parseByteSize(value string) (int64, error) {
+	number, factor := strings.ToUpper(strings.TrimSpace(value)), int64(1)
+	for _, unit := range []struct {
+		suffix string
+		factor int64
+	}{{"KIB", 1 << 10}, {"MIB", 1 << 20}, {"GIB", 1 << 30}, {"KB", 1e3}, {"MB", 1e6}, {"GB", 1e9}, {"B", 1}} {
+		if rest, ok := strings.CutSuffix(number, unit.suffix); ok {
+			number, factor = strings.TrimSpace(rest), unit.factor
+			break
+		}
+	}
+	size, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || size < 0 || size > 1<<40/factor {
+		return 0, fmt.Errorf("invalid size %q", value)
+	}
+	return size * factor, nil
 }
 
 // printable drops the control characters a visitor could use to drive the reader's terminal.

@@ -63,6 +63,7 @@ function machine() {
     record(200, 8, "GET", "/logo.png", 200, { type: "image/png", response: png, response_body_encoding: "base64", response_bytes: 70 }),
     record(170, 44, "POST", "/login", 302, { request: "user=ada&next=%2Fhome", requestType: "application/x-www-form-urlencoded" }),
     record(130, 6, "GET", "/favicon.ico", 404, { type: "text/plain", response: "not found" }),
+    record(110, 900_000, "GET", "/events", 200, { type: "text/event-stream", response: "data: one\n\n", response_body_state: "truncated", cut: true }),
     record(100, 2140, "GET", "/api/reports?range=30d&format=csv", 200, { type: "text/csv", response: "day,visits\n2026-12-01,412\n2026-12-02,398\n" }),
     record(80, 3, "GET", "/socket", 101, { type: "", response_body_state: "unsupported", replay_ineligible: "stream_unsupported" }),
     record(60, 4, "GET", "/api/health", 0, { error_code: "origin_refused" }),
@@ -162,7 +163,7 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     await link.click()
     await rows.first().waitFor({ timeout: 60_000 })
     pass(`${at}: the tunnel's route is asked for`, asked[0]?.resource_kind === "tunnel" && asked[0]?.resource_id === "tunnel_t1" && asked[0]?.route_id === "r1", JSON.stringify(asked[0]))
-    pass(`${at}: every request is listed, newest first`, (await rows.count()) === 27 && /billing/.test(await rows.first().innerText()))
+    pass(`${at}: every request is listed, newest first`, (await rows.count()) === 28 && /billing/.test(await rows.first().innerText()))
     pass(`${at}: a running request is shown`, await page.locator("[data-open-request]").isVisible())
     await fits("the list")
     await shot("tunnel-list")
@@ -211,11 +212,21 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     await search.fill("")
     await page.getByRole("button", { name: "Filter" }).click()
     await page.getByRole("menuitem", { name: "Duration" }).click()
-    await page.getByRole("menuitemradio", { name: "Over 1 s" }).click()
-    await page.waitForFunction(() => document.querySelectorAll("[data-capture-id]").length === 1)
-    pass(`${at}: the duration filter`, /reports/.test(await rows.first().innerText()))
-    await shot("filtered")
+    await page.getByRole("menuitemradio", { name: "Over 500 ms" }).click()
+    await page.waitForFunction(() => document.querySelectorAll("[data-capture-id]").length === 3)
+    pass(`${at}: the duration filter`, /500[^]*reports[^]*events/.test((await rows.allInnerTexts()).join()))
     await page.getByRole("button", { name: "Remove Duration filter" }).click()
+    await page.getByRole("button", { name: "Filter" }).click()
+    await page.getByRole("menuitem", { name: "Response size" }).click()
+    await page.getByRole("menuitemradio", { name: "Over 100 KB" }).click()
+    await page.waitForFunction(() => document.querySelectorAll("[data-capture-id]").length === 1)
+    pass(`${at}: the size filter`, /assets/.test(await rows.first().innerText()))
+    await shot("filtered")
+    await page.getByRole("button", { name: "Remove Response size filter" }).click()
+    await row("/events").click()
+    pass(`${at}: a stream that went on says so`, /still running/.test(await detail.innerText()) && !/keeps at most/.test(await detail.innerText()))
+    await shot("stream-cut")
+    await back()
 
     await page.locator('[data-filter="route"]').click()
     await page.getByRole("menuitemradio", { name: /status\.example\.test/ }).click()
@@ -228,7 +239,7 @@ const check = async ({ name: view, ...device }, colorScheme) => {
 
     await page.goto(`${origin}/previews/preview_p1/inspect`, { timeout: 60_000 })
     await rows.first().waitFor()
-    pass(`${at}: a preview uses the same page`, asked.at(-1).resource_kind === "preview" && (await rows.count()) === 27)
+    pass(`${at}: a preview uses the same page`, asked.at(-1).resource_kind === "preview" && (await rows.count()) === 28)
     await shot("preview-list")
     await page.getByRole("button", { name: "Clear" }).click()
     await page.getByRole("alertdialog").getByRole("button", { name: "Clear" }).click()

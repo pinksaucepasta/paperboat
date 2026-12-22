@@ -145,6 +145,7 @@ type inspectorCapture struct {
 	StartedAt         time.Time           `json:"started_at"`
 	RespondedAt       *time.Time          `json:"responded_at,omitempty"`
 	FinishedAt        time.Time           `json:"finished_at"`
+	Cut               bool                `json:"cut,omitempty"`
 }
 
 func inspectorReplayMarker(original string) string {
@@ -309,6 +310,8 @@ func tunnelInspectCommand() *cobra.Command {
 	command.Flags().String("route", "", "inspect one route ID (required when the tunnel has several routes)")
 	command.Flags().String("cursor", "", "continue after a capture cursor")
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
+	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
+	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
 	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
 	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
@@ -324,6 +327,8 @@ func previewInspectCommand() *cobra.Command {
 	command := tunnelCommand("inspect <preview>", "Show daemon-local HTTP captures", cobra.ExactArgs(1), runPreviewInspect)
 	command.Flags().String("cursor", "", "continue after a capture cursor")
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
+	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
+	command.Flags().String("min-request-size", "", "only captures whose request body is at least this big")
 	command.Flags().String("id", "", "show one capture by ID, with its headers and bodies")
 	command.Flags().Bool("curl", false, "print the capture named by --id as a curl command")
 	command.Flags().Bool("enable", false, "enable capture for this resource")
@@ -345,6 +350,8 @@ type tunnelInspectOptions struct {
 	withRaw   bool
 	purge     bool
 	curl      bool
+	minSize   int64
+	minBody   int64
 }
 
 func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, error) {
@@ -358,6 +365,13 @@ func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, err
 	}
 	if options.captureID, _ = command.Flags().GetString("id"); len(options.captureID) > 256 || strings.ContainsAny(options.captureID, "\x00\r\n/") {
 		return options, errors.New("id is invalid")
+	}
+	for name, size := range map[string]*int64{"min-size": &options.minSize, "min-request-size": &options.minBody} {
+		if value, _ := command.Flags().GetString(name); value != "" {
+			if *size, err = parseByteSize(value); err != nil {
+				return options, usageError{err: err, publicMessage: "--" + name + " takes a size such as 500, 100KB or 2MB"}
+			}
+		}
 	}
 	options.enable, _ = command.Flags().GetBool("enable")
 	options.disable, _ = command.Flags().GetBool("disable")
@@ -481,7 +495,8 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 			}
 			return false, tunnelOutput(command, record, captureText(record))
 		default:
-			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)}})
+			payload, status, err := clients.daemon.do(ctx, grant, http.MethodGet, "/v1/inspector/records", nil, url.Values{"kind": {target.kind}, "resource": {target.resource}, "route": {target.route}, "cursor": {options.cursor}, "limit": {strconv.Itoa(options.limit)},
+				"min_response_bytes": {strconv.FormatInt(options.minSize, 10)}, "min_request_bytes": {strconv.FormatInt(options.minBody, 10)}})
 			if err != nil {
 				return false, err
 			}
@@ -502,12 +517,16 @@ func runInspectorView(command *cobra.Command, clients *inspectorClients, target 
 				return false, json.NewEncoder(command.OutOrStdout()).Encode(page)
 			}
 			writer := command.OutOrStdout()
+			if len(page.Records) == 0 && (options.minSize > 0 || options.minBody > 0) {
+				_, err := fmt.Fprintln(writer, "No captures of that size for "+display+".")
+				return false, err
+			}
 			if len(page.Records) == 0 {
 				_, err := fmt.Fprintln(writer, "No captures retained for "+display+". Enable capture first.")
 				return false, err
 			}
 			for _, record := range page.Records {
-				if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\t%s%s\n", record.ID, record.Method, record.State, record.ResponseStatus, printable(record.URL), localStart(record), replayMark(record)); err != nil {
+				if _, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%d\t%s\t%s\t%s%s\n", record.ID, record.Method, record.State, record.ResponseStatus, printable(record.URL), localStart(record), formatTransferBytes(record.ResponseBytes), replayMark(record)); err != nil {
 					return false, err
 				}
 			}

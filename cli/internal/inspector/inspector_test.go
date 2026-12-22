@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -682,5 +683,72 @@ func TestDeflateAndZstdBodiesAreDecoded(t *testing.T) {
 		if got, state := sanitizeBody(body, http.Header{"Content-Encoding": {encoding}}, false, false, true); !bytes.Equal(got, want) || state != StateComplete {
 			t.Fatalf("%s = %q %q", encoding, got, state)
 		}
+	}
+}
+
+func TestBrotliBodiesAreDecodedWithinTheBodyLimit(t *testing.T) {
+	pack := func(body []byte) []byte {
+		var packed bytes.Buffer
+		w := brotli.NewWriter(&packed)
+		_, _ = w.Write(body)
+		_ = w.Close()
+		return packed.Bytes()
+	}
+	header := http.Header{"Content-Encoding": {"br"}}
+	want := []byte(strings.Repeat(`{"a":1,"b":"two"}`, 100))
+	if got, state := sanitizeBody(pack(want), header, false, false, true); !bytes.Equal(got, want) || state != StateComplete {
+		t.Fatalf("decoded %d bytes, %q", len(got), state)
+	}
+	// 64 MiB in a few bytes: decoding stops at the limit.
+	bomb := pack(make([]byte, 64<<20))
+	if got, state := sanitizeBody(bomb, header, false, false, true); len(bomb) > 4096 || len(got) != BodyMaxBytes || state != StateTruncated {
+		t.Fatalf("%d packed bytes became %d, %q", len(bomb), len(got), state)
+	}
+	// A body cut on the way still shows its start.
+	noise := make([]byte, 40<<10)
+	for i := range noise {
+		noise[i] = 'a' + byte((i*i>>3^i)%23)
+	}
+	packed := pack(noise)
+	if got, state := sanitizeBody(packed[:len(packed)*3/4], header, true, false, true); len(got) == 0 || !bytes.HasPrefix(noise, got) || state != StateTruncated {
+		t.Fatalf("cut body gave %d bytes, %q", len(got), state)
+	}
+	// Bytes that are not Brotli stay as sent.
+	for _, plain := range []string{`{"ok":true}`, "plain text", "\x00\x01\x02"} {
+		if got, _ := sanitizeBody([]byte(plain), header, false, false, true); string(got) != plain {
+			t.Fatalf("%q became %q", plain, got)
+		}
+	}
+}
+
+func TestListLeavesOutSmallerBodies(t *testing.T) {
+	now := time.Now().UTC()
+	store := NewStore()
+	store.now = func() time.Time { return now }
+	if err := store.SetPolicy("tunnel_01", testPolicy()); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, size := range []int64{10, 5000, 20, 7000, 9000} {
+		pending, err := store.TryBegin("tunnel_01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		completed := completeJSON("GET", "http://a/", nil, nil, nil, now)
+		completed.ResponseBytes, completed.RequestBytes = size, size/10
+		record, err := store.Finish(pending, completed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, record.ID)
+	}
+	credential := testCredential("tunnel_01", "user_01", ActionInspect, now)
+	page, err := store.ListFrom(context.Background(), credential, ids[0], 2, MinSizes{Response: 5000})
+	if err != nil || len(page.Records) != 2 || page.Records[0].ID != ids[1] || page.Records[1].ID != ids[3] || page.NextCursor != ids[3] {
+		t.Fatalf("page = %+v, %v", page, err)
+	}
+	page, err = store.ListFrom(context.Background(), credential, page.NextCursor, 2, MinSizes{Request: 700})
+	if err != nil || len(page.Records) != 1 || page.Records[0].ID != ids[4] || page.NextCursor != "" {
+		t.Fatalf("second page = %+v, %v", page, err)
 	}
 }

@@ -462,6 +462,8 @@ type recordWire struct {
 	StartedAt         time.Time   `json:"started_at"`
 	RespondedAt       *time.Time  `json:"responded_at,omitempty"`
 	FinishedAt        time.Time   `json:"finished_at"`
+	// Cut: the answer was still running when it was recorded.
+	Cut bool `json:"cut,omitempty"`
 }
 
 // wireBody sends text as is and any other bytes (binary, non-UTF-8 charsets) as
@@ -492,7 +494,7 @@ func wireRecord(record inspector.Record) recordWire {
 		ResponseStatus: record.ResponseStatus, ErrorCode: record.ErrorCode,
 		State: string(record.State), ReplayIneligible: record.ReplayIneligible, ReplayOf: record.ReplayOf,
 		RequestBytes: record.RequestBytes, ResponseBytes: record.ResponseBytes,
-		StartedAt: record.StartedAt, RespondedAt: respondedAt, FinishedAt: record.FinishedAt,
+		StartedAt: record.StartedAt, RespondedAt: respondedAt, FinishedAt: record.FinishedAt, Cut: record.Cut,
 	}
 }
 
@@ -689,6 +691,17 @@ func (s *Service) handleList(writer http.ResponseWriter, request *http.Request) 
 		}
 		limit = value
 	}
+	var least inspector.MinSizes
+	for name, size := range map[string]*int64{"min_request_bytes": &least.Request, "min_response_bytes": &least.Response} {
+		if raw := strings.TrimSpace(query.Get(name)); raw != "" {
+			value, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || value < 0 {
+				writeError(requestContext(request), writer, http.StatusBadRequest, "invalid_inspector_request", nil)
+				return
+			}
+			*size = value
+		}
+	}
 	if len(cursor) > 256 || strings.ContainsAny(cursor, "\x00\r\n") {
 		writeError(requestContext(request), writer, http.StatusBadRequest, "invalid_inspector_request", nil)
 		return
@@ -698,7 +711,7 @@ func (s *Service) handleList(writer http.ResponseWriter, request *http.Request) 
 		writeOperationError(requestContext(request), writer, err, "inspector_authorization")
 		return
 	}
-	page, err := s.store.List(request.Context(), credential, cursor, limit)
+	page, err := s.store.ListFrom(request.Context(), credential, cursor, limit, least)
 	if err != nil {
 		writeOperationError(requestContext(request), writer, err, "diagnostic")
 		return

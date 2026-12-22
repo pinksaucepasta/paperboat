@@ -40,6 +40,8 @@ type Record struct {
 	// RespondedAt is when the origin's response headers arrived; zero when it never answered.
 	RespondedAt time.Time
 	FinishedAt  time.Time
+	// Cut: the answer was still running when it was recorded, so FinishedAt is not its end.
+	Cut bool
 	// RequestBytes and ResponseBytes are the whole bodies' sizes as sent, however much of them was kept.
 	RequestBytes   int64
 	ResponseBytes  int64
@@ -90,6 +92,7 @@ type CompletedCapture struct {
 	StartedAt           time.Time
 	RespondedAt         time.Time
 	FinishedAt          time.Time
+	Cut                 bool
 	RequestBytes        int64
 	ResponseBytes       int64
 	// RawRequest is the exact raw request bytes for future replay. It is
@@ -610,9 +613,17 @@ func (s *Store) releaseRead() {
 	}
 }
 
+// MinSizes leaves out of a page the records whose bodies are smaller.
+type MinSizes struct{ Request, Response int64 }
+
 // List returns one bounded page of sanitized records oldest-first. Raw bytes
 // are never included.
 func (s *Store) List(ctx context.Context, credential Credential, cursor string, limit int) (Page, error) {
+	return s.ListFrom(ctx, credential, cursor, limit, MinSizes{})
+}
+
+// ListFrom is List for records of at least the given sizes.
+func (s *Store) ListFrom(ctx context.Context, credential Credential, cursor string, limit int, least MinSizes) (Page, error) {
 	if ctx == nil {
 		return Page{}, ErrInvalid
 	}
@@ -659,6 +670,9 @@ func (s *Store) List(ctx context.Context, credential Credential, cursor string, 
 	page := Page{Open: s.openLocked(credential.ResourceID), Missed: s.missed[credential.ResourceID], Enabled: policy.Enabled, Bodies: policy.CaptureRequestBody || policy.CaptureResponseBody, Raw: policy.CaptureRaw}
 	var bytes int64
 	for _, record := range ordered[start:] {
+		if record.RequestBytes < least.Request || record.ResponseBytes < least.Response {
+			continue
+		}
 		if len(page.Records) >= limit {
 			page.NextCursor = page.Records[len(page.Records)-1].ID
 			break

@@ -153,6 +153,7 @@ function Body({
   state,
   type,
   bytes,
+  cut,
   machine,
 }: {
   title: string
@@ -161,6 +162,7 @@ function Body({
   state: string
   type: string
   bytes: number
+  cut?: boolean
   machine: string
 }) {
   const [raw, setRaw] = useState(false)
@@ -208,7 +210,7 @@ function Body({
       )}
       {view.problem && <p className="text-xs text-warning">{view.problem}</p>}
       {note && (raw || !view.image) && <p className="text-xs text-muted-foreground">{note}</p>}
-      {text && state === "truncated" && (
+      {text && state === "truncated" && !(cut && bytes <= 65_536) && (
         <p className="text-xs text-muted-foreground">
           The start of {formatBytes(bytes)}. {machine} keeps at most 64 KB of a body.
         </p>
@@ -382,6 +384,7 @@ export function CaptureDetail({
           ))}
         </p>
         {result.why && <p className="text-sm">{result.why}</p>}
+        {record.cut && <p className="text-sm">The answer was still running: this is what had arrived by then.</p>}
       </div>
       {!opaque && (
         <>
@@ -414,6 +417,7 @@ export function CaptureDetail({
                 state={record.response_body_state}
                 type={headerOf(record.response_headers, "Content-Type")}
                 bytes={record.response_bytes}
+                cut={record.cut}
                 machine={machine}
               />
             </>

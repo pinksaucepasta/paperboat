@@ -33,6 +33,8 @@ export type Capture = {
   /** When the service's response headers arrived; absent when it never answered. */
   responded_at?: string
   finished_at: string
+  /** The answer was still running when it was recorded, so `finished_at` is not its end. */
+  cut?: boolean
 }
 
 /** A request the service is still answering. */

@@ -88,3 +88,16 @@ func TestTunnelReplaySendsTheEdit(t *testing.T) {
 		t.Fatalf("a plain replay carried an edit: %+v, %v", sent.Edit, err)
 	}
 }
+
+func TestParseByteSize(t *testing.T) {
+	for value, want := range map[string]int64{"0": 0, "500": 500, "500B": 500, "100kb": 100_000, "2 MB": 2_000_000, "1KiB": 1024} {
+		if got, err := parseByteSize(value); err != nil || got != want {
+			t.Fatalf("%q = %d, %v", value, got, err)
+		}
+	}
+	for _, value := range []string{"", "KB", "-1", "1.5MB", "big", "99999999999999GB"} {
+		if got, err := parseByteSize(value); err == nil {
+			t.Fatalf("%q was read as %d", value, got)
+		}
+	}
+}

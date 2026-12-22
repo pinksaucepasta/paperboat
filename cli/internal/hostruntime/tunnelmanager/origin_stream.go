@@ -3,6 +3,7 @@ package tunnelmanager
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -68,6 +69,8 @@ type OriginStreamForwarder struct {
 	Restricted bool
 	// UDP serves the public UDP routes; their clients outlive this forwarder and its carrier.
 	UDP *UDPOrigins
+	// cutAfter replaces inspector.CutAfter in tests.
+	cutAfter time.Duration
 }
 
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
@@ -377,6 +380,7 @@ func (f OriginStreamForwarder) ServePublicHTTP(ctx context.Context, stream io.Re
 // exchange forwards one parsed request with bounded capture taps. Forwarding
 // never waits for capture; a dropped store insert never fails the exchange.
 func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWriteCloser, reader *bufio.Reader, route hoststate.TunnelConfigRoute, transport *OriginHTTPTransport, request *http.Request, pending *inspector.Pending, capture *inspectorCapture) error {
+	begun := time.Now()
 	pending.Describe(request.Method, requestURLString(request))
 	requestTap := pending.RequestBodyTap()
 	var rawPrefix []byte
@@ -412,8 +416,19 @@ func (f OriginStreamForwarder) exchange(ctx context.Context, stream io.ReadWrite
 	responseTap := pending.ResponseBodyTap()
 	originalResponse := response.Body
 	response.Body = &tapReadCloser{Reader: responseTap.TapReader(originalResponse), closer: originalResponse}
+	var recorded sync.Once
+	record := func(cut bool, writeErr error) {
+		recorded.Do(func() {
+			capture.finish(request, response, respondedAt, requestTap, responseTap, rawTap, !tracked.complete(), cut, writeErr)
+		})
+	}
+	if pending != nil {
+		// An answer may run for hours (an event stream): it is recorded with what has arrived, and goes on.
+		cut := time.AfterFunc(cmp.Or(f.cutAfter, inspector.CutAfter)-time.Since(begun), func() { defer safego.Report(); record(true, nil) })
+		defer cut.Stop()
+	}
 	writeErr := writeOriginResponse(ctx, stream, reader, request, response)
-	capture.finish(request, response, respondedAt, requestTap, responseTap, rawTap, !tracked.complete(), writeErr)
+	record(false, writeErr)
 	if writeErr != nil {
 		logOriginStreamFailure(ctx, "http_write", writeErr)
 	}
@@ -639,7 +654,7 @@ func (c *inspectorCapture) finishUpgrade(request *http.Request, response *http.R
 	_, _ = c.store.Finish(c.pending, completed)
 }
 
-func (c *inspectorCapture) finish(request *http.Request, response *http.Response, respondedAt time.Time, requestTap, responseTap, rawTap *inspector.BodyTap, incomplete bool, writeErr error) {
+func (c *inspectorCapture) finish(request *http.Request, response *http.Response, respondedAt time.Time, requestTap, responseTap, rawTap *inspector.BodyTap, incomplete, cut bool, writeErr error) {
 	if c == nil || c.store == nil || c.pending == nil {
 		return
 	}
@@ -654,7 +669,8 @@ func (c *inspectorCapture) finish(request *http.Request, response *http.Response
 		RequestBody:       requestBody,
 		RequestTruncated:  requestTruncated,
 		ResponseBody:      responseBody,
-		ResponseTruncated: responseTruncated,
+		ResponseTruncated: responseTruncated || cut,
+		Cut:               cut,
 		ResponseStatus:    response.StatusCode,
 		StartedAt:         c.pending.StartedAt,
 		RespondedAt:       respondedAt,

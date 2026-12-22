@@ -658,9 +658,9 @@ owner configuration may lower them. Byte units are binary KiB/MiB.
 | --- | --- |
 | Daemon aggregate | 64 MiB: 48 MiB of records (at most 2000) and 16 MiB of buffers of running requests |
 | Per preview or tunnel route | 8 MiB and 500 records, whichever fills first |
-| Retention | 24 h from request start in the daemon's memory, or until newer records push it out; the capture of a request still running ends after 15 min, its traffic does not |
+| Retention | 24 h from request start in the daemon's memory, or until newer records push it out; an answer still running after 15 min is recorded then with what has arrived (`cut`), and its traffic goes on |
 | Metadata per record | 16 KiB total, URL at most 2048 bytes and 64 header entries per direction; mark omissions |
-| Body capture | Off by default; opt-in request/response bodies as sent (gzip, deflate and zstd decoded), at most 64 KiB each, with the whole body's size |
+| Body capture | Off by default; opt-in request/response bodies as sent (gzip, deflate, zstd and brotli decoded), at most 64 KiB each, with the whole body's size |
 | Raw replay capture | Separate explicit opt-in; request only, at most 256 KiB including headers/body, kept as long as its record; counts against all aggregate budgets |
 | Capture work queue | At most 256 running requests/daemon and 64/preview or route; a running request holds only the bytes it has read; past a limit capture is dropped and counted in the list (`missed`), never blocks forwarding |
 | Retrieval | 100 records or 1 MiB/page, whichever first; 4 concurrent reads/daemon; slow reads canceled after 10 s without progress |
