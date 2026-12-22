@@ -112,6 +112,26 @@ func TestSyncWritesUpdatesAndRemovesOnlyItsOwn(t *testing.T) {
 	}
 }
 
+// Every agent with a folder of its own gets a copy when it is in use, and keeps its folder when the skill goes.
+func TestSyncReachesEveryAgentFolder(t *testing.T) {
+	home := t.TempDir()
+	want := []string{shared}
+	for _, agent := range Agents {
+		if agent.Home != "" {
+			if err := os.MkdirAll(filepath.Join(home, agent.Home), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, agent.Home+"/skills/"+Name)
+		}
+	}
+	before := tree(t, home)
+	sync(t, home, true, true, want...)
+	sync(t, home, false, true)
+	if after := tree(t, home); after != before {
+		t.Fatalf("left:\n%s\nwas:\n%s", after, before)
+	}
+}
+
 func TestSyncLeavesWhatThePersonChanged(t *testing.T) {
 	for name, change := range map[string]func(t *testing.T, folder string){
 		"edited": func(t *testing.T, folder string) {

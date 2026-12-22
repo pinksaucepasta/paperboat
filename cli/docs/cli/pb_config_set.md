@@ -18,8 +18,8 @@ pb status and pb doctor show the current choice. Check the effective value after
 server removes the setting.
 
 pb keeps a skill for AI agents (Claude Code, Codex, Cursor and others) in ~/.agents/skills/paperboat, and in
-~/.claude/skills/paperboat when Claude Code is used here. It teaches them to use pb and gives them no access of its
-own. agent-skill off removes it and keeps it away. A copy you changed is yours: pb neither updates nor removes it.
+the folders of Claude Code, Antigravity and Kiro when they are used here. It teaches them to use pb and gives them no
+access of its own. agent-skill off removes it and keeps it away. A copy you changed is yours: pb neither updates nor removes it.
 
 JSON output is supported with --json.
 
