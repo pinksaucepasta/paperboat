@@ -331,15 +331,17 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 // bytes pass through the browser or the server. It checks the app (this account's) and the
 // machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
 // machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
-func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (string, error) {
+// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound.
+func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error) {
 	if err := s.requireApp(ctx, userID, appID); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	id := newID("delivery")
-	return s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
+	id, err = s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
+	return id, s.fileTransferPolicy.AutomaticMaxBatchBytes, err
 }
 
 // RecordInboxAppDelivery says the machine holds the one file, of size bytes, of the delivery PrepareInboxAppDelivery named.

@@ -222,16 +222,17 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
 	}
 	// An Inbox send takes its place before the machine copies the file: refused here, nothing was copied.
-	if id, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
+	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
 		t.Fatalf("an Inbox send past the limit was given %q, %v", id, err)
 	}
 	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, "delivery_last_"+f.suffix); err != nil {
 		t.Fatal(err)
 	}
 	f.service.fileTransferPolicy.RetentionSeconds = 604800
-	id, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
-	if err != nil {
-		t.Fatal(err)
+	f.service.fileTransferPolicy.AutomaticMaxBatchBytes = 2000
+	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
+	if err != nil || maxBytes != 2000 {
+		t.Fatalf("an Inbox send up to %d bytes, %v; want the policy's Automatic bound", maxBytes, err)
 	}
 	if err := f.service.RecordInboxAppDelivery(f.ctx, f.account, app, id, 42); err != nil {
 		t.Fatal(err)

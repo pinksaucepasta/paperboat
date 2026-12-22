@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -199,7 +200,7 @@ func userMachineInboxDelete(machines inboxAuthority, inbox InboxAPI) http.Handle
 // inboxAppSender holds an Inbox file for one of the actor's apps (*usermachines.Service).
 type inboxAppSender interface {
 	inboxAuthority
-	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (string, error)
+	PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error)
 	RecordInboxAppDelivery(ctx context.Context, userID, appID, deliveryID string, size int64) error
 	FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error
 }
@@ -223,7 +224,7 @@ func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 		request := inboxRequest(r, p.User.ID)
 		request.AppID = body.AppID
 		var err error
-		if request.DeliveryID, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID); writeAppDeliveryError(w, r, err) {
+		if request.DeliveryID, request.MaxBytes, err = machines.PrepareInboxAppDelivery(r.Context(), p.User.ID, body.AppID, request.MachineID); writeAppDeliveryError(w, r, err) {
 			return
 		}
 		giveBack := func() {
@@ -236,6 +237,10 @@ func inboxSendToApp(machines inboxAppSender, inbox InboxAPI) http.HandlerFunc {
 		size, err := inbox.Hold(r.Context(), request)
 		if err != nil {
 			giveBack()
+			if errors.Is(err, inboxdispatch.ErrFileTooLarge) {
+				writeErrorDetails(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("This file is over the %d bytes this sends. Send it from the machine with pb send --unlimited.", request.MaxBytes), map[string]any{"max_bytes": request.MaxBytes})
+				return
+			}
 			writeInboxDispatchError(w, r, err)
 			return
 		}
