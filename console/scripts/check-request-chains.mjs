@@ -9,8 +9,8 @@
 // Every browser request goes through a local HTTP/2 proxy (needs openssl for its certificate) that holds it 200 ms; the
 // HTTP cache works as usual, and HTTP/2 keeps the browser's six-connections queue out of the count.
 // "In a row" is the longest chain of requests each starting after the one before ended, until the page is usable. A
-// streamed page (document, RSC) counts as ended at its first byte; router prefetches, fonts and pictures are left out
-// (nothing waits for them). "Server" is the same for control-plane reads while rendering, each held 20 ms.
+// streamed page (document, RSC) counts as ended at its first byte; router prefetches, fonts, pictures and the held
+// presence request are left out (nothing waits for them). "Server" is the same for control-plane reads while rendering, each held 20 ms.
 // "Reads" is everything that reached the control plane, the browser's through the console's relay plus the render's,
 // until usable and 5 s after; a path read more than once is named under the row.
 // The stand-in terminal worker loads what the real one loads (output-flow.js, wasm_exec.js and browserterminal.wasm together), empty: sizes and
@@ -30,7 +30,7 @@ import { machineTicket, stubMachines } from "./machine-stub.mjs"
 const agreed = {
   "Machines /": { first: [3, 1, 18], reload: [1, 1, 18], click: [0, 0, 8] },
   "Machine /machines/m1": { first: [2, 2, 15], reload: [2, 2, 15], click: [0, 0, 6] },
-  "Terminal /terminals/term_1": { first: [5, 1, 8], reload: [2, 1, 8], click: [2, 1, 8] },
+  "Terminal /terminals/term_1": { first: [5, 1, 8], reload: [2, 1, 8], click: [2, 1, 9] }, // a click opens a tab: the one left behind may ask once more
   "Files /files": { first: [2, 1, 12], reload: [1, 1, 12], click: [0, 0, 3] },
   "Inbox /files?machine=m1": { first: [5, 1, 14], reload: [2, 1, 14], click: [1, 0, 3] },
   "Tunnels /tunnels": { first: [3, 1, 10], reload: [1, 1, 10], click: [0, 0, 1] },
@@ -193,7 +193,7 @@ function longestChain(log, until) {
   const chains = []
   // What an old page still asked before this navigation's document is not part of it.
   const from = log.find((one) => one.document)?.start ?? 0
-  const counted = log.filter((one) => !one.prefetch && !one.decoration && one.start >= from && one.done <= until)
+  const counted = log.filter((one) => !one.prefetch && !one.decoration && !one.path.startsWith("/api/v1/machines/events") && one.start >= from && one.done <= until)
   for (const entry of counted.sort((a, b) => a.start - b.start)) {
     const before = chains.filter((chain) => chain.at(-1).done <= entry.start)
     const best = before.sort((a, b) => b.length - a.length || b.at(-1).done - a.at(-1).done)[0] ?? []
