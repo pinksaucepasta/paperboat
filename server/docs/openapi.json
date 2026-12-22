@@ -41765,6 +41765,9 @@
           },
           "412": {
             "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "description": "Current shared team authority. Roles do not grant resource use or decryption. Mutations require browser CSRF or scoped bearer authentication and exact operation IDs; generation conflicts require refresh.",
@@ -42233,6 +42236,9 @@
             }
           },
           "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -59734,6 +59740,9 @@
             }
           },
           "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           }
         },

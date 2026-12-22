@@ -376,8 +376,12 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	token := auth.ScopedToken(ctx)
 	if token.Valid {
 		var allowed bool
+		// The workspace rule of GetUserMachineForCapabilityInWorkspace, which the send itself is held to.
 		if err := tx.QueryRow(ctx, `SELECT api_token_scope_allows($1,$2,'files',NULL)
- AND EXISTS(SELECT 1 FROM cli_client_sessions WHERE api_token_id=$1 AND user_machine_id=$3 AND state='active' AND revoked_at IS NULL)`, token, destination, source).Scan(&allowed); err != nil {
+ AND EXISTS(SELECT 1 FROM cli_client_sessions WHERE api_token_id=$1 AND user_machine_id=$3 AND state='active' AND revoked_at IS NULL)
+ AND EXISTS(SELECT 1 FROM api_tokens t JOIN user_machines m ON m.id=$2 WHERE t.id=$1 AND CASE WHEN t.team_id IS NULL
+  THEN m.owner_team_id IS NULL AND machine_capability_allowed(t.account_id,m.id,'files')
+  ELSE team_machine_capability_allowed(t.account_id,t.team_id,m.id,'files') END)`, token, destination, source).Scan(&allowed); err != nil {
 			return route{}, err
 		}
 		if !allowed {

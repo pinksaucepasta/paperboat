@@ -58,6 +58,7 @@ func statusCommand() *cobra.Command {
 				return writeStatusJSON(command.OutOrStdout(), snapshot, drops)
 			}
 			writeStatus(command.OutOrStdout(), snapshot, len(args) == 1)
+			writeExitNodeLine(command.Context(), command.OutOrStdout(), snapshot.Account)
 			writeTelemetryLine(command.OutOrStdout())
 			writeRouteLine(command.OutOrStdout())
 			writeReportRefusal(command.Context(), command.OutOrStdout())
