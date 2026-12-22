@@ -670,7 +670,7 @@ func TestRoundPacerRechecksHealthyCarriersAndRunsAtOnceWhenOneDrops(t *testing.T
 func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var document admission
-		var asked, dialed atomic.Int32
+		var asked atomic.Int32
 		service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			asked.Add(1)
 			payload, err := json.Marshal(struct {
@@ -692,7 +692,6 @@ func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 			Binding: binding{AccountID: "account-test", HostID: "machine-test", TunnelID: "machine-test", ConnectorID: "machine-test", SessionID: "session-test", ProcessGeneration: 1, ConfigGeneration: 1, InstallationGeneration: 1, RouteID: "route-test", EdgeNodeID: "edge-test", EdgeProcessEpoch: "epoch-1234567890123456789012345678",
 				MachineIdentityPublicKey: base64.RawURLEncoding.EncodeToString(public), MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:]), EdgeCarrierServerSPKISHA256: "sha256:" + strings.Repeat("a", 64)}}
 		service.sessions, err = preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(connector.DataCarrierIdentity, connector.DataCarrierPoolConfig, connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
-			dialed.Add(1)
 			return connector.DataCarrierSessionSource{}, errors.New("edge does not answer")
 		}})
 		if err != nil {
@@ -705,8 +704,9 @@ func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 		if err := service.Shutdown(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if a, d := asked.Load(), dialed.Load(); d < 30 || a > d+1 {
-			t.Fatalf("asked the server %d times for %d dials in 10 minutes, want one per dial and a dial at least every 17 s", a, d)
+		// Dials are 2, 4, 8 and then 16 s apart, each up to a second later.
+		if got := asked.Load(); got < 35 || got > 42 {
+			t.Fatalf("asked the server %d times in 10 minutes, want once per dial: 35 to 42", got)
 		}
 	})
 }
