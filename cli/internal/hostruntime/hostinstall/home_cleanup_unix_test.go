@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -51,14 +52,21 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 
 // The ~/.ssh locks go with the login user's cleanup: a root `pb uninstall` never opens a home, so nothing else
 // removes them (it used to try as root on macOS, whose sudo keeps HOME, and failed on the owner check).
-func TestCleanUserHomeRemovesTheSSHLocks(t *testing.T) {
+func TestCleanUserHomeRemovesTheSSHLocksAndOurAuthorizedKeysLine(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)
 	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	ca := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + strings.Repeat("A", 42) + "E"
+	if _, err := managedssh.ReconcileAuthorizedKeys(home, uint32(os.Getuid()), []string{ca}, "pb:machine_1", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := CleanUserHome(); err != nil {
 		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".ssh", "authorized_keys")); err != nil || len(data) != 0 {
+		t.Fatalf("authorized_keys=%q error=%v, want Paperboat's line gone", data, err)
 	}
 	entries, err := os.ReadDir(filepath.Join(home, ".ssh"))
 	if err != nil {

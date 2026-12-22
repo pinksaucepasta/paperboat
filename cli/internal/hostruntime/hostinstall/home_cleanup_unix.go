@@ -66,6 +66,9 @@ func CleanUserHome() error {
 	if err := errors.Join(managedssh.UninstallManagedIdentityPublicKey(home, uint32(euid)), managedssh.UninstallManagedCertificates(home, uint32(euid))); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH identity: %w", err))
 	}
+	if err := managedssh.RemoveManagedAuthorizedKeys(home, uint32(euid)); err != nil {
+		result = errors.Join(result, fmt.Errorf("Paperboat's line in ~/.ssh/authorized_keys: %w", err))
+	}
 	proxyCtx, cancelProxy := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelProxy()
 	if err := privateproxyconfig.Restore(proxyCtx, statedir.RuntimeDir()); err != nil { // macOS: the guard's purge does it

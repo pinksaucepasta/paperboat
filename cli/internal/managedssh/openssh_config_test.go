@@ -348,6 +348,34 @@ func TestOpenSSHConfigRecoversInterruptedTransaction(t *testing.T) {
 	}
 }
 
+func TestUninstallOpenSSHConfigTakesTheIncludeOutOfAReadableConfig(t *testing.T) {
+	home := openSSHTestHome(t)
+	uid, path := uint32(os.Getuid()), filepath.Join(home, ".ssh", "config")
+	if err := os.WriteFile(path, []byte("Host mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallOpenSSHConfig(openSSHTestConfig(home)); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(home, "dotfile")
+	if err := errors.Join(os.Rename(path, target), os.Symlink(target, path)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UninstallOpenSSHConfig(home, uid); !errors.Is(err, ErrOpenSSHConfigConflict) {
+		t.Fatalf("a link in place of the config: %v", err)
+	}
+	if err := errors.Join(os.Rename(target, path), os.Chmod(path, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UninstallOpenSSHConfig(home, uid); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if value := readOpenSSHTestFile(t, path); err != nil || info.Mode().Perm() != 0o644 || string(value) != "Host mine\n" {
+		t.Fatalf("config=%q mode=%v error=%v", value, info, err)
+	}
+}
+
 func openSSHTestHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
