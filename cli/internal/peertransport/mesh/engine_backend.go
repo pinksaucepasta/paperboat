@@ -220,11 +220,13 @@ func (b *locoBackend) sessionState(peer key.NodePublic) device.PeerSessionState 
 	return b.sessionStates[peer]
 }
 
-// forgetPeerPath drops magicsock's endpoint for a client that restarted with the same keys (the disco key derives from
-// the node key, so it does not change): the direct address it held is dead, yet trusted for 6.5 s, and our handshake
-// response would go to it alone. Removing and re-adding the peer starts discovery over and sends over DERP until a
-// path is confirmed, as Tailscale does when a peer's disco key changes (magicsock endpoint.go updateFromNode ->
-// changedActiveDiscoLocked, which also distrusts bestAddr).
+// forgetPeerPath distrusts the direct path to a client that restarted with the same keys: the address it held is dead,
+// yet trusted for 6.5 s, and our handshake response would go to it alone. Untrusted, it also goes over DERP until a path
+// is confirmed. The disco key derives from the node key and does not change with a restart, so another key is installed
+// for a moment: that is how magicsock learns a peer restarted (endpoint.go updateFromNode -> changedActiveDiscoLocked).
+// The peer's endpoint must stay the same object: the WireGuard peer keeps the one it was created with
+// (wgcfg.NewPeerLookupFunc), so after a remove and re-add it answered through an endpoint that heard of no new address,
+// over the relay for good. Its session stays too: it may already be the restarted client's.
 func (b *locoBackend) forgetPeerPath(k key.NodePublic) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -232,10 +234,12 @@ func (b *locoBackend) forgetPeerPath(k key.NodePublic) {
 	if n == nil {
 		return
 	}
-	b.deleteClientLocked(k)
-	b.updateServerMapLocked()
-	b.setClientLocked(k, n)
-	b.updateServerMapLocked()
+	other := n.Clone()
+	other.DiscoKey = key.NewDisco().Public()
+	for _, n := range []*tailcfg.Node{other, n} {
+		b.setClientLocked(k, n)
+		b.updateServerMapLocked()
+	}
 }
 
 // peerByIP returns the public key of the peer that outbound packets
