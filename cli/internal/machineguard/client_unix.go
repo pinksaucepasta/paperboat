@@ -187,13 +187,9 @@ func (c *Client) ApplyPolicy(ctx context.Context) error {
 	return err
 }
 
-// ReleaseMachines withdraws this connection's listeners in one guard policy change.
-func (c *Client) ReleaseMachines(ctx context.Context, listeners []netip.AddrPort) error {
-	in := request{Operation: "release_all"}
-	for _, listener := range listeners {
-		in.Listeners = append(in.Listeners, listener.String())
-	}
-	_, _, err := c.exchange(ctx, in)
+// ReleaseMachines withdraws this connection's listeners (ListenerKey) in one guard policy change.
+func (c *Client) ReleaseMachines(ctx context.Context, listeners []string) error {
+	_, _, err := c.exchange(ctx, request{Operation: "release_all", Listeners: listeners})
 	return err
 }
 
@@ -208,25 +204,12 @@ func (c *Client) ReplaceClaims(ctx context.Context, account string, machines []s
 }
 
 func (c *Client) acquire(ctx context.Context, in request) (net.Listener, netip.Addr, error) {
-	out, file, err := c.exchange(ctx, in)
+	file, ip, err := c.acquireFile(ctx, in)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
-	ip, port := netip.MustParseAddr(in.IP), in.Port
-	if out.IP != "" {
-		assigned, parseErr := netip.ParseAddr(out.IP)
-		if parseErr != nil {
-			if file != nil {
-				file.Close()
-			}
-			return nil, netip.Addr{}, errors.New("machine guard returned an invalid address")
-		}
-		ip = assigned
-	}
-	if file == nil {
-		return nil, netip.Addr{}, errors.New("machine guard returned no listener")
-	}
 	defer file.Close()
+	port := in.Port
 	var listener net.Listener
 	if in.Handoff {
 		listener, err = newHandoffListener(file, ip, port)
@@ -234,10 +217,10 @@ func (c *Client) acquire(ctx context.Context, in request) (net.Listener, netip.A
 		listener, err = net.FileListener(file)
 	}
 	if err != nil {
-		_, _, _ = c.exchange(context.Background(), request{Operation: "release", IP: ip.String(), Port: port})
+		_ = c.release(ip, port, false)
 		return nil, netip.Addr{}, err
 	}
-	return &ownedListener{Listener: listener, client: c, ip: ip.String(), port: port}, ip, nil
+	return &ownedListener{Listener: listener, client: c, ip: ip, port: port}, ip, nil
 }
 func (c *Client) ReplaceAliases(ctx context.Context, aliases map[string]string) error {
 	_, file, err := c.exchange(ctx, request{Operation: "aliases", Names: aliases})
@@ -311,7 +294,7 @@ func (c *Client) Close() error {
 type ownedListener struct {
 	net.Listener
 	client *Client
-	ip     string
+	ip     netip.Addr
 	port   int
 	once   sync.Once
 	err    error
@@ -319,8 +302,7 @@ type ownedListener struct {
 
 func (l *ownedListener) Close() error {
 	l.once.Do(func() {
-		_, _, err := l.client.exchange(context.Background(), request{Operation: "release", IP: l.ip, Port: l.port})
-		l.err = errors.Join(err, l.Listener.Close())
+		l.err = errors.Join(l.client.release(l.ip, l.port, false), l.Listener.Close())
 	})
 	return l.err
 }

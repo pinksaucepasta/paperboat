@@ -171,7 +171,7 @@ func (c *Core) openSession(profile config.Profile) (*session, error) {
 		return nil, failure("internal", "Paperboat could not start its network on this device. Restart the app.", err)
 	}
 	s := &session{profile: profile, source: source, tunnel: peer, issuer: c.issuer, workspace: c.savedWorkspace(profile.Account.ID), scope: c.scopes.Add(1)}
-	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession})
+	s.private, err = preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: grantIssuer{c, s}, DialSession: peer.DialPrivateSession, DialPackets: peer.DialPrivatePackets})
 	if err != nil {
 		_ = peer.Close()
 		return nil, failure("internal", "Paperboat could not start private access on this device. Restart the app.", err)

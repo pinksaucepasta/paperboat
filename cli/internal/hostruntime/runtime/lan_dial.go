@@ -16,11 +16,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 const (
@@ -213,6 +215,48 @@ func (d *lanDialer) Dial(ctx context.Context, binding nativeprivate.Binding) (ne
 		failures = errors.Join(failures, err)
 	}
 	return nil, fmt.Errorf("connect to the LAN target %s: %w", binding.TargetAddress, failures)
+}
+
+// UDPTarget is Dial for a UDP port: it returns the address the binding's packets go to, checked as Dial checks it. A
+// socket connected to it shows which of a name's addresses this machine has a route to; no packet is sent.
+func (d *lanDialer) UDPTarget(ctx context.Context, binding nativeprivate.Binding) (netip.AddrPort, error) {
+	if !nativeprivate.LAN(binding.ResourceKind) {
+		return netip.ParseAddrPort(binding.TargetAddress)
+	}
+	ctx, cancel := context.WithTimeout(ctx, lanDialTimeout)
+	defer cancel()
+	addrs, port, err := d.checkedTargets(ctx, binding)
+	if err != nil {
+		return netip.AddrPort{}, err
+	}
+	var failures error
+	for _, addr := range addrs {
+		target := netip.AddrPortFrom(addr, port)
+		conn, err := d.dial(ctx, "udp", target.String())
+		if err == nil {
+			return target, conn.Close()
+		}
+		failures = errors.Join(failures, err)
+	}
+	return netip.AddrPort{}, fmt.Errorf("connect to the LAN target %s: %w", binding.TargetAddress, failures)
+}
+
+// openUDP carries one admitted private UDP stream on sockets of origins (server.NativePrivateUDPOpen).
+func (d *lanDialer) openUDP(origins *tunnelmanager.UDPOrigins) server.NativePrivateUDPOpen {
+	return func(ctx context.Context, binding nativeprivate.Binding, stream net.Conn, mux *udpflow.Mux, id udpflow.ID, count server.PacketCount) (func() error, error) {
+		target, err := d.UDPTarget(ctx, binding)
+		if err != nil {
+			return nil, err
+		}
+		return func() error {
+			return origins.ServePrivate(ctx, stream, mux, id, tunnelmanager.PrivateUDP{
+				Key: strings.Join([]string{binding.UserID, binding.CLIClientSessionID, binding.ResourceKind, binding.TargetAddress}, "\x00"), Address: target, Count: count,
+				Dial: func(address netip.AddrPort) (net.Conn, error) {
+					return d.dial(context.Background(), "udp", address.String())
+				},
+			})
+		}, nil
+	}
 }
 
 // checkedTargets resolves the binding's host on this machine and returns its addresses only when every one passes.

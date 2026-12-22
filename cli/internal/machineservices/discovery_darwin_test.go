@@ -67,11 +67,11 @@ func TestPSArgumentsNeverTruncateThePath(t *testing.T) {
 }
 
 func TestListenLinesKeepsOnlyListenersAndBoundsInput(t *testing.T) {
-	got, err := listenLines(strings.NewReader("a ESTABLISHED b\nc LISTEN d\n"))
+	got, err := keepLines(strings.NewReader("a ESTABLISHED b\nc LISTEN d\n"), " LISTEN ")
 	if err != nil || string(got) != "c LISTEN d\n" {
 		t.Fatalf("%q %v", got, err)
 	}
-	if _, err := listenLines(strings.NewReader(strings.Repeat("x ESTABLISHED y\n", maximumNetstatBytes/16+1))); !errors.Is(err, ErrSnapshotTooLarge) {
+	if _, err := keepLines(strings.NewReader(strings.Repeat("x ESTABLISHED y\n", maximumNetstatBytes/16+1)), " LISTEN "); !errors.Is(err, ErrSnapshotTooLarge) {
 		t.Fatalf("err=%v", err)
 	}
 }

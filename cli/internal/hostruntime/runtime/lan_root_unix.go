@@ -43,7 +43,7 @@ func scanLAN(ctx context.Context, warm bool) ([]wire.Neighbor, error) {
 	return found.Items, nil
 }
 
-// dialLAN connects to an address its caller admitted and checked. Only hosts of this machine's own networks need root: the
+// dialLAN connects (TCP, or a connected UDP socket) to an address its caller admitted and checked. Only hosts of this machine's own networks need root: the
 // rest, this machine itself included, is dialed here.
 func dialLAN(ctx context.Context, network, address string) (net.Conn, error) {
 	target, err := netip.ParseAddrPort(address)
@@ -64,9 +64,21 @@ func dialThroughRoot(ctx context.Context, network string, target netip.AddrPort)
 	failed := func(err error) error {
 		return &net.OpError{Op: "dial", Net: network, Addr: net.TCPAddrFromAddrPort(target), Err: err}
 	}
-	file, err := openLAN(ctx, adminapi.LANOpenArgs{TCP: target})
+	args := adminapi.LANOpenArgs{TCP: target}
+	if network == "udp" {
+		args = adminapi.LANOpenArgs{UDP: target}
+	}
+	file, err := openLAN(ctx, args)
 	if err != nil {
 		return nil, failed(err)
+	}
+	if network == "udp" {
+		defer file.Close()
+		conn, err := net.FileConn(file)
+		if err != nil {
+			return nil, failed(err)
+		}
+		return conn, nil
 	}
 	conn, err := lanscan.Connected(ctx, file)
 	if err != nil {

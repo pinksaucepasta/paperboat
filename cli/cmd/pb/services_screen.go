@@ -189,7 +189,7 @@ func runServiceAction(command *cobra.Command, client *api.Client, s api.Service,
 	case "wake":
 		return s, false, runHomeResult(command, []string{"wake", s.ID})
 	case "ports":
-		ports, err := askText(command, "Ports to add, such as 5000 or 8000-8100", "", func(value string) error { _, err := canonicalPorts(value); return err })
+		ports, err := askText(command, "Ports to add, such as 5000, 8000-8100 or 53/udp", "", func(value string) error { _, err := canonicalPorts(value); return err })
 		if err != nil {
 			return s, false, err
 		}

@@ -280,7 +280,7 @@ func assertGatewayConnectPolicy(t *testing.T) {
 	if !slices.Equal(permits, wantPermits) {
 		t.Fatalf("connect permits = %q, want only the gateway's ports for any user: %q", permits, wantPermits)
 	}
-	if want := []string{"protocol=6 range=7f640000/ffff0000"}; !slices.Equal(blocks, want) {
+	if want := []string{"protocol=17 protocol=6 range=7f640000/ffff0000"}; !slices.Equal(blocks, want) {
 		t.Fatalf("connect blocks = %q, want %q", blocks, want)
 	}
 	if lowestPermit <= highestBlock {

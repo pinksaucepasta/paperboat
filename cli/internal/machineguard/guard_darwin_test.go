@@ -281,6 +281,14 @@ func TestDarwinGuardKernel(t *testing.T) {
 	if accepted.Load() != 2 { // the owner's two echoes
 		t.Fatal("foreign traffic reached accept", accepted.Load())
 	}
+	checkUDPLease(t, client, "office.local.example.test", address, port, func(udp string) {
+		child := exec.Command(os.Args[0], "-test.run=^TestGuardUDPForeignProbe$", "-test.v")
+		child.Env = append(os.Environ(), "PAPERBOAT_GUARD_UDP_PROBE="+udp)
+		child.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 501, Gid: 20}}
+		if output, err := child.CombinedOutput(); err != nil {
+			t.Fatalf("other OS user over UDP: %v %s", err, output)
+		}
+	})
 	echo()
 	if err = listener.Close(); err != nil {
 		t.Fatal(err)

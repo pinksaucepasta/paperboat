@@ -21,7 +21,7 @@ import (
 // While an exit node is selected the VPN also takes everything public, and every app's connections leave through that
 // machine. Names are resolved there too: the device's DNS answers a public name with a stand-in address
 // (198.18.0.0/15) and the connection to it asks the exit node for the name, so neither the network the device is on
-// nor a third resolver sees it. Private Access is TCP-only: other UDP is refused, and browsers then use TCP. While the
+// nor a third resolver sees it. UDP goes the same way (udp.go), except DNS, which the device answers. While the
 // exit node is offline or withdrawn its traffic is refused, never sent directly. The device's own network stays direct.
 
 const maxExitFlows = 512

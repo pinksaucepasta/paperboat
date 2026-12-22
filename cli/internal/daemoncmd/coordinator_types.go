@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strconv"
 	"sync"
 	"time"
 
@@ -15,6 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 // coordinatorFailure retains original independent causes without exposing peer
@@ -121,6 +122,7 @@ func coordinatorOperationFailure(operation string, cause error) error {
 type guardedNameClient interface {
 	Acquire(context.Context, string, netip.Addr, int) (net.Listener, error)
 	AcquireMachine(ctx context.Context, account, machine, hostname string, preferred netip.Addr, port int) (net.Listener, netip.Addr, error)
+	AcquireMachineUDP(ctx context.Context, account, machine, hostname string, preferred netip.Addr, port int) (machineguard.PacketListener, netip.Addr, error)
 	ApplyPolicy(context.Context) error
 	ReplaceClaims(ctx context.Context, account string, machines []string) error
 	ReplaceNames(context.Context, map[string]netip.Addr) error
@@ -142,6 +144,9 @@ type CoordinatorConfig struct {
 	DialMachine       func(context.Context, string, int) (net.Conn, error)
 	// DialService opens a stream to a port of a published LAN host service through its machine (lanroute.OpenService).
 	DialService func(ctx context.Context, serviceID string, port uint16) (net.Conn, error)
+	// OpenMachinePackets and OpenServicePackets are DialMachine and DialService for UDP ports.
+	OpenMachinePackets func(ctx context.Context, machineID string, port int, handler udpflow.Handler) (udplink.Packets, error)
+	OpenServicePackets func(ctx context.Context, serviceID string, port uint16, handler udpflow.Handler) (udplink.Packets, error)
 	// ServicesMoved learns which services are served at another address than the server's (lanroute.Router.SetMoved).
 	ServicesMoved func(map[string]string)
 	ApprovePeer   func(context.Context, string, bool) error
@@ -156,8 +161,9 @@ type CoordinatorConfig struct {
 }
 
 type guardedRoute struct {
-	listener  net.Listener
-	address   netip.Addr // the local address the guard assigned to this machine for this user
+	listener  net.Listener                // nil for a UDP port
+	packets   machineguard.PacketListener // nil for a TCP port
+	address   netip.Addr                  // the local address the guard assigned to this machine for this user
 	machineID string
 	port      int
 	serviceID string // a published LAN service's listener (coordinator_services.go)
@@ -176,7 +182,19 @@ type guardedRoute struct {
 // must not cut a user's established connections; only withdrawal, revocation or Stop does, via close).
 func (r *guardedRoute) stopAccepting() error {
 	r.markDraining()
-	return lifecycleCleanup(r.listener.Close())
+	return lifecycleCleanup(r.closeListener())
+}
+
+func (r *guardedRoute) closeListener() error {
+	if r.packets != nil {
+		return r.packets.Close()
+	}
+	return r.listener.Close()
+}
+
+// guardKey names this route's listener to the guard.
+func (r *guardedRoute) guardKey() string {
+	return machineguard.ListenerKey(r.address.String(), r.port, r.packets != nil)
 }
 
 // markDraining is set before the guard client closes: the guard then shuts the shared listening socket, and
@@ -198,7 +216,11 @@ func (r *guardedRoute) authorization() string {
 	if r.serviceID != "" {
 		return "service\x00" + r.machineID + "\x00" + r.serviceID
 	}
-	return r.machineID + "\x00" + strconv.Itoa(r.port)
+	return machineAuthorization(r.machineID, r.port, r.packets != nil)
+}
+
+func machineAuthorization(machineID string, port int, udp bool) string {
+	return machineguard.ListenerKey(machineID, port, udp)
 }
 
 func (r *guardedRoute) idle() bool {
@@ -217,7 +239,7 @@ func (r *guardedRoute) finishForward() {
 func (r *guardedRoute) close() error {
 	r.closeOnce.Do(func() {
 		r.cancelNow()
-		r.closeErr = lifecycleCleanup(r.listener.Close())
+		r.closeErr = lifecycleCleanup(r.closeListener())
 		r.wg.Wait()
 	})
 	return r.closeErr

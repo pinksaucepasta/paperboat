@@ -10964,6 +10964,14 @@
             "items": {
               "$ref": "#/components/schemas/MachineServicePort"
             }
+          },
+          "udp_services": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "The announced UDP ports; services are TCP.",
+            "items": {
+              "$ref": "#/components/schemas/MachineServicePort"
+            }
           }
         },
         "required": [
@@ -10972,7 +10980,8 @@
           "boot_id",
           "started_at",
           "generation",
-          "services"
+          "services",
+          "udp_services"
         ]
       },
       "MachineServiceRuntimePolicy": {
@@ -11041,6 +11050,14 @@
               "$ref": "#/components/schemas/MachineServicePublishedPort"
             }
           },
+          "udp_services": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "The listed UDP ports, reached at the machine's address; services are TCP.",
+            "items": {
+              "$ref": "#/components/schemas/MachineServicePort"
+            }
+          },
           "port_names": {
             "type": "array",
             "items": {
@@ -11086,6 +11103,7 @@
           "announcement_generation",
           "expires_at",
           "services",
+          "udp_services",
           "port_names",
           "top_level_names",
           "front_desk",
@@ -14711,6 +14729,7 @@
                     "file_transfer",
                     "private_http",
                     "private_tcp",
+                    "private_udp",
                     "inspector",
                     "config_compare",
                     "recording"
@@ -22727,6 +22746,7 @@
               "ssh",
               "file_transfer",
               "private_tcp",
+              "private_udp",
               "private_http",
               "inspector",
               "recording",
@@ -22960,7 +22980,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
           },
           "ports_checking": {
             "type": "boolean",
@@ -23041,7 +23061,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
           },
           "name": {
             "type": "string",
@@ -23094,7 +23114,7 @@
           "ports": {
             "type": "string",
             "maxLength": 1024,
-            "description": "host and subnet: ports and ranges like 22,80,8000-8100; may be left out (a host's common ports are checked)."
+            "description": "host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked)."
           },
           "scope": {
             "type": "string",
@@ -23164,7 +23184,7 @@
           },
           "ports": {
             "type": "string",
-            "description": "Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all."
+            "description": "Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 32 ranges and 1024 ports); empty until known. There is no all."
           },
           "address": {
             "type": "string",
@@ -23454,6 +23474,16 @@
                   "maximum": 65535
                 }
               },
+              "open_udp_ports": {
+                "type": "array",
+                "maxItems": 64,
+                "description": "UDP ports whose service answered a question in its own protocol (DNS, NTP).",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              },
               "error": {
                 "type": "string",
                 "maxLength": 512
@@ -23463,7 +23493,8 @@
               "service_id",
               "requested_at",
               "target",
-              "open_ports"
+              "open_ports",
+              "open_udp_ports"
             ]
           }
         }
@@ -25471,7 +25502,7 @@
     "/v1/native-private-access/grants": {
       "post": {
         "summary": "Issue an exact native machine-service credential",
-        "description": "CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.",
+        "description": "CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.",
         "security": [
           {
             "bearerAccess": []
@@ -25510,7 +25541,8 @@
                   "protocol": {
                     "type": "string",
                     "enum": [
-                      "tcp"
+                      "tcp",
+                      "udp"
                     ]
                   }
                 }
@@ -58430,6 +58462,7 @@
                 "ssh",
                 "file_transfer",
                 "private_tcp",
+                "private_udp",
                 "private_http",
                 "inspector",
                 "recording",
@@ -58586,6 +58619,7 @@
                 "ssh",
                 "file_transfer",
                 "private_tcp",
+                "private_udp",
                 "private_http",
                 "inspector",
                 "recording",

@@ -1947,6 +1947,7 @@ type MachineServiceSnapshot struct {
 	Services               []byte
 	ExpiresAt              time.Time
 	UpdatedAt              time.Time
+	UdpServices            []byte
 }
 
 type MachineSshHostKey struct {

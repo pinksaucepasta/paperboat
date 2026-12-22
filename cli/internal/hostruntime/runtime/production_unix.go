@@ -417,6 +417,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(previewAssembly.dispatcher)}
 	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, lazyBootID, machineRegistration.InstallationGeneration)
+	privateUDP := lanAccess.openUDP(&tunnelmanager.UDPOrigins{})
 	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService, lanAccess.validate)
 	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
 	// turning it off also ends the connections that run (both dispatch paths use these validators).
@@ -426,7 +427,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), inspectorStore: inspectorStore, usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {
@@ -435,6 +436,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		dispatchConfig.Current = productionNativeCurrent(nativePrivateValidators...)
 		dispatchConfig.CaptureStore = inspectorStore
 		dispatchConfig.DialPrivate = lanAccess.Dial
+		dispatchConfig.OpenPrivateUDP = privateUDP
 		dependencies.NativeDispatch = &dispatchConfig
 	}
 	usageControl := clientapi.New(controlURL.String(), clientconfig.Credential{}, &http.Client{Transport: transport, Timeout: 15 * time.Second})

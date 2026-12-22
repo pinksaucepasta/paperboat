@@ -81,7 +81,7 @@ type Tunnel struct {
 type Service struct {
 	Target string `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form." examples:"[\"192.168.1.10\", \"10.0.0.0/24\", \"3000\"]"`
 	Name   string `json:"name,omitempty" pattern:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port." examples:"[\"nas\"]"`
-	Ports  string `json:"ports,omitempty" minLength:"1" maxLength:"253" doc:"The ports of a LAN host or range, like 22,80,8000-8100; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[\"22,443\", \"8000-8100\"]"`
+	Ports  string `json:"ports,omitempty" minLength:"1" maxLength:"253" doc:"The ports of a LAN host or range, like 22,80,8000-8100,53/udp; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[\"22,443\", \"8000-8100\"]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.

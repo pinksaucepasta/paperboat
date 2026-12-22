@@ -53,7 +53,7 @@ const patchService = (workspace: string, id: string, body: Schemas["ServiceChang
 
 export const renameService = (workspace: string, id: string, name: string) => patchService(workspace, id, { name })
 
-/** Adds or removes ports or ranges ("5498", "8000-8100"). */
+/** Adds or removes ports or ranges ("5498", "8000-8100", "53/udp"). */
 export const changePorts = (workspace: string, id: string, change: { add_ports: string[] } | { remove_ports: string[] }) =>
   patchService(workspace, id, change)
 
@@ -134,28 +134,28 @@ export const serviceNamePattern = /^(?!\d+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 export const validPort = (value: number) => Number.isInteger(value) && value >= 1 && value <= 65535
 
 /**
- * "22, 80, 8000-8100" as the server stores it ("22,80,8000-8100": sorted, merged, at most 32 ranges), or
- * undefined when it isn't a list of ports.
+ * "22, 80, 53/udp, 8000-8100" as the server stores it ("22,80,8000-8100,53/udp": TCP then UDP, sorted, merged, at most
+ * 32 ranges), or undefined when it isn't a list of ports.
  */
 export function canonicalPorts(text: string): string | undefined {
-  const ranges: [number, number][] = []
+  const ranges: { udp: boolean; from: number; to: number }[] = []
   for (const part of text.split(",")) {
-    const match = /^\s*(\d{1,5})\s*(?:-\s*(\d{1,5}))?\s*$/.exec(part)
+    const match = /^\s*(\d{1,5})\s*(?:-\s*(\d{1,5}))?(\/udp)?\s*$/i.exec(part)
     if (!match) return undefined
     const from = Number(match[1])
     const to = match[2] === undefined ? from : Number(match[2])
     if (!validPort(from) || !validPort(to) || from > to) return undefined
-    ranges.push([from, to])
+    ranges.push({ udp: Boolean(match[3]), from, to })
   }
-  ranges.sort((a, b) => a[0] - b[0])
-  const merged: [number, number][] = []
+  ranges.sort((a, b) => Number(a.udp) - Number(b.udp) || a.from - b.from)
+  const merged: typeof ranges = []
   for (const range of ranges) {
     const last = merged.at(-1)
-    if (last && range[0] <= last[1] + 1) last[1] = Math.max(last[1], range[1])
-    else merged.push([...range])
+    if (last?.udp === range.udp && range.from <= last.to + 1) last.to = Math.max(last.to, range.to)
+    else merged.push({ ...range })
   }
   if (merged.length === 0 || merged.length > 32) return undefined
-  return merged.map(([from, to]) => (from === to ? String(from) : `${from}-${to}`)).join(",")
+  return merged.map(({ udp, from, to }) => `${from === to ? from : `${from}-${to}`}${udp ? "/udp" : ""}`).join(",")
 }
 
 const ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/
@@ -205,9 +205,11 @@ export function defaultName(kind: "host" | "subnet", target: string, hints: stri
 export const neighborName = (neighbor: Neighbor) =>
   neighbor.names.map((name) => name.replace(/\.(local|lan)\.?$/i, "")).find(Boolean) ?? neighbor.vendor
 
-/** The ports a found host announced for itself, sorted; empty when it announced none. */
+/** The ports a found host announced for itself, as a port list ("22,5683/udp"); empty when it announced none. */
 export const neighborPorts = (neighbor: Neighbor) =>
-  [...new Set(neighbor.mdns_services.map((service) => service.port))].sort((a, b) => a - b)
+  canonicalPorts(
+    neighbor.mdns_services.map(({ type, port }) => `${port}${/\._udp\.?$/.test(type) ? "/udp" : ""}`).join(","),
+  ) ?? ""
 
 /** The /24s the found IPv4 hosts are in, fullest first: what "publish the whole subnet" offers. */
 export function foundSubnets(neighbors: Neighbor[]): string[] {

@@ -108,11 +108,31 @@ type NativePrivateTCPDial func(context.Context, string, string) (net.Conn, error
 // dialing the exact signed loopback target, then closes both directions when
 // access is revoked or the connection disconnects.
 func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client net.Conn, current NativePrivateTCPCurrent, dial NativePrivateTCPDial) error {
-	if ctx == nil || client == nil || current == nil || dial == nil || header.Consumer != "private_tcp" {
+	if dial == nil || header.Consumer != "private_tcp" {
+		return ErrNativePrivateBinding
+	}
+	return serveNativePrivate(ctx, header, client, "tcp", current, func(ctx context.Context, lease *admission.Lease, binding nativeprivate.Binding) (func() error, error) {
+		origin, err := dial(ctx, "tcp", binding.TargetAddress)
+		if err != nil {
+			return nil, err
+		}
+		stopOrigin := lease.Bind(origin)
+		return func() error {
+			defer origin.Close()
+			defer stopOrigin()
+			return bridgeNativePrivateTCP(client, origin)
+		}, nil
+	})
+}
+
+// serveNativePrivate admits one private stream, opens its target and serves it until access is revoked, its credential
+// ends or one side closes. open returns what serves the stream once the client knows its target is open.
+func serveNativePrivate(ctx context.Context, header streamauth.Header, client net.Conn, protocol string, current NativePrivateTCPCurrent, open func(context.Context, *admission.Lease, nativeprivate.Binding) (func() error, error)) error {
+	if ctx == nil || client == nil || current == nil {
 		return ErrNativePrivateBinding
 	}
 	binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
-	if err != nil || binding.Protocol != "tcp" || binding.TargetScheme != "tcp" {
+	if err != nil || binding.Protocol != protocol || binding.TargetScheme != protocol {
 		reason := native.DenyHeaderInvalid
 		if errors.Is(err, nativeprivate.ErrExpired) {
 			reason = native.DenyDeadlinePassed
@@ -156,18 +176,17 @@ func ServeNativePrivateTCP(ctx context.Context, header streamauth.Header, client
 	if err := deadlineCtx.Err(); err != nil {
 		return classifyNativePrivateFailure("peer_authority", "peer_authority_failed", err)
 	}
-	origin, err := dial(deadlineCtx, "tcp", binding.TargetAddress)
+	serve, err := open(deadlineCtx, lease, binding)
 	if err != nil {
 		replyPrivateTCP(client, byte(privateTCPTargetFailure(err)))
 		return classifyNativePrivateFailure("target_connect", "native_private_failed", err)
 	}
-	defer origin.Close()
-	stopOrigin := lease.Bind(origin)
-	defer stopOrigin()
 	if _, err = client.Write([]byte{0}); err != nil {
-		return classifyNativePrivateFailure("stream_open", "native_private_failed", err)
+		lease.Close()
+		_ = client.Close()
+		return errors.Join(classifyNativePrivateFailure("stream_open", "native_private_failed", err), serve())
 	}
-	return classifyNativePrivateFailure("delivery", "native_private_failed", bridgeNativePrivateTCP(client, origin))
+	return classifyNativePrivateFailure("delivery", "native_private_failed", serve())
 }
 
 func bridgeNativePrivateTCP(left, right net.Conn) error {

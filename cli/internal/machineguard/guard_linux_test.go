@@ -269,6 +269,15 @@ func TestLinuxMachineGuardNamespace(t *testing.T) {
 	if accepted.Load() != 2 { // the owner's two echoes
 		t.Fatal("unauthorized traffic reached accept")
 	}
+	checkUDPLease(t, client, "office.local.example.test", address, port, func(udp string) {
+		cmd := exec.Command(probe, "-test.run=^TestGuardUDPForeignProbe$", "-test.v")
+		cmd.Env = append(os.Environ(), "PAPERBOAT_GUARD_UDP_PROBE="+udp)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("foreign UID UDP denial: %v %s", err, output)
+		}
+	})
+	echo() // the TCP port of the same number is untouched
 	denied := func() {
 		t.Helper()
 		conn, err := net.DialTimeout("tcp4", destination, 200*time.Millisecond)

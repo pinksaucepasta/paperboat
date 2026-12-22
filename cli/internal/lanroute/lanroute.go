@@ -16,7 +16,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
 // Grant resource kinds a Target opens (CONTRACT §4).
@@ -124,6 +126,9 @@ type Routes struct {
 // ErrNoAccess, ErrOffline or ErrNotAnswering when that is why.
 type Dialer func(context.Context, Target) (net.Conn, error)
 
+// PacketDialer is a Dialer for UDP: one channel for the packets of every local client.
+type PacketDialer func(context.Context, Target, udpflow.Handler) (udplink.Packets, error)
+
 type subnet struct {
 	service Service
 	prefix  netip.Prefix
@@ -131,7 +136,8 @@ type subnet struct {
 
 // Router is the daemon's one route table.
 type Router struct {
-	dial Dialer
+	dial    Dialer
+	packets PacketDialer
 
 	mu      sync.RWMutex
 	byHost  map[string]Service  // host services by name
@@ -146,6 +152,12 @@ type Router struct {
 
 // NewRouter returns an empty table. A nil dial makes OpenLAN answer ErrUnavailable.
 func NewRouter(dial Dialer) *Router { return &Router{dial: dial} }
+
+// WithPackets gives the table what opens UDP ports; it is called before the table is used.
+func (r *Router) WithPackets(packets PacketDialer) *Router {
+	r.packets = packets
+	return r
+}
 
 // SetServices replaces the LAN services from the latest viewer snapshot. Entries that do not parse are left
 // out: a service the client cannot check is never routed.
@@ -284,13 +296,22 @@ func notRouted(host string) *Refusal {
 
 // OpenLAN resolves host:port and opens one authorized stream to it. Every refusal is a Refusal naming the port and host.
 func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Conn, error) {
-	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
-	if port == 0 {
-		return nil, notRouted(host)
-	}
-	target, machine, err := r.resolve(host, port)
+	target, machine, err := r.target(&host, port)
 	if err != nil {
 		return nil, err
+	}
+	return r.open(ctx, target, machine, host, port)
+}
+
+// target resolves host:port, writing host as messages show it, and refuses an exit node that cannot be used now.
+func (r *Router) target(host *string, port uint16) (Target, string, error) {
+	*host = strings.ToLower(strings.TrimSuffix(strings.Trim(*host, "[]"), "."))
+	if port == 0 {
+		return Target{}, "", notRouted(*host)
+	}
+	target, machine, err := r.resolve(*host, port)
+	if err != nil {
+		return Target{}, "", err
 	}
 	if target.Kind == KindExit {
 		r.mu.RLock()
@@ -298,19 +319,64 @@ func (r *Router) OpenLAN(ctx context.Context, host string, port uint16) (net.Con
 		r.mu.RUnlock()
 		if exit != nil {
 			if err := exit.Unusable(); err != nil {
-				return nil, exitRefusal(err, err)
+				return Target{}, "", exitRefusal(err, err)
 			}
 		}
 	}
-	return r.open(ctx, target, machine, host, port)
+	return target, machine, nil
+}
+
+// OpenLANPackets is OpenLAN for a UDP port.
+func (r *Router) OpenLANPackets(ctx context.Context, host string, port uint16, handler udpflow.Handler) (udplink.Packets, error) {
+	target, machine, err := r.target(&host, port)
+	if err != nil {
+		return nil, err
+	}
+	return r.openPackets(ctx, target, machine, host, port, handler)
+}
+
+// ExitUsable reports whether host goes through the exit node and the exit node can carry it now.
+func (r *Router) ExitUsable(host string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.exit != nil && r.exit.Routes(host) && r.exit.Unusable() == nil
+}
+
+func (r *Router) openPackets(ctx context.Context, target Target, machine, host string, port uint16, handler udpflow.Handler) (udplink.Packets, error) {
+	if r.packets == nil {
+		return nil, ErrUnavailable
+	}
+	packets, err := r.packets(ctx, target, handler)
+	if err != nil {
+		return nil, explain(err, target, machine, host, port)
+	}
+	return packets, nil
 }
 
 // OpenService opens one authorized stream to a port of a published host service, by its ID, or of a subnet's host, by
 // its HostID: the local listeners on 127.100.128.x and the browser gateway.
 func (r *Router) OpenService(ctx context.Context, id string, port uint16) (net.Conn, error) {
+	target, machine, host, err := r.service(id, port)
+	if err != nil {
+		return nil, err
+	}
+	return r.open(ctx, target, machine, host, port)
+}
+
+// OpenServicePackets is OpenService for a UDP port.
+func (r *Router) OpenServicePackets(ctx context.Context, id string, port uint16, handler udpflow.Handler) (udplink.Packets, error) {
+	target, machine, host, err := r.service(id, port)
+	if err != nil {
+		return nil, err
+	}
+	return r.openPackets(ctx, target, machine, host, port, handler)
+}
+
+// service is the target of a port of the published service or subnet host id, with the names messages use.
+func (r *Router) service(id string, port uint16) (target Target, machine, host string, err error) {
 	r.mu.RLock()
 	service, ok := r.byID[id]
-	host := service.Target
+	host = service.Target
 	if serviceID, text, isHost := strings.Cut(id, "/"); !ok && isHost {
 		addr, err := netip.ParseAddr(text)
 		found := r.ranges[serviceID]
@@ -320,13 +386,13 @@ func (r *Router) OpenService(ctx context.Context, id string, port uint16) (net.C
 	}
 	r.mu.RUnlock()
 	if !ok || port == 0 {
-		return nil, &Refusal{Err: ErrNotPublished, Message: "This service is no longer published. `pb service ls` lists what you can reach."}
+		return Target{}, "", "", &Refusal{Err: ErrNotPublished, Message: "This service is no longer published. `pb service ls` lists what you can reach."}
 	}
 	name := host
 	if named, ok := normalizeName(service.Host); ok && service.Kind == "host" {
 		name = named
 	}
-	return r.open(ctx, service.target(host, port), service.Machine, name, port)
+	return service.target(host, port), service.Machine, name, nil
 }
 
 func (r *Router) open(ctx context.Context, target Target, machine, host string, port uint16) (net.Conn, error) {
@@ -334,9 +400,14 @@ func (r *Router) open(ctx context.Context, target Target, machine, host string, 
 		return nil, ErrUnavailable
 	}
 	conn, err := r.dial(ctx, target)
-	if err == nil {
-		return conn, nil
+	if err != nil {
+		return nil, explain(err, target, machine, host, port)
 	}
+	return conn, nil
+}
+
+// explain is a failed dial as the Refusal to show, or err itself when no known reason applies.
+func explain(err error, target Target, machine, host string, port uint16) error {
 	where := "port " + strconv.Itoa(int(port)) + " of " + host
 	for _, known := range []struct {
 		err     error
@@ -351,12 +422,12 @@ func (r *Router) open(ctx context.Context, target Target, machine, host string, 
 	} {
 		if errors.Is(err, known.err) {
 			if target.Kind == KindExit && !errors.Is(known.err, ErrNotAnswering) && known.err != ErrBlocked {
-				return nil, exitRefusal(known.err, err)
+				return exitRefusal(known.err, err)
 			}
-			return nil, &Refusal{Err: known.err, Message: known.message, cause: err}
+			return &Refusal{Err: known.err, Message: known.message, cause: err}
 		}
 	}
-	return nil, err
+	return err
 }
 
 // exitRefusal is a request the selected exit node cannot carry.

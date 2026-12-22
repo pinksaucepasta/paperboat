@@ -36,6 +36,8 @@ type Snapshot struct {
 	StartedAt              time.Time `json:"started_at"`
 	Generation             int64     `json:"generation"`
 	Services               []Port    `json:"services"`
+	// UDPServices are the machine's UDP ports, kept apart because everything a browser does concerns TCP ports only.
+	UDPServices []Port `json:"udp_services"`
 }
 type Policy struct {
 	Schema              string `json:"schema"`
@@ -70,26 +72,51 @@ func AutomaticPort(port int) bool {
 func ValidPort(p Port) bool {
 	return p.Port > 0 && p.Port <= 65535 && (p.AddressFamily == "ipv4" || p.AddressFamily == "ipv6")
 }
-func ParseRoute(route string) (int, error) {
-	if !strings.HasPrefix(route, "tcp:") {
-		return 0, ErrInvalid
+
+// Protocols of a private port. An access rule names a port, so it covers both.
+const (
+	TCP = "tcp"
+	UDP = "udp"
+)
+
+// ParseRoute reads "tcp:22" or "udp:53".
+func ParseRoute(route string) (protocol string, port int, err error) {
+	protocol, number, _ := strings.Cut(route, ":")
+	n, e := strconv.Atoi(number)
+	if protocol != TCP && protocol != UDP || e != nil || n < 1 || n > 65535 || route != Route(protocol, n) {
+		return "", 0, ErrInvalid
 	}
-	n, e := strconv.Atoi(strings.TrimPrefix(route, "tcp:"))
-	if e != nil || n < 1 || n > 65535 || route != "tcp:"+strconv.Itoa(n) {
-		return 0, ErrInvalid
+	return protocol, n, nil
+}
+
+// Route is the route ID of a private port.
+func Route(protocol string, port int) string { return protocol + ":" + strconv.Itoa(port) }
+
+// ClientUDPPort reports a UDP port that programs use to ask others, not to be asked: the system's ephemeral range
+// (one socket per DNS lookup or QUIC connection) and local discovery, which only means something on its own network.
+// UDP has no listening state, so such a socket looks like a server. WireGuard's port is inside Linux's range. 41642 is
+// Paperboat's own (cli/internal/peertransport/mesh listenPort).
+func ClientUDPPort(port, ephemeralFrom int) bool {
+	switch port {
+	case 51820:
+		return false
+	case 1900, 3702, 5353, 5355, 41642:
+		return true
 	}
-	return n, nil
+	return port >= ephemeralFrom
 }
 func ValidateSnapshot(in Snapshot, now time.Time) error {
-	if in.Schema != "paperboat.machine-services/v1" || in.InstallationGeneration < 1 || in.Generation < 1 || in.Generation > 9007199254740991 || !ValidBoot(in.BootID) || in.StartedAt.IsZero() || in.StartedAt.After(now.Add(serverclock.Threshold)) || len(in.Services) > MaxServices {
+	if in.Schema != "paperboat.machine-services/v1" || in.InstallationGeneration < 1 || in.Generation < 1 || in.Generation > 9007199254740991 || !ValidBoot(in.BootID) || in.StartedAt.IsZero() || in.StartedAt.After(now.Add(serverclock.Threshold)) || len(in.Services) > MaxServices || len(in.UDPServices) > MaxServices {
 		return ErrInvalid
 	}
-	seen := map[int]bool{}
-	for _, p := range in.Services {
-		if !ValidPort(p) || seen[p.Port] {
-			return ErrInvalid
+	for _, ports := range [][]Port{in.Services, in.UDPServices} {
+		seen := map[int]bool{}
+		for _, p := range ports {
+			if !ValidPort(p) || seen[p.Port] {
+				return ErrInvalid
+			}
+			seen[p.Port] = true
 		}
-		seen[p.Port] = true
 	}
 	return nil
 }
@@ -103,6 +130,7 @@ type Item struct {
 	AnnouncementGeneration int64           `json:"announcement_generation"`
 	ExpiresAt              time.Time       `json:"expires_at"`
 	Services               []PublishedPort `json:"services"`
+	UDPServices            []Port          `json:"udp_services"`
 	// PortNames are the browser names of this machine's listed ports (<name>.<alias>.<domain>): machine names
 	// first, then the workspace's all-machines names of another label. Names grant no access: only listed ports.
 	PortNames []PortName `json:"port_names"`

@@ -22,12 +22,12 @@ const faq = [
     a: `Give the app a domain like <code>jellyfin.homelab.${localDomain}</code>. Paperboat sends names it doesn't know to the machine's reverse proxy on port 80, and the proxy picks the app. <code>pb port front-desk homelab 443 https</code> changes the port.`,
   },
   {
-    q: "What about databases and other TCP services?",
+    q: "What about databases, game servers and other services?",
     a: "Each machine also has its own address on your computer, like <code>127.100.1.7</code>. Point any client at it, on any port you may reach. <code>pb resolve staging</code> shows it.",
   },
   {
     q: "Can I reach a NAS or printer that can't run pb?",
-    a: "Yes, through a machine on the same network. <code>pb discover homelab</code> lists the hosts it sees, over IPv4 only. Publish one host, or a subnet such as <code>192.168.1.0/24</code> to use every host in it. Each gets an address that works in every app over TCP, and <code>pb wake</code> wakes a published host with Wake-on-LAN.",
+    a: "Yes, through a machine on the same network. <code>pb discover homelab</code> lists the hosts it sees, over IPv4 only. Publish one host, or a subnet such as <code>192.168.1.0/24</code> to use every host in it. Each gets an address that works in every app, over TCP and UDP, and <code>pb wake</code> wakes a published host with Wake-on-LAN.",
   },
 ]
 
@@ -120,7 +120,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="tcp-title" title="Databases as if they were local" points={["Anything that speaks TCP: Postgres, Redis, SSH", "Every machine has its own 127.100.x.y address", "Your client never knows the server is elsewhere"]}>
+  <Row id="tcp-title" title="Databases as if they were local" points={["Anything that speaks TCP or UDP: Postgres, SSH, DNS, game servers", "Every machine has its own 127.100.x.y address", "Your client never knows the server is elsewhere"]}>
     <p>Each of your machines gets its own address on your laptop. Postgres on staging is 127.100.1.7, port 5432. Use the client you already have.</p>
     <Fragment slot="stage">
       <div class="solo">

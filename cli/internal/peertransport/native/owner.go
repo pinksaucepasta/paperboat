@@ -424,7 +424,7 @@ func (o *Owner) Listen(ctx context.Context, region *tailcfg.DERPRegion, serve fu
 		go func() {
 			defer o.workers.Done()
 			listenerConfig := peerquic.DevelopmentSessionConfig(peerquic.ClassInteractive)
-			listenerConfig.AcceptsHTTP3 = true
+			listenerConfig.AcceptsHTTP3, listenerConfig.AcceptsDatagrams = true, true
 			listener, listenErr := peerquic.ListenPacket(socket, boundTLS(o.tls, peer, true), listenerConfig)
 			if listenErr != nil {
 				failure := classifyPeerOperationFailure(ctx, "peer_connect", "native_private_failed", listenErr)

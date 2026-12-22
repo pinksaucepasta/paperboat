@@ -358,13 +358,13 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		})
 	}
 	issuer := dynamicNativePrivateGrantIssuer{serverURL: cfg.ServerURL, auth: authSource, client: &http.Client{Transport: controlTransport}}
-	access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession})
+	access, accessErr := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{Grants: issuer, DialSession: peerTunnel.DialPrivateSession, DialPackets: peerTunnel.DialPrivatePackets})
 	if accessErr != nil {
 		return accessErr
 	}
 	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
 	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
-	lan := lanroute.NewRouter(access.DialLAN)
+	lan := lanroute.NewRouter(access.DialLAN).WithPackets(access.OpenLANPackets)
 	observeServices, exitNodes := feedLANRoutes(paths.StateRoot, lan)
 	coordinatorConfig.ObserveServices = observeServices
 	coordinatorConfig.ServicesMoved = lan.SetMoved
@@ -379,6 +379,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		// left the daemon degraded, so that unsupported case runs without local machine names.
 		coordinatorConfig.DialMachine = access.DialMachine
 		coordinatorConfig.DialService = lan.OpenService
+		coordinatorConfig.OpenMachinePackets = access.OpenMachinePackets
+		coordinatorConfig.OpenServicePackets = lan.OpenServicePackets
 		coordinatorConfig.ConnectNameClient = func(ctx context.Context) (guardedNameClient, error) {
 			return machineguard.Connect(ctx, machineguard.DefaultSocket())
 		}

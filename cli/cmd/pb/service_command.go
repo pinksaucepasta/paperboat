@@ -48,7 +48,7 @@ a machine sees.`,
 		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.0/24",
 		Args:    commandArgs(cobra.ExactArgs(2)), RunE: runServicePublish}
 	command.Flags().String("name", "", "the service name (a DNS label)")
-	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100; common ports found on the host are added")
+	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added")
 	command.Flags().String("scope", "machine", "port services only: machine, all-machines or top-level")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
@@ -454,8 +454,8 @@ pb service ports add; remove one with pb service ports remove. Access rules deci
 		if add {
 			verb, short = "add", "Make a published service open these ports"
 		}
-		command := &cobra.Command{Use: verb + " <service> <port>...", Short: short, Long: short + ". Ports are numbers from 1 to 65535; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.",
-			Example: "  pb service ports " + verb + " nas.homelab 5000 8080", Args: commandArgs(cobra.MinimumNArgs(2)), RunE: func(command *cobra.Command, args []string) error {
+		command := &cobra.Command{Use: verb + " <service> <port>...", Short: short, Long: short + ". Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.",
+			Example: "  pb service ports " + verb + " nas.homelab 5000 53/udp", Args: commandArgs(cobra.MinimumNArgs(2)), RunE: func(command *cobra.Command, args []string) error {
 				list, err := canonicalPorts(strings.Join(args[1:], ","))
 				if err != nil {
 					return err
