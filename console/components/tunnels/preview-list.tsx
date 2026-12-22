@@ -174,6 +174,11 @@ function PreviewListBody({ machine: tabMachine, onNew }: { machine?: Machine; on
           },
         ]}
       >
+        {live !== undefined && over !== undefined && (
+          <span data-preview-counts className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+            {formatCount(live)} live · {formatCount(over)} ended
+          </span>
+        )}
         <NewPreviewButton machine={machine} onOpen={onNew} />
       </ListToolbar>
       <div>

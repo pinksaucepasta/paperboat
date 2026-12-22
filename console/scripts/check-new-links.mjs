@@ -194,6 +194,10 @@ for (const { name: view, ...device } of views)
 
       // Ended previews are a filter; × goes back to the live ones.
       await page.goto(`${origin}/previews`)
+      const counts = page.locator("[data-preview-counts]")
+      await counts.waitFor()
+      const [countsBox, filterBox] = [await counts.boundingBox(), await page.getByRole("button", { name: "Filter" }).boundingBox()]
+      pass(`${at}: the live and ended counts are in the toolbar's row`, /^\d+ live · \d+ ended$/.test(await counts.innerText()) && countsBox.y > filterBox.y && countsBox.y < filterBox.y + filterBox.height, await counts.innerText())
       await page.getByRole("button", { name: "Filter" }).click()
       await page.getByRole("menuitemradio", { name: /^Ended \d/ }).click()
       await page.locator("[data-filter=state][data-filter-value=ended]").waitFor()
