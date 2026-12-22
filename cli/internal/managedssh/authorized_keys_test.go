@@ -151,6 +151,78 @@ func TestReconcileAuthorizedKeysSerializesConcurrentRepair(t *testing.T) {
 	}
 }
 
+func TestRemoveManagedAuthorizedKeysTakesOnlyOurLines(t *testing.T) {
+	uid := uint32(os.Getuid())
+	for _, mode := range []os.FileMode{0o600, 0o644} {
+		home := managedSSHTestHome(t)
+		path := filepath.Join(home, ".ssh", "authorized_keys")
+		if _, err := ReconcileAuthorizedKeys(home, uid, []string{authorizedPublicLine(t), authorizedPublicLine(t)}, testPrincipal, true); err != nil {
+			t.Fatal(err)
+		}
+		managed, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, after := "# mine\n"+authorizedPublicLine(t)+" me@home\n", "\n  # last, without a newline"
+		if err := os.WriteFile(path, []byte(before+string(managed)+after), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.Chmod(path, mode), os.Chmod(filepath.Dir(path), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		if err := RemoveManagedAuthorizedKeys(home, uid); err != nil {
+			t.Fatal(err)
+		}
+		value, err := os.ReadFile(path)
+		if err != nil || string(value) != before+after {
+			t.Fatalf("authorized_keys=%q error=%v", value, err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+			t.Fatalf("mode=%v error=%v, want %v", info, err, mode)
+		}
+	}
+}
+
+func TestRemoveManagedAuthorizedKeysLeavesWhatIsNotOurs(t *testing.T) {
+	uid := uint32(os.Getuid())
+	home := managedSSHTestHome(t)
+	if err := RemoveManagedAuthorizedKeys(home, uid); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(home, ".ssh")
+	if _, err := os.Lstat(directory); !os.IsNotExist(err) {
+		t.Fatalf("~/.ssh was created: %v", err)
+	}
+	if err := os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A file others may write to and a link fail nothing while no line of ours is in reach.
+	path, target := filepath.Join(directory, "authorized_keys"), filepath.Join(home, "dotfile")
+	own := authorizedPublicLine(t) + " own\n"
+	if err := errors.Join(os.WriteFile(target, []byte(own), 0o600), os.Chmod(target, 0o666), os.Symlink(target, path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveManagedAuthorizedKeys(home, uid); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if err := errors.Join(os.Remove(path), os.Rename(target, path)); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveManagedAuthorizedKeys(home, uid); err != nil {
+		t.Fatalf("0666 without our line: %v", err)
+	}
+	ours := own + "ssh-ed25519 AAAA " + managedAuthorizedKeyMarker + "x\n"
+	if err := os.WriteFile(path, []byte(ours), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveManagedAuthorizedKeys(home, uid); !errors.Is(err, ErrAuthorizedKeysConflict) {
+		t.Fatalf("0666 with our line: %v", err)
+	}
+	if value, err := os.ReadFile(path); err != nil || string(value) != ours {
+		t.Fatalf("a refused file changed: %q %v", value, err)
+	}
+}
+
 func managedSSHTestHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()

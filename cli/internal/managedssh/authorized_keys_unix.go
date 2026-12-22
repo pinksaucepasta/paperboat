@@ -65,26 +65,11 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 		return AuthorizedKeysResult{}, fmt.Errorf("open .ssh directory: %w", err)
 	}
 	defer unix.Close(directoryFD)
-	lockFD, createdLock, err := openAuthorizedKeysLock(directoryFD)
+	unlock, err := lockAuthorizedKeys(directoryFD, ownerUID)
 	if err != nil {
-		return AuthorizedKeysResult{}, fmt.Errorf("open authorized_keys lock: %w", err)
+		return AuthorizedKeysResult{}, err
 	}
-	defer unix.Close(lockFD)
-	if createdLock {
-		if err := unix.Fchown(lockFD, int(ownerUID), -1); err != nil {
-			return AuthorizedKeysResult{}, fmt.Errorf("own authorized_keys lock: %w", err)
-		}
-		if err := unix.Fchmod(lockFD, 0o600); err != nil {
-			return AuthorizedKeysResult{}, fmt.Errorf("protect authorized_keys lock: %w", err)
-		}
-	}
-	if err := secureOwnedFileDescriptor(lockFD, ownerUID); err != nil {
-		return AuthorizedKeysResult{}, fmt.Errorf("validate authorized_keys lock: %w", err)
-	}
-	if err := unix.Flock(lockFD, unix.LOCK_EX); err != nil {
-		return AuthorizedKeysResult{}, fmt.Errorf("lock authorized_keys: %w", err)
-	}
-	defer unix.Flock(lockFD, unix.LOCK_UN)
+	defer unlock()
 
 	existing, err := readAuthorizedKeysAt(directoryFD, ownerUID)
 	if err != nil {
@@ -102,7 +87,7 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 	if !result.Changed {
 		return result, nil
 	}
-	if err := writeAuthorizedKeysAt(directoryFD, ownerUID, next); err != nil {
+	if err := writeAuthorizedKeysAt(directoryFD, ownerUID, next, 0o600); err != nil {
 		return AuthorizedKeysResult{}, err
 	}
 	verified, err := readAuthorizedKeysAt(directoryFD, ownerUID)
@@ -110,6 +95,65 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 		return AuthorizedKeysResult{}, errors.Join(ErrAuthorizedKeysConflict, err)
 	}
 	return result, nil
+}
+
+// RemoveManagedAuthorizedKeys takes Paperboat's lines out of owner's authorized_keys at an uninstall and leaves every
+// other line and the file's mode as they are. A link is left alone: Paperboat never writes through one.
+func RemoveManagedAuthorizedKeys(home string, ownerUID uint32) error {
+	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unix.Close(directoryFD)
+	unlock, err := lockAuthorizedKeys(directoryFD, ownerUID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	existing, mode, err := readForRemoval(directoryFD, "authorized_keys", ownerUID, maxAuthorizedKeysBytes)
+	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ELOOP) || existing != nil && !bytes.Contains(existing, []byte(managedAuthorizedKeyMarker)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	next, err := replaceManagedAuthorizedKeys(existing, nil)
+	if err != nil {
+		return err
+	}
+	return writeAuthorizedKeysAt(directoryFD, ownerUID, next, mode)
+}
+
+// readForRemoval reads the owner's file in ~/.ssh that Paperboat's part is taken out of, and its mode. Others may read
+// it; when others may write to it, or it is someone else's, the error comes with the content.
+func readForRemoval(directoryFD int, name string, ownerUID uint32, limit int64) ([]byte, uint32, error) {
+	fd, err := unix.Openat(directoryFD, name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	defer file.Close()
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return nil, 0, err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, 0, ErrAuthorizedKeysConflict
+	}
+	value, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, 0, err
+	}
+	if int64(len(value)) > limit || bytes.IndexByte(value, 0) >= 0 {
+		return nil, 0, ErrAuthorizedKeysConflict
+	}
+	if stat.Uid != ownerUID || stat.Mode&0o022 != 0 {
+		return value, 0, ErrAuthorizedKeysConflict
+	}
+	return value, uint32(stat.Mode) & 0o777, nil
 }
 
 // openOwnSSHDirectory opens owner's ~/.ssh and checks what it opened: where others can write the home
@@ -123,18 +167,23 @@ func openOwnSSHDirectory(directory string, ownerUID uint32) (int, error) {
 }
 
 // openSSHDirectoryForRemoval opens owner's ~/.ssh to take Paperboat's files out of it. Like OpenSSH it asks only that
-// nobody else can write there: a ~/.ssh others may list, which Paperboat never writes to, must not fail an uninstall.
+// nobody else can write there. Every Paperboat writer leaves its lock behind, so a refused ~/.ssh (others can write to
+// it or to the home, another owner, a link) without one never held anything of Paperboat: unix.ENOENT, nothing to take out.
 func openSSHDirectoryForRemoval(home string, ownerUID uint32) (int, error) {
 	if !filepath.IsAbs(home) {
 		return -1, ErrOpenSSHConfigConflict
 	}
 	home = filepath.Clean(home)
-	if err := validateOwnedDirectory(home, ownerUID, false); err != nil {
-		return -1, err
+	directory := filepath.Join(home, ".ssh")
+	fd, stat, err := openSSHDirectoryOf(directory, ownerUID)
+	if err == nil && (stat.Mode&0o022 != 0 || validateOwnedDirectory(home, ownerUID, false) != nil) {
+		fd, err = -1, errors.Join(ErrAuthorizedKeysConflict, unix.Close(fd))
 	}
-	fd, stat, err := openSSHDirectoryOf(filepath.Join(home, ".ssh"), ownerUID)
-	if err == nil && stat.Mode&0o022 != 0 {
-		return -1, errors.Join(ErrAuthorizedKeysConflict, unix.Close(fd))
+	if err != nil && !slices.ContainsFunc(managedLocks, func(name string) bool {
+		_, err := os.Lstat(filepath.Join(directory, name))
+		return !errors.Is(err, os.ErrNotExist)
+	}) {
+		return -1, unix.ENOENT
 	}
 	return fd, err
 }
@@ -163,6 +212,37 @@ func OwnAuthorizedKeys(home string, ownerUID uint32) ([]byte, error) {
 	}
 	defer unix.Close(fd)
 	return readAuthorizedKeysAt(fd, ownerUID)
+}
+
+// lockAuthorizedKeys holds the lock every Paperboat writer of authorized_keys takes, until the returned unlock.
+func lockAuthorizedKeys(directoryFD int, ownerUID uint32) (unlock func(), resultErr error) {
+	lockFD, created, err := openAuthorizedKeysLock(directoryFD)
+	if err != nil {
+		return nil, fmt.Errorf("open authorized_keys lock: %w", err)
+	}
+	defer func() {
+		if resultErr != nil {
+			_ = unix.Close(lockFD)
+		}
+	}()
+	if created {
+		if err := unix.Fchown(lockFD, int(ownerUID), -1); err != nil {
+			return nil, fmt.Errorf("own authorized_keys lock: %w", err)
+		}
+		if err := unix.Fchmod(lockFD, 0o600); err != nil {
+			return nil, fmt.Errorf("protect authorized_keys lock: %w", err)
+		}
+	}
+	if err := secureOwnedFileDescriptor(lockFD, ownerUID); err != nil {
+		return nil, fmt.Errorf("validate authorized_keys lock: %w", err)
+	}
+	if err := unix.Flock(lockFD, unix.LOCK_EX); err != nil {
+		return nil, fmt.Errorf("lock authorized_keys: %w", err)
+	}
+	return func() {
+		_ = unix.Flock(lockFD, unix.LOCK_UN)
+		_ = unix.Close(lockFD)
+	}, nil
 }
 
 func openAuthorizedKeysLock(directoryFD int) (int, bool, error) {
@@ -329,7 +409,7 @@ func readAuthorizedKeysAt(directoryFD int, ownerUID uint32) ([]byte, error) {
 	return data, nil
 }
 
-func writeAuthorizedKeysAt(directoryFD int, ownerUID uint32, value []byte) error {
+func writeAuthorizedKeysAt(directoryFD int, ownerUID uint32, value []byte, mode uint32) error {
 	var random [12]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return err
@@ -346,7 +426,7 @@ func writeAuthorizedKeysAt(directoryFD int, ownerUID uint32, value []byte) error
 			_ = unix.Unlinkat(directoryFD, temporary, 0)
 		}
 	}()
-	if err := unix.Fchmod(fd, 0o600); err != nil {
+	if err := unix.Fchmod(fd, mode); err != nil {
 		return err
 	}
 	if err := unix.Fchown(fd, int(ownerUID), -1); err != nil {

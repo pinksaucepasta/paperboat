@@ -10,6 +10,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// managedLocks are the locks Paperboat's writers of ~/.ssh take and leave there until the uninstall.
+var managedLocks = []string{".paperboat-config.lock", ".paperboat-authorized-keys.lock"}
+
 // CleanupUnusedLocks is full-uninstall cleanup after both local and native
 // writers have stopped. Normal reconciliation deliberately keeps these locks.
 func CleanupUnusedLocks(ctx context.Context, home string, ownerUID uint32) (resultErr error) {
@@ -38,7 +41,7 @@ func CleanupUnusedLocks(ctx context.Context, home string, ownerUID uint32) (resu
 			resultErr = errors.Join(resultErr, unix.Flock(lock.fd, unix.LOCK_UN), unix.Close(lock.fd))
 		}
 	}()
-	for _, name := range []string{".paperboat-config.lock", ".paperboat-authorized-keys.lock"} {
+	for _, name := range managedLocks {
 		fd, err := unix.Openat(directoryFD, name, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) {
 			continue

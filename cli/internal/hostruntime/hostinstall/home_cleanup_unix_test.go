@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
@@ -51,14 +52,21 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 
 // The ~/.ssh locks go with the login user's cleanup: a root `pb uninstall` never opens a home, so nothing else
 // removes them (it used to try as root on macOS, whose sudo keeps HOME, and failed on the owner check).
-func TestCleanUserHomeRemovesTheSSHLocks(t *testing.T) {
+func TestCleanUserHomeRemovesTheSSHLocksAndOurAuthorizedKeysLine(t *testing.T) {
 	home := shorttemp.Dir(t) // managedssh refuses a home below a group-writable folder (umask 0002 on CI)
 	t.Setenv("HOME", home)
 	if err := os.Mkdir(filepath.Join(home, ".ssh"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	ca := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + strings.Repeat("A", 42) + "E"
+	if _, err := managedssh.ReconcileAuthorizedKeys(home, uint32(os.Getuid()), []string{ca}, "pb:machine_1", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := CleanUserHome(); err != nil {
 		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".ssh", "authorized_keys")); err != nil || len(data) != 0 {
+		t.Fatalf("authorized_keys=%q error=%v, want Paperboat's line gone", data, err)
 	}
 	entries, err := os.ReadDir(filepath.Join(home, ".ssh"))
 	if err != nil {
@@ -71,28 +79,39 @@ func TestCleanUserHomeRemovesTheSSHLocks(t *testing.T) {
 	}
 }
 
-// A ~/.ssh others may list, with a config others may read, is common, and Paperboat never writes to one: uninstall failed on it after it had removed
-// everything else (GitHub macOS runner, 2026-12-23). One others may write to is still refused.
+// A ~/.ssh others may list or write to, with a config others may read, never got anything from Paperboat and must not
+// fail the uninstall (GitHub's macOS runner has it 0777). One others may write to that holds our lock is refused.
 func TestCleanUserHomeWithAnOpenSSHDirectory(t *testing.T) {
-	for mode, refused := range map[os.FileMode]bool{0o755: false, 0o777: true} {
+	for _, test := range []struct {
+		mode          os.FileMode
+		lock, refused bool
+	}{{mode: 0o755}, {mode: 0o755, lock: true}, {mode: 0o777}, {mode: 0o777, lock: true, refused: true}} {
 		home := shorttemp.Dir(t)
 		t.Setenv("HOME", home)
 		directory := filepath.Join(home, ".ssh")
 		if err := os.Mkdir(directory, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		config := filepath.Join(directory, "config")
-		if err := os.WriteFile(config, []byte("Host example\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(directory, "config"), []byte("Host example\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(directory, mode); err != nil {
+		want := 1 // the user's config
+		if test.lock {
+			if err := os.WriteFile(filepath.Join(directory, ".paperboat-config.lock"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if test.refused {
+				want++
+			}
+		}
+		if err := os.Chmod(directory, test.mode); err != nil {
 			t.Fatal(err)
 		}
-		if err := CleanUserHome(); (err != nil) != refused {
-			t.Fatalf("~/.ssh %v: %v", mode, err)
+		if err := CleanUserHome(); (err != nil) != test.refused {
+			t.Fatalf("%+v: %v", test, err)
 		}
-		if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
-			t.Fatalf("~/.ssh %v holds %v after the cleanup, want only the user's config (%v)", mode, entries, err)
+		if entries, err := os.ReadDir(directory); err != nil || len(entries) != want {
+			t.Fatalf("%+v: ~/.ssh holds %v after the cleanup, want %d (%v)", test, entries, want, err)
 		}
 	}
 }
