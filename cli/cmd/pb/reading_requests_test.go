@@ -76,7 +76,7 @@ func TestMachineListShowsTheLastKnownRowsOnlyWhileTheServerIsUnreachable(t *test
 	}
 	gone.Close()
 	out, errOut, err = runReading(t, gone.URL, snapshot, "ls")
-	if err != nil || !strings.Contains(out, "destination  was online  Linux   personal  -     machine_destination  terminal,files,manage") || !strings.Contains(errOut, "showing the last known state") {
+	if err != nil || !strings.Contains(out, "destination  was online  -          Linux") || !strings.Contains(errOut, "showing the last known state") {
 		t.Fatalf("server unreachable: err=%v\n%s%s", err, out, errOut)
 	}
 	for _, args := range [][]string{{"ls", "--json"}, {"ls", "--q", "dest"}, {"--workspace", "team-a", "ls"}} {

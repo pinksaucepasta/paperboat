@@ -44,7 +44,7 @@ servers that allow-list one (a bare name without a port).
   pb tunnel create temp 8080 --ttl 24h
   pb tunnel create minecraft --udp 19132`},
 	"pb tunnel list": {
-		Long: `List durable tunnels you can see: name, link, access, state and ID. Filter with --q
+		Long: `List durable tunnels you can see: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
 --cursor and --limit (1-200, default 100). Previews are in pb preview list.`,
 		Example: `

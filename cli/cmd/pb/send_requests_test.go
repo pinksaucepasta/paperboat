@@ -263,7 +263,7 @@ func TestATeammatesMachineIsFoundInTwoRoundTrips(t *testing.T) {
 	}
 	names, inRow, err := runCounted(t, nil, map[string]http.HandlerFunc{
 		"GET /v1/workspaces": func(w http.ResponseWriter, _ *http.Request) {
-			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "kind": "personal"}, {"id": "team-a", "kind": "team"}, {"id": "team-b", "kind": "team"}, {"id": "team-c", "kind": "team"}}})
+			writeTestWorkspaces(t, w, "personal", "team-a", "team-b", "team-c")
 		},
 		"GET /v1/machines": func(w http.ResponseWriter, r *http.Request) {
 			items := []api.UserMachine{}
@@ -293,7 +293,7 @@ func TestSendToTheSavedDestinationNamesItsWorkspace(t *testing.T) {
 			asked := make(chan string, 8)
 			names, _, err := runCounted(t, nil, map[string]http.HandlerFunc{
 				"GET /v1/workspaces": func(w http.ResponseWriter, _ *http.Request) {
-					writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "kind": "personal"}, {"id": "team-a", "kind": "team"}}})
+					writeTestWorkspaces(t, w, "personal", "team-a")
 				},
 				"GET /v1/transfer-destination-default": func(w http.ResponseWriter, _ *http.Request) {
 					writeAPIData(t, w, api.TransferDestinationDefault{Configured: true, Machine: &api.UserMachine{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", OwnerAccount: "account_me", OwnerTeamID: test.team, State: "online", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true}}}})

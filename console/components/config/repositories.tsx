@@ -45,6 +45,11 @@ export function ConfigRepositories() {
   const [removing, setRemoving] = useState<ConfigRepository | null>(null)
   const items = query.data?.items ?? []
   const lastRows = useLastCount("config-repositories", query.data?.items.length)
+  const loading = Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
+    <div key={row} className="flex min-h-12 items-center border-b border-divider">
+      <Skeleton className="h-4 w-48" />
+    </div>
+  ))
   return (
     <Section
       title="Repositories"
@@ -56,13 +61,9 @@ export function ConfigRepositories() {
       }
     >
       {query.isError ? (
-        <LoadError what="repositories" error={query.error} retry={() => query.refetch()} />
+        <LoadError what="repositories" error={query.error} retry={() => query.refetch()} instead={loading} />
       ) : !query.data ? (
-        Array.from({ length: Math.max(lastRows ?? 1, 1) }, (_, row) => (
-          <div key={row} className="flex min-h-12 items-center border-b border-divider">
-            <Skeleton className="h-4 w-48" />
-          </div>
-        ))
+        loading
       ) : items.length === 0 ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">No repositories connected.</p>
       ) : (

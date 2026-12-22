@@ -112,7 +112,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     { searching: q !== "" || view === "recordings", enabled: Boolean(workspace) },
   )
   // A total that failed to load shows no number, rather than one that never arrives.
-  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
+  const counted = (count?: number) => count ?? (query.isError ? null : undefined)
   const everything = openTotal === undefined || closedTotal === undefined ? undefined : openTotal + closedTotal
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
   const told = useTerminalDetails(query.data?.items ?? [], ws)
@@ -157,8 +157,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   )
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
-    { id: "open" as const, title: "Open", ...counted(openTotal) },
-    { id: "closed" as const, title: "Closed", ...counted(closedTotal) },
+    { id: "open" as const, title: "Open", count: counted(openTotal) },
+    { id: "closed" as const, title: "Closed", count: counted(closedTotal) },
     ...(tabMachine ? [] : [{ id: "recordings" as const, title: "Recordings" }]),
   ]
   const tabBar = <PageTabs label="Terminals" tabs={views} value={view} onChange={setView} />

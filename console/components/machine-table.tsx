@@ -79,11 +79,13 @@ export function MachineTable() {
   const titles = { direct: "Machines", recipes: "From recipes", services: "Services" }
   const totals = { direct: direct.data?.total, recipes: recipe.data?.total, services: services.data?.total }
   const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
-  const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
+  // Until its list answers, or when it does not, the recipes tab is there if it was the last time: the tabs hold still.
+  const lastRecipes = useLastCount(`machines-recipes:${workspace?.id ?? ""}`, filtered ? undefined : totals.recipes)
+  const tabs = shownTabs(tab, filtered, totals.recipes ?? lastRecipes).map((id) => ({
     id,
     title: titles[id],
     // A total that failed to load shows no number, rather than one that never arrives.
-    ...(totals[id] === undefined && failed[id] ? {} : { count: totals[id] }),
+    count: totals[id] ?? (failed[id] ? null : undefined),
   }))
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them, and refreshed by them) sizes the loading rows.

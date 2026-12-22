@@ -14,7 +14,6 @@ import (
 	"golang.org/x/term"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -86,36 +85,11 @@ func machineListCommand() *cobra.Command {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"version": "1", "machines": machines, "total": total})
 		}
 		defer writeListFooter(command.ErrOrStderr(), len(machines), total, "machines")
-		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(writer, "NAME\tSTATE\tSYSTEM\tOWNER\tTAGS\tID\tYOU MAY")
-		for _, item := range machines {
-			state := machineListState(item)
-			if lastKnown && item.Online {
-				state = "was online"
-			}
-			ownership := item.Ownership
-			if item.OwnerTeamID != "" {
-				ownership = "team:" + item.OwnerTeamID
-			}
-			permissions := strings.Join(item.Permissions, ",")
-			if item.CanManage {
-				permissions = strings.Trim(permissions+",manage", ",")
-			}
-			if item.Reach != nil {
-				permissions = item.Reach.String()
-			}
-			if permissions == "" {
-				permissions = "none"
-			}
-			tags := strings.Join(item.Tags, ",")
-			if tags == "" {
-				tags = "-"
-			}
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", item.Alias, state, firstNonEmpty(platformLabel(item.Platform), "-"), ownership, tags, item.ID, permissions)
-		}
-		return writer.Flush()
+		wide, _ := command.Flags().GetBool("wide")
+		return writeMachineTable(command.OutOrStdout(), machines, wide, lastKnown)
 	}}
 	list.Flags().Bool("json", false, "print JSON")
+	list.Flags().Bool("wide", false, "add IDs and what you may do on each machine")
 	list.Flags().StringArray("tag", nil, "only machines with this tag (repeat for several)")
 	inventoryFilterFlags(list)
 	addListPaging(list)
