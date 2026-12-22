@@ -27,7 +27,17 @@ export function Account() {
     <>
       <Section title="Profile">
         {!me && profile.isError ? (
-          <LoadError what="your profile" error={profile.error} retry={() => profile.refetch()} />
+          <LoadError
+            what="your profile"
+            error={profile.error}
+            retry={() => profile.refetch()}
+            instead={
+              <>
+                <SettingRow label="Name"><Skeleton className="h-7 w-[17rem]" /></SettingRow>
+                <SettingRow label="Email"><Skeleton className="h-4 w-48" /></SettingRow>
+              </>
+            }
+          />
         ) : (
           <>
             {me ? (

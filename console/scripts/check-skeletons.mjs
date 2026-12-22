@@ -15,6 +15,8 @@
 // usage: ORIGIN=<console origin> STATE=<playwright storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core
 //        index.mjs>] [OUT=<screenshot dir>] [VIEWPORT=1440x900|390x844] [SCHEME=light|dark] [MACHINE=<machine id>] [REGION=<region slug>]
 //        [WARM=1: visit each route once first, as a returning visitor whose lists remember their row counts]
+//        [FAILED=1: the reads are refused instead of released (with STATE of the pages stub's "failing" account the server's
+//        reads fail too), and only what moves counts: an error keeps the room of what it stands in for]
 //        node check-skeletons.mjs [route…]
 // Read only: it only navigates. Exits 1 when a route fails.
 import { mkdirSync, readdirSync, readFileSync } from "node:fs"
@@ -159,6 +161,8 @@ for (const route of routes) {
   const released = new Promise((resolve) => (release = resolve))
   await page.route("**/api/v1/**", async (r) => {
     await released
+    if (process.env.FAILED && r.request().method() === "GET")
+      return r.fulfill({ status: 503, json: { error: { code: "internal_error", message: "Try again in a moment." } } }).catch(() => {})
     await r.continue().catch(() => {})
   })
   await page.goto(origin + route, { waitUntil: "domcontentloaded" })
@@ -169,7 +173,8 @@ for (const route of routes) {
   const releasedAt = await page.evaluate(() => performance.now())
   release()
   await page.waitForLoadState("networkidle").catch(() => {})
-  await page.waitForTimeout(2500)
+  // A failed read is tried three times, about 7 s, before its error shows.
+  await page.waitForTimeout(process.env.FAILED ? 11_000 : 2500)
   const loadedControls = await page.evaluate(controls)
   const loaded = await page.evaluate(leaves)
   await shot(page, route, "loaded")
@@ -204,7 +209,7 @@ const describe = (label, c) => {
   return lines
 }
 for (const r of rows) {
-  const problems = [...describe("shell", r.shell), ...describe("loading", r.loading)]
+  const problems = process.env.FAILED ? [] : [...describe("shell", r.shell), ...describe("loading", r.loading)]
   const ok = r.cls < 0.001 && r.moved.length === 0 && problems.length === 0
   if (!ok) failed++
   console.log(

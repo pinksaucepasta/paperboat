@@ -119,6 +119,47 @@ export function Discovery({
     (data.error || `${machine.alias} didn’t answer the scan.`)
   ) : undefined
 
+  const table = (
+    <table className="w-full table-fixed text-sm">
+      <colgroup>
+        <col />
+        <col className="hidden w-[24%] sm:table-column" />
+        <col className="hidden w-[24%] lg:table-column" />
+        <col className="w-44" />
+      </colgroup>
+      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <th>Host</th>
+          <th className="hidden sm:table-cell">On its network</th>
+          <th className="hidden lg:table-cell">Offers</th>
+          <th aria-label="Publish" />
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-divider border-b border-divider">
+        {!data && (
+          <TableRowsSkeleton
+            rows={3}
+            columns={[
+              { bar: "w-32", second: "w-24" },
+              { className: "hidden sm:table-cell", bar: "w-24" },
+              { className: "hidden lg:table-cell", bar: "w-28" },
+              { empty: true },
+            ]}
+          />
+        )}
+        {shown.map((item) => (
+          <HostRow
+            key={item.ip}
+            item={item}
+            address={services.find((service) => service.id === item.published_service_id)?.address}
+            publishing={publish.isPending && publish.variables.ip === item.ip}
+            onPublish={() => publish.mutate(item)}
+          />
+        ))}
+      </tbody>
+    </table>
+  )
+
   return (
     <section className="mt-10 flex flex-col gap-3">
       <SectionHeading
@@ -144,7 +185,7 @@ export function Discovery({
       />
       {failure && <p className="text-sm text-destructive">{failure}</p>}
       {result.isError ? (
-        <LoadError what="the last scan" error={result.error} retry={() => result.refetch()} />
+        <LoadError what="the last scan" error={result.error} retry={() => result.refetch()} instead={table} />
       ) : data && !all.length ? (
         !failure && (
           <p className="border-t border-divider py-6 text-sm text-muted-foreground" role="status">
@@ -181,44 +222,7 @@ export function Discovery({
               )}
             </div>
           )}
-          <table className="w-full table-fixed text-sm">
-            <colgroup>
-              <col />
-              <col className="hidden w-[24%] sm:table-column" />
-              <col className="hidden w-[24%] lg:table-column" />
-              <col className="w-44" />
-            </colgroup>
-            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-                <th>Host</th>
-                <th className="hidden sm:table-cell">On its network</th>
-                <th className="hidden lg:table-cell">Offers</th>
-                <th aria-label="Publish" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider border-b border-divider">
-              {!data && (
-                <TableRowsSkeleton
-                  rows={3}
-                  columns={[
-                    { bar: "w-32", second: "w-24" },
-                    { className: "hidden sm:table-cell", bar: "w-24" },
-                    { className: "hidden lg:table-cell", bar: "w-28" },
-                    { empty: true },
-                  ]}
-                />
-              )}
-              {shown.map((item) => (
-                <HostRow
-                  key={item.ip}
-                  item={item}
-                  address={services.find((service) => service.id === item.published_service_id)?.address}
-                  publishing={publish.isPending && publish.variables.ip === item.ip}
-                  onPublish={() => publish.mutate(item)}
-                />
-              ))}
-            </tbody>
-          </table>
+          {table}
           {data && !shown.length && (
             <p className="py-6 text-center text-sm text-muted-foreground">
               No hosts match

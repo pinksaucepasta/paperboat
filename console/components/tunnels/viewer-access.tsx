@@ -78,10 +78,8 @@ export function ViewerAccess({
   const query = useApiQuery(viewerPolicyQuery(target))
   // A preview that takes no viewer policy (or just ended) answers 404: there is nothing to show.
   if (query.error instanceof ApiError && query.error.status === 404) return null
-  if (query.isError)
-    return <LoadError what="the people you added" error={query.error} retry={() => query.refetch()} />
-  if (!query.data)
-    return (
+  if (!query.data) {
+    const loading = (
       <div className="flex flex-col gap-3 border-b border-divider py-3">
         <div className="flex min-h-8 items-center">
           <h3 className="text-sm">{title}</h3>
@@ -90,6 +88,12 @@ export function ViewerAccess({
         <Skeleton className="h-3 w-72 max-w-full max-sm:h-7" />
       </div>
     )
+    return query.isError ? (
+      <LoadError what="the people you added" error={query.error} retry={() => query.refetch()} instead={loading} />
+    ) : (
+      loading
+    )
+  }
   // A saved policy remounts the form, so its draft starts from what the server holds.
   return (
     <ViewerForm
