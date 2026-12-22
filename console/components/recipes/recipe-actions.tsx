@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, useSyncExternalStore } from "react"
 import { newToken, tokenId, type NewToken } from "@/lib/recipe-token"
+import { count } from "@/lib/format"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { confirmation, revokeRecipe, rotateRecipe, type Impact, type Recipe } from "@/lib/recipes"
 import { queryKeys } from "@/lib/query-keys"
@@ -22,7 +23,6 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const names = (impact: Impact) => impact.machines.map((machine) => machine.name).join(", ")
 
 /**
@@ -126,7 +126,7 @@ export function RotateRecipe({ workspace, recipe, onClose }: Props) {
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent className="gap-4 sm:max-w-lg">
           <DialogTitle>Rotate {recipe.name}</DialogTitle>
-          <EnvUnlock title={`${recipe.name} reads ${count(vaults.length, "vault", "vaults")}. Unlock ENV to give the new token their keys.`} />
+          <EnvUnlock title={`${recipe.name} reads ${count(vaults.length, "vault", "vaults")}. Unlock your variables to give the new token their keys.`} />
         </DialogContent>
       </Dialog>
     )

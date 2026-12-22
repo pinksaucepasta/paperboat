@@ -4,8 +4,8 @@ List teams
 
 ### Synopsis
 
-List the teams this account belongs to, one line each: team ID, owner account and current
-generation, sorted by team ID. Use pb team get for members, grants and machines.
+List the teams this account belongs to: your role, and how many members and machines each
+has. Use pb team get for the members, permissions and machines themselves.
 
 JSON output is supported with --json.
 
@@ -38,5 +38,5 @@ pb team list [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

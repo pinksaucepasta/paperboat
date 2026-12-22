@@ -1,19 +1,25 @@
 ## pb env team create
 
-Create an encrypted ENV team scope
+Turn on shared variables for a team (its owner, once)
 
 ### Synopsis
 
-Create an encrypted ENV team scope
+Turn on shared variables for a team (its owner, once)
 
-Create an encrypted scope for the selected team. Team globals sync to authorized Team devices. Members decrypt Team globals through encrypted key grants, while their private global and device values remain isolated in the Team workspace.
+Only the team's owner can do this. Afterwards set variables with pb env set <name> --team, and give each member the key with pb env team grant.
 
-Team ENV scopes have their own encrypted keys and explicit account grants. Rotation preserves values while replacing access keys; reset discards values. Review the confirmation and affected members before changing custody.
+A team's variables are encrypted with a key that only the members you give it to hold.
 
 JSON output is supported with --json.
 
 ```
 pb env team create <team> [flags]
+```
+
+### Examples
+
+```
+  pb env team create team_abc123
 ```
 
 ### Options
@@ -34,5 +40,5 @@ pb env team create <team> [flags]
 
 ### SEE ALSO
 
-* [pb env team](pb_env_team.md)	 - Manage encrypted ENV team scopes
+* [pb env team](pb_env_team.md)	 - Share a team's variables: give members the key, replace it, start over
 

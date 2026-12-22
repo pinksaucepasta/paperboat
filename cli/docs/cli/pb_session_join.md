@@ -16,6 +16,12 @@ This command does not support --json output; it rejects that mode before executi
 pb session join <session-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session join session_abc123
+```
+
 ### Options
 
 ```
@@ -34,5 +40,5 @@ pb session join <session-id> [flags]
 
 ### SEE ALSO
 
-* [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 

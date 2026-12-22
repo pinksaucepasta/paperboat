@@ -1,14 +1,14 @@
 ## pb env remove
 
-Remove this machine's local ENV vault custody
+Forget your variables' keys on this machine
 
 ### Synopsis
 
-Remove this machine's local ENV vault custody
+Forget your variables' keys on this machine
 
-Remove this machine's local vault custody after exact confirmation. This differs from reset: account ENV values and other authorized machines are not deleted.
+For a machine you no longer unlock variables on. Your variables, your other machines and your account are not changed.
 
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 JSON output is supported with --json.
 
@@ -35,5 +35,5 @@ pb env remove [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

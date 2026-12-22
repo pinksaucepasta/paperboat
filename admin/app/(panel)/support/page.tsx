@@ -1,9 +1,11 @@
 "use client"
 
 import { useRouter, useSearchParams } from "next/navigation"
-import { Suspense, useState } from "react"
+import { Suspense, useMemo, useState } from "react"
+import { DataTable } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { Copyable, Mono, StatusBadge } from "@/components/filters"
+import { RecordLink, userHref } from "@/components/links"
+import { Copyable, Mono, StatusBadge } from "@/components/values"
 import { MachinesOf } from "@/components/machines-of"
 import { Facts, Page, Panel } from "@/components/page"
 import { Time } from "@/components/time"
@@ -11,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
-import Link from "next/link"
+import { useCursorList } from "@/lib/paging"
 
 type Lookup = Data<"/v1/admin/support/{reference}">
 type Account = Data<"/v1/admin/accounts/{account_id}">
@@ -28,6 +30,11 @@ export default function SupportPage() {
 }
 
 function Lookup() {
+  const asked = useSearchParams().get("reference") ?? ""
+  return <LookupOf key={asked} />
+}
+
+function LookupOf() {
   const router = useRouter()
   const params = useSearchParams()
   const reference = params.get("reference") ?? ""
@@ -48,6 +55,7 @@ function Lookup() {
         <Button type="submit" size="lg">Look up</Button>
       </form>
       {reference && !valid && <p role="alert" className="text-sm text-destructive" data-lookup-invalid>Not a support reference. It starts with support_ and a UUID.</p>}
+      {!valid && <Recent />}
       {valid && lookup.isError && <ErrorBlock what="this reference" error={lookup.error} retry={() => lookup.refetch()} />}
       {valid && lookup.isPending && <Skeleton className="h-40 w-full" />}
       {lookup.data && <Result data={lookup.data} />}
@@ -115,6 +123,31 @@ function Result({ data }: { data: Lookup }) {
   )
 }
 
+/** The references seen lately, newest first. */
+function Recent() {
+  const filters = useMemo(() => ({}), [])
+  const list = useCursorList<Data<"/v1/admin/support">>("/v1/admin/support", filters)
+  const href = (reference: string) => `/support?reference=${encodeURIComponent(reference)}`
+  return (
+    <Panel title="Recent references">
+      <DataTable
+        what="support references"
+        list={list}
+        rows={(d) => d.references}
+        rowKey={(r) => `${r.support_reference}/${r.owner_id ?? ""}`}
+        rowHref={(r) => href(r.support_reference)}
+        empty="No references yet."
+        columns={[
+          { header: "Reference", cell: (r) => <RecordLink mono href={href(r.support_reference)}>{r.support_reference}</RecordLink> },
+          { header: "Owner", className: "hidden md:table-cell", cell: (r) => (r.owner_id ? <RecordLink mono href={userHref(r.owner_id)}>{r.owner_id}</RecordLink> : "—") },
+          { header: "Reports", className: "hidden sm:table-cell text-right tabular-nums", cell: (r) => r.reports },
+          { header: "Last seen", cell: (r) => <Time iso={r.last_seen} relative /> },
+        ]}
+      />
+    </Panel>
+  )
+}
+
 /** The account behind a record and its machines, so support need not search for them. */
 function Owner({ id }: { id: string }) {
   const account = useApiQuery<Account>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
@@ -123,7 +156,7 @@ function Owner({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-3" data-owner-card>
       <p className="text-sm">
-        <Link className="font-medium underline-offset-2 hover:underline" href={`/users/${encodeURIComponent(id)}`}>{account.data.primary_email}</Link> · <StatusBadge state={account.data.status} />
+        <RecordLink href={userHref(id)}>{account.data.primary_email}</RecordLink> · <StatusBadge state={account.data.status} />
       </p>
       <MachinesOf owner={{ account: id }} />
     </div>

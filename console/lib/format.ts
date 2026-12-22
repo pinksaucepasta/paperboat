@@ -158,3 +158,6 @@ const platforms: Record<string, string> = {
 export function formatPlatform(platform: string): string {
   return platforms[platform.toLowerCase()] ?? platform
 }
+
+/** "1 variable", "3 variables". */
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

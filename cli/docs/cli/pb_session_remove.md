@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb session remove <session-id> <account-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session remove session_abc123 account_abc123
+```
+
 ### Options
 
 ```
@@ -34,5 +40,5 @@ pb session remove <session-id> <account-id> [flags]
 
 ### SEE ALSO
 
-* [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 

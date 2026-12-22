@@ -93,10 +93,8 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
     finally:
         if lock:
             lock.release()
-    from e2e.fixtures import blacksmith, netblock  # imported late: core does not depend on the fixtures
+    from e2e.fixtures import macsudo, netblock  # imported late: core does not depend on the fixtures
     stuck = netblock.recover(directory, announce)  # first: a killed cell cannot lift its own network block
-    spend = blacksmith.sweep(directory, announce)  # a killed cell cannot free its own VM
-    from e2e.fixtures import macsudo
     left = macsudo.sweep(directory, announce)  # nor take back the sudo rule it gave its throwaway user
     record = read_result(directory, test, platform, copy, process.returncode, hung)
     record['attempt'] = attempt
@@ -105,8 +103,6 @@ def launch(run_dir, run_id, test, platform, copy, broken, operator_lock, announc
         (directory / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
     if stuck:
         record_blocks(directory, record, stuck)
-    if spend:
-        record_spend(directory, record, spend, announce)
     announce(f'{record["verdict"]:10} {test.id} {platform} #{copy} {record.get("seconds", "?")}s '
              f'{record.get("step", "")} {record.get("reason", "")[:200]}')
     return record
@@ -138,9 +134,8 @@ def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, 9)
                 process.wait()
-    from e2e.fixtures import blacksmith, macsudo, netblock  # imported late: core does not depend on the fixtures
+    from e2e.fixtures import macsudo, netblock  # imported late: core does not depend on the fixtures
     stuck = netblock.recover(directory, announce)
-    spend = blacksmith.sweep(directory, announce)
     left = macsudo.sweep(directory, announce)
     # the exit code is the worst verdict of all rows: it says nothing about one row that wrote its own final result
     records = [read_result(G.row_directory(run_dir, test.id, group.platform, group.copy), test, group.platform,
@@ -153,8 +148,6 @@ def launch_group(run_dir, run_id, group, broken, announce, extra_env=None):
         cell_record.setdefault('leftovers', []).append(left)
     if stuck:
         cell_record.setdefault('leftovers', []).extend(message for message in stuck if message not in cell_record.get('leftovers', []))
-    if spend:
-        record_spend(directory, cell_record, spend, announce)
     (directory / 'result.json').write_text(json.dumps(cell_record, indent=1, default=str) + '\n')
     for record in records:
         announce(f'{record["verdict"]:10} {record["id"]} {group.platform} #{group.copy} {record.get("seconds", "?")}s '
@@ -167,40 +160,6 @@ def record_blocks(directory, record, stuck):
     left = record.setdefault('leftovers', [])
     left += [message for message in stuck if message not in left]
     (Path(directory) / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
-
-
-def record_spend(directory, record, spend, announce):
-    """The final account of the cell's paid VMs, in its record and result.json."""
-    from e2e.fixtures import blacksmith
-    record['blacksmith'] = spend
-    for entry in spend:
-        if entry['state'] != 'unconfirmed':
-            continue
-        message = blacksmith.loud(entry)
-        announce(f'{record["id"]} {record["platform"]} #{record["copy"]}: {message}')
-        if not any(blacksmith.LOUD in item and str(entry['host']) in item for item in record.get('leftovers', [])):
-            record.setdefault('leftovers', []).append(message)
-    (Path(directory) / 'result.json').write_text(json.dumps(record, indent=1, default=str) + '\n')
-
-
-def spend_lines(records):
-    """The run's paid VMs for report.md; anything not confirmed destroyed comes first."""
-    from e2e.fixtures import blacksmith
-    spent = [(r, entry) for r in records for entry in r.get('blacksmith', [])]
-    if not spent:
-        return []
-    open_ones = [(r, entry) for r, entry in spent if entry['state'] not in ('freed', 'not started')]
-    total = round(sum(entry.get('minutes') or 0 for _, entry in spent), 1)
-    lines = ['', '## Blacksmith runners (paid by the minute)',
-             f'{len(spent)} take(s), {total} min from the take to its end.']
-    if open_ones:
-        lines.append(f'**{blacksmith.LOUD}: {len(open_ones)} not confirmed destroyed. Check `runner board`.**')
-    for r, entry in sorted(spent, key=lambda pair: (pair[1] not in [e for _, e in open_ones], pair[0]['id'],
-                                                    pair[0]['platform'], pair[0]['copy'])):
-        lines.append(f'- {r["id"]} {r["platform"]} #{r["copy"]}: {entry["host"] or "no host"} ({entry["os"]}), '
-                     f'{entry.get("minutes")} min, {entry["state"]}'
-                     + (f': {entry["detail"]}' if entry['state'] != 'freed' else ''))
-    return lines
 
 
 def read_result(directory, test, platform, copy, code, hung):
@@ -457,7 +416,6 @@ def write_report(run_dir, records, planned):
     if leftovers:
         lines += ['', '## Left behind (cleanup failed; remove by hand)']
         lines += [f'- {r["id"]} {r["platform"]} #{r["copy"]}: {item}' for r, item in leftovers]
-    lines += spend_lines(attempts)
     (run_dir / 'report.md').write_text('\n'.join(lines) + '\n')
 
 

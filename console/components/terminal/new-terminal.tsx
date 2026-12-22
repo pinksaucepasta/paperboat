@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { startShell, terminalKeys } from "@/lib/terminal/queries"
 import { pickerOption } from "@/components/crumb-picker"
-import { StatusDot } from "@/components/machine-status"
+import { MachineOptionLabel } from "@/components/machine-status"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -44,7 +44,7 @@ export function openNewTerminal(machine: Pick<Machine, "id">, workspaceId: strin
 export function NewTerminalButton({ machine, variant }: { machine?: Machine; variant?: "secondary" }) {
   const workspace = useWorkspace()
   const start = (target: Machine) => openNewTerminal(target, workspace?.id ?? "personal")
-  if (!machine) return <MachinePickerButton onChoose={start} />
+  if (!machine) return <MachinePickerButton onChoose={start} variant={variant} />
   const ready = canHostTerminal(machine)
   return (
     <Tooltip>
@@ -60,9 +60,15 @@ export function NewTerminalButton({ machine, variant }: { machine?: Machine; var
   )
 }
 
-function MachinePickerButton({ onChoose }: { onChoose: (machine: Machine) => void }) {
+function MachinePickerButton({
+  onChoose,
+  variant,
+}: {
+  onChoose: (machine: Machine) => void
+  variant?: "secondary"
+}) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
-  const machines = useMachines()
+  const machines = useMachines(open)
   const eligible = machines.data?.filter(canHostTerminal) ?? []
   const others = (machines.data?.length ?? 0) - eligible.length
 
@@ -73,11 +79,11 @@ function MachinePickerButton({ onChoose }: { onChoose: (machine: Machine) => voi
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="lg" />}>
+      <PopoverTrigger render={<Button size="lg" variant={variant} />}>
         <PlusIcon data-icon="inline-start" />
         New terminal
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64 gap-0 p-0">
+      <PopoverContent align="end" className="w-80 max-w-(--available-width) gap-0 p-0">
         <Command>
           <CommandInput placeholder="Open a terminal on…" />
           <CommandList>
@@ -93,13 +99,7 @@ function MachinePickerButton({ onChoose }: { onChoose: (machine: Machine) => voi
                     className={pickerOption}
                     onSelect={() => choose(machine)}
                   >
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="truncate-x trim-cap">{machine.alias}</span>
-                      <StatusDot online={machine.online} />
-                    </span>
-                    {machine.assigned_ip && (
-                      <span className="font-mono text-xs text-muted-foreground">{machine.assigned_ip}</span>
-                    )}
+                    <MachineOptionLabel machine={machine} />
                   </CommandItem>
                 ))}
               </CommandGroup>

@@ -133,7 +133,7 @@ void main() {
     final core = coreIn(personal);
     final models = await pumpApp(tester, core);
     await openDrawerTo(tester, 'Terminals');
-    expect(find.text('Search machines'), findsNothing);
+    expect(find.textContaining('Search machines'), findsNothing);
     final cacheScope = models.pages.scope;
     final machines = count(core, 'machines.list');
     final inbox = count(core, 'inbox.list');
@@ -151,7 +151,7 @@ void main() {
     // Back at Home with nothing of the old workspace open.
     expect(inSheet, findsNothing);
     expect(find.byType(Drawer), findsNothing);
-    expect(find.text('Search machines'), findsOneWidget);
+    expect(find.textContaining('Search machines'), findsOneWidget);
   });
 
   testWidgets('the core’s message after a switch shows as a message', (
@@ -230,7 +230,7 @@ void main() {
 
     await tester.tap(find.text('Open console'));
     await settle(tester);
-    expect(core.calls, contains('browser.open ${core.consoleAddress}'));
+    expect(core.calls, contains('browser.open ${core.consoleAddress}/'));
   });
 
   testWidgets('another refusal shows the core’s message', (tester) async {
@@ -290,7 +290,7 @@ void main() {
     await choose(tester, 'Acme');
     expect(models.workspace.current?.name, 'Acme');
     expect(inSheet, findsNothing);
-    expect(find.text('Search machines'), findsOneWidget);
+    expect(find.textContaining('Search machines'), findsOneWidget);
     expect(find.text(machinesFailed), findsWidgets);
   });
 
@@ -360,7 +360,7 @@ void main() {
   });
 
   Future<void> openNasTerminal(WidgetTester tester) async {
-    await tester.tap(find.text('nas'));
+    await tester.tap(machineNamed('nas'));
     await settle(tester);
     await tester.tap(find.text('New terminal'));
     await settle(tester);
@@ -382,7 +382,7 @@ void main() {
     );
     core.emit(const WorkspaceEvent(id: 'w1', name: 'Acme'));
     await settle(tester);
-    expect(find.text('Search machines'), findsOneWidget);
+    expect(find.textContaining('Search machines'), findsOneWidget);
     expect(find.text(why), findsOneWidget);
     expect(find.text('Terminal closed'), findsNothing);
   });
@@ -480,9 +480,8 @@ void main() {
     ];
     await pumpApp(tester, core);
     await openSwitcher(tester);
+    core.listStamp = 'w0'; // every page is one read before the switch
     await choose(tester, 'Acme');
-
-    core.listStamp = 'w0'; // the page was read before the switch
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('build'), findsNothing);
 

@@ -49,15 +49,7 @@ func resolveAppIn(apps []api.App, requested string) (api.App, error) {
 	return api.App{}, localArgumentError(fmt.Sprintf("%q names more than one app (%s); name one by its id.", requested, strings.Join(ids, ", ")))
 }
 
-// appOffline is what a sender sees when the app cannot collect now.
-func appOffline(label string) error {
-	return fmt.Errorf("%s is offline; open Paperboat on it, then send again", label)
-}
-
 func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Client, peer *localapi.Client, sourceMachineID string, app api.App, paths []string, jsonOutput bool) error {
-	if !app.Online {
-		return appOffline(app.Label)
-	}
 	preparedPaths := make([]string, len(paths))
 	for i, path := range paths {
 		var err error
@@ -82,12 +74,7 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	}
 	declared := api.TransferDeclaration{Mode: sendTransferMode(ctx, command, client), Bytes: batchTotal(prepared.Sources)}
 	describe := func(ctx context.Context) (api.AppDeliveryGrant, error) {
-		grant, err := client.AppSendDescriptor(ctx, app.ID, sourceMachineID, batchID, len(prepared.Sources), declared)
-		var refused *api.APIError
-		if errors.As(err, &refused) && refused.Code == "app_offline" {
-			return grant, appOffline(app.Label)
-		}
-		return grant, err
+		return client.AppSendDescriptor(ctx, app.ID, sourceMachineID, batchID, len(prepared.Sources), declared)
 	}
 	grant, err := describe(ctx)
 	if err != nil {
@@ -134,27 +121,69 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 		native.DeliveryTimeout = time.Duration(seconds) * time.Second
 	}
 	native.DestinationName = app.Label
+	native.Held = true
 	output := newSendTransferOutput(command.ErrOrStderr(), jsonOutput, declared.Bytes)
 	native.Committed = output.committed
 	native.Waiting = output.waiting
 	if !jsonOutput {
-		fmt.Fprintf(command.ErrOrStderr(), "Sending to %s (Paperboat app). It collects the files while Paperboat is open on it.\n", app.Label)
+		fmt.Fprintf(command.ErrOrStderr(), "Sending to %s (Paperboat app)\n", app.Label)
 	}
 	stop := output.start(ctx, nil)
 	// The session id is the delivery: the machine holds the batch for the app under it.
 	batch, err := native.SendBatch(ctx, batchID, grant.DeliveryID, prepared.Sources)
-	stop(err == nil)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return appOffline(app.Label)
+	if err == nil {
+		// This machine has every file now: they wait here for the app, open or not.
+		err = client.HoldAppDelivery(ctx, app.ID, grant.DeliveryID)
 	}
+	held := false
+	if err == nil && app.Online {
+		held, err = awaitAppReceipts(ctx, native, native.DeliveryTimeout, batch.Transfers)
+	} else if err == nil {
+		held = true
+	}
+	stop(err == nil)
 	if err != nil {
 		return transferCut(err)
 	}
 	if jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": batch})
 	}
+	if held {
+		fmt.Fprintf(command.OutOrStdout(), "Waiting on this machine for %s. Open Paperboat on it to receive the files; this machine must be online then.\n", app.Label)
+		return nil
+	}
 	for _, item := range batch.Transfers {
 		fmt.Fprintf(command.OutOrStdout(), "%s: delivered to %s\n", item.Basename, app.Label)
 	}
 	return nil
+}
+
+// receiptWaiter is the part of filetransfer.Client that follows files after their upload.
+type receiptWaiter interface {
+	WaitReceipt(ctx context.Context, id string) (filetransfer.Manifest, error)
+	Cancel(ctx context.Context, id string) error
+}
+
+// awaitAppReceipts follows an open app's collection for at most wait and fills in each file's receipt. An app closed meanwhile leaves the
+// rest held (true). The user's own interruption takes the files back.
+func awaitAppReceipts(ctx context.Context, client receiptWaiter, wait time.Duration, transfers []filetransfer.Manifest) (held bool, err error) {
+	waitCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for i := range transfers {
+		delivered, waitErr := client.WaitReceipt(waitCtx, transfers[i].TransferID)
+		if waitErr == nil {
+			transfers[i] = delivered
+			continue
+		}
+		if ctx.Err() == nil && waitCtx.Err() != nil {
+			return true, nil
+		}
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer stop()
+		for _, left := range transfers[i:] {
+			waitErr = errors.Join(waitErr, client.Cancel(cleanup, left.TransferID))
+		}
+		return false, waitErr
+	}
+	return false, nil
 }

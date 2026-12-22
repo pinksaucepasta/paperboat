@@ -83,7 +83,7 @@ function PanelSidebar({ operator }: { operator: Operator }) {
               {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
               <SidebarMenu>
                 {group.items.map(({ href, title, icon: Icon }) => {
-                  const active = pathname.startsWith(href)
+                  const active = pathname === href || pathname.startsWith(`${href}/`)
                   return (
                     <SidebarMenuItem key={href}>
                       <SidebarMenuButton isActive={active} render={<Link href={href} onClick={() => setOpenMobile(false)} />}>

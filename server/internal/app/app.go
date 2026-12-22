@@ -956,6 +956,10 @@ func New(opts Options) (*App, error) {
 	// The Fleet page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicPreviewTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicPreviewTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
+	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest
+	// tables; every window is an hour or longer. A pass that spent its budget has a backlog and runs again next minute.
+	const tableRetentionEvery = 10 * time.Minute
+	var nextTableRetention time.Time
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_retention", periodicPreviewTunnelWorker(time.Minute, func(ctx context.Context) error {
 		pruneContext, cancel := context.WithTimeout(ctx, opts.Config.Retention.Budget+opts.Config.HTTP.RequestTimeout)
 		defer cancel()
@@ -981,7 +985,13 @@ func New(opts Options) (*App, error) {
 				break
 			}
 		}
-		_, retentionErr := retention.Run(pruneContext, store, opts.Config.Retention)
+		var retentionErr error
+		if passStart := time.Now(); !passStart.Before(nextTableRetention) {
+			_, retentionErr = retention.Run(pruneContext, store, opts.Config.Retention)
+			if retentionErr == nil && time.Since(passStart) < opts.Config.Retention.Budget {
+				nextTableRetention = passStart.Add(tableRetentionEvery)
+			}
+		}
 		// Secrets held for API token create retries never outlive their window (F21-12).
 		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)

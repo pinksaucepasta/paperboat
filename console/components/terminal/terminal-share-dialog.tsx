@@ -41,6 +41,7 @@ import { Switch } from "@/components/ui/switch"
 import { copyText } from "@/lib/clipboard"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { AccessList } from "@/components/access-list"
+import { LoadError } from "@/components/load-error"
 
 type Expiry = 3600 | 28800 | 86400
 const expiryLabels: Record<Expiry, string> = { 3600: "1 hour", 28800: "8 hours", 86400: "24 hours" }
@@ -144,7 +145,14 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
   })
 
   if (policy.isPending || access.isPending) return <Skeleton className="h-40" />
-  if (policy.isError || access.isError) return <p className="text-sm text-destructive">Couldn’t load sharing.</p>
+  if (policy.isError || access.isError)
+    return (
+      <LoadError
+        what="sharing"
+        error={policy.error ?? access.error}
+        retry={() => Promise.all([policy.refetch(), access.refetch()])}
+      />
+    )
 
   // While a change is saving, show it as made.
   const saved = policy.data

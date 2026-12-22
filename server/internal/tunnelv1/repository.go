@@ -56,6 +56,8 @@ var (
 type ViewFacts struct {
 	AddressChanges  map[string]tunnelshared.AddressChange
 	NavigationGated map[string]bool
+	// AttachedTeams is the teams the owner attached each tunnel to.
+	AttachedTeams map[string][]string
 }
 
 // TunnelRepository is the narrow persistence boundary used by the lifecycle
@@ -73,7 +75,7 @@ type TunnelRepository interface {
 	// endpoint, not the masked one a self-hosted workspace shows) and whether it could take it.
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
-	// ViewFacts returns, per tunnel id of the account, the address change and whether the Free plan's browser gate applies.
+	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, and the teams it is attached to.
 	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)

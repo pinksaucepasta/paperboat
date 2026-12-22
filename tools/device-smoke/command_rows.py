@@ -94,7 +94,7 @@ ENV_VAULT_ROWS = {'C143', 'C144', 'C286'}
 
 def vault_locked():
     code, o, e = run('env', 'list', '--json')
-    return code != 0 and 'ENV vault is locked' in o + e
+    return code != 0 and 'Your variables are locked on this computer' in o + e
 
 
 class Row:

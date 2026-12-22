@@ -12,14 +12,10 @@ def menu(binary, session_menu):
     terminal = Terminal(winhost.terminal_argv(binary, ['session'] if session_menu else []), env=winhost.terminal_env(binary))
     try:
         if session_menu:
-            terminal.expect('Machine sessions')
-            terminal.send('\r')
-            terminal.expect('All machine sessions, newest first')
-            terminal.send(b'\x1b')
-            terminal.expect('Machine sessions')
+            terminal.expect('Your sessions on every machine, newest first')
         else:
-            terminal.expect('What do you want to do?')
             terminal.expect('Machines')
+            terminal.expect('Share a port')
         terminal.send(b'\x1b')
         code = terminal.wait_exit()
         if code != 0:

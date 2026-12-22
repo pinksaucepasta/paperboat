@@ -10,6 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -36,15 +38,26 @@ func TestTUIScreensGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	root.SetContext(ctx)
+	view := testHomeView()
+	view.inbox = 1
+	form := &shareForm{options: shareOptions{target: "3000", access: "private"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
+	link := shareLink{kind: "preview", id: "preview_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", state: "ready", here: true}
+	shares := shareData{services: []machineservices.Service{{Port: 3000}, {Port: 5432}}, names: map[uint16]string{3000: "node", 5432: "postgres"}, links: []shareLink{link, {kind: "tunnel", id: "tun_1", name: "docs", access: "public", state: "paused"}}}
+	home := &homeData{command: root, view: view}
 	screens := map[string]selector.Options{
-		"home":     {Header: brandDisplay("dev", "Not signed in"), Title: "What do you want to do?", Items: homeItems()},
-		"settings": {Title: "Settings", Subtitle: "Preferences are local to this computer", Items: settingsItems(root, draft)},
-		"machine":  {Title: "studio", Subtitle: "online", Items: machineHomeActions(machine)},
+		"home":          homeMenu(root, home, false, ""),
+		"home-new":      {Header: "Paperboat dev · Not signed in", Items: homeRows(ctx, homeView{loaded: true, err: config.ErrNoCredentials}), Select: "open", Back: "quit"},
+		"share":         {Title: "Share a port", Items: shares.items(), Select: "share"},
+		"share-options": {Title: "Share port 3000", Items: form.items()},
+		"link":          {Title: link.url, Subtitle: "Only you can open it", Items: linkItems(link)},
+		"tunnel":        {Title: "https://docs.example.test", Items: linkItems(shareLink{kind: "tunnel", url: "https://docs.example.test"})},
+		"settings":      {Title: "Settings", Subtitle: "Preferences are local to this computer", Items: settingsItems(root, draft)},
+		"machine":       {Title: "studio", Subtitle: "online", Items: machineHomeActions(machine)},
 	}
 	for name, options := range screens {
 		t.Run(name, func(t *testing.T) {
 			options.Context = ctx
-			got := selector.RenderFrame(options, 80, 3*len(options.Items)+10)
+			got := selector.RenderFrame(options, 80, 30)
 			if dir := os.Getenv("PB_TUI_SHOT_DIR"); dir != "" {
 				_ = os.WriteFile(filepath.Join(dir, name+".ans"), []byte(got), 0o644)
 			}

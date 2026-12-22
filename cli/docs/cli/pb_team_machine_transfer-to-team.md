@@ -6,8 +6,8 @@ Explicitly transfer your enrollment to team ownership
 
 Give ownership of a machine you enrolled to the team. This changes who owns and can
 revoke the machine, so --confirm must repeat the exact machine ID.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -18,14 +18,14 @@ pb team machine transfer-to-team <team> <machine-id> [flags]
 ### Examples
 
 ```
-  pb team machine transfer-to-team acme m_abc123 --confirm m_abc123 --generation 9
+  pb team machine transfer-to-team acme m_abc123 --confirm m_abc123
 ```
 
 ### Options
 
 ```
       --confirm string    exact machine identifier acknowledging the ownership or revocation effect
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for transfer-to-team
       --json              print canonical JSON
 ```

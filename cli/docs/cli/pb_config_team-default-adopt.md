@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config team-default-adopt <team> [flags]
 ```
 
+### Examples
+
+```
+  pb config team-default-adopt acme
+```
+
 ### Options
 
 ```
@@ -34,5 +40,5 @@ pb config team-default-adopt <team> [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 

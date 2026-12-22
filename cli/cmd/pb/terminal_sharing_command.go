@@ -83,7 +83,7 @@ func terminalSharingCommand(action string) *cobra.Command {
 	c.RunE = func(c *cobra.Command, args []string) error {
 		for _, arg := range args {
 			if !validTeamCLIIdentifier(arg) {
-				return invocationError(errors.New("use an exact session or account ID"))
+				return localArgumentError("use an exact session or account ID")
 			}
 		}
 		in := api.TerminalSharingMutation{}
@@ -190,7 +190,7 @@ func (sharedInputSink) Close() error { return nil }
 func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 	id := strings.TrimSpace(args[0])
 	if !validTeamCLIIdentifier(id) {
-		return invocationError(errors.New("use an exact shared session ID"))
+		return localArgumentError("use an exact shared session ID")
 	}
 	d, err := buildDeps(actionContext(c, nil))
 	if err != nil {

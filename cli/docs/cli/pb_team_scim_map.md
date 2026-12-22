@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb team scim map <team> <group> <admin|billing|auditor|member|none> [flags]
 ```
 
+### Examples
+
+```
+  pb team scim map acme Engineering member
+```
+
 ### Options
 
 ```

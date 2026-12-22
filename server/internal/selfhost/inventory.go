@@ -14,10 +14,12 @@ import (
 type InventoryOptions struct {
 	Limit, Offset                  int
 	Q, Capability, EnrollmentState string
-	Ready                          *bool
+	// Region keeps one region's installations (its slug); empty is every region.
+	Region string
+	Ready  *bool
 	// Newest orders the newest installation first (sort=newest); the default order is by name.
 	Newest bool
-	// After continues the list after the row a previous page'"'"'s next_cursor named; used instead of Offset.
+	// After continues the list after the row a previous page's next_cursor named; used instead of Offset.
 	After string
 }
 type InventoryPagination struct {
@@ -43,7 +45,7 @@ func (o InventoryOptions) normalized() (InventoryOptions, error) {
 	if o.Limit == 0 {
 		o.Limit = 50
 	}
-	if o.Limit < 1 || o.Limit > 200 || o.Offset < 0 || o.Offset > 2147483647 || !utf8.ValidString(o.Q) || len(o.Q) > 160 || strings.ContainsRune(o.Q, '\x00') || (o.Capability != "" && o.Capability != "relay" && o.Capability != "tunnel") || (o.EnrollmentState != "" && o.EnrollmentState != "pending" && o.EnrollmentState != "enrolled") || (o.After != "" && o.Offset != 0) || len(o.After) > 512 {
+	if o.Limit < 1 || o.Limit > 200 || o.Offset < 0 || o.Offset > 2147483647 || !utf8.ValidString(o.Q) || len(o.Q) > 160 || strings.ContainsRune(o.Q, '\x00') || !utf8.ValidString(o.Region) || len(o.Region) > 128 || strings.ContainsRune(o.Region, '\x00') || (o.Capability != "" && o.Capability != "relay" && o.Capability != "tunnel") || (o.EnrollmentState != "" && o.EnrollmentState != "pending" && o.EnrollmentState != "enrolled") || (o.After != "" && o.Offset != 0) || len(o.After) > 512 {
 		return o, ErrInvalid
 	}
 	return o, nil
@@ -63,7 +65,7 @@ const installationInventorySQL = `WITH visible AS (
 ), filtered AS (
  SELECT * FROM visible WHERE ($6='' OR position(lower($6) in lower(name || ' ' || endpoint_host || ' ' || id || ' ' || node_id))>0)
  AND ($7='' OR capability=$7) AND ($8='' OR claim_complete=($8='enrolled'))
- AND ($9::boolean IS NULL OR ready=$9)
+ AND ($9::boolean IS NULL OR ready=$9) AND ($10='' OR region=$10)
 ) `
 
 // ListScopedInventory authorizes before discovery and counts and reads the page
@@ -89,22 +91,22 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 		return out, err
 	}
 	defer func() { returnErr = withTransactionRollbackFailure("list_inventory", returnErr, tx.Rollback()) }()
-	args := []any{operator, actor, filtered, scope.Kind, scope.ID, options.Q, options.Capability, options.EnrollmentState, options.Ready}
+	args := []any{operator, actor, filtered, scope.Kind, scope.ID, options.Q, options.Capability, options.EnrollmentState, options.Ready, options.Region}
 	out.Pagination = InventoryPagination{Limit: options.Limit, Offset: options.Offset}
 	err = tx.QueryRowContext(ctx, installationInventorySQL+`SELECT count(*),count(*) FILTER(WHERE ready),count(*) FILTER(WHERE claim_complete),count(*) FILTER(WHERE NOT claim_complete) FROM filtered`, args...).Scan(&out.Pagination.Total, &out.Counts.Ready, &out.Counts.Enrolled, &out.Counts.Pending)
 	if err != nil {
 		return out, err
 	}
-	order, keyed := "name,capability,id", `($12::text IS NULL OR (name,capability,id)>($12,$13::text,$14::text))`
+	order, keyed := "name,capability,id", `($13::text IS NULL OR (name,capability,id)>($13,$14::text,$15::text))`
 	if options.Newest {
-		order, keyed = "created_at DESC,id DESC", `($12::timestamptz IS NULL OR (created_at,id)<($12,$13::text))`
+		order, keyed = "created_at DESC,id DESC", `($13::timestamptz IS NULL OR (created_at,id)<($13,$14::text))`
 	}
 	after, err := decodeInventoryCursor(options.After, options.Newest)
 	argc := 3 - btoi(options.Newest)
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, installationInventorySQL+`SELECT id,node_id,endpoint_host,region,name,capability,scope_kind,scope_id,claim_complete,ready,created_at,last_heartbeat_at,draining,drain_deadline,version,update_id,update_target,update_state,update_detail,update_reference,update_at FROM filtered WHERE `+keyed+` ORDER BY `+order+` LIMIT $10 OFFSET $11`, append(args, append([]any{options.Limit + 1, options.Offset}, after[:argc]...)...)...)
+	rows, err := tx.QueryContext(ctx, installationInventorySQL+`SELECT id,node_id,endpoint_host,region,name,capability,scope_kind,scope_id,claim_complete,ready,created_at,last_heartbeat_at,draining,drain_deadline,version,update_id,update_target,update_state,update_detail,update_reference,update_at FROM filtered WHERE `+keyed+` ORDER BY `+order+` LIMIT $11 OFFSET $12`, append(args, append([]any{options.Limit + 1, options.Offset}, after[:argc]...)...)...)
 	if err != nil {
 		return out, err
 	}

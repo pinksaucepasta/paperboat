@@ -13,7 +13,13 @@ Conflicts identify exact paths whose local and repository versions cannot be mer
 JSON output is supported with --json.
 
 ```
-pb config conflict show <environment> <path> [flags]
+pb config conflict show <machine> <path> [flags]
+```
+
+### Examples
+
+```
+  pb config conflict show homelab .zshrc
 ```
 
 ### Options

@@ -127,7 +127,6 @@ class Cells(unittest.TestCase):
         self.test = meta.load('G-12')
         for patched in (mock.patch.object(runner.subprocess, 'Popen', self.popen),
                         mock.patch('e2e.fixtures.netblock.recover', lambda *a: []),
-                        mock.patch('e2e.fixtures.blacksmith.sweep', lambda *a: []),
                         mock.patch('e2e.fixtures.macsudo.sweep', lambda *a: None)):
             patched.start()
             self.addCleanup(patched.stop)

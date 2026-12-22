@@ -1,14 +1,14 @@
 ## pb env reset
 
-Replace personal ENV keys and delete every personal value
+Lost password and recovery code: delete your variables and start over
 
 ### Synopsis
 
-Replace personal ENV keys and delete every personal value
+Lost password and recovery code: delete your variables and start over
 
-Replace personal ENV keys and delete every personal value after exact account confirmation. This is destructive and differs from local lock, remove, or password change.
+Deletes every variable you set, for all your machines and for single ones, and the team keys you hold; ask a team admin for those again. Use pb env recover instead if you still have the recovery code.
 
-ENV values are encrypted before they leave the client. The interactive picker separates shared Team globals, your private member globals, and device overrides in the active workspace; commands select exact scopes explicitly; list output shows metadata rather than secret values. Unlock the local vault when a key operation requires it.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 JSON output is supported with --json.
 
@@ -22,8 +22,8 @@ pb env reset [flags]
       --confirm string         exact confirmation phrase: RESET ENV <account_id>
   -h, --help                   help for reset
       --json                   print canonical JSON
-      --password-file string   read the raw master password from an absolute owner-only file
-      --password-stdin         read the raw master password from non-interactive stdin
+      --password-file string   read the raw environment password from an absolute owner-only file
+      --password-stdin         read the raw environment password from non-interactive stdin
       --recovery-file string   save a newly generated recovery code to a new absolute file path
 ```
 
@@ -38,5 +38,5 @@ pb env reset [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

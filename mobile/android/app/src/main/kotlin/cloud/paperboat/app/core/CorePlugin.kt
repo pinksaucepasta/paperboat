@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import cloud.paperboat.app.notify.FilesOpenActivity
 import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.notify.Transfers
 import cloud.paperboat.app.terminal.TerminalRegistry
@@ -58,10 +59,12 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                 events = sink
                 CoreHolder.addListener(listener)
+                FilesOpenActivity.opener = { sink.success(mapOf("type" to "open", "page" to "files")) }
             }
 
             override fun onCancel(arguments: Any?) {
                 CoreHolder.removeListener(listener)
+                FilesOpenActivity.opener = null
                 events = null
             }
         })
@@ -69,6 +72,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     fun dispose() {
         CoreHolder.removeListener(listener)
+        FilesOpenActivity.opener = null
         methods.setMethodCallHandler(null)
         pool.shutdown()
     }
@@ -257,8 +261,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     fun onShared(uris: List<Uri>) {
         val files = uris.mapNotNull { describe(it) }
         if (files.isEmpty()) return
-        synchronized(sharedIn) { sharedIn.addAll(files) }
-        events?.success(mapOf("type" to "share", "files" to files))
+        // Kept for share.pending only while the app is not listening yet: told both ways, they would be asked about twice.
+        val sink = events
+        if (sink == null) synchronized(sharedIn) { sharedIn.addAll(files) }
+        else sink.success(mapOf("type" to "share", "files" to files))
     }
 
     private fun describe(uri: Uri): Map<String, Any?>? = runCatching {

@@ -15,8 +15,8 @@ prints this help.`,
   pb machine add --name db-1
   pb machine revoke old-laptop`},
 	"pb machine list": {
-		Long: `List enrolled machines, one per line: name, ownership (personal or team:<team>), state, your
-permissions on it, its tags and its ID. Filter with --tag (repeat it to require several tags),
+		Long: `List enrolled machines, one per line: name, state, operating system, owner (personal or
+team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
 --owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
 more exist.
 
@@ -25,6 +25,17 @@ With --json the output is {"version", "machines", "total"}.`,
   pb machine list
   pb machine list --tag prod --tag ci
   pb machine list --state offline --json`},
+	"pb ls": {
+		Long: `The same as pb machine list. List enrolled machines, one per line: name, state, operating system, owner (personal or
+team:<team>), tags, ID and what you may do on it. Filter with --tag (repeat it to require several tags),
+--owner, --q and --state. The list stops at --limit unless you pass --all, and says how many
+more exist.
+
+With --json the output is {"version", "machines", "total"}.`,
+		Example: `
+  pb ls
+  pb ls --tag prod --tag ci
+  pb ls --state offline --json`},
 	"pb machine add": {
 		Long: `Print the one-shot commands that enroll a new machine: one for Linux and macOS, one for
 Windows. Run the printed command on the new machine soon after: the enrollment token in it is

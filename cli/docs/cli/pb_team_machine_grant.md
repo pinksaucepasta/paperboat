@@ -19,9 +19,9 @@ pb team machine grant <team> <machine-id> [flags]
 ### Examples
 
 ```
-  pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec --generation 9
-  pb team machine grant acme m_abc123 --member ana --capability terminal --generation 10
-  pb team machine grant acme m_abc123 --all-members --capability terminal --active=false --generation 11
+  pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec
+  pb team machine grant acme m_abc123 --member ana --capability terminal
+  pb team machine grant acme m_abc123 --all-members --capability terminal --active=false
 ```
 
 ### Options
@@ -30,10 +30,10 @@ pb team machine grant <team> <machine-id> [flags]
       --active               set false to revoke this grant (default true)
       --all-members          grant every current and future accepted team member
       --capability strings   exact capabilities: terminal,exec,managed_ssh,files,preview_manage,tunnel_manage,private_access
-      --generation uint      expected current team generation
+      --generation uint      refuse the change unless this is the team's current generation (default: the current one)
   -h, --help                 help for grant
       --json                 print canonical JSON
-      --member string        grant only this accepted member account
+      --member string        grant only this member (email address or account ID)
 ```
 
 ### Options inherited from parent commands

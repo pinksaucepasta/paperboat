@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { SelectField, TextField } from "@/components/fields"
-import { StatusBadge } from "@/components/filters"
+import { StatusBadge } from "@/components/values"
 import { Facts } from "@/components/page"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"

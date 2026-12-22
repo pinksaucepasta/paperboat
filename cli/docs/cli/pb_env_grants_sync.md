@@ -1,14 +1,14 @@
 ## pb env grants sync
 
-Accept pending team grants into this account's encrypted vault
+Accept team keys now (pb env unlock does it too)
 
 ### Synopsis
 
-Accept pending team grants into this account's encrypted vault
+Accept team keys now (pb env unlock does it too)
 
-Accept pending team grants into the unlocked local vault. Only grants addressed to this account are reconciled; secret values are not printed.
+Takes the team keys waiting for this account, so the team's variables reach your machines. Your variables must be unlocked on this machine.
 
-Team ENV grants are reconciled into this account's encrypted vault. Synchronization accepts pending grants; it does not print secret values or grant access merely because an account belongs to a team.
+Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
 
 JSON output is supported with --json.
 
@@ -34,5 +34,5 @@ pb env grants sync [flags]
 
 ### SEE ALSO
 
-* [pb env grants](pb_env_grants.md)	 - Reconcile encrypted ENV team grants
+* [pb env grants](pb_env_grants.md)	 - Accept team keys other members gave you
 

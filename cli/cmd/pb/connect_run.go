@@ -56,7 +56,7 @@ func validateConnectInvocation(command *cobra.Command) error {
 	name, _ := command.Flags().GetString("name")
 	ref, _ := command.Flags().GetString("session")
 	if strings.TrimSpace(name) != "" && strings.TrimSpace(ref) != "" {
-		return invocationError(errors.New("--name and --session cannot be used together"))
+		return localArgumentError("--name and --session cannot be used together")
 	}
 	for name, allowed := range map[string][]string{
 		"status-bar":            {"auto", "on", "off"},
@@ -65,7 +65,7 @@ func validateConnectInvocation(command *cobra.Command) error {
 	} {
 		value, _ := command.Flags().GetString(name)
 		if value != "" && !containsString(allowed, strings.ToLower(strings.TrimSpace(value))) {
-			return invocationError(fmt.Errorf("--%s must be one of %s", name, strings.Join(allowed, ", ")))
+			return localArgumentError(fmt.Sprintf("--%s must be one of %s", name, strings.Join(allowed, ", ")))
 		}
 	}
 	server, _ := command.Flags().GetString("server")

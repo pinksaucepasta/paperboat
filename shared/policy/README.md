@@ -3,7 +3,7 @@
 One policy per workspace (personal or team) says who may use what on which machines. It is a
 JSON file (`.jsonc`); comments (`//`, `/* */`) and trailing commas are allowed (HuJSON). The JSON Schema is
 [`schema.json`](schema.json), generated from the Go types (`go test ./shared/policy -run TestSchemaIsGenerated -update`; the
-same test fails when it is stale), served at `GET /v1/policy/schema` and printed by `pb policy schema`, both with an `$id`
+same test fails when it is stale), served at `GET /v1/schemas/policy` and printed by `pb policy schema`, both with an `$id`
 that names the release, and published by every release as `policy.schema.json` (the Latest release's copy is at
 `<repository>/releases/latest/download/policy.schema.json`). Give it to an agent that writes the file, or add `"$schema"`
 to the file. Design: PLAN.md F18.
@@ -147,7 +147,7 @@ the server's envelope `{"error": {"code", "message", "details"}}`; policy errors
 
 | Method and path | Who | Request | Response |
 |---|---|---|---|
-| `GET /v1/policy/schema` | anyone | — | the JSON Schema |
+| `GET /v1/schemas/policy` | anyone | — | the JSON Schema |
 | `GET /v1/workspaces/{ws}/policy[?version=N]` | members | — | `Policy` |
 | `POST /v1/workspaces/{ws}/policy/validate` | members | `{"policy": "<file text>"}` | `Validation` |
 | `PUT /v1/workspaces/{ws}/policy` | editors | `{"policy", "expected_version", "message"?, "confirm"?}` | `Policy` |
@@ -237,8 +237,9 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from
-  it) reads as the creator; machine actions (terminal, exec, managed SSH, files) are checked
-  against the scope (`outside_token_scope`); other changes are refused, except the policy's
+  it) reads as the creator, except search, which is refused; machine actions (terminal, exec,
+  managed SSH, files, the Inbox included) are checked against the scope (`outside_token_scope`);
+  other changes are refused, except the policy's
   explain/validate, revoking API tokens and the connection plumbing pb needs (including the
   session's own E2EE endpoint certificate). No request made
   with an API token, directly or through its session, can create an API token (403 `forbidden`).

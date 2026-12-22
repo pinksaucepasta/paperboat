@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb session share <session-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session share session_abc123 --member account_abc123
+```
+
 ### Options
 
 ```
@@ -38,5 +44,5 @@ pb session share <session-id> [flags]
 
 ### SEE ALSO
 
-* [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 

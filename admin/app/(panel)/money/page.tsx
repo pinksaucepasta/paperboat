@@ -1,38 +1,41 @@
 "use client"
 
-import { useMemo, useState } from "react"
-import { Failures, Toggle, Trend } from "@/components/analytics"
+import { useMemo } from "react"
+import { Failures, Trend } from "@/components/analytics"
+import { FilterChip } from "@/components/filters"
 import { DataTable } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
-import { Mono } from "@/components/filters"
+import { Mono } from "@/components/values"
+import { InfoTip } from "@/components/info-tip"
 import { ListCard, MoneyStat, moneyFormatter, type MoneyReport } from "@/components/money"
 import { Facts, Page, Panel } from "@/components/page"
-import { Tabs } from "@/components/tabs"
+import { Tabbed } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
 import { notConfiguredLine } from "@/lib/integrations"
 import { useCursorList } from "@/lib/paging"
+import { useTab, useUrlParam } from "@/lib/url-state"
 
 type Days = "7" | "30"
-type View = "money" | "events"
 
 export default function MoneyPage() {
-  const [view, setView] = useState<View>("money")
-  const [days, setDays] = useState<Days>("30")
+  const [view, setView] = useTab(["money", "events"])
+  const [days, setDays] = useUrlParam("days", "30")
   return (
     <Page title="Money">
-      <Tabs value={view} onChange={setView} options={[["money", "Revenue"], ["events", "Stripe events"]]} />
-      {view === "money" ? (
-        <>
-          <div className="flex justify-end">
-            <Toggle values={[["7", "7 days"], ["30", "30 days"]]} value={days} onChange={setDays} />
-          </div>
-          <Report days={days} />
-        </>
-      ) : (
-        <Events />
-      )}
+      <Tabbed label="Money" value={view} onChange={setView} tabs={[["money", "Revenue"], ["events", "Stripe events"]]}>
+        {view === "money" ? (
+          <>
+            <div className="flex justify-end">
+              <FilterChip filter={{ label: "Period", value: days, onChange: setDays, required: true, options: [["7", "7 days"], ["30", "30 days"]] }} />
+            </div>
+            <Report days={days === "7" ? "7" : "30"} />
+          </>
+        ) : (
+          <Events />
+        )}
+      </Tabbed>
     </Page>
   )
 }
@@ -133,8 +136,9 @@ function Report({ days }: { days: Days }) {
           </Panel>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">
-        MRR is Stripe’s definition: active and past-due subscriptions normalised to a month, after running discounts; one-time charges and tax are not in it. Updated <Time iso={r.observed_at} relative />.
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        Updated <Time iso={r.observed_at} relative />
+        <InfoTip label="About MRR">MRR is Stripe’s definition: active and past-due subscriptions normalised to a month, after running discounts. One-time charges and tax are not in it.</InfoTip>
       </p>
     </div>
   )

@@ -34,7 +34,7 @@ pb update [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb update bundle](pb_update_bundle.md)	 - Save an official update and its signed proof for offline installation
 * [pb update check](pb_update_check.md)	 - Check the signed Paperboat release without installing it
 * [pb update settings](pb_update_settings.md)	 - View or change automatic update settings

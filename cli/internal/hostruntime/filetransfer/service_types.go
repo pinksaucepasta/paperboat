@@ -46,6 +46,14 @@ func (p Policy) ValidBounds() bool {
 // DefaultPolicy is in force until the server's policy arrives: the Automatic bound, never unbounded.
 var DefaultPolicy = Policy{Revision: "file-transfer-v1", AutomaticMaxBatchBytes: AutomaticTransferLimit, MaxBatchFiles: MaxBatchFiles, MaxConcurrentTransfers: 2, RetentionSeconds: int64(Retention / time.Second), DeliveryTimeoutSeconds: 600, MaxPendingSpoolBytes: AutomaticTransferLimit}
 
+const (
+	// heldBatches times MaxPendingSpoolBytes (one device's bound) is what this machine holds for all other devices
+	// together. An unlimited batch is bounded by heldReserveBytes alone, but counts for the next automatic one.
+	heldBatches = 5
+	// heldReserveBytes stays free on the disk whatever is held: files that wait for days must never fill it.
+	heldReserveBytes = 1 << 30
+)
+
 type PolicyStore struct {
 	mu     sync.RWMutex
 	policy Policy
@@ -120,6 +128,7 @@ type Config struct {
 
 type Service struct {
 	config            Config
+	heldMu            sync.Mutex // held from requireHeldRoom until the batch it admitted is recorded
 	slotMu            sync.Mutex
 	active            int
 	updateTransaction string

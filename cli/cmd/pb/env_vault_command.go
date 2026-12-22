@@ -34,9 +34,20 @@ func defaultPasswordVault(command *cobra.Command) (environmentmanager.PasswordVa
 func defaultPasswordPrompt(command *cobra.Command, title string) ([]byte, error) {
 	input, ok := command.InOrStdin().(*os.File)
 	if !ok || !environmentVariableTerminal(command) {
-		return nil, localArgumentError("vault passwords require an interactive hidden prompt")
+		return nil, localArgumentError("the password needs an interactive terminal; in a script use --password-stdin or --password-file")
 	}
 	return prompt.Secret(prompt.SecretOptions{Context: command.Context(), Title: title, Stdin: input, Output: command.ErrOrStderr(), MaxBytes: 1024})
+}
+
+// vaultActionDone is what each command says once it worked.
+var vaultActionDone = map[string]string{
+	"init":     "Variables are set up and unlocked on this machine. Add one with pb env set <name>.",
+	"unlock":   "Your variables are unlocked on this machine.",
+	"password": "Password changed.",
+	"lock":     "Your variables are locked on this machine.",
+	"resume":   "Nothing is left unfinished.",
+	"recovery": "Recovery code updated.",
+	"recover":  "Password and recovery code replaced; your variables are unlocked on this machine.",
 }
 
 func addPasswordVaultCommands(root *cobra.Command) {
@@ -44,19 +55,19 @@ func addPasswordVaultCommands(root *cobra.Command) {
 		cmd := &cobra.Command{Use: action, Args: commandArgs(cobra.NoArgs)}
 		switch action {
 		case "init":
-			cmd.Short = "Create a password-protected ENV vault"
+			cmd.Short = "Set up variables: choose the password that encrypts them"
 		case "unlock":
-			cmd.Short = "Unlock this account's ENV vault on this machine"
+			cmd.Short = "Unlock your variables on this machine"
 		case "password":
-			cmd.Short = "Rewrap unlocked ENV keys with a new password"
+			cmd.Short = "Change the password that unlocks your variables"
 		case "lock":
-			cmd.Short = "Clear unlocked vault keys while retaining encrypted custody"
+			cmd.Short = "Lock your variables on this machine"
 		case "recovery":
-			cmd.Short = "Enable, replace, or disable the optional recovery code"
+			cmd.Short = "Create, replace or turn off the recovery code"
 		case "recover":
-			cmd.Short = "Recover vault access and replace the password and recovery code"
+			cmd.Short = "Forgot the password: use the recovery code to set a new one"
 		case "resume":
-			cmd.Short = "Reconcile an interrupted vault publication"
+			cmd.Short = "Finish a change that was interrupted"
 		}
 
 		if action == "init" || action == "recovery" || action == "recover" {
@@ -77,7 +88,7 @@ func addPasswordVaultCommands(root *cobra.Command) {
 			var password, oldCode []byte
 			var err error
 			if action == "init" || action == "unlock" || action == "password" {
-				password, err = vaultPasswordForOperation(command, "Master password", action != "unlock")
+				password, err = vaultPasswordForOperation(command, "Environment password", action != "unlock")
 				if err != nil {
 					return err
 				}
@@ -96,7 +107,7 @@ func addPasswordVaultCommands(root *cobra.Command) {
 					return err
 				}
 				defer clear(oldCode)
-				password, err = vaultPasswordForOperation(command, "New master password", true)
+				password, err = vaultPasswordForOperation(command, "New environment password", true)
 				if err != nil {
 					return err
 				}
@@ -223,13 +234,13 @@ func addPasswordVaultCommands(root *cobra.Command) {
 					fields["password_updated"] = true
 				}
 			}
-			return writeVaultResult(command, action, "ENV vault operation completed.", fields)
+			return writeVaultResult(command, action, vaultActionDone[action], fields)
 		}
 		root.AddCommand(cmd)
 	}
 	remove := &cobra.Command{
 		Use:   "remove",
-		Short: "Remove this machine's local ENV vault custody",
+		Short: "Forget your variables' keys on this machine",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return runPasswordVaultRemove(command)
@@ -240,7 +251,7 @@ func addPasswordVaultCommands(root *cobra.Command) {
 	root.AddCommand(remove)
 	reset := &cobra.Command{
 		Use:   "reset",
-		Short: "Replace personal ENV keys and delete every personal value",
+		Short: "Lost password and recovery code: delete your variables and start over",
 		Args:  commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, _ []string) error {
 			return runPasswordVaultReset(command)
@@ -276,7 +287,7 @@ func runPasswordVaultReset(command *cobra.Command) error {
 	if explicit {
 		if len(password) == 0 {
 			clear(password)
-			return localArgumentError("master password cannot be empty")
+			return localArgumentError("the environment password cannot be empty")
 		}
 		defer clear(password)
 	} else {
@@ -308,7 +319,7 @@ func runPasswordVaultReset(command *cobra.Command) error {
 	if recoveryPath != "" {
 		fields["recovery_file"] = recoveryPath
 	}
-	return writeVaultResult(command, "reset", "ENV personal vault reset completed.", fields)
+	return writeVaultResult(command, "reset", "Your old variables are deleted. The new password is set.", fields)
 }
 
 func runPasswordVaultRemove(command *cobra.Command) error {
@@ -323,7 +334,7 @@ func runPasswordVaultRemove(command *cobra.Command) error {
 	if err := manager.Store.RemovePasswordVault(manager.Issuer, manager.AccountID); err != nil {
 		return safeEnvironmentVariableCommandError(command.Context(), err)
 	}
-	return writeVaultResult(command, "remove", "Removed local ENV vault custody; cloud personal and team ciphertext was not changed.", map[string]any{"removed": true, "remote_unchanged": true})
+	return writeVaultResult(command, "remove", "This machine no longer holds the keys to your variables. The variables themselves were not changed; pb env unlock brings the keys back.", map[string]any{"removed": true, "remote_unchanged": true})
 }
 
 func saveNewVaultRecoveryCode(path string) ([]byte, error) {
@@ -338,14 +349,14 @@ func saveNewVaultRecoveryCode(path string) ([]byte, error) {
 	return code, nil
 }
 func confirmedVaultPassword(command *cobra.Command) ([]byte, error) {
-	return vaultPasswordForOperation(command, "New master password", true)
+	return vaultPasswordForOperation(command, "New environment password", true)
 }
 
 // vaultCredentialCommandError names a wrong password or recovery code; the
 // vault deliberately does not say which check failed.
 func vaultCredentialCommandError(err error) error {
 	if onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmente2ee.ErrVaultUnlock) }) {
-		return envCommandError(err, "That password or recovery code does not open this account's ENV vault; nothing was changed. Retry with the right one, or run `pb env recover` with your recovery code.")
+		return envCommandError(err, "That password or recovery code does not unlock this account's variables; nothing was changed. Retry with the right one, or run `pb env recover` with your recovery code.")
 	}
 	return err
 }

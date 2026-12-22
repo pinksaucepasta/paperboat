@@ -29,12 +29,11 @@ import threading
 import time
 
 from e2e.core import platforms as P, verdict as V
-from e2e.fixtures import blacksmith, modal_host, pool, warm
+from e2e.fixtures import modal_host, pool, warm
 from e2e.platforms import guard
 
 LINUX = P.LINUX_POOL
 POLL = 30
-PAID_RETRY = 300        # after a paid VM could not be had or was rejected, none is asked for again this long
 PRIORITY_AFTER = 600
 STALE = 600             # a queue entry nobody has refreshed (its cell is stuck or its pid was reused)
 FORGET_REJECTED = 900   # a host that did not answer is tried again after this
@@ -346,11 +345,9 @@ def open_browser_host(browsers, name, ticket, log):
     return Slot(name, purpose, ticket, True, log)
 
 
-def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, browser=False, short=None, machines=0,
-             weight=1):
+def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, browser=False, machines=0, weight=1):
     """The claims for `count` Linux hosts, or None with nothing held. With `browser` and shared browser hosts, one of
     the `count` is a Slot (first in the list): a free place on a running browser host, else a new host opened for it.
-    When too few hosts are free, `short` (a list) gets how many are missing: the paid VMs reserve() may ask for.
     `machines`: that many Places of `weight` units on pack hosts besides, after the others in the list."""
     shared = browser and browser_slots() > 1
     # read before the state lock, never under it: every cell's take waits on that lock, and a board takes seconds
@@ -378,8 +375,6 @@ def take_all(ticket, count, need, purpose, rejected, log=lambda text: None, brow
             if (entry['since'], other) < (mine['since'], ticket) and now - entry['since'] >= PRIORITY_AFTER
             and entry['hosts'] <= usable)
         if hosts and len(free) - kept_for_others < hosts:
-            if short is not None:
-                short.append(hosts - max(len(free) - kept_for_others, 0))
             return None
         claims, places, opened, done = [], [], [], False
         try:
@@ -435,58 +430,22 @@ def leave(ticket):
         waiting.pop(ticket, None)
 
 
-def paid_hosts(t, wanted, need, purpose, prepare, held):
-    """Up to `wanted` Blacksmith Linux VMs for a reservation, each prepared as any reserved host is, appended to `held`
-    one by one so that the caller frees whatever was taken. -> whether all `wanted` were had. A VM is a fresh machine
-    of the pool's own workflow (linuxpool.yml: Go, gcc, postgres, docker), so it is accepted on the same checks."""
-    for _ in range(wanted):
-        asking = blacksmith.OnDemand(t, P.LINUX, need, f'{purpose} paid{len(t.blacksmith) + 1}')  # one lock owner each
-        vm = asking.take()
-        if vm is None:
-            return False
-        vm.deferred = True
-        held.append(vm)
-        try:
-            prepare(vm)
-        except V.SetupError as problem:
-            t.log(f'rejected the Blacksmith VM {vm.name}: {problem}'[:700])
-            return False
-    return True
-
-
 def reserve(t, count, need, purpose, prepare, browser=False, machines=0, weight=1):
     """`count` Linux claims, each accepted by prepare(claim) (SetupError rejects its host; `browser`: see take_all).
     All or nothing: while any is missing or rejected, the cell holds none and waits in the queue, out of its queue
     budget (t.runner_wait), which counts against neither its setup nor its test time. SetupError when that budget is
-    used up. Hosts that no pool host can be are paid Blacksmith VMs when the run's E2E_BLACKSMITH_MAX allows (one per
-    missing host, after every free pool host was counted); they belong to the reservation, are never shared as a
-    browser host, and are destroyed by whatever frees the claim. A VM that cannot be had or is rejected frees the
-    ones taken for it, and no paid VM is asked for again for PAID_RETRY. `machines`: Places besides (take_all); a
-    cell that packs asks for no paid VM. Free runners are started by the run (fixtures/poolwatch.py), never by a cell.
+    used up. `machines`: Places besides (take_all). Free runners are started by the run (fixtures/poolwatch.py), never by a cell.
     Everything a take does (the wait for the state lock, the board, the takes) is queue time, not setup time: a cell
     that waited minutes for that lock behind some 200 others used up its setup budget doing nothing."""
     ticket = f'{os.getpid()}-{t.tag}'
     rejected, since, last, said = {}, {}, 'not enough free hosts', False
-    held, paid_again, done = [], 0.0, False
     try:
         while True:
             for name in [name for name, when in since.items() if time.monotonic() - when > FORGET_REJECTED]:
                 del since[name], rejected[name]
-            short = []
-            remaining = count - len(held)
-            with t.runner_wait.spending(queue=True):
-                claims = (take_all(ticket, remaining, need, purpose, rejected, t.log, browser, short,
-                                   machines, weight) if remaining or machines else [])
-            if (claims is None and short and not machines and time.monotonic() >= paid_again and blacksmith.linux_allowed()
-                    and not pool.reboot_only(LINUX)):  # a paid VM does not come back from a reboot
-                if paid_hosts(t, short[0], need, purpose, prepare, held):
-                    continue  # the pool hosts that remain are taken now
-                detail = (t.blacksmith[-1]['detail'] if t.blacksmith else '') or 'the run holds its cap or it is off'
-                last = f'a Blacksmith VM could not be had or was rejected (see the log): {detail}'[:600]
-                release(held, t.log)
-                held.clear()
-                paid_again = time.monotonic() + PAID_RETRY
-            elif claims is not None:
+            with t.runner_wait.spending():
+                claims = take_all(ticket, count, need, purpose, rejected, t.log, browser, machines, weight)
+            if claims is not None:
                 accepted = False
                 try:
                     for claim in claims:
@@ -503,20 +462,16 @@ def reserve(t, count, need, purpose, prepare, browser=False, machines=0, weight=
                     if not accepted:
                         release(claims, t.log)
                 if accepted:
-                    done = True
                     t.log(f'reserved {count} Linux host(s) and {machines} packed place(s): '
-                          f'{", ".join(claim.name for claim in claims + held)}'
-                          + (f' ({len(held)} paid Blacksmith VM(s))' if held else ''))
-                    return claims + held
+                          f'{", ".join(claim.name for claim in claims)}')
+                    return claims
             if t.runner_wait.queue_left <= 0:
                 raise V.SetupError(f'could not get {count} Linux host(s) at once within the queue budget of '
                                    f'{t.runner_wait.queue_budget}s (need {need}s of lease); holding none; last: {last}'
                                    + pool.start_problem(LINUX))
             if not said:
                 said = True
-                t.log(f'queued for {count} Linux host(s) at once, holding {len(held)}')
+                t.log(f'queued for {count} Linux host(s) at once, holding none')
             t.runner_wait.queued(POLL)
     finally:
-        if not done:
-            release(held, t.log)
         leave(ticket)

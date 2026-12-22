@@ -149,10 +149,15 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   const queryClient = new QueryClient()
 
   // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
-  const [data, machines, overview, summary] = await Promise.all([
+  const page = (path: string, params: Record<string, string>) =>
+    get<{ items: unknown[]; total: number }>(`${path}?${new URLSearchParams({ workspace, ...params, limit: "50" })}`)
+  const [data, direct, recipe, apps, tags, overview, summary] = await Promise.all([
     session(),
-    // The Machines tab's first page (lib/machine-list.ts), not every machine.
-    get<{ items: unknown[]; total: number }>(`machines?${new URLSearchParams({ workspace, source: "direct", limit: "50" })}`),
+    // Each tab's first page (lib/machine-list.ts) and the phones under them, not every machine.
+    page("machines", { source: "direct" }),
+    page("machines", { source: "recipe" }),
+    workspace === "personal" ? page("apps", {}) : undefined,
+    get(`workspaces/${encodeURIComponent(workspace)}/tags`),
     get("machines/overview"),
     get(`machines/summary?${new URLSearchParams({ workspace })}`),
   ])
@@ -161,11 +166,11 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   seed(queryClient, workspace, data)
   if (overview) queryClient.setQueryData(queryKeys.machineOverview, overview)
   if (summary) queryClient.setQueryData(queryKeys.machineSummary(workspace), summary)
-  if (machines)
-    queryClient.setQueryData(queryKeys.machineList(workspace, "", {}, 1, "direct"), {
-      items: machines.items,
-      total: machines.total,
-      page: 1,
-    })
+  if (tags) queryClient.setQueryData(queryKeys.tags(workspace), tags)
+  const first = (key: readonly unknown[], list?: { items: unknown[]; total: number }) =>
+    list && queryClient.setQueryData(key, { items: list.items, total: list.total, page: 1 })
+  first(queryKeys.machineList(workspace, "", {}, 1, "direct"), direct)
+  first(queryKeys.machineList(workspace, "", {}, 1, "recipe"), recipe)
+  first(queryKeys.appList(workspace, ""), apps)
   return { state: dehydrate(queryClient), workspace }
 }

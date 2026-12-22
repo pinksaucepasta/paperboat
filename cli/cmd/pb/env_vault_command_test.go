@@ -312,8 +312,8 @@ func TestPasswordVaultCommandSavesRecoveryBeforePublicationAndHidesCode(t *testi
 		return nil
 	}
 	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{
-		"Master password":         [][]byte{password},
-		"Confirm master password": [][]byte{password},
+		"Environment password":         [][]byte{password},
+		"Confirm environment password": [][]byte{password},
 	})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "init", "--recovery-file", path)
 	if err != nil {
@@ -323,7 +323,7 @@ func TestPasswordVaultCommandSavesRecoveryBeforePublicationAndHidesCode(t *testi
 		t.Fatal("initialization did not refresh already registered recipients after publication")
 	}
 	defer clear(code)
-	if len(code) == 0 || !publicationSawFile || !strings.Contains(stdout, "ENV vault operation completed.") {
+	if len(code) == 0 || !publicationSawFile || !strings.Contains(stdout, "Variables are set up and unlocked") {
 		t.Fatalf("publicationSawFile=%t code=%q stdout=%q", publicationSawFile, code, stdout)
 	}
 	if strings.Contains(stdout, string(code)) || strings.Contains(stderr, string(code)) {
@@ -344,8 +344,8 @@ func TestPasswordVaultCommandCommitErrorRetainsCodeAndResumeRetriesExactBytes(t 
 	defer clear(password)
 	fixture.control.failAfterCommit = true
 	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{
-		"Master password":         [][]byte{password},
-		"Confirm master password": [][]byte{password},
+		"Environment password":         [][]byte{password},
+		"Confirm environment password": [][]byte{password},
 	})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "init", "--recovery-file", path)
 	if err == nil || !strings.Contains(err.Error(), "retain the new recovery file") || !strings.Contains(err.Error(), "pb env resume") {
@@ -433,9 +433,9 @@ func TestPasswordVaultCommandBadRecoveryLeavesVaultCustodyUnchanged(t *testing.T
 		newPassword := []byte("replacement master password")
 		defer clear(newPassword)
 		ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{
-			"Recovery code":               [][]byte{badCode},
-			"New master password":         [][]byte{newPassword},
-			"Confirm new master password": [][]byte{newPassword},
+			"Recovery code":                    [][]byte{badCode},
+			"New environment password":         [][]byte{newPassword},
+			"Confirm new environment password": [][]byte{newPassword},
 		})
 		stdout, stderr, commandErr := executePasswordVaultCommand(t, ctx, "recover", "--recovery-file", path)
 		if commandErr == nil || !strings.Contains(commandErr.Error(), "retain the new recovery file") || strings.Contains(stdout, string(badCode)) || strings.Contains(stderr, string(badCode)) || strings.Contains(commandErr.Error(), string(badCode)) {
@@ -508,7 +508,7 @@ func TestPasswordVaultRemoveDeletesOnlyLocalCustodyAfterTypedConfirmation(t *tes
 	}
 	local.Clear()
 	stdout, _, err := executePasswordVaultCommand(t, ctx, "remove", "--confirm", "REMOVE LOCAL ENV "+commandVaultAccount)
-	if err != nil || !strings.Contains(stdout, "cloud personal and team ciphertext was not changed") {
+	if err != nil || !strings.Contains(stdout, "The variables themselves were not changed") {
 		t.Fatalf("remove output=%q err=%v", stdout, err)
 	}
 	if _, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount); !errors.Is(err, config.ErrSecretNotFound) {
@@ -527,7 +527,7 @@ func TestPersonalRotationCancelRequiresAccountBoundConfirmation(t *testing.T) {
 		}
 	})
 	_, _, err := executePasswordVaultCommand(t, ctx, "rotate", "cancel", "--confirm", "CANCEL ENV ROTATE other-account")
-	if err == nil || !errors.Is(err, errUsage) || err.Error() != "The command arguments are invalid. Run `pb COMMAND --help` and retry." || strings.Contains(err.Error(), "other-account") {
+	if err == nil || !errors.Is(err, errUsage) || err.Error() != "rotation cancel requires --confirm `CANCEL ENV ROTATE <account_id>`" || strings.Contains(err.Error(), "other-account") {
 		t.Fatalf("rotation cancel confirmation error=%v", err)
 	}
 	if _, err := fixture.store.LoadPasswordVault(commandVaultIssuer, commandVaultAccount); !errors.Is(err, config.ErrSecretNotFound) {
@@ -548,9 +548,9 @@ func TestPasswordVaultUnlockRefreshesRecipientsAndKeepsPendingRecovery(t *testin
 	if err := fixture.manager.Store.LockPasswordVault(fixture.manager.Issuer, fixture.manager.AccountID); err != nil {
 		t.Fatal(err)
 	}
-	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Master password": {password}})
+	ctx := installPasswordVaultCommandDependencies(t, fixture.manager, map[string][][]byte{"Environment password": {password}})
 	stdout, stderr, err := executePasswordVaultCommand(t, ctx, "unlock")
-	if err != nil || fixture.control.hostRefreshes != 1 || !strings.Contains(stdout, "completed") {
+	if err != nil || fixture.control.hostRefreshes != 1 || !strings.Contains(stdout, "unlocked on this machine") {
 		t.Fatalf("refreshes=%d err=%v stdout=%q stderr=%q", fixture.control.hostRefreshes, err, stdout, stderr)
 	}
 	private := errors.New("PRIVATE_REFRESH_TRANSPORT")

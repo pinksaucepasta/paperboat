@@ -254,6 +254,7 @@ func NewRouter(opts Options) http.Handler {
 		}
 		mux.HandleFunc("GET /readyz", ready(opts.ReadinessChecker))
 		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config))
+		mux.HandleFunc("GET /v1/schemas/{name}", fileSchema)
 		mux.Handle("GET /metrics", metrics(opts.ControlDiagnostics, opts.TelemetryMetrics, opts.TelemetryRouteMetrics))
 		mux.Handle(telemetryDiagnosticsPath, telemetryDiagnostics(opts.TelemetryDiagnostics))
 		if opts.MintKeys != nil {
@@ -1053,6 +1054,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.Recipes != nil {
 		registerRecipeRoutes(mux, opts.Recipes, accountRead, func(next http.Handler) http.Handler { return requireCSRF(opts.Auth, next) }, opts.DeviceAuth)
+	}
+	if opts.Auth != nil && opts.Workspaces != nil {
+		mux.Handle("GET /v1/search", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, search(opts))))
 	}
 	if opts.Favorites != nil {
 		mux.Handle("GET /v1/favorites", accountRead(favoritesList(opts.Favorites)))

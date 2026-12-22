@@ -136,7 +136,7 @@ func (e *e2eCore) setupTeam() {
 		if out, err := e.pb(a, "env", "team", "create", e2eTeam, "--json"); err != nil {
 			return fmt.Errorf("env team create: %w: %s", err, lastBytes(out, 300))
 		}
-		_, err := e.pbStdin(a, "team-ok", "/usr/local/bin/pb", "--workspace", e2eTeam, "env", "set", e2eTeamName, "--team", e2eTeam, "--value-stdin", "--json")
+		_, err := e.pbStdin(a, "team-ok", "/usr/local/bin/pb", "--workspace", e2eTeam, "env", "set", e2eTeamName, "--team", "--value-stdin", "--json")
 		return err
 	})
 }
