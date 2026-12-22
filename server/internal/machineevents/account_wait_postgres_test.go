@@ -250,6 +250,8 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 		t.Fatalf("another generation: %q %v after %v, want %q at once", got, err, time.Since(started), generation)
 	}
 
+	pool := f.database.Pool()
+	start := pool.Stat().AcquireCount()
 	held, abandon := context.WithCancel(f.ctx)
 	defer abandon()
 	ended := make(chan error, MaxAccountInventoryWaits)
@@ -281,8 +283,11 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 		t.Fatalf("another account: %v", err)
 	}
 
-	pool := f.database.Pool()
-	eventually(t, "the first reads to finish", func() bool { return pool.Stat().AcquiredConns() == 0 })
+	// Each held wait and the other account's reads once, after it subscribed.
+	eventually(t, "the first reads to finish", func() bool {
+		stat := pool.Stat()
+		return stat.AcquireCount()-start >= MaxAccountInventoryWaits+1 && stat.AcquiredConns() == 0
+	})
 	before := pool.Stat().AcquireCount()
 	time.Sleep(time.Second)
 	if after := pool.Stat().AcquireCount(); after != before {
