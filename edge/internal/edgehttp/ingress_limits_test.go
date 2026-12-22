@@ -95,6 +95,29 @@ func TestIngressNeverRefusesStreamsAndSharesPacers(t *testing.T) {
 	}
 }
 
+// A stream of empty packets costs a link its headers, so it runs into the byte rate too.
+func TestEmptyPacketsCostTheirHeaders(t *testing.T) {
+	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{IngressLimits: testIngressLimits(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	lease, err := registry.AcquireIngress(t.Context(), publicTCPDecision(time.Now().UTC(), 4001))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Release()
+	passed := 0
+	for range ingressPacingChunk {
+		if lease.AllowPacket(0) {
+			passed++
+		}
+	}
+	if want := ingressPacingChunk / 28; passed != want {
+		t.Fatalf("%d empty packets passed a burst of %d bytes, want %d", passed, ingressPacingChunk, want)
+	}
+}
+
 // The pacer table has no fixed size: it holds every key with an open stream (idle keys are dropped by expireIdle).
 func TestIngressTableHoldsEveryKeyInUse(t *testing.T) {
 	limits, err := newIngressLimits(testIngressLimits(1 << 20))
