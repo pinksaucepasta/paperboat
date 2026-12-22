@@ -382,7 +382,13 @@ func validateTunnel(v Tunnel) error {
 	if v.SummaryCode == "custom_domain_required" {
 		return ErrUnsafeTunnelResponse
 	}
-	u, err := url.Parse(v.StableEndpoint)
+	endpoint := v.StableEndpoint
+	if host, port, err := net.SplitHostPort(endpoint); err == nil { // a tunnel of public TCP or UDP ports only: host:port
+		if number, err := strconv.ParseUint(port, 10, 16); err == nil && number >= 1024 {
+			endpoint = "https://" + host
+		}
+	}
+	u, err := url.Parse(endpoint)
 	if err != nil || u == nil {
 		return ErrUnsafeTunnelResponse
 	}

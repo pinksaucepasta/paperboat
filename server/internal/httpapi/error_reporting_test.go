@@ -18,6 +18,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
+type pendingEndpointReaderFunc func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error)
+
+func (f pendingEndpointReaderFunc) PendingEndpoints(ctx context.Context, account string, now time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
+	return f(ctx, account, now)
+}
+
 func diagnosticRequest(path string) (*http.Request, *bytes.Buffer, string) {
 	request := httptest.NewRequest(http.MethodGet, path, nil)
 	var logs bytes.Buffer
@@ -29,16 +35,16 @@ func diagnosticRequest(path string) (*http.Request, *bytes.Buffer, string) {
 	return request.WithContext(ctx), &logs, reference
 }
 
-func TestPeerKeysLogsActualFailureCauseSafely(t *testing.T) {
-	request, logs, reference := diagnosticRequest("/v1/peer-keys")
+func TestPendingEndpointsLogsActualFailureCauseSafely(t *testing.T) {
+	request, logs, reference := diagnosticRequest("/v1/e2ee/pending-endpoints")
 	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{
 		User:   auth.User{ID: "account_fault_01"},
 		Client: &auth.ClientPrincipal{SessionID: "cli_fault_01"},
 	}))
 	response := httptest.NewRecorder()
 	err := errors.Join(syscall.ECONNREFUSED, errors.New("DB_SECRET_CANARY"))
-	transportKeysGet(transportKeyReaderFunc(func(context.Context, string, time.Time) (peeridentity.AccountRoot, error) {
-		return peeridentity.AccountRoot{}, err
+	pendingEndpoints(pendingEndpointReaderFunc(func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
+		return nil, err
 	})).ServeHTTP(response, request)
 
 	if response.Code != http.StatusServiceUnavailable {
@@ -50,7 +56,7 @@ func TestPeerKeysLogsActualFailureCauseSafely(t *testing.T) {
 		}
 	}
 	if strings.Contains(logs.String(), "DB_SECRET_CANARY") || strings.Contains(response.Body.String(), "DB_SECRET_CANARY") {
-		t.Fatal("peer key failure exposed arbitrary error text")
+		t.Fatal("pending endpoint failure exposed arbitrary error text")
 	}
 }
 
@@ -76,7 +82,7 @@ func TestViewerPolicyFailureLogsActualCauseSafely(t *testing.T) {
 // A request its client cancelled is not a server failure: the 503 written after the cancel produces no report and
 // no error log (57 "context canceled" peer-network 503s after one rollout).
 func TestClientCancelledRequestProducesNoFailureReport(t *testing.T) {
-	request, logs, reference := diagnosticRequest("/v1/peer-keys")
+	request, logs, reference := diagnosticRequest("/v1/e2ee/pending-endpoints")
 	ctx, cancel := context.WithCancel(request.Context())
 	cancel()
 	request = request.WithContext(context.WithValue(ctx, authContextKey{}, principal{
@@ -84,8 +90,8 @@ func TestClientCancelledRequestProducesNoFailureReport(t *testing.T) {
 		Client: &auth.ClientPrincipal{SessionID: "cli_fault_01"},
 	}))
 	response := httptest.NewRecorder()
-	transportKeysGet(transportKeyReaderFunc(func(context.Context, string, time.Time) (peeridentity.AccountRoot, error) {
-		return peeridentity.AccountRoot{}, context.Canceled
+	pendingEndpoints(pendingEndpointReaderFunc(func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
+		return nil, context.Canceled
 	})).ServeHTTP(response, request)
 	if strings.Contains(logs.String(), reference) {
 		t.Fatalf("a client-cancelled request was logged as a server failure: %s", logs.String())

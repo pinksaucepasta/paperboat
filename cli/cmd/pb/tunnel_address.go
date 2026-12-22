@@ -26,8 +26,11 @@ func tunnelAddressCommand() *cobra.Command {
 // the tunnel is still at its old address.
 func addressChangeMessage(out api.TunnelMutation, subdomain string) string {
 	current := tunnelAddress(out.Tunnel)
-	_, base, _ := strings.Cut(strings.TrimPrefix(current, "https://"), ".")
-	target := "https://" + subdomain + "." + base
+	label, base, _ := strings.Cut(current, ".")
+	target := subdomain + "." + base
+	if strings.HasPrefix(label, "https://") {
+		target = "https://" + target
+	}
 	if current == target || out.Operation.State == "succeeded" {
 		return fmt.Sprintf("Tunnel %s is now at %s. Its previous address stops working.", out.Tunnel.ID, target)
 	}

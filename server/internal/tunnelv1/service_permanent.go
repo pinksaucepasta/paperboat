@@ -25,6 +25,11 @@ func (s *Service) MakePreviewPermanent(ctx context.Context, request previewtunne
 	if err != nil {
 		return MutationResult{}, err
 	}
+	// The tunnel is made in the preview's workspace: a team's API token sees a Personal preview shared with the team, and
+	// makes nothing in Personal.
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != source.TeamID {
+		return MutationResult{}, ErrPreviewNotFound
+	}
 	switch source.Scheme {
 	case "http", "https", "h2c", "unix", "tcp":
 	default: // a shared file: no tunnel serves one

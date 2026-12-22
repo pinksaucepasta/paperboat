@@ -74,8 +74,6 @@ func TestWorkspaceTerminalDescriptorDoesNotBorrowPersonalCapabilities(t *testing
 
 func newWorkspaceDescriptorFixture(t *testing.T) (workspaceMachineFixture, string, *mint.Provider) {
 	t.Helper()
-	service := New(store, audit.NewWriter(store), Policy{}, nil)
-	service.ConfigureInstallationEncryption("test-encryption-key")
 	f := newWorkspaceMachineFixture(t)
 	source, env, edge := "ws_source_"+f.suffix, "env_"+f.suffix, "ws_edge_"+f.suffix
 	publicKey := newIntegrationPublicIdentityKey(t)
@@ -125,6 +123,8 @@ func newWorkspaceDescriptorFixture(t *testing.T) (workspaceMachineFixture, strin
 func newWorkspaceMachineFixture(t *testing.T) workspaceMachineFixture {
 	t.Helper()
 	store := testStore(t)
+	service := New(store, audit.NewWriter(store), Policy{}, nil)
+	service.ConfigureInstallationEncryption("test-encryption-key")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	suffix := fmt.Sprint(time.Now().UnixNano())

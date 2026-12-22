@@ -179,6 +179,9 @@ func policyGrants(p teamPolicy, team string) []Grant {
 	resources := map[string]policy.Resource{}
 	for _, r := range inv.Resources {
 		resources[resourceLabel(r)] = r
+		if r.MadeFrom != "" { // after its preview (the inventory's order)
+			resources["preview:"+r.MadeFrom] = r
+		}
 	}
 	for _, r := range policy.SimpleRules(d) {
 		id := accounts[strings.ToLower(r.Subject)]
@@ -213,7 +216,7 @@ func resourceLabel(r policy.Resource) string {
 // rights and the binding.
 func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r GrantRequest) error {
 	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
-		subject, target := "", ""
+		subject, target, madeFrom := "", "", ""
 		for _, m := range inv.Members {
 			if m.AccountID == r.AccountID {
 				subject = "user:" + strings.ToLower(m.Email)
@@ -222,6 +225,9 @@ func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 		for _, res := range inv.Resources {
 			if res.Kind == r.ResourceKind && res.ID == r.ResourceID {
 				target = resourceLabel(res)
+				if res.MadeFrom != "" {
+					madeFrom = "preview:" + res.MadeFrom
+				}
 			}
 		}
 		if subject == "" || target == "" {
@@ -233,8 +239,19 @@ func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 		}
 		var actions []string
 		for _, s := range policy.SimpleRules(d) {
-			if s.Subject == subject && s.Target == target {
-				actions = slices.DeleteFunc(slices.Clone(s.Allow), func(a string) bool { return a == r.Permission })
+			// The rule that names the preview the tunnel came from is the member's rule for the tunnel too: it becomes one.
+			if s.Subject == subject && (s.Target == target || s.Target == madeFrom) {
+				for _, a := range s.Allow {
+					if a != r.Permission && !slices.Contains(actions, a) {
+						actions = append(actions, a)
+					}
+				}
+			}
+		}
+		if madeFrom != "" {
+			var err error
+			if ext, err = policy.SetSimpleRule(ext, subject, madeFrom, nil); err != nil {
+				return nil, err
 			}
 		}
 		if r.Active {

@@ -98,9 +98,8 @@ func registerMCPEndpoint(mux *http.ServeMux, opts Options, routes http.Handler) 
 		PropagateRequestCancellation: true,
 	})
 	limits := opts.Config.RateLimits
-	failures := ratelimit.New(limits.TokenFailuresPerMinute, limits.TokenFailuresBurst, limits.MaxClients)
 	rate := ratelimit.New(limits.MCPCallsPerMinute, limits.MCPCallsBurst, limits.MaxClients)
-	endpoint := mcpRefuseWebPages(opts.Config, mcpAuthenticate(opts, failures, rate, servers.check(rejectMCPBatches(opts.MCPAgents, handler))))
+	endpoint := mcpRefuseWebPages(opts.Config, mcpAuthenticate(opts, rate, servers.check(rejectMCPBatches(opts.MCPAgents, handler))))
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		mux.Handle(method+" "+mcpPath, endpoint)
 	}
@@ -124,7 +123,7 @@ func mcpRefuseWebPages(cfg config.Config, next http.Handler) http.Handler {
 // mcpAuthenticate accepts only an AuthKit access token issued for this endpoint, for an active account whose
 // authorization has not ended. No other credential (browser session, CLI or API token) is accepted here, and the
 // principal it sets exists only inside this request: an MCP token works on /v1/mcp alone.
-func mcpAuthenticate(opts Options, failures, rate *ratelimit.Limiter, next http.Handler) http.Handler {
+func mcpAuthenticate(opts Options, rate *ratelimit.Limiter, next http.Handler) http.Handler {
 	challenge := fmt.Sprintf("Bearer resource_metadata=%q", mcpMetadataURL(opts.Config))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r)
@@ -132,11 +131,6 @@ func mcpAuthenticate(opts Options, failures, rate *ratelimit.Limiter, next http.
 			// RFC 6750 §3.1: a request without credentials gets the challenge without an error code.
 			w.Header().Set("WWW-Authenticate", challenge)
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to Paperboat from your MCP client.")
-			return
-		}
-		network := "mcp:" + resolvedRequestNetwork(r)
-		if ok, wait := failures.Check(network); !ok {
-			writeRateLimited(w, r, wait)
 			return
 		}
 		claims, err := opts.MCPVerifier.Verify(r.Context(), token)
@@ -153,7 +147,8 @@ func mcpAuthenticate(opts Options, failures, rate *ratelimit.Limiter, next http.
 		}
 		switch {
 		case errors.Is(err, mcpauth.ErrInvalidToken) || errors.Is(err, mcpauth.ErrAuthorizationEnded):
-			failures.Allow(network)
+			// Never limited by address: hosted agents share a few, their tokens expire every few minutes, and only this
+			// 401 makes them refresh. A signed token cannot be guessed, so there is nothing to slow down.
 			w.Header().Set("WWW-Authenticate", challenge+`, error="invalid_token"`)
 			writeError(w, r, http.StatusUnauthorized, "invalid_token", "The access token is expired, revoked or not issued for this server. Sign in again from your MCP client.")
 			return

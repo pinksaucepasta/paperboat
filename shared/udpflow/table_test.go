@@ -241,13 +241,12 @@ func TestForgedSendersOfAnAmplifier(t *testing.T) {
 				tables[len(tables)-1].Inbound(own, question, start)
 				tables[len(tables)-1].Outbound(own, piece, start)
 			}
-			var in, out, sent int
+			var in, out int
 			now := start
 			for i := range seconds * perSecond {
 				now = now.Add(time.Second / perSecond)
 				table, from, packet := tables[i%len(tables)], a.sender(i), a.packet(i)
-				in += len(packet)
-				sent++
+				in += WireSize(len(packet))
 				if table.Inbound(from, packet, now) != Pass {
 					continue
 				}
@@ -255,7 +254,7 @@ func TestForgedSendersOfAnAmplifier(t *testing.T) {
 					if table.Outbound(from, piece, now) != Pass {
 						break
 					}
-					out += len(piece)
+					out += WireSize(len(piece))
 				}
 			}
 			if beyond := float64(out - amplification*in); beyond > a.most {
@@ -264,10 +263,39 @@ func TestForgedSendersOfAnAmplifier(t *testing.T) {
 			if out == 0 {
 				t.Fatal("no reply passed at all")
 			}
-			wire := func(payload, packets int) float64 { return float64(payload + 28*packets) }
-			t.Logf("%d bytes for %d: factor %.0f of the payload, %.0f with IP headers, %.1f kB/s; the service offered factor %d",
-				out, in, float64(out)/float64(in), wire(out, out/len(piece))/wire(in, sent), float64(out)/seconds/1000, 1<<20/len(question))
+			t.Logf("%d bytes for %d: factor %.0f, %.1f kB/s, headers included; the service offered factor %d of the payload",
+				out, in, float64(out)/float64(in), float64(out)/seconds/1000, 1<<20/len(question))
 		})
+	}
+}
+
+// Headers count too: a service that answers with an endless stream of empty or tiny packets sends a forged address no
+// more than any other service does.
+func TestTinyRepliesAreLimited(t *testing.T) {
+	limits, victim := DefaultLimits(), addr("198.51.100.7:4000")
+	for _, reply := range [][]byte{nil, {1}} {
+		for name, repeats := range map[string]bool{"one packet": false, "one that repeats": true} {
+			table, now, in, out := NewTable(NewShared(limits), 0), start, 0, 0
+			for i := range 30_000 { // 30 s, 1000 questions and 20,000 answers a second
+				now = now.Add(time.Millisecond)
+				if i == 0 || repeats {
+					table.Inbound(victim, nil, now)
+					in += WireSize(0)
+				}
+				for range 20 {
+					if table.Outbound(victim, reply, now) == Pass {
+						out += WireSize(len(reply))
+					}
+				}
+			}
+			most := limits.ReplyPacket
+			if repeats {
+				most = int(limits.Reply.Burst + limits.ReplyAgain.Burst + 30*(limits.Reply.PerSecond+limits.ReplyAgain.PerSecond))
+			}
+			if beyond := out - amplification*in; beyond > most || out == 0 {
+				t.Errorf("%s, %d-byte replies: %d bytes for %d, %d beyond 3x, want at most %d", name, len(reply), out, in, beyond, most)
+			}
+		}
 	}
 }
 

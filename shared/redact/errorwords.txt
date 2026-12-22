@@ -69,6 +69,7 @@ account_config_generation
 account_deletion_console_only
 account_deletion_jobs
 account_demand
+account_e2ee_root
 account_email
 account_events_limit
 account_id
@@ -2197,6 +2198,7 @@ endpoint_quic_port
 endpoint_quic_seed
 endpoint_released
 endpoint_removal_reason_failed
+endpoint_removed
 endpoint_route_removed
 endpoint_signing_seed
 endpoint_state
@@ -3504,6 +3506,7 @@ kernel
 key
 key_authorization
 key_authorization_required
+key_compromise
 key_count
 key_epoch
 key_generation
@@ -5152,6 +5155,7 @@ peer_endpoint_certificate
 peer_endpoint_certificate_operations
 peer_endpoint_certificate_revocations
 peer_endpoint_certificates
+peer_endpoint_enrollment
 peer_endpoint_id
 peer_endpoint_publication
 peer_endpoints_failed
