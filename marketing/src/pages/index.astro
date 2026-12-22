@@ -8,21 +8,16 @@ import Bento from "../components/Bento.astro"
 import Encrypted from "../components/Encrypted.astro"
 import OpenSource from "../components/OpenSource.astro"
 import FeatureCells from "../components/FeatureCells.astro"
+import Versus from "../components/Versus.astro"
 import NightEnd from "../components/NightEnd.astro"
 import { softwareSchema } from "../schema"
 import { features } from "../features"
-import { boatPath } from "../site"
+import { products } from "../compare-data"
 
 const description =
   "Persistent terminals, keyless SSH, public previews and encrypted secrets for all your machines. Free for personal use."
 
-// The four comparisons the home page shows, with what Paperboat adds to each.
-const versus = [
-  { slug: "tailscale", name: "Tailscale", mark: "T", tint: "#e8edff", line: "Reach your machines, then work on them: terminals, files, secrets and previews.", adds: ["Terminals", "Files", "ENV", "Previews"] },
-  { slug: "ngrok", name: "ngrok", mark: "n", tint: "#eaf6ee", line: "Public links like ngrok, plus terminals, SSH and files on the same machines.", adds: ["Terminals", "SSH", "Files"] },
-  { slug: "cloudflare-tunnel", name: "Cloudflare Tunnel", mark: "C", tint: "#fff1e6", line: "Put a service online on your own domain, with no DNS to move.", adds: ["Own domain", "No DNS move"] },
-  { slug: "teleport", name: "Teleport", mark: "T", tint: "#f1ebff", line: "Keyless SSH and recorded sessions, with no cluster to run.", adds: ["Keyless SSH", "Recordings", "No cluster"] },
-]
+const versus = ["tailscale", "ngrok", "cloudflare-tunnel", "teleport", "netbird"].map((slug) => products.find((product) => product.slug === slug)!)
 ---
 
 <Page
@@ -64,7 +59,7 @@ const versus = [
     <section class="wrap block" aria-labelledby="all-title">
       <div class="d-head">
         <h2 class="d-title" id="all-title">Everything in one install</h2>
-        <p>{features.length} features on Linux, macOS and Windows, in order of how often you'll reach for them.</p>
+        <p>{features.length} features on Linux, macOS and Windows.</p>
       </div>
       <FeatureCells />
     </section>
@@ -73,7 +68,7 @@ const versus = [
       <div class="d-head price-head">
         <div>
           <h2 class="d-title price-title" id="price-title">Free for personal use</h2>
-          <p class="price-lede">Every feature is free, and nothing is ever cut off. Pay for more bandwidth, or for a team.</p>
+          <p class="price-lede">Nothing is ever cut off. Pay for more bandwidth, public links open to everyone, or a team.</p>
         </div>
       </div>
       <Plans />
@@ -82,29 +77,9 @@ const versus = [
     <section id="compare" class="wrap block versus-block" aria-labelledby="versus-title">
       <div class="versus-head">
         <h2 class="d-title price-title" id="versus-title">Coming from another tool?</h2>
-        <p>See what you keep, what you gain, and how to move over.</p>
-        <a class="button button-primary all" href="/compare/">All comparisons <Icon name="arrow-right" class="link-arrow" /></a>
-        <p class="also">Also: <a href="/compare/netbird/">vs NetBird</a></p>
+        <a class="d-link" href="/compare/">All comparisons <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
-      <ul class="versus">
-        {
-          versus.map((item) => (
-            <li>
-              <a class="vs" href={`/compare/${item.slug}/`}>
-                <span class="marks">
-                  <span class="mark brand"><svg viewBox="0 0 600 360" width="18" height="11" fill="#fff" aria-hidden="true"><path fill-rule="evenodd" d={boatPath}></path></svg></span>
-                  <span class="d-mono vs-label">VS</span>
-                  <span class="mark" style={`background:${item.tint}`}>{item.mark}</span>
-                  <span class="out" aria-hidden="true"><Icon name="arrow-up-right" class="link-arrow" /></span>
-                </span>
-                <span class="vs-name">Paperboat vs {item.name}</span>
-                <span class="vs-line">{item.line}</span>
-                <span class="chips">{item.adds.map((add) => <span>+ {add}</span>)}</span>
-              </a>
-            </li>
-          ))
-        }
-      </ul>
+      <Versus products={versus} />
     </section>
 
     <NightEnd />
@@ -261,139 +236,23 @@ const versus = [
     margin-bottom: var(--s6);
   }
 
+  /* Wide screens: the plans' Monthly/Yearly switch (48px, at the right) shares the row of the line under the heading. */
+  @media (min-width: 860px) {
+    .price-head {
+      margin-bottom: -48px;
+    }
+  }
+
   .versus-block {
     padding-bottom: clamp(72px, 9vw, 112px);
   }
 
-  .versus-block {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 40px 56px;
-    align-items: flex-start;
-  }
-
   .versus-head {
-    flex: 1 1 280px;
-    max-width: 340px;
-    padding-top: var(--s2);
-  }
-
-  .versus-head p {
-    margin-top: 14px;
-    line-height: 1.55;
-    color: var(--fog);
-  }
-
-  .versus-head .all {
-    margin-top: var(--s5);
-  }
-
-  .versus-head .also {
-    margin-top: 14px;
-    font-size: var(--text-small);
-    color: #9a9ca3;
-  }
-
-  .also a {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .versus {
-    flex: 999 1 560px;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5px;
-    background: var(--rule);
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-
-  .vs {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    padding: 26px;
-    background: var(--paper);
-    transition: background 0.15s;
-  }
-
-  .vs:hover {
-    background: #fbfbfa;
-  }
-
-  .marks {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .mark {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 7px;
-    font-weight: 600;
-    font-size: var(--text-code);
-    color: var(--ink);
-  }
-
-  .mark.brand {
-    background: var(--cobalt);
-  }
-
-  .vs-label {
-    font-size: var(--text-tiny);
-    color: #9a9ca3;
-  }
-
-  .out {
-    margin-left: auto;
-    color: #9a9ca3;
-  }
-
-  .vs-name {
-    margin-top: 18px;
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: var(--text-card);
-    letter-spacing: -0.025em;
-    color: var(--ink);
-  }
-
-  .vs-line {
-    margin-top: var(--s2);
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
-  }
-
-  .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-top: auto;
-    padding-top: 32px;
-  }
-
-  .chips span {
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: #f4f4f1;
-    font-size: var(--text-tiny);
-    color: #3d4047;
-  }
-
-  @media (max-width: 620px) {
-    .versus {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .versus-head {
-      max-width: none;
-    }
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s2) var(--s6);
+    margin-bottom: var(--s6);
   }
 </style>

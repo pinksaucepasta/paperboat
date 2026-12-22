@@ -8,6 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
+    "check:status": "node checks/status.mjs",
     "check:site": "node checks/site-check.mjs"
   },
   "dependencies": {
