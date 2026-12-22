@@ -1,7 +1,6 @@
 package machineevents
 
 import (
-	"context"
 	"os"
 	"testing"
 	"time"

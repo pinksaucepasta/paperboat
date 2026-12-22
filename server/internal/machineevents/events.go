@@ -223,6 +223,15 @@ func (h *Hub) closeListenConn() {
 }
 
 func (h *Hub) listen(ctx context.Context) error {
+	if h.listenConn != nil {
+		// A connection that died without a word would stay silent for as long as TCP keepalive allows: ask once a session.
+		check, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := h.listenConn.Ping(check)
+		cancel()
+		if err != nil {
+			h.closeListenConn()
+		}
+	}
 	if h.listenConn == nil {
 		pooled, err := h.direct.Acquire(ctx)
 		if err != nil {
