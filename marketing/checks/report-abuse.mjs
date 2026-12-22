@@ -4,8 +4,7 @@
 // "limited" gets 429 with Retry-After, "broken" gets 503, "invalid" gets 400 naming the field, anything else 202 with an id.
 // Nothing real is contacted, nothing is written to a real server.
 import { createServer } from "node:http"
-import { readFileSync, mkdtempSync, existsSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, mkdirSync, mkdtempSync, existsSync, rmSync } from "node:fs"
 import { join, extname } from "node:path"
 import { spawn } from "node:child_process"
 
@@ -22,7 +21,7 @@ const api = createServer(async (req, res) => {
   }
   if (req.method === "OPTIONS") return (res.writeHead(204, { ...cors, "access-control-allow-methods": "POST" }), res.end())
   if (req.url === "/v1/client-configuration")
-    return send(200, { data: { console_url: "https://console.example.test", installer_base_url: "https://install.example.test", local_access_base_domain: "local.example.test", ssh_endings: ["ssh.example.test", "local.example.test"], preview_base_domain: "preview.example.test", tunnel_base_domain: "tunnel.example.test", abuse_mailbox: mailbox } })
+    return send(200, { data: { console_url: "https://console.example.test", installer_base_url: "https://install.example.test", local_access_base_domain: "local.example.test", ssh_endings: ["ssh.example.test", "local.example.test"], preview_base_domain: "pre.test", tunnel_base_domain: "tunnel.example.test", abuse_mailbox: mailbox } })
   if (req.url === "/v1/abuse-reports" && req.method === "POST") {
     let raw = ""
     for await (const chunk of req) raw += chunk
@@ -38,7 +37,10 @@ const api = createServer(async (req, res) => {
 const apiPort = await listen(api)
 const siteUrl = `http://127.0.0.1:${apiPort}`
 
-const out = mkdtempSync(join(tmpdir(), "report-abuse-"))
+// Next to the site, not in the system's temporary folder: astro moves files into it, which fails across file systems.
+const cache = new URL("../node_modules/.cache/", import.meta.url).pathname
+mkdirSync(cache, { recursive: true })
+const out = mkdtempSync(join(cache, "report-abuse-"))
 // Async: the build reads the client configuration from the test API above, which this process serves.
 const build = await new Promise((resolve) => {
   const child = spawn("bunx", ["astro", "build", "--outDir", out], { env: { ...process.env, PAPERBOAT_API_URL: siteUrl, PAPERBOAT_SITE_URL: siteUrl } })
@@ -71,13 +73,13 @@ await page.goto(`${origin}/report-abuse/`)
 log((await page.locator("h1").innerText()) === "Report abuse", "the page is headed Report abuse")
 log((await page.locator(`a[href="mailto:${mailbox}"]`).count()) === 1, "it shows the abuse mailbox from the client configuration")
 log((await page.locator('footer a[href="/report-abuse/"]').count()) === 1, "the footer links to it")
-const reasons = await page.locator("select[name=reason] option").evaluateAll((o) => o.map((x) => x.value))
+const reasons = await page.locator("input[name=reason]").evaluateAll((o) => o.map((x) => x.value))
 log(reasons.join(",") === "phishing,malware,spam,illegal,other", "the reason is a closed list", reasons.join(","))
 
 const status = page.locator("#status")
 const submit = async (url, reason = "phishing", details = "") => {
   await page.fill("input[name=url]", url)
-  await page.selectOption("select[name=reason]", reason)
+  await page.check(`input[name=reason][value="${reason}"]`)
   await page.fill("textarea[name=details]", details)
   await page.click("button[type=submit]")
   await status.filter({ hasText: /./ }).waitFor()
@@ -86,9 +88,9 @@ const submit = async (url, reason = "phishing", details = "") => {
 }
 
 log(/https?:\/\//.test(await submit("not a link")) && received.length === 0, "a link that is not http or https is refused before sending")
-let text = await submit("https://quiet-river-1234.preview.example.test/login", "malware", "asks for a password")
+let text = await submit("https://quiet-river-1234.pre.test/login", "malware", "asks for a password")
 log(/abuse_test_1/.test(text) && status.getAttribute("data-state") !== null, "an accepted report shows its reference", text)
-log(received.at(-1)?.url === "https://quiet-river-1234.preview.example.test/login" && received.at(-1)?.reason === "malware" && received.at(-1)?.details === "asks for a password", "the server received the link, reason and details")
+log(received.at(-1)?.url === "https://quiet-river-1234.pre.test/login" && received.at(-1)?.reason === "malware" && received.at(-1)?.details === "asks for a password", "the server received the link, reason and details")
 log((await page.inputValue("input[name=url]")) === "", "the form is cleared after a report")
 text = await submit("https://x.example.test/limited")
 log(/Too many reports/.test(text) && /42 seconds/.test(text) && text.includes(mailbox), "rate limit: says so, how long to wait, and offers the mailbox", text)
