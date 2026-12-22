@@ -1,0 +1,392 @@
+package tunnelmanager
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
+	"github.com/pinksaucepasta/paperboat/cli/internal/neterr"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
+)
+
+const (
+	// udpClients bounds the local sockets of this machine's UDP routes, one per client.
+	udpClients = 4096
+	// udpClientGrace keeps a socket a little longer than the edge keeps the client.
+	udpClientGrace = 5 * time.Second
+)
+
+// UDPOrigins holds the local sockets of this machine's public UDP routes: one per client, so the service sees each client
+// as its own address and port. They outlive the carriers. A client keeps its socket when the machine reconnects or its
+// packets arrive through another edge, and a game or a QUIC connection does not notice.
+type UDPOrigins struct {
+	mu      sync.Mutex
+	origins map[string]*udpOrigin // by route
+	clients int
+}
+
+type udpOrigin struct {
+	set   *UDPOrigins
+	route hoststate.TunnelConfigRoute
+	idle  time.Duration
+
+	mu       sync.Mutex
+	address  netip.AddrPort
+	fallback netip.AddrPort // the other loopback address of "localhost"
+	clients  map[netip.AddrPort]*udpClient
+	channels []udpEdgeChannel // newest last
+	closed   bool
+
+	refused atomic.Bool // the last thing heard from the service's port was a refusal
+}
+
+type udpEdgeChannel struct {
+	edge    string
+	channel *udpflow.Channel
+}
+
+type udpClient struct {
+	address netip.AddrPort
+	conn    *net.UDPConn
+	again   bool // it has sent more than one packet
+	last    time.Time
+	from    udpEdgeChannel // where its last packet came from
+}
+
+// Keep closes the routes that are not in routes or changed. Reconnecting does not pass here.
+func (u *UDPOrigins) Keep(routes map[string]hoststate.TunnelConfigRoute) {
+	u.mu.Lock()
+	var gone []*udpOrigin
+	for id, origin := range u.origins {
+		if route, ok := routes[id]; !ok || !sameUDPOrigin(route, origin.route) {
+			gone = append(gone, origin)
+			delete(u.origins, id)
+		}
+	}
+	u.mu.Unlock()
+	for _, origin := range gone {
+		origin.close()
+	}
+}
+
+func sameUDPOrigin(a, b hoststate.TunnelConfigRoute) bool {
+	return a.OriginAddress == b.OriginAddress && a.IdleTimeoutMs == b.IdleTimeoutMs && a.ProxyProtocol == b.ProxyProtocol
+}
+
+func (u *UDPOrigins) origin(route hoststate.TunnelConfigRoute) *udpOrigin {
+	u.mu.Lock()
+	old := u.origins[route.ID]
+	if old != nil && sameUDPOrigin(old.route, route) {
+		u.mu.Unlock()
+		return old
+	}
+	origin := &udpOrigin{set: u, route: route, idle: time.Duration(route.IdleTimeoutMs) * time.Millisecond, clients: map[netip.AddrPort]*udpClient{}}
+	if u.origins == nil {
+		u.origins = map[string]*udpOrigin{}
+	}
+	u.origins[route.ID] = origin
+	u.mu.Unlock()
+	if old != nil {
+		old.close()
+	}
+	return origin
+}
+
+// ErrUDPRefused is what an origin check of a UDP route reports when nothing listens on its port.
+var ErrUDPRefused = errors.Join(ErrOriginUnavailable, syscall.ECONNREFUSED)
+
+// Check reports what live traffic showed of a route's service. UDP has no connect to probe with, and a made-up packet could
+// upset the service.
+func (u *UDPOrigins) Check(routeID string) error {
+	u.mu.Lock()
+	origin := u.origins[routeID]
+	u.mu.Unlock()
+	if origin != nil && origin.refused.Load() {
+		return ErrUDPRefused
+	}
+	return nil
+}
+
+// Serve carries the clients of one edge until ctx or the stream ends.
+func (u *UDPOrigins) Serve(ctx context.Context, stream *connector.DataCarrierStream, open connectorprotocol.StreamOpen, route hoststate.TunnelConfigRoute) error {
+	mux := stream.Datagrams()
+	if mux == nil {
+		stream.PreferDatagrams()
+	}
+	return u.serve(ctx, stream, mux, stream.EdgeTarget().EdgeID, udpflow.IDOf(open.RequestID), route)
+}
+
+func (u *UDPOrigins) serve(ctx context.Context, stream io.ReadWriteCloser, mux *udpflow.Mux, edge string, id udpflow.ID, route hoststate.TunnelConfigRoute) error {
+	origin := u.origin(route)
+	if err := origin.resolve(ctx); err != nil {
+		return err
+	}
+	from := udpEdgeChannel{edge: edge}
+	var ready sync.WaitGroup // the handler may run before Accept returns the channel it answers on
+	ready.Add(1)
+	channel, err := udpflow.Accept(stream, mux, id, func(client netip.AddrPort, payload []byte) {
+		ready.Wait()
+		origin.deliver(from, client, payload)
+	}, nil)
+	from.channel = channel
+	ready.Done()
+	if err != nil {
+		return err
+	}
+	defer channel.Close()
+	origin.attach(from)
+	defer origin.detach(from)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-channel.Done():
+			return nil
+		case now := <-ticker.C:
+			origin.expire(now)
+		}
+	}
+}
+
+// resolve sets where the service is. Every new channel asks again, so a changed name is followed.
+func (o *udpOrigin) resolve(ctx context.Context) error {
+	host, port, err := net.SplitHostPort(o.route.OriginAddress)
+	if err != nil {
+		return errors.Join(ErrInvalidConfig, err)
+	}
+	fallback := netip.AddrPort{}
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+		fallback, _ = netip.ParseAddrPort(net.JoinHostPort("::1", port))
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(o.route.ConnectTimeoutMs)*time.Millisecond)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addresses) == 0 {
+		return errors.Join(ErrOriginUnavailable, err)
+	}
+	number, err := net.DefaultResolver.LookupPort(ctx, "udp", port)
+	if err != nil {
+		return errors.Join(ErrInvalidConfig, err)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.fallback == fallback && o.address.IsValid() && fallback.IsValid() {
+		return nil // localhost may already have switched to its other address
+	}
+	o.address, o.fallback = netip.AddrPortFrom(addresses[0].Unmap(), uint16(number)), fallback
+	return nil
+}
+
+func (o *udpOrigin) attach(from udpEdgeChannel) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.channels = append(o.channels, from)
+}
+
+func (o *udpOrigin) detach(from udpEdgeChannel) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for i, c := range o.channels {
+		if c == from {
+			o.channels = append(o.channels[:i:i], o.channels[i+1:]...)
+			return
+		}
+	}
+}
+
+// deliver hands a client's packet to the service.
+func (o *udpOrigin) deliver(from udpEdgeChannel, address netip.AddrPort, payload []byte) {
+	o.mu.Lock()
+	client := o.clients[address]
+	first := client == nil
+	if first {
+		if client = o.open(address); client == nil {
+			o.mu.Unlock()
+			return
+		}
+	} else {
+		client.again = true
+	}
+	client.last, client.from = time.Now(), from
+	target := o.address
+	o.mu.Unlock()
+	if o.route.ProxyProtocol == "every" || o.route.ProxyProtocol == "first" && first {
+		payload = append(proxyV2Datagram(address, target), payload...)
+	}
+	if _, err := client.conn.Write(payload); neterr.Refused(err) {
+		o.refusedBy(client)
+	}
+}
+
+// open makes a client's socket. Caller holds o.mu.
+func (o *udpOrigin) open(address netip.AddrPort) *udpClient {
+	if o.closed || !o.address.IsValid() {
+		return nil
+	}
+	if !o.set.take() {
+		if !o.evict() || !o.set.take() {
+			return nil
+		}
+	}
+	conn, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(o.address))
+	if err != nil {
+		o.set.give()
+		return nil
+	}
+	client := &udpClient{address: address, conn: conn}
+	o.clients[address] = client
+	go func() {
+		defer safego.Report()
+		o.replies(client)
+	}()
+	return client
+}
+
+func (u *UDPOrigins) take() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.clients >= udpClients {
+		return false
+	}
+	u.clients++
+	return true
+}
+
+func (u *UDPOrigins) give() {
+	u.mu.Lock()
+	u.clients--
+	u.mu.Unlock()
+}
+
+// evict drops the route's client that is missed least: one that sent a single packet if there is any, the longest silent
+// of them. Caller holds o.mu.
+func (o *udpOrigin) evict() bool {
+	var victim *udpClient
+	for _, client := range o.clients {
+		if victim == nil || !client.again && victim.again || client.again == victim.again && client.last.Before(victim.last) {
+			victim = client
+		}
+	}
+	if victim != nil {
+		o.drop(victim)
+	}
+	return victim != nil
+}
+
+// drop closes a client's socket; replies then ends. Caller holds o.mu.
+func (o *udpOrigin) drop(client *udpClient) {
+	if o.clients[client.address] == client {
+		delete(o.clients, client.address)
+		_ = client.conn.Close()
+		o.set.give()
+	}
+}
+
+func (o *udpOrigin) expire(now time.Time) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, client := range o.clients {
+		if now.Sub(client.last) > o.idle+udpClientGrace {
+			o.drop(client)
+		}
+	}
+}
+
+func (o *udpOrigin) close() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.closed = true
+	for _, client := range o.clients {
+		o.drop(client)
+	}
+}
+
+// replies sends what the service answers a client back to where the client's last packet came from.
+func (o *udpOrigin) replies(client *udpClient) {
+	buffer := make([]byte, udpflow.MaxPacket)
+	for {
+		n, err := client.conn.Read(buffer)
+		if err != nil {
+			switch {
+			case errors.Is(err, net.ErrClosed):
+				return
+			case neterr.Refused(err):
+				o.refusedBy(client)
+			default:
+				time.Sleep(10 * time.Millisecond) // passing (no memory, no route); an idle client's socket closes anyway
+			}
+			continue
+		}
+		o.refused.Store(false)
+		if channel := o.back(client); channel != nil {
+			channel.Send(client.address, buffer[:n])
+		}
+	}
+}
+
+// back is the channel to a client: the one its last packet came on, or the newest of the same edge once that one ended.
+func (o *udpOrigin) back(client *udpClient) *udpflow.Channel {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	select {
+	case <-client.from.channel.Done():
+	default:
+		return client.from.channel
+	}
+	for i := len(o.channels) - 1; i >= 0; i-- {
+		if o.channels[i].edge == client.from.edge {
+			client.from = o.channels[i]
+			return client.from.channel
+		}
+	}
+	return nil
+}
+
+// refusedBy notes that nothing listens on the port the client's socket uses. The socket stays: the service may be restarting,
+// and the client then keeps its address. For "localhost" the client's next packet tries the other loopback address.
+func (o *udpOrigin) refusedBy(client *udpClient) {
+	o.refused.Store(true)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.fallback.IsValid() && client.conn.RemoteAddr().(*net.UDPAddr).AddrPort() == o.address {
+		o.address, o.fallback = o.fallback, o.address
+		o.drop(client)
+	}
+}
+
+var proxyV2Signature = []byte("\r\n\r\n\x00\r\nQUIT\n")
+
+// proxyV2Datagram is the PROXY protocol v2 header for a UDP packet from client
+// (https://www.haproxy.org/download/2.8/doc/proxy-protocol.txt, section 2.2). The destination is the local service: the
+// machine does not see which address of the edge the client used.
+func proxyV2Datagram(client, target netip.AddrPort) []byte {
+	source, destination := client.Addr(), target.Addr()
+	family := byte(0x12) // IPv4, datagram
+	if source.Is6() {
+		family = 0x22
+		destination = netip.AddrFrom16(destination.As16())
+	} else if !destination.Is4() {
+		destination = netip.IPv4Unspecified()
+	}
+	header := append(append([]byte(nil), proxyV2Signature...), 0x21, family)
+	addresses := append(source.AsSlice(), destination.AsSlice()...)
+	header = binary.BigEndian.AppendUint16(header, uint16(len(addresses)+4))
+	header = append(header, addresses...)
+	header = binary.BigEndian.AppendUint16(header, client.Port())
+	return binary.BigEndian.AppendUint16(header, target.Port())
+}

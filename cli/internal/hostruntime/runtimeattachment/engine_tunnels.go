@@ -115,6 +115,8 @@ type EngineTunnels struct {
 	routes         map[engineRouteKey]*engineRoute
 	// origins probes each engine tunnel's route origins once (not per hub) and reports changes.
 	origins map[string]engineOrigins
+	// udp holds the local sockets of the public UDP routes' clients, above the carriers they arrive on.
+	udp tunnelmanager.UDPOrigins
 	// loopReported is when each route may report its next redirect loop (observeOrigin).
 	loopReported map[string]time.Time
 	// originInterval overrides the origin probe interval (tests); zero is the default.
@@ -423,7 +425,24 @@ func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*preview.DataCarri
 			delete(e.routes, key)
 		}
 	}
+	udp := map[string]hoststate.TunnelConfigRoute{}
+	for _, tunnel := range e.tunnels {
+		for _, route := range tunnel.routes {
+			if route.Protocol == "udp" {
+				udp[route.ID] = route
+			}
+		}
+	}
+	e.udp.Keep(udp)
 	e.reconcileOrigins(ctx)
+}
+
+// ProbeOrigin asks the configured prober, or for a UDP route what its live traffic showed.
+func (e *EngineTunnels) ProbeOrigin(ctx context.Context, route hoststate.TunnelConfigRoute) error {
+	if route.Protocol == "udp" {
+		return e.udp.Check(route.ID)
+	}
+	return e.Prober.ProbeOrigin(ctx, route)
 }
 
 func (e *EngineTunnels) serve(ctx context.Context, hub *preview.DataCarrierPreviewHub, tunnelID string, tunnel engineTunnel, route hoststate.TunnelConfigRoute) (*engineRoute, error) {
@@ -439,6 +458,7 @@ func (e *EngineTunnels) serve(ctx context.Context, hub *preview.DataCarrierPrevi
 	// with the server before the origin is reached (PLAN 3a 4.4).
 	forwarder := e.Forwarder
 	forwarder.EngineRoutes = true
+	forwarder.UDP = &e.udp
 	forwarder.IngressAuthority = e.browserIngress
 	forwarder.Restricted = tunnel.restricted
 	if identity, ok := tunnel.capture[route.ID]; ok {
@@ -471,6 +491,7 @@ func (e *EngineTunnels) stopAll() {
 		delete(e.origins, tunnelID)
 	}
 	e.tunnels = nil
+	e.udp.Keep(nil)
 }
 
 // reconcileOrigins keeps one origin prober per served engine tunnel, restarted when its
@@ -493,7 +514,7 @@ func (e *EngineTunnels) reconcileOrigins(ctx context.Context) {
 				probed[index].MatchHostname = tunnel.publicHost
 			}
 		}
-		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e.Prober, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval))
+		stop := tunnelmanager.StartOriginHealth(ctx, tunnelID, probed, e, e.Service, cmp.Or(e.originInterval, originhealth.DefaultProbeInterval))
 		e.origins[tunnelID] = engineOrigins{generation: tunnel.generation, hash: tunnel.hash, stop: stop}
 	}
 	for tunnelID, current := range e.origins {

@@ -43,6 +43,7 @@ type udpRoute struct {
 // udpLive is the channel in use and the authority it runs under.
 type udpLive struct {
 	channel  *udpflow.Channel
+	server   *datacarrier.Server
 	decision connectorprotocol.IngressDecision
 	open     connectorprotocol.StreamOpen
 	lease    *IngressLease
@@ -177,7 +178,7 @@ func (r *udpRoute) dial(ctx context.Context) (*udpLive, error) {
 		return nil, err
 	}
 	r.flows.SetIdle(time.Duration(authority.Binding.IdleTimeoutMS) * time.Millisecond)
-	live := &udpLive{decision: authority, open: open, lease: lease}
+	live := &udpLive{server: server, decision: authority, open: open, lease: lease}
 	_ = stream.SetReadDeadline(time.Now().Add(defaultDataCarrierRouteOpenTimeout))
 	live.channel, err = udpflow.Open(stream, server.Datagrams(), udpflow.IDOf(open.RequestID),
 		func(client netip.AddrPort, payload []byte) { r.outbound(live, client, payload) },
@@ -250,9 +251,9 @@ func (r *udpRoute) watch(ctx context.Context, live *udpLive) time.Duration {
 		default: // control is unavailable: what runs keeps running, as an open TCP stream does
 			failures++
 		}
-		// The machine moved to another carrier (it reconnected, or this one drains).
+		// The machine has another carrier (it reconnected, or got UDP through where only TCP did).
 		next := r.owner.currentDecision(ctx, live.decision)
-		if failures == 0 && (next.SessionID != live.decision.SessionID || next.ConnectorID != live.decision.ConnectorID) && r.owner.cfg.Routes.carrierFor(next) {
+		if server := r.owner.cfg.Routes.serverFor(next); failures == 0 && server != nil && server != live.server {
 			r.held = next
 			return 0
 		}
