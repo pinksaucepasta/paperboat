@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-systemd/v22/unit"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
@@ -56,8 +57,10 @@ var (
 	updateDaemonSnapshot = func(ctx context.Context, client *localapi.Client) (localapi.Snapshot, error) {
 		return client.Snapshot(ctx)
 	}
-	updateDaemonPID     = daemonProcessID
-	updateKillDaemon    = func(pid int, sig syscall.Signal) error { return syscall.Kill(pid, sig) }
+	updateRestartHost = func(ctx context.Context) error {
+		_, err := adminapi.Call(ctx, adminapi.Request{Op: adminapi.OpRestartHost})
+		return err
+	}
 	updateEUID          = os.Geteuid
 	updateContainerRoot = containerRoot
 )
@@ -151,74 +154,15 @@ func RestartCurrentUserForUpdate(ctx context.Context) error {
 	}
 	controller := updateController()
 	return handOverVaultCustody(ctx, currentUserDaemonClient, func() error {
-		// The operator cannot restart a system unit but owns the daemon's process.
+		// The unit's process is root's: a login user asks it to restart the host child, which runs as them.
 		if updateEUID() != 0 && updateContainerRoot(home) == "" {
-			return restartOwnDaemon(ctx, updateDaemonPID, func(pid int) error { return updateKillDaemon(pid, syscall.SIGTERM) }, 200*time.Millisecond)
+			return updateRestartHost(ctx)
 		}
 		if err := controller.Stop(ctx, ""); err != nil {
 			return err
 		}
 		return controller.Start(ctx, updateServiceDefinitionPath(runtime.GOOS))
 	})
-}
-
-// daemonRestartWindow bounds the wait for the service manager to start the daemon again (RestartSec is 1 s,
-// launchd waits up to 10 s).
-const daemonRestartWindow = 45 * time.Second
-
-// restartOwnDaemon ends the running daemon and waits for the service manager, which restarts it always, to run
-// a new process. A daemon that is not running cannot be started by this account.
-func restartOwnDaemon(ctx context.Context, processID func(context.Context) (int, error), terminate func(int) error, poll time.Duration) error {
-	previous, err := processID(ctx)
-	if err != nil {
-		return err
-	}
-	if previous > 1 {
-		if err := terminate(previous); err != nil && !errors.Is(err, syscall.ESRCH) {
-			return err
-		}
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, daemonRestartWindow)
-	defer cancel()
-	for {
-		current, err := processID(waitCtx)
-		if err == nil && current > 1 && current != previous {
-			return nil
-		}
-		select {
-		case <-waitCtx.Done():
-			return errors.Join(errors.New("the Paperboat local daemon did not start again; run sudo pb daemon start"), err, waitCtx.Err())
-		case <-time.After(poll):
-		}
-	}
-}
-
-// daemonProcessID is the daemon service's running process, 0 when it has none.
-func daemonProcessID(ctx context.Context) (int, error) {
-	runner := service.ExecRunner{}
-	if runtime.GOOS == "darwin" {
-		output, err := runner.Output(ctx, "launchctl", "print", "system/"+service.DaemonLabel)
-		if err != nil {
-			return 0, err
-		}
-		return launchdProcessID(output), nil
-	}
-	output, err := runner.Output(ctx, "systemctl", "show", "--property=MainPID", "--value", "paperboatd.service")
-	if err != nil {
-		return 0, err
-	}
-	return strconv.Atoi(strings.TrimSpace(output))
-}
-
-// launchdProcessID reads the job's own "pid = N" line (one tab deep) from launchctl print.
-func launchdProcessID(output string) int {
-	for _, line := range strings.Split(output, "\n") {
-		if value, ok := strings.CutPrefix(line, "\tpid = "); ok {
-			pid, _ := strconv.Atoi(strings.TrimSpace(value))
-			return pid
-		}
-	}
-	return 0
 }
 
 func updateDaemonController() service.NativeLifecycleController {
