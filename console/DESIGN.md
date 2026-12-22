@@ -210,7 +210,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
   (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
   popover with a search field, rows with the name on the left and one muted detail on the right
-  (IP, role), and the current item in bold instead of a check.
+  (IP, role), and the current item in bold instead of a check. In a form or dialog the machine picker is
+  a field (`<MachinePicker field>`): full width, bordered, the inputs' height.
 
 ## Motion
 
