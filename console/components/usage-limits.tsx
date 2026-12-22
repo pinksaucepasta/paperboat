@@ -282,6 +282,8 @@ const paths: { mode: PathMode; label: string; color: string; dot: string }[] = [
   { mode: "edge", label: "Edge", color: "text-path-edge", dot: "bg-path-edge" },
   { mode: "unknown", label: "Unknown", color: "text-muted-foreground", dot: "bg-muted-foreground/50" },
 ]
+/** What a placeholder draws: "Unknown" shows only when there is some. */
+const usualPaths = paths.filter((path) => path.mode !== "unknown")
 
 /**
  * Traffic Paperboat carried for the workspace's machines. "Combined" counts every path; the
@@ -548,7 +550,7 @@ function AllowanceSkeleton() {
           {smallSkeleton("w-20")}
         </div>
         <div className="flex items-center gap-4 text-xs whitespace-nowrap text-muted-foreground">
-          {paths
+          {usualPaths
             .filter((path) => path.mode !== "direct")
             .map((path) => (
               <span key={path.mode} className="flex items-center gap-1.5">
@@ -579,7 +581,7 @@ function BandwidthSkeleton() {
             </Mark>
           </span>
           <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-            {paths.map((path) => (
+            {usualPaths.map((path) => (
               <Mark key={path.mode} icon={<span className={cn("size-1.5 rounded-full", path.dot)} />}>
                 {path.label} <Skeleton className={cn("inline-block h-2.5 w-12 align-middle", onCard)} />
               </Mark>

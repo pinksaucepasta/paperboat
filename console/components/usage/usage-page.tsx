@@ -341,17 +341,19 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             <Skeleton className="my-[3px] h-3 w-28" />
           </div>
           <dl className="flex gap-6">
-            {paths.map((path) => (
-              <div key={path.mode} className="flex flex-col gap-1">
-                <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span className={cn("size-2 rounded-full", path.bar)} />
-                  {path.label}
-                </dt>
-                <dd>
-                  <Skeleton className="my-1 h-3.5 w-18" />
-                </dd>
-              </div>
-            ))}
+            {paths
+              .filter((path) => path.mode !== "unknown")
+              .map((path) => (
+                <div key={path.mode} className="flex flex-col gap-1">
+                  <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className={cn("size-2 rounded-full", path.bar)} />
+                    {path.label}
+                  </dt>
+                  <dd>
+                    <Skeleton className="my-1 h-3.5 w-18" />
+                  </dd>
+                </div>
+              ))}
           </dl>
         </div>
         <div className="flex flex-col gap-2">
