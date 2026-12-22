@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"io"
@@ -295,7 +296,7 @@ func (s *Session) OpenAuthorized(ctx context.Context, header streamauth.Header, 
 }
 
 // dialStandingResource is the scope that stands for the stream's access session (tailnet.Authority.DialStanding): a
-// new terminal, exec or inspector stream, or a terminal resume; empty otherwise.
+// new stream of a standing capability, or a terminal resume; empty otherwise.
 func (s *Session) dialStandingResource(header streamauth.Header, capability string) string {
 	if header.Resume != "" && capability != "terminal" {
 		return ""
@@ -701,7 +702,7 @@ var _ interface{ CloseWrite() error } = (*streamConn)(nil)
 
 // authorizeIncoming validates the operation credential, then returns the resource whose signed scope admits the stream:
 // the credential's access session when the host already holds its scope, else the host itself when its standing rule
-// admits the peer (terminal and exec), else the access session after an on-demand refresh of the host's signed state (a new, valid operation may have
+// admits the peer, else the access session after an on-demand refresh of the host's signed state (a new, valid operation may have
 // committed after the host's last signed network snapshot). A valid credential whose scope a successful refresh still
 // lacks reads its own write: the host refreshes again for up to scopeCatchUp before it denies (F21-164: 50 viewers joining
 // at once, the signed state lagged the access sessions just issued and 14 joins were denied for good). Concurrent joins
@@ -781,12 +782,12 @@ const (
 
 // standingResource is the host's own machine id when its signed rules already let this peer start capability here (the
 // server publishes one standing rule per capability the peer's account may use, until revoked; inspector only for the
-// host's own account). A terminal, exec or inspector request
+// host's own account). Such a request
 // then needs no per-operation scope, so no host refresh and no server request per stream; the credential was verified
 // above, and a withdrawn rule closes the stream through its scope lease like any other. Revoking one access session
 // therefore no longer ends a running stream by itself: the server withdraws the rule when it revokes the user's access.
 func (s *Session) standingResource(capability string) string {
-	if capability != "terminal" && capability != "exec" && capability != "inspector" {
+	if !peernetwork.StandingStream(capability) {
 		return ""
 	}
 	self, err := s.owner.authority.Self()

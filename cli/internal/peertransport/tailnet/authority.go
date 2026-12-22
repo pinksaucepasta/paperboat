@@ -701,14 +701,14 @@ func (a *Authority) Allows(peerID, resourceID, capability, direction string) boo
 	return false
 }
 
-// DialStanding is the scope a new terminal, exec or inspector stream to machineID dials on when its own access session
+// DialStanding is the scope a new terminal, exec, file transfer or inspector stream to machineID dials on when its own access session
 // is not in this document yet, mirroring the host's standing rule (native Session.standingResource): the machine's
 // standing machine_access rule for capability (a team host), else the personal mesh pair (the caller's own machine,
 // whose host admits its own account by its signed rules). Empty when neither is held. Like Tailscale's SSH, which
 // decides from the netmap it holds (ref/tailscale/ssh/tailssh/tailssh.go evalSSHPolicy), the stream then needs no
 // control-plane round trip; the host still verifies the operation credential and its own rules.
 func (a *Authority) DialStanding(peerID, machineID, capability string) string {
-	if machineID == "" || capability != "terminal" && capability != "exec" && capability != "inspector" {
+	if machineID == "" || !peernetwork.StandingStream(capability) {
 		return ""
 	}
 	if a.Allows(peerID, machineID, capability, "dial") {
