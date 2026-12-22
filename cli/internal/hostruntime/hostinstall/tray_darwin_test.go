@@ -95,6 +95,9 @@ func placeFakeTray(t *testing.T) []string {
 	if err := f.ensure(t); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(statedir.RootDir()); err != nil { // empty again: the caller decides whether pb was installed before
+		t.Fatal(err)
+	}
 	return append(f.files(), trayDarwinApp)
 }
 
