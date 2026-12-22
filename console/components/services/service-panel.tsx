@@ -348,7 +348,7 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
                   : `${who}, and whoever an access rule allows.`}
         </p>
         {team && admin && target && (
-          <Button variant="outline" size="lg" render={<Link href={allowRuleHref("private_access", target)} />} nativeButton={false}>
+          <Button variant="outline" size="lg" render={<Link href={allowRuleHref(workspace.id, "private_access", target)} />} nativeButton={false}>
             {denied ? "Allow access" : "Allow others"}
           </Button>
         )}

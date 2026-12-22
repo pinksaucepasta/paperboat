@@ -78,7 +78,7 @@ function ExitNode({ machine, loading }: { machine: Machine; loading: boolean }) 
                 <Button
                   variant="outline"
                   size="lg"
-                  render={<Link href={allowRuleHref("exit_node", `machine:${machine.alias}`)} />}
+                  render={<Link href={allowRuleHref(workspace.id, "exit_node", `machine:${machine.alias}`)} />}
                   nativeButton={false}
                 >
                   Allow others

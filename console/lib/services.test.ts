@@ -138,11 +138,12 @@ test("browser and ssh names", () => {
 
 test("a rule is added on top of the file's own, comments kept", () => {
   const file = '{\n  // ours\n  "rules": [\n    {"src": ["*"], "dst": ["machine:*"], "deny": ["exec"]},\n  ],\n}\n'
-  const next = withAllowRule(file, "private_access@service:home/nas")
+  const next = withAllowRule(file, "team-a", "team-a:private_access@service:home/nas")
   expect(next).toContain('// ours\n  "rules": [\n    {"src": ["role:member"], "dst": ["service:home/nas"], "allow": ["private_access"]},\n    {"src": ["*"]')
-  expect(JSON.parse(withAllowRule('{"rules": []}', "exit_node@machine:home") ?? "")).toEqual({
+  expect(JSON.parse(withAllowRule('{"rules": []}', "team-a", "team-a:exit_node@machine:home") ?? "")).toEqual({
     rules: [{ src: ["role:member"], dst: ["machine:home"], allow: ["exit_node"] }],
   })
-  for (const bad of ["terminal@machine:home", 'private_access@service:a"], "x', "nothing"]) expect(withAllowRule(file, bad)).toBeUndefined()
-  expect(withAllowRule("{}", "exit_node@machine:home")).toBeUndefined()
+  for (const bad of ["terminal@machine:home", 'private_access@service:a"], "x', "nothing"]) expect(withAllowRule(file, "team-a", `team-a:${bad}`)).toBeUndefined()
+  expect(withAllowRule(file, "team-b", "team-a:exit_node@machine:home")).toBeUndefined() // another workspace's link
+  expect(withAllowRule("{}", "team-a", "team-a:exit_node@machine:home")).toBeUndefined()
 })

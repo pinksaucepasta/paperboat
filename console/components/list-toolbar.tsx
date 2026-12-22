@@ -82,6 +82,29 @@ export function useUrlFilter(key: string, initial: string): [string, (value: str
 }
 
 /**
+ * What a link to this page asks for once (`?key=value`), until `done`. Next keeps a visited page's state, so a second
+ * link to it is noticed by the query string changing, not by the page starting again.
+ */
+export function useUrlRequest(key: string): [string, () => void] {
+  const linked = useContext(UrlParams)?.get(key) ?? ""
+  const [seen, setSeen] = useState(linked)
+  const [asked, setAsked] = useState(linked)
+  if (linked !== seen) {
+    setSeen(linked)
+    setAsked(linked)
+  }
+  return [
+    asked,
+    () => {
+      setAsked("")
+      const url = new URL(window.location.href)
+      url.searchParams.delete(key)
+      window.history.replaceState(null, "", url)
+    },
+  ]
+}
+
+/**
  * Several filters kept in the URL together, like `useUrlFilter`: `read` takes them from the query
  * string, `write` puts them back (leaving other keys alone). Needs `UrlScope`.
  */
