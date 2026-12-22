@@ -196,7 +196,6 @@ try {
         await context.close()
         continue
       }
-      let waitError = ""
       const homeCard = async (viewName, state) => {
         const home = await context.newPage()
         await home.goto(`${origin}/`, { timeout: 120_000 })
@@ -206,21 +205,6 @@ try {
           await home.close()
           return { title: "", text: "", clipped: true }
         }
-        // Selector waits (a page function may be blocked by the app's CSP); a wait that fails is reported, never skipped.
-        waitError = await home
-          .locator('[data-fair-use-card] [title^="Relay"]')
-          .first()
-          .waitFor({ timeout: 60_000 })
-          .then(() =>
-            home
-              .locator("[data-fair-use-card] [class*=animate-pulse]")
-              .first()
-              .waitFor({ state: "detached", timeout: 30_000 }),
-          )
-          .then(
-            () => "",
-            (e) => String(e.message).split("\n")[0].slice(0, 100),
-          )
         const out = await liveCard.evaluate((node) => {
           const card = node.parentElement
           const clipped = [...card.querySelectorAll("*")].some(
@@ -285,7 +269,7 @@ try {
           (await live.locator("p").count()) === 0 && (await live.locator("[role=meter]").count()) === 1,
           text.slice(0, 120),
         )
-        // Hosted allowance: "<X> left" (or the slowed state in its place), a bar split relay/edge, "<used> of <total>", "Resets <date>", legend.
+        // Included traffic: "<X> left" (or the slowed state in its place), a bar split relay/edge, "<used> of <total>", "Resets <date>", legend.
         const legend = new RegExp(`Relay ${re(used * 0.6)} Edge ${re(used * 0.4)} `)
         check(
           `${name}/${s}: legend shows relay and edge hosted traffic only (self-hosted never counts)`,
@@ -306,19 +290,17 @@ try {
         )
         check(`${name}/${s}: it says when the period resets`, /Resets [A-Za-z0-9 ]+/.test(text))
         const card = await homeCard(name, s)
-        check(`${name}/${s}: home card is titled Hosted allowance`, card.title === "Hosted allowance", card.title)
+        check(`${name}/${s}: home card is titled Included traffic`, card.title === "Included traffic", card.title)
         check(
-          `${name}/${s}: home card shows <used> of <total>, Resets <date>, legend, nothing truncated`,
-          new RegExp(`${re(used)} of 100 GB Resets .+ Relay ${re(used * 0.6)} Edge ${re(used * 0.4)}$`).test(
-            card.text,
-          ) && !card.clipped,
-          `${card.text}${card.clipped ? " (clipped)" : ""} | wait: ${waitError || "ok"}`,
+          `${name}/${s}: home card shows <used> of <total>, resets <date>, without the split, nothing truncated`,
+          new RegExp(`${used}(\\.0)? of 100 GB, resets [A-Za-z0-9 ]+$`).test(card.text) && !card.clipped,
+          `${card.text}${card.clipped ? " (clipped)" : ""}`,
         )
         if (s === "throttled") {
           check(
             `${name}/${s}: it says slowed to 1 Mbit/s until the reset date`,
             /Slowed to 1 Mbit\/s until/.test(spaced) &&
-              /Slowed to 1 Mbit\/s until/.test(card.text) &&
+              /Slowed to 1 Mbit\/s/.test(card.text) &&
               !/left/.test(card.text),
             `${spaced.slice(0, 40)} | ${card.text.slice(0, 40)}`,
           )
@@ -350,7 +332,7 @@ try {
           )
           check(
             `${name}/${s}: home card says what is left`,
-            new RegExp(`^Hosted allowance ${re(left)} left`).test(card.text),
+            new RegExp(`^Included traffic ${re(left)} left`).test(card.text),
             card.text.slice(0, 50),
           )
           const links = await live.locator("a").count()

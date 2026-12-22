@@ -11,6 +11,10 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(digits)} ${units[unit]}`
 }
 
+const counts = new Intl.NumberFormat("en")
+/** "1,208". */
+export const formatCount = (count: number) => counts.format(count)
+
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" })
 const steps: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31_536_000],
