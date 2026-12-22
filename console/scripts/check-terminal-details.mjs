@@ -12,7 +12,7 @@ const out = process.env.OUT
 if (out) mkdirSync(out, { recursive: true })
 const person = (account_id, role) => ({ attachment_id: `at_${account_id}`, account_id, client_id: "c", role, connected_at: new Date().toISOString() })
 const terminals = {
-  m1: { term_1: { title: "vim main.go", current_directory: "/home/ana/src/api", foreground_process: "vim", participants: [person("usr_1", "owner")] } },
+  m1: { term_1: { title: "vim main.go", current_directory: "/home/ana/src/api", foreground_process: "vim", participants: [person("acc_0", "owner")] } },
   m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] } },
 }
 const secrets = ["vim main.go", "/home/ana/src/api", "/var/log", "journalctl"]
@@ -30,7 +30,7 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   await stubMachines(context, { terminals, sends: { request_1: [{ basename: "plan.pdf", size: 1000, sha256: "a" }, { basename: "salaries.xlsx", size: 1048, sha256: "b" }] }, delay: 700 })
   const answer = (path, data) => context.route(path, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data }) }))
   const sealed = { request_id: "request_1", manifest_digest: "d", sealed_manifest: "c2VhbGVk" }
-  await answer("**/api/v1/team-inbox/requests?*", { requests: [{ ...sealed, stored: false, stored_uploaded: false, team_id: "team_1", sender_account: "usr_2", recipient_account: "usr_1", source_machine_id: "m9", source_machine_name: "bens-laptop", destination_machine_id: "m1", destination_machine_name: "build", batch_id: "b", file_count: 2, total_bytes: 2048, committed_bytes: 0, status: "pending", decision_generation: 1, expires_at: new Date(Date.now() + 600_000).toISOString() }], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } })
+  await answer("**/api/v1/team-inbox/requests?*", { requests: [{ ...sealed, stored: false, stored_uploaded: false, team_id: "team_1", sender_account: "acc_1", recipient_account: "acc_0", source_machine_id: "m9", source_machine_name: "bens-laptop", destination_machine_id: "m1", destination_machine_name: "build", batch_id: "b", file_count: 2, total_bytes: 2048, committed_bytes: 0, status: "pending", decision_generation: 1, expires_at: new Date(Date.now() + 600_000).toISOString() }], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } })
   await answer("**/api/v1/team-inbox/files*", { grants: [{ machine_id: "m1", lists: [{ ...sealed, sealed_key: "a2V5", writer_public: "dw==" }], credential: "grant m1", expires_at: new Date(Date.now() + 60_000).toISOString(), environment_id: "env_1", machine_generation: 1, access_session_id: "access_1" }] })
   const page = await context.newPage()
   const traffic = []
