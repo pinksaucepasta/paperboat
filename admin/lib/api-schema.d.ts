@@ -7109,6 +7109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/environment/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live encrypted ENV records this account may read in a workspace
+         * @description The team's records when this account may read them, its own for all its machines and its own for single machines, each naming its scope. Deleted records are left out. No other member's private records are ever included.
+         */
+        get: operations["list_environment_workspace_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/environment/scopes/{owner_kind}/{owner_id}/records": {
         parameters: {
             query?: never;
@@ -13975,6 +13995,13 @@ export interface components {
         };
         VaultRecordsPageResponse: {
             data: components["schemas"]["VaultRecordsPage"];
+        };
+        VaultWorkspaceRecords: {
+            records: components["schemas"]["VaultRecordState"][];
+            next_cursor?: string;
+        };
+        VaultWorkspaceRecordsResponse: {
+            data: components["schemas"]["VaultWorkspaceRecords"];
         };
         EnvironmentVaultRecordReplacement: {
             expected_sequence: number;
@@ -33144,6 +33171,36 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
+        };
+    };
+    list_environment_workspace_records: {
+        parameters: {
+            query?: {
+                workspace?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live encrypted records, a page at a time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultWorkspaceRecordsResponse"];
+                };
+            };
+            /** @description Not a member of this workspace. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_environment_vault_records: {

@@ -30,7 +30,7 @@ const tabs = ["", "/terminals", "/previews", "/tunnels", "/files", "/environment
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
-      "/", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/network", "/network/domains", "/network/regions",
+      "/", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions",
       "/usage", "/logs", "/team", "/access", "/settings/api-tokens", "/recipes", "/billing", "/account",
       ...(region ? [`/network/regions/${region}`] : []),
       ...(machine ? tabs.map((tab) => `/machines/${machine}${tab}`) : []),

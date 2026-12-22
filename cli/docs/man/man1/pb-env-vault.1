@@ -2,7 +2,7 @@
 .TH "PB-ENV-VAULT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-vault - Create, list and delete named ENV vaults that recipes read
+pb-env-vault - Manage vaults: sets of variables for machines made from a recipe
 
 
 .SH SYNOPSIS
@@ -10,10 +10,10 @@ pb-env-vault - Create, list and delete named ENV vaults that recipes read
 
 
 .SH DESCRIPTION
-A named vault is a set of ENV values with its own key, for example canary-env. Members
-of the workspace read it with their ENV keys, and machines paired from a recipe whose
-[env] vaults lists it read it with the recipe's token, with nobody online. Set values
-with pb env set <name> --vault <vault>\&.
+A vault is a separate set of variables, for example canary-env. Machines made from a recipe
+that lists it under env.vaults get them, even with nobody online; your other machines don't.
+On a recipe machine, a variable set for you or the machine wins over the vault's.
+Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>\&.
 
 .PP
 With --json, this command group lists its available commands.

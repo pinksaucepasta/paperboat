@@ -65,6 +65,13 @@ export const networkTabs = [
   { slug: "regions", title: "Regions" },
 ] as const
 
+/** Environment tabs: each is a route under /environment (Variables is /environment itself). */
+export const environmentTabs: { slug: string; title: string }[] = [
+  { slug: "", title: "Variables" },
+  { slug: "vaults", title: "Vaults" },
+  { slug: "settings", title: "Settings" },
+]
+
 /** Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page. */
 export const machineTabs: { slug: string; title: string }[] = [
   { slug: "", title: "Overview" },

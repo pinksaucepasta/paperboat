@@ -2,7 +2,7 @@
 .TH "PB-ENV-TEAM-ROTATE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-env-team-rotate - Rotate an encrypted ENV team key while preserving its values
+pb-env-team-rotate - Replace the team's key; its variables stay
 
 
 .SH SYNOPSIS
@@ -10,13 +10,13 @@ pb-env-team-rotate - Rotate an encrypted ENV team key while preserving its value
 
 
 .SH DESCRIPTION
-Rotate an encrypted ENV team key while preserving its values
+Replace the team's key; its variables stay
 
 .PP
-Replace the team scope key while preserving its values for remaining authorized members. The command requires an exact confirmation for this custody transition.
+Encrypts the team's variables again with a new key and gives it to every member who has access now. Nothing changes for them.
 
 .PP
-Team ENV scopes have their own encrypted keys and explicit account grants. Rotation preserves values while replacing access keys; reset discards values. Review the confirmation and affected members before changing custody.
+A team's variables are encrypted with a key that only the members you give it to hold.
 
 .PP
 JSON output is supported with --json.

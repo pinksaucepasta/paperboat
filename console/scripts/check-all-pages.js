@@ -222,6 +222,8 @@
     "/files",
     "/terminals",
     "/environment",
+    "/environment/vaults",
+    "/environment/settings",
     "/config",
     "/team",
     "/billing",

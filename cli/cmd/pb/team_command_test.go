@@ -132,7 +132,7 @@ func TestTeamUnknownSubcommandReturnsInvocationError(t *testing.T) {
 		},
 		{
 			name:     "env team",
-			helpArgs: []string{"env", "team"}, helpText: "Manage encrypted ENV team scopes",
+			helpArgs: []string{"env", "team"}, helpText: "Share a team's variables",
 			unknownArgs: []string{"env", "team", "not-a-team-env-action"},
 			message:     "unknown ENV team action", helpCommand: "pb env team --help",
 		},

@@ -1,13 +1,10 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState, useSyncExternalStore } from "react"
-import { useApiQuery } from "@/lib/api"
-import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
-import { readVault } from "@/lib/envvault/vault"
+import { useEffect, useState } from "react"
 import { rotatePersonalKey, resetVault } from "@/lib/envvault/manage"
 import { changePassword, newRecoveryCode, recoveryEnabled, replaceRecoveryCode } from "@/lib/envvault/protection"
-import { EnvRecover } from "@/components/environment/env-recover"
+import { EnvGate, useUnlocked, useVault } from "@/components/environment/env-gate"
 import { PasswordForm, RecoveryCodeStep } from "@/components/environment/env-recovery-code"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section, SettingRow } from "@/components/section"
@@ -25,20 +22,19 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 type Change = "password" | "create" | "replace" | "off" | "key" | "reset"
 
 /**
- * Environment page: the Vault section is always there. Unlocked it holds the password and recovery
- * code; before a vault exists or while it is locked it says what to do, with the recovery path in sight.
+ * The password and the recovery code. While locked it is the unlock card (which holds the recovery path) and the
+ * last resort, a reset; before there is a password it is the setup.
  */
-export function EnvVaultSettings() {
-  const unlocked = useSyncExternalStore(subscribeVaultLock, vaultUnlocked, () => false)
+export function EnvPasswordSettings() {
+  const unlocked = useUnlocked()
   const client = useQueryClient()
-  const [change, setChange] = useShellState<Change>("environment/env-vault-settings.tsx:change")
+  const [change, setChange] = useShellState<Change>("environment/env-password-settings.tsx:change")
   const close = () => setChange(undefined)
   const done = () => {
     close()
@@ -46,14 +42,14 @@ export function EnvVaultSettings() {
   }
   return (
     <>
-      {unlocked ? <OpenVault onChange={setChange} /> : <ClosedVault />}
-      {/* Here, not in OpenVault: a change that fails locks the vault, and its dialog must stay to say why. */}
+      {unlocked ? <Unlocked onChange={setChange} /> : <Locked />}
+      {/* Here, not in Unlocked: a change that fails locks the variables, and its dialog must stay to say why. */}
       {change === "key" && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && close()}
-          title="Replace your personal key?"
-          description="Every variable is sealed again with a new key. This can take a moment."
+          title="Replace your encryption key?"
+          description="Every variable of yours is encrypted again with a new key. This can take a moment."
           action="Replace key"
           pending="Replacing…"
           confirmName="ROTATE ENV"
@@ -73,51 +69,35 @@ export function EnvVaultSettings() {
   )
 }
 
-function ClosedVault() {
-  const vault = useApiQuery({ queryKey: ["env-vault"], queryFn: ({ signal }) => readVault(signal), staleTime: 0 })
-  const [recovering, setRecovering] = useShellState("environment/env-vault-settings.tsx:recovering", false)
-  const [resetting, setResetting] = useShellState("environment/env-vault-settings.tsx:resetting", false)
-  const notSetUp = vault.isSuccess && !vault.data
+function Locked() {
+  const vault = useVault()
+  const [resetting, setResetting] = useShellState("environment/env-password-settings.tsx:resetting", false)
   return (
-    <Section title="Vault">
-      <SettingRow
-        label="Password"
-        description={
-          vault.isPending ? (
-            <Skeleton className="my-0.5 h-4 w-56" />
-          ) : vault.isError ? (
-            <ErrorMessage error={vault.error} />
-          ) : notSetUp ? (
-            "Not set up. Create your vault above to store variables."
-          ) : (
-            "Locked. Unlock it above to change the password or recovery code."
-          )
-        }
-      >
-        {!notSetUp && (
-          <Button variant="link" className="h-auto p-0 text-muted-foreground" onClick={() => setRecovering(true)}>
-            Forgot password? Use your recovery code
-          </Button>
-        )}
-      </SettingRow>
-      {!notSetUp && vault.isSuccess && (
-        <SettingRow label="Lost both?" description="Starting over deletes your variables and your team keys.">
-          <Button variant="outline" onClick={() => setResetting(true)}>
-            Reset vault…
-          </Button>
-        </SettingRow>
+    <>
+      <EnvGate title="Unlock your variables to change the password or the recovery code.">{null}</EnvGate>
+      {/* Most accounts have a password, so it holds its place while that is read. */}
+      {(vault.isPending || vault.data) && (
+        <Section title="Password">
+          <SettingRow
+            label="Lost the password and the recovery code?"
+            description="Starting over deletes your variables and your team keys."
+          >
+            <Button variant="outline" disabled={!vault.data} onClick={() => setResetting(true)}>
+              Start over…
+            </Button>
+          </SettingRow>
+        </Section>
       )}
-      {recovering && <EnvRecover onCancel={() => setRecovering(false)} />}
       {resetting && <ResetDialog onClose={() => setResetting(false)} />}
-    </Section>
+    </>
   )
 }
 
-function OpenVault({ onChange }: { onChange: (change: Change) => void }) {
+function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
   const recovery = useQuery({ queryKey: ["env-vault-recovery"], queryFn: recoveryEnabled, staleTime: 0, gcTime: 0 })
   return (
-    <Section title="Vault">
-      <SettingRow label="Password">
+    <Section title="Password">
+      <SettingRow label="Environment password">
         <Button variant="outline" onClick={() => onChange("password")}>
           Change…
         </Button>
@@ -149,17 +129,17 @@ function OpenVault({ onChange }: { onChange: (change: Change) => void }) {
           )}
         </span>
       </SettingRow>
-      <SettingRow label="Personal key" description="Seals your variables again with a new key. Your password stays.">
+      <SettingRow label="Encryption key" description="Encrypts your variables again with a new key. Your password stays.">
         <Button variant="outline" onClick={() => onChange("key")}>
           Replace…
         </Button>
       </SettingRow>
       <SettingRow
-        label="Reset vault"
-        description="Deletes your variables and team keys, then starts over with a new password."
+        label="Start over"
+        description="Deletes your variables and your team keys, then asks for a new password."
       >
         <Button variant="outline" onClick={() => onChange("reset")}>
-          Reset…
+          Start over…
         </Button>
       </SettingRow>
     </Section>
@@ -264,10 +244,10 @@ function TurnOff({ open, onClose, onDone }: { open: boolean; onClose: () => void
   )
 }
 
-/** A new password for a vault whose old one is lost: every personal variable and team key goes. */
+/** A new password when the old one is lost: every personal variable and team key goes. */
 function ResetDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient()
-  const [typed, setTyped] = useShellState("environment/env-vault-settings.tsx:typed", "")
+  const [typed, setTyped] = useShellState("environment/env-password-settings.tsx:typed", "")
   const reset = useMutation({
     mutationFn: resetVault,
     onSuccess: async () => {
@@ -280,10 +260,10 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(open) => !open && !reset.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
-        <DialogTitle>Reset your vault</DialogTitle>
+        <DialogTitle>Start over</DialogTitle>
         <p className="text-sm text-muted-foreground">Your variables and team keys are deleted. This can’t be undone.</p>
         <PasswordForm
-          submitLabel="Reset vault"
+          submitLabel="Delete and start over"
           pending={reset.isPending}
           error={reset.error}
           ready={typed.trim() === "RESET ENV"}
