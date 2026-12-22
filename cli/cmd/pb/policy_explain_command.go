@@ -25,10 +25,10 @@ admins anyone's.`, Example: "  pb policy explain --src user:ana@example.test --d
 		request.Port, _ = command.Flags().GetInt("port")
 		request.APIToken, _ = command.Flags().GetString("api-token")
 		if request.Src == "" && request.Dst == "" {
-			return invocationError(fmt.Errorf("give --src, or --dst with --action"))
+			return localArgumentError("give --src, or --dst with --action")
 		}
 		if request.Dst != "" && request.Action == "" {
-			return invocationError(fmt.Errorf("--dst needs --action"))
+			return localArgumentError("--dst needs --action")
 		}
 		if file, _ := command.Flags().GetString("file"); file != "" {
 			text, err := readPolicyFile(command, file)

@@ -3,8 +3,9 @@
 import Link from "next/link"
 import { useState } from "react"
 import { Delta } from "@/components/analytics"
+import { workspaceHref } from "@/components/links"
 import { DataTable, type Column } from "@/components/data-table"
-import { Mono } from "@/components/filters"
+import { Mono } from "@/components/values"
 import { Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -19,10 +20,10 @@ export type ListKind = "customers" | "past_due" | "renewals"
 
 const when = (unix?: number) => (unix ? <Time iso={new Date(unix * 1000).toISOString()} relative /> : "—")
 
-/** The one place a customer links to the admin: its billing workspace. A Stripe customer we have no record of shows its id. */
+/** The user or team behind a row. A Stripe customer we have no record of shows its id. */
 function Who({ row }: { row: MoneyRow }) {
   return row.workspace ? (
-    <Link href={`/billing?workspace=${encodeURIComponent(row.workspace)}`} className="underline-offset-4 hover:underline">
+    <Link href={workspaceHref(row.workspace)} className="underline-offset-4 hover:underline">
       <Mono>{row.workspace}</Mono>
     </Link>
   ) : (
@@ -64,7 +65,7 @@ function Rows({ rows, columns }: { rows: MoneyRow[]; columns: Column<MoneyRow>[]
   return (
     <table className="w-full border-collapse text-sm">
       <thead>
-        <tr className="border-b border-divider text-left text-xs text-muted-foreground">
+        <tr className="border-b border-divider text-left text-xs text-muted-foreground [&>th]:pr-3 [&>th]:last:pr-0">
           {columns.map((c) => (
             <th key={c.header} scope="col" className={`h-8 font-normal ${c.className ?? ""}`}>{c.header}</th>
           ))}
@@ -72,7 +73,7 @@ function Rows({ rows, columns }: { rows: MoneyRow[]; columns: Column<MoneyRow>[]
       </thead>
       <tbody className="divide-y divide-divider">
         {rows.map((row, i) => (
-          <tr key={`${row.customer}-${i}`} className="[&>td]:h-11 [&>td]:pr-3">
+          <tr key={`${row.customer}-${i}`} className="[&>td]:h-11 [&>td]:pr-3 [&>td]:last:pr-0">
             {columns.map((c) => (
               <td key={c.header} className={c.className}>{c.cell(row)}</td>
             ))}

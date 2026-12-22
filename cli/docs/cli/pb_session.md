@@ -1,10 +1,10 @@
 ## pb session
 
-Manage environment terminal sessions
+List, reopen, share and close terminal sessions
 
 ### Synopsis
 
-Manage environment terminal sessions
+List, reopen, share and close terminal sessions
 
 List, attach, rename, close, or delete durable terminal sessions, and manage exact session sharing. Use --all only on commands that expose it and inspect the affected environment first.
 
@@ -32,7 +32,7 @@ pb session [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb session attach](pb_session_attach.md)	 - Choose and attach to a durable terminal session
 * [pb session close](pb_session_close.md)	 - Close one or all terminal sessions
 * [pb session delete](pb_session_delete.md)	 - Delete a closed terminal session record

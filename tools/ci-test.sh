@@ -84,7 +84,9 @@ sweep_old_branches || true
 # is the only run, and it carries the module/-run inputs.
 # A narrowed run gets only its dispatch ("[skip ci]"); the full suite is started by the push itself, on both CI services.
 suffix=" [skip ci]"; [ -z "$full" ] || suffix=" (full suite)"
-commit=$(git commit-tree "HEAD^{tree}" -p HEAD -m "ci-test $worktree $sha$suffix")
+# The first parent is where the branch left main: on top of a HEAD that GitHub already has, the push changes no
+# file, and the workflow's paths filter then starts no run without saying so.
+commit=$(git commit-tree "HEAD^{tree}" -p "$(git merge-base HEAD origin/main)" -p HEAD -m "ci-test $worktree $sha$suffix")
 # Retry once (GitHub sometimes refuses a push for a moment) and show git's own error if it still fails.
 push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1) ||
   { sleep 5; push_err=$(git push -q --no-verify origin "$commit:refs/heads/$branch" 2>&1); } ||
@@ -133,6 +135,8 @@ jq -r '.jobs[] | select(.name != "Plan" and .conclusion != "skipped") | [.name, 
   (if .completedAt and .startedAt then ((.completedAt | fromdate) - (.startedAt | fromdate)) else 0 end | "\(. / 60 | floor)m\(. % 60)s")] | @tsv' <<<"$final" |
   column -t -s "$(printf '\t')"
 conclusion=$(jq -r .conclusion <<<"$final")
+# The full suite's verdict is its CI job: a job that passed on the second account (ci_second_account.py) leaves the run itself cancelled.
+[ -z "$full" ] || conclusion=$(jq -r '[.jobs[] | select(.name == "CI") | .conclusion][0] // .conclusion' <<<"$final")
 if [ "$conclusion" != success ]; then
   echo
   echo "failing tests and packages:"

@@ -71,7 +71,7 @@ func TestEnvironmentVariableCommandSurfaceKeepsValuesOutOfArguments(t *testing.T
 
 func TestVaultScopeTargetRejectsMixedTeamMachineSelection(t *testing.T) {
 	target, err := vaultScopeTargetForCommand(newEnvironmentTestCommand(strings.NewReader(""), io.Discard), nil, "account_1", "team_1", "machine_1")
-	if err == nil || target.owner != "" || !errors.Is(err, errUsage) || err.Error() != "The command arguments are invalid. Run `pb COMMAND --help` and retry." || strings.Contains(err.Error(), "team_1") || strings.Contains(err.Error(), "machine_1") {
+	if err == nil || target.owner != "" || !errors.Is(err, errUsage) || err.Error() != "--team cannot be combined with --machine" || strings.Contains(err.Error(), "team_1") || strings.Contains(err.Error(), "machine_1") {
 		t.Fatalf("target=%+v err=%v", target, err)
 	}
 }
@@ -166,7 +166,7 @@ func TestEnvironmentVariableSetCommandEncryptsLocallyAndHidesInput(t *testing.T)
 	if marshalErr != nil || bytes.Contains(requestJSON, []byte(canary)) || bytes.Contains(requestJSON, []byte("API_MODE")) {
 		t.Fatal("record request exposed plaintext name or value")
 	}
-	if bytes.Contains(raw, []byte(canary)) || strings.Contains(output.String(), canary) || !strings.Contains(output.String(), "Set API_MODE") || !strings.Contains(output.String(), "encrypted vault scope") {
+	if bytes.Contains(raw, []byte(canary)) || strings.Contains(output.String(), canary) || !strings.Contains(output.String(), "Set API_MODE for all your machines.") {
 		t.Fatalf("ciphertext or output exposed input: output=%q", output.String())
 	}
 }
@@ -255,7 +255,7 @@ func TestEnvironmentVariableSetConflictErrorUsesOnlyStableCode(t *testing.T) {
 	apiCause := &api.APIError{Code: "version_conflict", Message: canary, Details: map[string]any{"message": canary}}
 	err := safeEnvironmentVariableCommandError(t.Context(), apiCause)
 	var projected *api.APIError
-	if err == nil || !errors.As(err, &projected) || projected != apiCause || !errors.Is(err, apiCause) || strings.Contains(err.Error(), canary) || err.Error() != "environment variable scope changed; fetch it and retry" {
+	if err == nil || !errors.As(err, &projected) || projected != apiCause || !errors.Is(err, apiCause) || strings.Contains(err.Error(), canary) || err.Error() != "These variables changed meanwhile; nothing was changed. Run the command again." {
 		t.Fatalf("unsafe conflict error=%v", err)
 	}
 	operational := syscall.EIO
@@ -385,7 +385,7 @@ func TestEnvironmentVariableUnsetCommandUsesEncryptedManagerAndYes(t *testing.T)
 	if len(fixture.control.recordRequests) != 2 || !fixture.control.records[commandVaultRecordKey(coordinate)].Records[0].Deleted {
 		t.Fatal("confirmed unset did not publish encrypted tombstone")
 	}
-	if !strings.Contains(output.String(), "Unset API_MODE") || !strings.Contains(output.String(), "encrypted vault scope") {
+	if !strings.Contains(output.String(), "Unset API_MODE for all your machines.") {
 		t.Fatalf("output=%q", output.String())
 	}
 }
@@ -412,7 +412,7 @@ func TestEnvironmentVariableListCommandReportsNamesWithoutValues(t *testing.T) {
 	var output bytes.Buffer
 	command := newEnvironmentTestCommand(strings.NewReader(""), &output)
 	command.SetContext(ctx)
-	if err := listEnvironmentVariablesForScope(command, "", "", true); err != nil {
+	if err := listEnvironmentVariables(command, "", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(output.String(), "API_SECRET") || strings.Contains(output.String(), canary) || strings.Contains(output.String(), "value") {
@@ -438,10 +438,10 @@ func TestEnvironmentVariableCapabilityFilteringAndCaseInsensitiveNames(t *testin
 
 func TestEnvironmentVariableScopePickerUsesGlobalScopeAndDevices(t *testing.T) {
 	items := environmentVariableScopePickerItemsFor([]api.UserMachine{{ID: "host_1", Alias: "host-one", Capabilities: api.MachineCapabilities{EnvironmentInjection: api.MachineCapability{Configured: true}}}}, "personal")
-	if len(items) != 2 || items[0].ID != "workspace" || items[0].Title != "All my machines" || strings.Contains(items[0].Description, "every connected") || !strings.Contains(items[0].Description, "automatic delivery") {
+	if len(items) != 2 || items[0].ID != "workspace" || items[0].Title != "All your machines" {
 		t.Fatalf("personal picker item=%+v", items[0])
 	}
-	if items[1].ID != "host_1" || items[1].Title != "host-one" {
+	if items[1].ID != "host_1" || items[1].Title != "host-one only" {
 		t.Fatalf("host picker item=%+v", items[1])
 	}
 }
@@ -455,7 +455,7 @@ func TestSafeEnvironmentVariableCommandErrorUsesCurrentVaultRecoveryActions(t *t
 		code string
 		want string
 	}{
-		{code: "vault_conflict", want: "unlock the current vault"},
+		{code: "vault_conflict", want: "pb env unlock"},
 		{code: "rotation_required", want: "pb env rotate"},
 		{code: "vault_team_too_large", want: "up to 10,000 members"},
 		{code: "key_authorization_required", want: "pb env grants sync"},
@@ -500,7 +500,7 @@ func TestENVSafeFailureKeepsRecoveryAndCauseInRealFormatter(t *testing.T) {
 		{environmentmanager.ErrVaultLocked, "pb env unlock"},
 		{environmentmanager.ErrVaultPending, "pb env resume"},
 		{&api.APIError{Status: 403, Code: "team_entitlement_required", Message: "PRIVATE_PROVIDER_VALUE"}, "Team Billing"},
-		{&api.APIError{Status: 409, Code: "version_conflict", Message: "PRIVATE_PROVIDER_VALUE"}, "retry"},
+		{&api.APIError{Status: 409, Code: "version_conflict", Message: "PRIVATE_PROVIDER_VALUE"}, "Run the command again"},
 	} {
 		err := safeEnvironmentVariableCommandError(t.Context(), scenario.cause)
 		if !errors.Is(err, scenario.cause) {
@@ -557,7 +557,7 @@ func TestENVSourceConflictRecoveryKeepsExactMachineOutcome(t *testing.T) {
 	cause := &environmentmanager.ScopeRefreshConflict{Cause: &api.APIError{Status: 409, Code: "version_conflict", Message: "PRIVATE_PROVIDER_VALUE"}}
 	err := safeEnvironmentVariableCommandError(t.Context(), errors.Join(cause, nil))
 	result := classifyCLIJSONError(err)
-	if result.Code != "env_source_conflict" || result.StateChanged != false || result.OutcomeUncertain || !strings.Contains(result.Message, "submit the intended edit again") || strings.Contains(result.Message, "PRIVATE") {
+	if result.Code != "env_source_conflict" || result.StateChanged != false || result.OutcomeUncertain || !strings.Contains(result.Message, "nothing was overwritten. Check `pb env list`, then make the change again") || strings.Contains(result.Message, "PRIVATE") {
 		t.Fatalf("conflict result lost: %#v", result)
 	}
 }
@@ -581,7 +581,7 @@ func TestENVHostHasNoManualProvisionOrSelection(t *testing.T) {
 func TestEnvironmentVariableTeamPickerRoutesExactThreeLevels(t *testing.T) {
 	machines := []api.UserMachine{{ID: "host_1", Alias: "host-one", Capabilities: api.MachineCapabilities{EnvironmentInjection: api.MachineCapability{Configured: true}}}}
 	items := environmentVariableScopePickerItemsFor(machines, "team_1")
-	if len(items) != 3 || items[0].ID != "team-global" || items[1].ID != "workspace" || !strings.Contains(items[2].Description, "Team team_1") {
+	if len(items) != 3 || items[0].ID != "team-global" || items[1].ID != "workspace" || !strings.Contains(items[2].Description, "wins on this machine") {
 		t.Fatalf("Team scope picker: %+v", items)
 	}
 	for _, target := range []environmentVariableTarget{{teamID: "team_1"}, {}, {machineID: "host_1"}} {
@@ -609,7 +609,7 @@ func TestEnvironmentVariableTeamInitializationRequiresCurrentOwner(t *testing.T)
 	if generation, err := vaultTeamInitializationMembership(team, "account_1"); err != nil || generation != 7 {
 		t.Fatalf("owner binding: %d %v", generation, err)
 	}
-	if _, err := vaultTeamInitializationMembership(team, "other"); err == nil || !strings.Contains(err.Error(), "private member and device scopes remain available") {
+	if _, err := vaultTeamInitializationMembership(team, "other"); err == nil || !strings.Contains(err.Error(), "You can still set variables for your own machines") {
 		t.Fatalf("nonowner initialization: %v", err)
 	}
 	team.Members[0].Active = false
@@ -626,12 +626,19 @@ func TestEnvironmentVariableTeamInitializationRequiresCurrentOwner(t *testing.T)
 func TestEnvironmentVariableSharedReadOnlyActionsRemainUseful(t *testing.T) {
 	metadata := vaultScopeMetadata{Names: []string{"NAME"}, Revision: 3}
 	readOnly := environmentVariableScopeActions(metadata, false)
-	if len(readOnly) != 2 || readOnly[0].ID != "read-only" || readOnly[1].ID != "show:NAME" {
+	if len(readOnly) != 1 || readOnly[0].ID != "name:NAME" {
 		t.Fatalf("read-only actions: %+v", readOnly)
 	}
 	writable := environmentVariableScopeActions(metadata, true)
-	if writable[0].ID != "set" || writable[1].ID != "unset:NAME" {
+	if len(writable) != 2 || writable[0].ID != "name:NAME" || writable[1].ID != "set" {
 		t.Fatalf("writer actions: %+v", writable)
+	}
+	typed := typedVariableRows(metadata.Names)
+	if rows := typed("OTHER"); len(rows) != 1 || rows[0].ID != "new:OTHER" {
+		t.Fatalf("typing a new name offers %+v", rows)
+	}
+	if rows := append(typed("NAME"), typed("not a name")...); len(rows) != 0 {
+		t.Fatalf("a listed or impossible name offers %+v", rows)
 	}
 }
 
@@ -659,7 +666,7 @@ func TestEnvironmentPermissionDeniedFromRealClientKeepsRecoveryText(t *testing.T
 
 func TestRotationCancelWithNothingToCancelIsExplained(t *testing.T) {
 	err := safeEnvironmentVariableCommandError(t.Context(), environmentmanager.ErrNoRotationInProgress)
-	if !strings.Contains(err.Error(), "No personal ENV key rotation is in progress") || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "pending") {
+	if !strings.Contains(err.Error(), "No key replacement is in progress") || !strings.Contains(err.Error(), "nothing was changed") || strings.Contains(err.Error(), "pending") {
 		t.Fatalf("message=%q", err.Error())
 	}
 }
@@ -686,4 +693,58 @@ func (r rewriteHostTransport) RoundTrip(request *http.Request) (*http.Response, 
 	request = request.Clone(request.Context())
 	request.URL.Scheme, request.URL.Host = r.target.Scheme, r.target.Host
 	return http.DefaultTransport.RoundTrip(request)
+}
+
+// A .env file is one write of every variable it holds: names, lines skipped and never a value are printed.
+func TestEnvironmentImportWritesOneBatch(t *testing.T) {
+	const canary = "import-secret-canary"
+	fixture := newCommandVaultFixture(t)
+	password := []byte("command import password")
+	defer clear(password)
+	if err := fixture.manager.InitializeWithRecovery(context.Background(), password, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx := withEnvDependencies(t.Context(), func(d *envDependencies) {
+		d.backendForCommand = func(*cobra.Command) (*api.Client, error) {
+			return api.New("https://api.example.test", config.Credential{AccessToken: "token"}, linuxMachinesOnlyClient(t)), nil
+		}
+		d.passwordVault = func(*cobra.Command) (environmentmanager.PasswordVault, error) { return fixture.manager, nil }
+	})
+	var output, errs bytes.Buffer
+	command := &cobra.Command{Use: "env", SilenceUsage: true, SilenceErrors: true}
+	addEnvironmentImportCommand(command)
+	command.SetContext(ctx)
+	command.SetIn(strings.NewReader("API_MODE=" + canary + "\nexport DB_URL='" + canary + "'\nPAPERBOAT_X=" + canary + "\n"))
+	command.SetOut(&output)
+	command.SetErr(&errs)
+	command.SetArgs([]string{"import", "-"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.control.recordRequests) != 1 || len(fixture.control.recordRequests[0].Records) != 2 {
+		t.Fatalf("import made %d writes, want one with two records", len(fixture.control.recordRequests))
+	}
+	all := output.String() + errs.String()
+	if strings.Contains(all, canary) || !strings.Contains(all, "PAPERBOAT_X") {
+		t.Fatalf("import output: %q", all)
+	}
+}
+
+func TestEnvironmentListPutsTheValueInUseFirstOnOneMachine(t *testing.T) {
+	entries := []environmentVariableEntry{
+		{Name: "A", SetFor: "team", label: "team x", rank: 0},
+		{Name: "A", SetFor: "machine", label: "web only", rank: 2},
+		{Name: "A", SetFor: "all", label: "all your machines", rank: 1},
+		{Name: "B", SetFor: "team", label: "team x", rank: 0},
+	}
+	sortEnvironmentVariables(entries, true)
+	var used []string
+	for _, entry := range entries {
+		if entry.Used != nil && *entry.Used {
+			used = append(used, entry.Name+" "+entry.SetFor)
+		}
+	}
+	if entries[0].SetFor != "machine" || strings.Join(used, ",") != "A machine,B team" {
+		t.Fatalf("order %+v, used %v", entries, used)
+	}
 }

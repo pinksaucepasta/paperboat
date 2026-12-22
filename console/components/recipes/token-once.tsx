@@ -1,8 +1,8 @@
 "use client"
 
-import { WarningIcon } from "@phosphor-icons/react"
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 import { CommandBlock } from "@/components/add-machine-dialog"
+import { SecretOnce } from "@/components/secret-once"
 import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 
@@ -20,13 +20,7 @@ export function TokenOnce({ token, onDone }: { token: string; onDone: () => void
   return (
     <div className="flex flex-col gap-4">
       <SectionHeading title="Token" />
-      <p className="flex items-center gap-2 text-sm">
-        <WarningIcon className="size-4 shrink-0 text-muted-foreground" />
-        Copy it now. You won’t see it again.
-      </p>
-      <div data-recipe-token>
-        <CommandBlock command={token} label="Copy token" wrap />
-      </div>
+      <SecretOnce secret={token} />
       {lines && (
         <div className="flex flex-col gap-3 border-t border-divider pt-4">
           <span className="text-sm text-muted-foreground">Install on Linux or macOS</span>

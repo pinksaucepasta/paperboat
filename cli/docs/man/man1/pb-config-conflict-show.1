@@ -6,7 +6,7 @@ pb-config-conflict-show - Show a current path conflict
 
 
 .SH SYNOPSIS
-\fBpb config conflict show <environment> <path> [flags]\fP
+\fBpb config conflict show <machine> <path> [flags]\fP
 
 
 .SH DESCRIPTION
@@ -46,6 +46,12 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb config conflict show homelab .zshrc
+.EE
 
 
 .SH SEE ALSO

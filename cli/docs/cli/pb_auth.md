@@ -1,10 +1,10 @@
 ## pb auth
 
-Manage Paperboat sign-in
+Sign in, sign out and switch accounts
 
 ### Synopsis
 
-Manage Paperboat sign-in
+Sign in, sign out and switch accounts
 
 Use login for browser approval on any device, switch for Personal/team workspace selection, status to inspect the active profile, and logout to revoke it. Installation tokens remain part of machine setup, not interactive login.
 
@@ -32,9 +32,9 @@ pb auth [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb auth login](pb_auth_login.md)	 - Add this computer to your account, or sign in again, through browser approval
-* [pb auth logout](pb_auth_logout.md)	 - Revoke and remove the active client session
+* [pb auth logout](pb_auth_logout.md)	 - Sign out on this computer
 * [pb auth status](pb_auth_status.md)	 - Show the active Paperboat account
 * [pb auth switch](pb_auth_switch.md)	 - Switch the active Personal or team workspace
 

@@ -23,6 +23,35 @@ Future<T?> showAppDialog<T>(
   required WidgetBuilder builder,
 }) => showDialog<T>(context: context, builder: builder);
 
+/// Asks before something that cannot be undone; true only when the person chose [action], which is in the error colour.
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  String? body,
+  required String action,
+}) async =>
+    await showAppDialog<bool>(
+      context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: body == null ? null : Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(dialog).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 const _minSize = 0.25;
 const _maxSize = 0.9;
 

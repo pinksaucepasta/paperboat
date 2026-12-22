@@ -6,7 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/machines_model.dart' show LoadState;
 import 'package:paperboat/theme/motion.dart';
-import 'package:paperboat/ui/files/machine_order.dart';
+import 'package:paperboat/ui/machine_order.dart';
+import 'package:paperboat/ui/paged_list.dart';
 import 'package:paperboat/widgets/async_content.dart';
 import 'package:paperboat/widgets/skeleton.dart';
 
@@ -89,25 +90,31 @@ void main() {
             state: 'running',
           ),
         ];
+      // Home shows the running terminal too.
+      Finder inList({bool offstage = false}) => find.descendant(
+        of: find.byType(PagedList<TerminalRow>, skipOffstage: !offstage),
+        matching: find.text('work', skipOffstage: !offstage),
+        skipOffstage: !offstage,
+      );
       await pumpApp(tester, core);
       await openDrawerTo(tester, 'Terminals');
-      expect(find.text('work'), findsOneWidget);
+      expect(inList(), findsOneWidget);
       final first = _terminalReads(core);
 
       await openDrawerTo(tester, 'Machines');
       // Still built under Machines, so the list, its scroll and its search are as they were left.
-      expect(find.text('work', skipOffstage: false), findsOneWidget);
-      expect(find.text('work'), findsNothing);
+      expect(inList(offstage: true), findsOneWidget);
+      expect(inList(), findsNothing);
 
       core.listGate = Completer<void>();
       await openDrawerTo(tester, 'Terminals');
       // The rows show at once while the read behind them is still out.
-      expect(find.text('work'), findsOneWidget);
+      expect(inList(), findsOneWidget);
       expect(find.byType(Skeleton), findsNothing);
       expect(_terminalReads(core), first + 1);
       core.listGate!.complete();
       await settle(tester);
-      expect(find.text('work'), findsOneWidget);
+      expect(inList(), findsOneWidget);
     });
   });
 

@@ -6,8 +6,8 @@ Remove a team member
 
 Remove a member from the team. Their team access and adopted defaults end at once.
 Independently granted Git access and files or secrets they already received remain with them.
-Pass the team's current generation with --generation (read it with pb team get). A stale
-generation is rejected, so two people editing the team never overwrite each other.
+The change applies to the team as it is now. A script that must not act on a team it has not
+seen can pass --generation with the number from pb team get: any other generation is refused.
 
 JSON output is supported with --json.
 
@@ -18,13 +18,13 @@ pb team remove <team> <account> [flags]
 ### Examples
 
 ```
-  pb team remove acme ana --generation 9
+  pb team remove acme ana@example.test
 ```
 
 ### Options
 
 ```
-      --generation uint   expected current team generation
+      --generation uint   refuse the change unless this is the team's current generation (default: the current one)
   -h, --help              help for remove
       --json              print canonical JSON
 ```
@@ -40,5 +40,5 @@ pb team remove <team> <account> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 

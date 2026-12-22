@@ -4,8 +4,8 @@ import '../../core/models.dart';
 import '../../theme/motion.dart';
 import '../../theme/space.dart';
 
-/// The state card over the terminal's last output: Connecting, Reconnecting, closed or lost.
-/// Flat 92% colour of the terminal theme, no blur.
+/// What a terminal that is not attached says. While it connects there is nothing else to see, so it has the whole view;
+/// later (reconnecting, closed, lost) it is a bar at the bottom, and the last output stays readable above it.
 class TerminalOverlay extends StatelessWidget {
   const TerminalOverlay({
     super.key,
@@ -93,54 +93,79 @@ class _Card extends StatelessWidget {
       TerminalPhase.reconnecting => ('Reconnect now', onReconnect),
       TerminalPhase.closed ||
       TerminalPhase.failed => ('Reconnect', onReconnect),
-      TerminalPhase.ended => ('Close terminal', onClose),
+      TerminalPhase.ended => ('Close tab', onClose),
       _ => null,
     };
-    return Container(
-      color: background.withValues(alpha: 0.92),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(Space.x6),
+    final spinner = SizedBox.square(
+      dimension: 24,
+      child: CircularProgressIndicator(strokeWidth: 3, color: fg),
+    );
+    final text = Theme.of(context).textTheme;
+    if (phase == TerminalPhase.connecting) {
+      return Container(
+        color: background,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(Space.x6),
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              spinner,
+              const SizedBox(height: Space.x3),
+              Text(title, style: text.titleMedium?.copyWith(color: fg)),
+            ],
+          ),
+        ),
+      );
+    }
+    return Align(
+      alignment: Alignment.bottomCenter,
       child: Semantics(
         liveRegion: true,
         container: true,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (busy) ...[
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 3, color: fg),
-              ),
-              const SizedBox(height: Space.x3),
-            ],
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(color: fg),
-            ),
-            if (detail != null) ...[
-              const SizedBox(height: Space.x2),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: fg.withValues(alpha: 0.62)),
-              ),
-            ],
-            if (button != null) ...[
-              const SizedBox(height: Space.x4),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: fg,
-                  side: BorderSide(color: fg.withValues(alpha: 0.16)),
+        child: Container(
+          decoration: BoxDecoration(
+            color: background,
+            border: Border(top: BorderSide(color: fg.withValues(alpha: 0.16))),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Space.x4,
+            vertical: Space.x3,
+          ),
+          child: Row(
+            children: [
+              if (busy) ...[spinner, const SizedBox(width: Space.x3)],
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: text.titleSmall?.copyWith(color: fg)),
+                    if (detail != null)
+                      Text(
+                        detail,
+                        style: text.bodySmall?.copyWith(
+                          color: fg.withValues(alpha: 0.72),
+                        ),
+                      ),
+                  ],
                 ),
-                onPressed: button.$2,
-                child: Text(button.$1),
               ),
+              if (button != null) ...[
+                const SizedBox(width: Space.x3),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: fg,
+                    side: BorderSide(color: fg.withValues(alpha: 0.4)),
+                  ),
+                  onPressed: button.$2,
+                  child: Text(button.$1),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

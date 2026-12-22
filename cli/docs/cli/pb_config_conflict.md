@@ -34,7 +34,7 @@ pb config conflict [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 * [pb config conflict list](pb_config_conflict_list.md)	 - List current path conflicts
 * [pb config conflict resolve](pb_config_conflict_resolve.md)	 - Choose the machine or repository version
 * [pb config conflict show](pb_config_conflict_show.md)	 - Show a current path conflict

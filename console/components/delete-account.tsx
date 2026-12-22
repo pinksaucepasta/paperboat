@@ -15,6 +15,7 @@ import {
 } from "@/lib/account-deletion"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { Row, Section } from "@/components/section"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -35,12 +36,7 @@ export function DeleteAccount() {
   if (!accountDeletionLive)
     return <p className="text-sm text-muted-foreground">Deleting an account isn’t available yet.</p>
   if (preview.isPending) return <Skeleton className="h-48 w-full" />
-  if (preview.isError)
-    return (
-      <p className="text-sm text-destructive">
-        <ErrorMessage error={preview.error} />
-      </p>
-    )
+  if (preview.isError) return <LoadError what="what would be deleted" error={preview.error} retry={() => preview.refetch()} />
   const data = preview.data
   return (
     <>

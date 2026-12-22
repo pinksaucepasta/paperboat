@@ -37,5 +37,5 @@ pb env run -- <command> [args...] [flags]
 
 ### SEE ALSO
 
-* [pb env](pb_env.md)	 - Manage automatic global ENV and device overrides
+* [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 

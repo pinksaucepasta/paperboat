@@ -63,9 +63,9 @@ func TestPolicyPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
-	// A policy change wakes the host (machine_services topic) instead of waiting for its heartbeat.
+	// A policy change wakes the host (config topic) instead of waiting for its heartbeat.
 	topic := func() (n int) {
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='machine_services'`, machine).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='config'`, machine).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

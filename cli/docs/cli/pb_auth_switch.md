@@ -34,5 +34,5 @@ pb auth switch [workspace] [flags]
 
 ### SEE ALSO
 
-* [pb auth](pb_auth.md)	 - Manage Paperboat sign-in
+* [pb auth](pb_auth.md)	 - Sign in, sign out and switch accounts
 

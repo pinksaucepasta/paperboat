@@ -7,14 +7,24 @@ abstract class SettingsStore {
   Future<void> write(String key, String value);
 }
 
+/// Android's preferences, read once when the app starts: one trip to the platform instead of one per setting.
 class PrefsSettingsStore implements SettingsStore {
   final _prefs = SharedPreferencesAsync();
+  late final Future<Map<String, Object?>> _all = _prefs.getAll().then(
+    (all) => {...all},
+  );
 
   @override
-  Future<String?> read(String key) => _prefs.getString(key);
+  Future<String?> read(String key) async {
+    final value = (await _all)[key];
+    return value is String ? value : null;
+  }
 
   @override
-  Future<void> write(String key, String value) => _prefs.setString(key, value);
+  Future<void> write(String key, String value) async {
+    (await _all)[key] = value;
+    await _prefs.setString(key, value);
+  }
 }
 
 class MemorySettingsStore implements SettingsStore {
@@ -61,6 +71,7 @@ class Settings extends ChangeNotifier {
     s._haptics = await store.read('haptics') != 'off';
     s._vpnExplained = await store.read('vpnExplained') == 'yes';
     s._errorReports = await store.read('errorReports') != 'off';
+    s._filesSeen = DateTime.tryParse(await store.read('filesSeen') ?? '');
     return s;
   }
 
@@ -71,6 +82,7 @@ class Settings extends ChangeNotifier {
   bool _haptics = true;
   bool _vpnExplained = false;
   bool _errorReports = true;
+  DateTime? _filesSeen;
 
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
@@ -85,6 +97,9 @@ class Settings extends ChangeNotifier {
   /// Whether crash and error reports go to Paperboat (on by default). The one switch for both the app and its core:
   /// the app's reporting reads it, and [AppModels] hands every change to the core.
   bool get errorReports => _errorReports;
+
+  /// When the newest file the person has seen in the Inbox arrived; null before the first.
+  DateTime? get filesSeen => _filesSeen;
 
   void setThemeMode(ThemeMode mode) =>
       _set('themeMode', mode.name, () => _themeMode = mode);
@@ -108,6 +123,9 @@ class Settings extends ChangeNotifier {
 
   void markVpnExplained() =>
       _set('vpnExplained', 'yes', () => _vpnExplained = true);
+
+  void setFilesSeen(DateTime at) =>
+      _set('filesSeen', at.toIso8601String(), () => _filesSeen = at);
 
   void _set(String key, String value, void Function() apply) {
     apply();

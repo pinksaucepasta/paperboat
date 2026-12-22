@@ -13,6 +13,8 @@ func TestScopedTokenRoute(t *testing.T) {
 	}{
 		{"GET", "/v1/favorites", true},
 		{"GET", "/v1/machines", true},
+		{"GET", "/v1/search", false},
+		{"HEAD", "/v1/search", false},
 		{"POST", "/v1/machines/m1/exec-descriptor", true},
 		{"POST", "/v1/native-private-access/grants", true},
 		{"PUT", "/v1/native-private-access/grants", false},

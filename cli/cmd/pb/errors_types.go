@@ -239,8 +239,50 @@ func localArgumentError(message string) error {
 
 func commandArgs(args cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(command *cobra.Command, values []string) error {
-		return commandInvocationError(command, args(command, values))
+		err := args(command, values)
+		if err != nil && !errors.As(err, new(usageError)) {
+			if missing := missingOperand(command, values); missing != nil {
+				return missing
+			}
+		}
+		return commandInvocationError(command, err)
 	}
+}
+
+var (
+	optionalOperand = regexp.MustCompile(`\[[^\[\]]*\]`)
+	requiredOperand = regexp.MustCompile(`(-\S+ )?(<[^>]+>)`)
+)
+
+// missingOperand names the first argument the command's usage line requires and values leaves out, with an example
+// from its help; nil when none is missing. It never echoes what was typed.
+func missingOperand(command *cobra.Command, values []string) error {
+	use := command.Use
+	for optionalOperand.MatchString(use) {
+		use = optionalOperand.ReplaceAllString(use, "")
+	}
+	var operands []string
+	for _, match := range requiredOperand.FindAllStringSubmatch(use, -1) {
+		if match[1] == "" || match[1] == "-- " { // not the value of a flag
+			operands = append(operands, match[2])
+		}
+	}
+	if len(values) >= len(operands) {
+		return nil
+	}
+	return localArgumentError(fmt.Sprintf("%s needs %s.", command.CommandPath(), operands[len(values)]) + commandExample(command))
+}
+
+// commandExample is the first example with an argument from the command's help. Error texts take examples from there:
+// a word written in one, such as a machine name, would count as safe to keep in error reports (tools/error-words.py).
+func commandExample(command *cobra.Command) string {
+	path := command.CommandPath()
+	for _, line := range strings.Split(command.Example, "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, path+" ") {
+			return " For example: `" + line + "`"
+		}
+	}
+	return fmt.Sprintf(" Run `%s --help` for its form.", path)
 }
 
 var (

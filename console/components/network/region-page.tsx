@@ -62,12 +62,12 @@ export function RegionPage({ id }: { id?: string }) {
   const [dialog, setDialog] = useShellState<Dialog | undefined>("network/region-page.tsx:dialog")
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) && id !== undefined })
   const installations = useApiQuery({
-    ...installationsQuery(scope, q, pages.page),
+    ...installationsQuery(scope, q, pages.page, id),
     enabled: Boolean(workspace) && id !== undefined,
     // Live progress while a machine updates.
     refetchInterval: (query) => (query.state.data?.items.some(updating) ? 5000 : 10_000),
   })
-  const nodes = groupNodes(installations.data?.items ?? []).filter((node) => node.region === id)
+  const nodes = groupNodes(installations.data?.items ?? [])
   // A machine still pairing can name a region the list does not have yet.
   const region: Region | undefined =
     regions.data?.find((item) => item.id === id) ??
@@ -80,7 +80,7 @@ export function RegionPage({ id }: { id?: string }) {
   return (
     <>
       <PageHeader>
-        <CrumbLink href="/network">Network</CrumbLink>
+        <CrumbLink href="/network/regions">Regions</CrumbLink>
         {region ? <Crumb>{region.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
@@ -188,7 +188,7 @@ export function RegionPage({ id }: { id?: string }) {
           region={region}
           open
           onOpenChange={(open) => !open && setDialog(undefined)}
-          onRemoved={() => router.replace("/network")}
+          onRemoved={() => router.replace("/network/regions")}
         />
       )}
     </>

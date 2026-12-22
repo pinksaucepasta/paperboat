@@ -5,9 +5,11 @@ import (
 	"context"
 	"crypto/ecdh"
 	"encoding/json"
+	"github.com/pinksaucepasta/paperboat/cli/internal/dotenv"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -42,54 +44,79 @@ func createAnchor(t *testing.T, e *engine, v vaultState, workspace, kind, owner,
 	return scopeState{WorkspaceID: c.WorkspaceID, WriterPublic: encoded(protection.WriterPublic), OwnerKind: c.OwnerKind, OwnerID: c.OwnerID, MachineID: c.MachineID, KeyEpoch: c.KeyEpoch, Revision: c.Revision, DocumentID: digest(scope.ID), Envelope: encoded(raw)}
 }
 
-func writeRecord(t *testing.T, e *engine, v vaultState, anchor scopeState, name, value string, previous *recordState) recordState {
+// writeBatch runs records-write for anchor's place and returns the new records as the server would list them.
+func writeBatch(t *testing.T, e *engine, v vaultState, anchor scopeState, r request) []recordState {
 	t.Helper()
-	idResult, err := e.run(context.Background(), request{Action: "record-id", Vault: v, WorkspaceID: anchor.WorkspaceID, Kind: anchor.OwnerKind, Owner: anchor.OwnerID, Machine: anchor.MachineID, Name: name})
+	r.Action, r.Vault, r.Scope = "records-write", v, &anchor
+	r.WorkspaceID, r.Kind, r.Owner, r.Machine = anchor.WorkspaceID, anchor.OwnerKind, anchor.OwnerID, anchor.MachineID
+	out, err := e.run(context.Background(), r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := idResult.(map[string]string)["record_id"]
-	out, err := e.run(context.Background(), request{Action: "record-write", Vault: v, Scope: &anchor, WorkspaceID: anchor.WorkspaceID, Kind: anchor.OwnerKind, Owner: anchor.OwnerID, Machine: anchor.MachineID, Name: name, Value: value, Record: previous})
+	encodedReply, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := out.(map[string]any)
-	wantExpectedRevision := uint64(0)
-	if previous != nil {
-		wantExpectedRevision = previous.Revision
+	var reply struct {
+		Records []struct {
+			Expected uint64 `json:"expected_revision"`
+			Envelope string `json:"envelope"`
+		} `json:"records"`
 	}
-	if result["expected_revision"].(uint64) != wantExpectedRevision {
-		t.Fatal("record write returned the wrong compare-and-swap revision")
-	}
-	raw, err := decode(result["envelope"].(string))
-	if err != nil {
+	if err := json.Unmarshal(encodedReply, &reply); err != nil {
 		t.Fatal(err)
+	}
+	previous := map[string]uint64{}
+	for _, record := range r.Records {
+		previous[record.RecordID] = record.Revision
 	}
 	writer, err := decode(anchor.WriterPublic)
 	if err != nil {
 		t.Fatal(err)
 	}
-	document, err := env.ParseVaultRecord(raw, writer)
-	if err != nil {
-		t.Fatal(err)
+	states := make([]recordState, 0, len(reply.Records))
+	for _, sealed := range reply.Records {
+		raw, err := decode(sealed.Envelope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		document, err := env.ParseVaultRecord(raw, writer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := document.Claims
+		if sealed.Expected != previous[c.RecordID] || c.Revision != sealed.Expected+1 {
+			t.Fatal("record write returned the wrong compare-and-swap revision")
+		}
+		states = append(states, recordState{WorkspaceID: c.WorkspaceID, Kind: c.OwnerKind, Owner: c.OwnerID, Machine: c.MachineID, Epoch: c.KeyEpoch, RecordID: c.RecordID, Revision: c.Revision, Deleted: c.Deleted, DocumentID: digest(document.ID), WriterPublic: anchor.WriterPublic, Envelope: encoded(raw)})
 	}
-	if document.Claims.RecordID != id {
-		t.Fatal("record write used a different identifier than record-id")
+	return states
+}
+
+func writeRecord(t *testing.T, e *engine, v vaultState, anchor scopeState, name, value string, previous *recordState) recordState {
+	t.Helper()
+	r := request{Values: []dotenv.Variable{{Name: name, Value: value}}}
+	if previous != nil {
+		r.Records = []recordState{*previous}
 	}
-	c := document.Claims
-	return recordState{WorkspaceID: c.WorkspaceID, Kind: c.OwnerKind, Owner: c.OwnerID, Machine: c.MachineID, Epoch: c.KeyEpoch, RecordID: c.RecordID, Revision: c.Revision, Deleted: c.Deleted, DocumentID: digest(document.ID), WriterPublic: anchor.WriterPublic, Envelope: encoded(raw)}
+	states := writeBatch(t, e, v, anchor, r)
+	if len(states) != 1 || previous != nil && states[0].RecordID != previous.RecordID {
+		t.Fatal("an update used another record")
+	}
+	return states[0]
 }
 
 func readRecord(t *testing.T, e *engine, v vaultState, record recordState) (string, string, bool) {
 	t.Helper()
-	out, err := e.run(context.Background(), request{Action: "record-name", Vault: v, Record: &record})
+	out, err := e.run(context.Background(), request{Action: "record-names", Vault: v, Records: []recordState{record}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := out.(map[string]any)
-	if len(data) != 2 {
-		t.Fatalf("record-name must return only name and deleted, got %v", data)
+	names := out.(map[string]any)["names"].([]recordName)
+	if len(out.(map[string]any)) != 1 || len(names) != 1 {
+		t.Fatalf("record-names must return only names, got %v", out)
 	}
+	data := names[0]
 	// Values are checked natively with the engine's own keys; the engine API never returns them.
 	root, epoch, err := e.recordRoot(record.Kind, record.Owner)
 	if err != nil {
@@ -107,7 +134,7 @@ func readRecord(t *testing.T, e *engine, v vaultState, record recordState) (stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data["name"].(string), string(value), data["deleted"].(bool)
+	return data.Name, string(value), data.Deleted
 }
 
 func TestBrowserVaultNativeInteroperabilityAndFencing(t *testing.T) {
@@ -164,13 +191,13 @@ func TestBrowserVaultNativeInteroperabilityAndFencing(t *testing.T) {
 	if gotName, gotValue, wasDeleted := readRecord(t, e, initial, updatedRecord); gotName != "TOKEN" || gotValue != "updated-value" || wasDeleted {
 		t.Fatal("updated record did not replace the prior value")
 	}
-	if _, err := e.run(ctx, request{Action: "record-id", Vault: initial, WorkspaceID: "personal", Kind: "personal", Owner: "other-account", Name: "TOKEN"}); err == nil {
+	if _, err := e.run(ctx, request{Action: "records-write", Vault: initial, Scope: &anchor, WorkspaceID: "personal", Kind: "personal", Owner: "other-account", Values: []dotenv.Variable{{Name: "TOKEN"}}}); err == nil {
 		t.Fatal("cross account accepted")
 	}
 	if _, err := e.run(ctx, request{Action: "password", Vault: initial, Password: "replacement password"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.run(ctx, request{Action: "record-write", Vault: initial, Scope: &anchor, WorkspaceID: "personal", Kind: "personal", Owner: initial.Account, Name: "LATE", Value: "secret"}); err == nil {
+	if _, err := e.run(ctx, request{Action: "records-write", Vault: initial, Scope: &anchor, WorkspaceID: "personal", Kind: "personal", Owner: initial.Account, Values: []dotenv.Variable{{Name: "LATE", Value: "secret"}}}); err == nil {
 		t.Fatal("mutation while publication pending accepted")
 	}
 	next := stateFrom(t, e.pendingRaw)
@@ -185,7 +212,7 @@ func TestBrowserVaultNativeInteroperabilityAndFencing(t *testing.T) {
 		t.Fatal(err)
 	}
 	clear(payload)
-	if _, err := e.run(ctx, request{Action: "record-id", Vault: initial, WorkspaceID: "personal", Kind: "personal", Owner: initial.Account, Name: "STALE"}); err == nil {
+	if _, err := e.run(ctx, request{Action: "record-names", Vault: initial}); err == nil {
 		t.Fatal("stale vault accepted")
 	}
 	if _, err := e.run(ctx, request{Action: "lock"}); err != nil || len(e.keys.PersonalKey) > 0 || len(e.raw) > 0 {
@@ -276,13 +303,13 @@ func TestBrowserResetRejectsInvalidInventoryAndReplacesKeys(t *testing.T) {
 	if _, err := env.OpenPasswordVault(ctx, e.head, []byte("browser password"), e.raw); err == nil {
 		t.Fatal("reset retained old password")
 	}
-	if _, err := e.run(ctx, request{Action: "record-id", Vault: v, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Name: "TOKEN"}); err == nil {
+	if _, err := e.run(ctx, request{Action: "record-names", Vault: v}); err == nil {
 		t.Fatal("stale vault accepted after reset")
 	}
 	// Switching account must immediately erase unlocked key material.
 	other := next
 	other.Account = "account-two"
-	if _, err := e.run(ctx, request{Action: "record-id", Vault: other, WorkspaceID: "personal", Kind: "personal", Owner: other.Account, Name: "TOKEN"}); err == nil {
+	if _, err := e.run(ctx, request{Action: "record-names", Vault: other}); err == nil {
 		t.Fatal("account switch accepted")
 	}
 	if len(e.keys.PersonalKey) != 0 {
@@ -385,7 +412,7 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 	teamRecord := writeRecord(t, alice, a, team.Scope, "SHARED_TOKEN", "shared value", nil)
 	teamRecord.Sequence = 1
 	team.RecordSequence = 1
-	if _, err = bob.run(ctx, request{Action: "record-name", Vault: b, Record: &teamRecord}); err == nil {
+	if out, err := bob.run(ctx, request{Action: "record-names", Vault: b, Records: []recordState{teamRecord}}); err != nil || out.(map[string]any)["names"].([]recordName)[0].Name != "" {
 		t.Fatal("team record opened before accepting its grant")
 	}
 	bobPublic, _ := ecdh.X25519().NewPrivateKey(bob.keys.SharingPrivate)
@@ -466,15 +493,59 @@ func TestBrowserTeamGrantAcceptAndRotation(t *testing.T) {
 func TestBrowserRecordIdentifierRejectsReservedNames(t *testing.T) {
 	e, v := initialized(t)
 	defer e.clear()
+	anchor := createAnchor(t, e, v, "personal", "personal", v.Account, "")
 	for _, name := range []string{"PAPERBOAT_API_AUDIT", "paperboat_token", "LD_PRELOAD", "DYLD_LIBRARY_PATH", "NODE_OPTIONS", "PYTHONPATH", "PYTHONHOME", "GOTRACEBACK", "1INVALID"} {
-		_, err := e.run(context.Background(), request{Action: "record-id", Vault: v, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Name: name})
+		_, err := e.run(context.Background(), request{Action: "records-write", Vault: v, Scope: &anchor, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Values: []dotenv.Variable{{Name: name}}})
 		if err == nil {
 			t.Fatalf("reserved or invalid name %q was accepted", name)
 		}
 	}
-	out, err := e.run(context.Background(), request{Action: "record-id", Vault: v, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Name: "PB_API_AUDIT"})
-	if err != nil || out.(map[string]string)["record_id"] == "" {
-		t.Fatal("valid variable name has no encrypted-record identifier", err)
+	if writeRecord(t, e, v, anchor, "PB_API_AUDIT", "", nil).RecordID == "" {
+		t.Fatal("valid variable name has no encrypted-record identifier")
+	}
+}
+
+// Everything the console saves goes through one batch: typed values, a .env file, and copies from another place.
+func TestBrowserBatchWrites(t *testing.T) {
+	ctx := context.Background()
+	e, v := initialized(t)
+	defer e.clear()
+	all := createAnchor(t, e, v, "personal", "personal", v.Account, "")
+	one := createAnchor(t, e, v, "personal", "personal", v.Account, "machine-one")
+	first := writeBatch(t, e, v, all, request{Text: "A=one\nexport B='two words'\nPAPERBOAT_X=no\n"})
+	if len(first) != 2 {
+		t.Fatalf("the .env text wrote %d records", len(first))
+	}
+	out, err := e.run(ctx, request{Action: "dotenv", Text: "A=one\nPAPERBOAT_X=no\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	if strings.Contains(string(raw), "one") || !strings.Contains(string(raw), `"names":["A"]`) || !strings.Contains(string(raw), `"line":2`) {
+		t.Fatalf("dotenv must return names and skipped lines only: %s", raw)
+	}
+	copied := writeBatch(t, e, v, one, request{Copy: first})
+	if name, value, _ := readRecord(t, e, v, copied[1]); name != "B" || value != "two words" {
+		t.Fatalf("copy to one machine gave %s", name)
+	}
+	gone := writeBatch(t, e, v, all, request{Records: first, Deleted: true, Values: []dotenv.Variable{{Name: "A"}}})
+	if len(gone) != 1 || !gone[0].Deleted || gone[0].RecordID != first[0].RecordID {
+		t.Fatal("removing A did not write its tombstone")
+	}
+	if _, err := e.run(ctx, request{Action: "records-write", Vault: v, Scope: &all, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Records: gone, Deleted: true, Values: []dotenv.Variable{{Name: "A"}}}); err == nil {
+		t.Fatal("a removed variable was removed again")
+	}
+	windows := request{Action: "records-write", Vault: v, Scope: &one, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Machine: "machine-one", Records: copied, WindowsNames: true, Values: []dotenv.Variable{{Name: "a"}}}
+	if _, err := e.run(ctx, windows); err == nil {
+		t.Fatal("Windows names that differ only by case were accepted")
+	}
+	windows.Values = []dotenv.Variable{{Name: "A"}}
+	if _, err := e.run(ctx, windows); err != nil {
+		t.Fatal(err)
+	}
+	// A record of another place is not taken for this one's.
+	if _, err := e.run(ctx, request{Action: "records-write", Vault: v, Scope: &all, WorkspaceID: "personal", Kind: "personal", Owner: v.Account, Records: copied, Values: []dotenv.Variable{{Name: "A"}}}); err == nil {
+		t.Fatal("records of another machine were accepted")
 	}
 }
 
@@ -768,30 +839,14 @@ func TestBrowserPersonalRotationHasNoRecordCountCap(t *testing.T) {
 	live := writeRecord(t, e, v, anchor, "TOKEN", "preserved", nil)
 	live.Sequence = 1
 	records := []recordState{live}
-	for i := 0; i < 4096; i++ { // with TOKEN: 4097 record IDs, above the former limit
-		name := "GONE_" + strconv.Itoa(i)
-		idOut, err := e.run(ctx, request{Action: "record-id", Vault: v, WorkspaceID: anchor.WorkspaceID, Kind: anchor.OwnerKind, Owner: anchor.OwnerID, Machine: anchor.MachineID, Name: name})
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, err := e.run(ctx, request{Action: "record-write", Vault: v, Scope: &anchor, WorkspaceID: anchor.WorkspaceID, Kind: anchor.OwnerKind, Owner: anchor.OwnerID, Machine: anchor.MachineID, Name: name, Deleted: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, err := decode(out.(map[string]any)["envelope"].(string))
-		if err != nil {
-			t.Fatal(err)
-		}
-		writer, err := decode(anchor.WriterPublic)
-		if err != nil {
-			t.Fatal(err)
-		}
-		document, err := env.ParseVaultRecord(raw, writer)
-		if err != nil || document.Claims.RecordID != idOut.(map[string]string)["record_id"] {
-			t.Fatal("tombstone fixture invalid", err)
-		}
-		c := document.Claims
-		records = append(records, recordState{WorkspaceID: c.WorkspaceID, Kind: c.OwnerKind, Owner: c.OwnerID, Machine: c.MachineID, Epoch: c.KeyEpoch, RecordID: c.RecordID, Revision: c.Revision, Deleted: true, Sequence: 1, DocumentID: digest(document.ID), WriterPublic: anchor.WriterPublic, Envelope: encoded(raw)})
+	names := make([]dotenv.Variable, 4096) // with TOKEN: 4097 record IDs, above the former limit
+	for i := range names {
+		names[i].Name = "GONE_" + strconv.Itoa(i)
+	}
+	set := writeBatch(t, e, v, anchor, request{Values: names})
+	for _, tombstone := range writeBatch(t, e, v, anchor, request{Records: set, Deleted: true, Values: names}) {
+		tombstone.Sequence = 1
+		records = append(records, tombstone)
 	}
 	if _, err := e.run(ctx, request{Action: "personal-rotate", Vault: v, KeyEpoch: 1, Inventory: []scopeState{anchor}}); err != nil {
 		t.Fatal(err)

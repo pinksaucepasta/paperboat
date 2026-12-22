@@ -78,11 +78,10 @@ func TestChooseRequiredFilterUpdatesFromTerminalInput(t *testing.T) {
 	done := make(chan result, 1)
 	go func() {
 		item, chooseErr := Choose(Options{
-			Title:         "Send files",
-			Items:         []Item{{ID: "report", Title: "report.pdf"}, {ID: "notes", Title: "notes.txt"}},
-			RequireFilter: true,
-			Stdin:         slave,
-			Output:        &bytes.Buffer{},
+			Title:  "Send files",
+			Items:  []Item{{ID: "report", Title: "report.pdf"}, {ID: "notes", Title: "notes.txt"}},
+			Stdin:  slave,
+			Output: &bytes.Buffer{},
 		})
 		done <- result{item: item, err: chooseErr}
 	}()
@@ -115,17 +114,17 @@ func TestChooseRecognizesBracketedPasteFromTerminal(t *testing.T) {
 	go func() {
 		item, chooseErr := Choose(Options{
 			Title: "Serve a file or directory", Items: []Item{{ID: "ordinary", Title: "ordinary"}}, Stdin: slave, Output: &bytes.Buffer{},
-			InputSelection: func(value string) (Item, bool) {
+			Typed: func(value string) []Item {
 				if value == "/tmp/My Report.pdf" {
-					return Item{ID: "dropped", Title: "My Report.pdf"}, true
+					return []Item{{ID: "dropped", Title: "My Report.pdf"}}
 				}
-				return Item{}, false
+				return nil
 			},
 		})
 		done <- result{item: item, err: chooseErr}
 	}()
 	time.Sleep(100 * time.Millisecond)
-	if _, err := master.Write([]byte("\x1b[200~/tmp/My Report.pdf\x1b[201~")); err != nil {
+	if _, err := master.Write([]byte("\x1b[200~/tmp/My Report.pdf\x1b[201~\r")); err != nil {
 		t.Fatal(err)
 	}
 	select {

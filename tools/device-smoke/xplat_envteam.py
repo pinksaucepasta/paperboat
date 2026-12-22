@@ -101,7 +101,7 @@ def setup(owner, member, devices, member_account):
     else:
         done = owner.pb('env', 'team', 'reset', TEAM, '--confirm', 'RESET ENV TEAM ' + TEAM, '--json', timeout=180)
     assert done.rc == 0, 'team scope %s: %s' % ('create' if state == 'not_initialized' else 'reset', (done.text + done.errtext)[-200:])
-    done = owner.pb(*ARGS, 'env', 'set', NAME, '--team', TEAM, '--value-stdin', input=VALUE.encode(), timeout=180)
+    done = owner.pb(*ARGS, 'env', 'set', NAME, '--team', '--value-stdin', input=VALUE.encode(), timeout=180)
     assert done.rc == 0, 'team set: ' + (done.text + done.errtext)[-200:]
     done = owner.pb('team', 'grant', TEAM, member_account, 'env', TEAM, 'read', '--generation', generation(owner), '--json', timeout=180)
     assert done.rc == 0, 'env read grant: ' + (done.text + done.errtext)[-200:]

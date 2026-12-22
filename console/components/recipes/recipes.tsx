@@ -39,7 +39,7 @@ export function Recipes() {
         <colgroup>
           <col />
           <col className="hidden w-[20%] md:table-column" />
-          <col className="w-[18%]" />
+          <col className="w-[24%] sm:w-[18%]" />
           <col className="hidden w-[16%] lg:table-column" />
           <col className="hidden w-[16%] lg:table-column" />
           <col className="w-12" />
@@ -68,7 +68,8 @@ export function Recipes() {
               ]}
             />
           )}
-          {workspace && list.data?.map((recipe) => <RecipeRow key={recipe.id} workspace={workspace.id} recipe={recipe} />)}
+          {workspace &&
+            list.data?.map((recipe) => <RecipeRow key={recipe.id} workspace={workspace.id} recipe={recipe} />)}
         </tbody>
       </table>
     </section>
@@ -89,9 +90,16 @@ function RecipeRow({ workspace, recipe }: { workspace: string; recipe: Recipe })
       ]}
       dialogs={
         <>
-          {dialog === "rotate" && <RotateRecipe workspace={workspace} recipe={recipe} onClose={() => setDialog(undefined)} />}
+          {dialog === "rotate" && (
+            <RotateRecipe workspace={workspace} recipe={recipe} onClose={() => setDialog(undefined)} />
+          )}
           {dialog === "revoke" && (
-            <RevokeRecipe workspace={workspace} recipe={recipe} onClose={() => setDialog(undefined)} onDone={() => setDialog(undefined)} />
+            <RevokeRecipe
+              workspace={workspace}
+              recipe={recipe}
+              onClose={() => setDialog(undefined)}
+              onDone={() => setDialog(undefined)}
+            />
           )}
         </>
       }
@@ -109,14 +117,14 @@ function RecipeRow({ workspace, recipe }: { workspace: string; recipe: Recipe })
                 <span className="block truncate-x trim-cap">{recipe.name}</span>
               </Link>
               {expired && (
-                <Badge variant="outline" className="trim-cap font-normal text-muted-foreground">
+                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
                   Expired
                 </Badge>
               )}
             </div>
           </td>
           <td className="hidden truncate text-muted-foreground md:table-cell">{tags.length ? tags.join(", ") : "-"}</td>
-          <td className="tabular-nums">
+          <td className="whitespace-nowrap tabular-nums">
             {recipe.machines}
             {recipe.max_machines ? ` / ${recipe.max_machines}` : ""}
           </td>
@@ -153,7 +161,7 @@ function NoRecipes({ action }: { action: React.ReactNode }) {
             <li key={template.id}>
               <Link
                 href={`${base}/new?from=${template.id}`}
-                className="surface flex h-full flex-col gap-0.5 rounded-lg p-4 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+                className="flex h-full flex-col gap-0.5 surface rounded-lg p-4 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
               >
                 <span className="font-medium">{template.title}</span>
                 <span className="text-muted-foreground">{template.about}</span>

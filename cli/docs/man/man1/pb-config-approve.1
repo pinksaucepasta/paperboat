@@ -6,7 +6,7 @@ pb-config-approve - Approve the currently reviewed pull revision
 
 
 .SH SYNOPSIS
-\fBpb config approve <environment> [flags]\fP
+\fBpb config approve <machine> [flags]\fP
 
 
 .SH DESCRIPTION
@@ -46,6 +46,12 @@ JSON output is supported with --json.
 .PP
 \fB--workspace\fP=""
 	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb config approve homelab
+.EE
 
 
 .SH SEE ALSO

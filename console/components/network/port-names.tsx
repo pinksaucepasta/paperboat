@@ -1,10 +1,10 @@
 "use client"
 
-import { PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
+import { PencilSimpleIcon, PlugsIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { clientConfigQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { clientConfigQuery, machinesQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
 import {
   portNameAddress,
   portNamePattern,
@@ -16,14 +16,21 @@ import {
   type PortNameScope,
 } from "@/lib/port-names"
 import { CopyText } from "@/components/copy-button"
-import { ConfirmAction } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { MachinePicker } from "@/components/machine-picker"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { SectionHeading } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -56,7 +63,7 @@ const columns = (
   </>
 )
 
-/** Names for ports, as part of the Network page: each row is the address it opens in a browser. */
+/** Names for ports, the Network page's first tab: each row is the address it opens in a browser. */
 export function PortNames() {
   const workspace = useWorkspace()
   const ws = workspace?.id ?? ""
@@ -67,42 +74,60 @@ export function PortNames() {
   // Owners and admins (everyone in a personal workspace) set names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
 
+  const [search, setSearch] = useShellState("network/port-names.tsx:search", "")
+  const q = useDeferredValue(search.trim().toLowerCase())
+  const names = (list.data ?? []).filter(
+    (name) => !q || [portNameAddress(name, domain), appliesTo(name), String(name.port)].some((text) => text.toLowerCase().includes(q)),
+  )
+  const add = (
+    <Button size="lg" onClick={() => setAdding(true)}>
+      <PlusIcon data-icon="inline-start" />
+      Add name
+    </Button>
+  )
+
   return (
     <section id="port-names" className="flex flex-col gap-3">
-      <SectionHeading
-        title="Port names"
-        action={
-          <Button size="lg" onClick={() => setAdding(true)}>
-            <PlusIcon data-icon="inline-start" />
-            Add name
-          </Button>
-        }
-      />
       {list.isError ? (
         <LoadError what="port names" error={list.error} retry={() => list.refetch()} />
       ) : list.isSuccess && list.data.length === 0 ? (
-        <p className="border-y border-divider py-3 text-sm text-muted-foreground">
-          None. Add a name to open a port in a browser, like jellyfin.{domain || "example.com"}.
-        </p>
+        <Empty className="py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <PlugsIcon />
+            </EmptyMedia>
+            <EmptyTitle>Open a port by name</EmptyTitle>
+            <EmptyDescription>
+              Give a port a name and open it in a browser, like {domain ? `jellyfin.${domain}` : "jellyfin"}.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>{add}</EmptyContent>
+        </Empty>
       ) : (
-        <table className="w-full table-fixed text-sm">
-          {columns}
-          <tbody className="divide-y divide-divider border-b border-divider">
-            {list.isPending ? (
-              <TableRowsSkeleton
-                rows={lastRows || 3}
-                columns={[
-                  { bar: "w-48" },
-                  { className: "hidden sm:table-cell", bar: "w-28" },
-                  { className: "hidden text-right sm:table-cell", bar: "w-10" },
-                  { empty: true },
-                ]}
-              />
-            ) : (
-              list.data.map((name) => <NameRow key={name.id} name={name} domain={domain} wide={wide} />)
-            )}
-          </tbody>
-        </table>
+        <>
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search port names" }}>{add}</ListToolbar>
+          <table className="w-full table-fixed text-sm">
+            {columns}
+            <tbody className="divide-y divide-divider border-b border-divider">
+              {list.isPending ? (
+                <TableRowsSkeleton
+                  rows={lastRows || 3}
+                  columns={[
+                    { bar: "w-48" },
+                    { className: "hidden sm:table-cell", bar: "w-28" },
+                    { className: "hidden text-right sm:table-cell", bar: "w-10" },
+                    { empty: true },
+                  ]}
+                />
+              ) : (
+                names.map((name) => <NameRow key={name.id} name={name} domain={domain} wide={wide} />)
+              )}
+            </tbody>
+          </table>
+          {list.isSuccess && names.length === 0 && (
+            <p className="py-12 text-center text-sm text-muted-foreground">No port names match</p>
+          )}
+        </>
       )}
       {adding && <AddNameDialog wide={wide} domain={domain} onClose={() => setAdding(false)} />}
     </section>
@@ -123,7 +148,8 @@ function NameRow({ name, domain, wide }: { name: PortName; domain: string; wide:
   const address = portNameAddress(name, domain)
   const machineScoped = name.scope === "machine"
   // Machine names are managed by whoever manages that machine; wide names by owners and admins.
-  const machine = useMachine(machineScoped && !wide ? name.machine_id : undefined).data
+  const machines = useApiQuery({ ...machinesQuery(workspace?.id ?? ""), enabled: machineScoped && !wide && Boolean(workspace) })
+  const machine = machines.data?.items.find((entry) => entry.id === name.machine_id)
   const canChange = machineScoped ? wide || machine?.can_manage === true : wide
   const entries: Entry[] = [
     { kind: "item", label: "Change port", icon: PencilSimpleIcon, onSelect: () => setEditing(true) },

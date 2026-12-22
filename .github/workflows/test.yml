@@ -106,8 +106,8 @@ jobs:
     needs: changes
     # `changes` failing runs nothing here and fails `CI` (the plan is missing); only a clear "skip" or a reused result skips.
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' && needs.changes.outputs.run_platform == 'true' }}
-    # macOS runs on GitHub's hosted macos-26 (free for this public repo). Blacksmith was used after a 2026-12-03 GitHub
-    # capacity cancel (runs 47134143163, 47125216259); Blacksmith macOS is paused for the org, and hosted macOS passed again 2026-12-21.
+    # GitHub-hosted machines. A macOS or Windows job GitHub finds none for (cancelled, "not acquired by Runner": capacity) runs on our second
+    # account; the `CI` job starts it there and reads its result (tools/ci_second_account.py).
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -282,7 +282,7 @@ jobs:
     needs: [changes, platform, s4u, macos-root, package]
     if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.packages == '' && inputs.run == '' && inputs.count == '1' && !inputs.norace && inputs.shared)) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 270 # the second account's jobs (120), then CircleCI's (140)
     permissions:
       contents: write # the refs of the green groups (tools/ci_reuse.py record); nothing else is written
       statuses: read
@@ -291,14 +291,25 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The macOS and Windows jobs GitHub had no machine for, on the second account, for this commit. Prints `<job id>=success`.
+      - name: jobs without a machine, on the second account
+        id: second
+        continue-on-error: true # the next step decides: such a job then stays cancelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SECOND_ACCOUNT_KEY: ${{ secrets.SECOND_ACCOUNT_KEY }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          python3 tools/ci_second_account.py --repo "$GITHUB_REPOSITORY" --sha "$SHA" --run-id "$GITHUB_RUN_ID" | tee -a "$GITHUB_OUTPUT"
       - name: wait for the CircleCI jobs of this commit
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGES: ${{ needs.changes.result }}
-          PLATFORM: ${{ needs.platform.result }}
-          S4U: ${{ needs.s4u.result }}
-          MACOS_ROOT: ${{ needs.macos-root.result }}
-          PACKAGE: ${{ needs.package.result }}
+          PLATFORM: ${{ steps.second.outputs.platform || needs.platform.result }}
+          S4U: ${{ steps.second.outputs.s4u || needs.s4u.result }}
+          MACOS_ROOT: ${{ steps.second.outputs.macos-root || needs.macos-root.result }}
+          PACKAGE: ${{ steps.second.outputs.package || needs.package.result }}
           RUN_PLATFORM: ${{ needs.changes.outputs.run_platform }}
           RUN_S4U: ${{ needs.changes.outputs.run_s4u }}
           RUN_MACOS_ROOT: ${{ needs.changes.outputs.run_macos_root }}

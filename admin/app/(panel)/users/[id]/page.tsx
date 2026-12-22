@@ -4,7 +4,7 @@ import Link from "next/link"
 import { use } from "react"
 import { ErrorBlock } from "@/components/error-block"
 import { BanState } from "@/components/ban-state"
-import { Copyable } from "@/components/filters"
+import { Copyable } from "@/components/values"
 import { Facts, ObjectTitle, Page, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Time } from "@/components/time"
@@ -13,6 +13,8 @@ import { MachinesOf } from "@/components/machines-of"
 import { UserActions } from "@/components/account-actions"
 import { PlanGrant } from "@/components/plan-grant"
 import { RecentAddresses } from "@/components/recent-addresses"
+import { AuditLink } from "@/components/links"
+import { OwnedTeams } from "@/components/owned-teams"
 
 type Account = Data<"/v1/admin/accounts/{account_id}">
 
@@ -42,6 +44,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
                 <span>
                   Joined <Time iso={a.created_at} />
                 </span>
+                <AuditLink id={a.id} />
               </>
             }
           >
@@ -58,6 +61,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
           <Panel title="Machines">
             <MachinesOf owner={{ account: a.id }} />
           </Panel>
+          <OwnedTeams account={a.id} />
           <RecentAddresses id={a.id} />
           <UserActions id={a.id} email={a.primary_email} status={a.status} reason={a.ban_reason} version={a.version} />
         </>

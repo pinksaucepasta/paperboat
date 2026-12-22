@@ -51,6 +51,6 @@ pb team activity <team> [flags]
 
 ### SEE ALSO
 
-* [pb team](pb_team.md)	 - Manage teams and explicit resource permissions
+* [pb team](pb_team.md)	 - Manage teams, members and permissions
 * [pb team activity export](pb_team_activity_export.md)	 - Export the team audit log as CSV or JSON
 

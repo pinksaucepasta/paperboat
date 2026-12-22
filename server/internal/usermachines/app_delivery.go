@@ -25,7 +25,6 @@ import (
 // FileTargets) and only while they are online; here the receiver pulls instead of serving.
 
 var (
-	ErrAppOffline       = errors.New("app is offline")
 	ErrAppDeliveryLimit = errors.New("too many sends wait for this app")
 	// ErrAppDeliveryTaken: the terminal session already holds files for another app (a browser delivery's id is the session's).
 	ErrAppDeliveryTaken = errors.New("this terminal session holds files for another app")
@@ -35,7 +34,7 @@ const (
 	// appOnlineWindow: the open app lists its deliveries every 20 s and the server touches a session's last use at
 	// most once a minute (config CLIAuth.ClientSessionTouchInterval), so three minutes of silence means it is closed.
 	appOnlineWindow     = 3 * time.Minute
-	appDeliveryLifetime = 30 * time.Minute // renewed with every descriptor, so a long upload keeps its delivery
+	appDeliveryLifetime = 30 * time.Minute // while it uploads; renewed with every descriptor. Complete, it lasts as long as machines keep transfers.
 	maxAppDeliveries    = 50               // waiting for one app
 	maxAppBatchIDBytes  = 128
 )
@@ -52,7 +51,51 @@ type App struct {
 	Platform     string     `json:"platform"` // the app's operating system as it signed in ("android"), "" when unknown
 	Online       bool       `json:"online"`
 	LastSeenAt   *time.Time `json:"last_seen_at"`
+	SignedInAt   time.Time  `json:"signed_in_at"`
 	Capabilities []string   `json:"capabilities"`
+	// Files and bytes held on the account's machines until this app collects them.
+	WaitingFiles int      `json:"waiting_files"`
+	WaitingBytes int64    `json:"waiting_bytes"`
+	WaitingOn    []string `json:"waiting_on"` // those machines' names
+	AppDevice
+}
+
+// AppDevice is what an app says it runs on. A field the app has not reported is left out.
+type AppDevice struct {
+	Model      string `json:"model,omitempty"`      // "Google Pixel 6a"
+	OSVersion  string `json:"os_version,omitempty"` // "16", of App.Platform
+	AppVersion string `json:"app_version,omitempty"`
+}
+
+// appColumns is an app as scanApp reads it, from cli_client_sessions s.
+const appColumns = `s.id,s.client_label,s.os,s.last_used_at,s.approved_at,coalesce(s.app_model,''),coalesce(s.app_os_version,''),coalesce(s.app_version,''),
+ coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'')`
+
+// appDeliveryAllowed: the person may still use files on the machine that holds delivery d. Whoever lost that access is
+// told neither the machine's name nor that something waits there.
+const appDeliveryAllowed = `machine_capability_allowed(d.user_id,d.source_machine_id,'files')`
+
+// appWaiting joins what waits for each app s.
+const appWaiting = ` LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,
+ string_agg(DISTINCT m.alias,',') AS machines FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
+ WHERE d.app_session_id=s.id AND d.expires_at>now() AND ` + appDeliveryAllowed + `) w ON true`
+
+func (s *Service) scanApp(scan func(...any) error, more ...any) (App, error) {
+	app := App{Capabilities: []string{appCapabilityFileReceive}, WaitingOn: []string{}}
+	var seen sql.NullTime
+	var machines string // comma-separated: a machine's name has none
+	if err := scan(append([]any{&app.ID, &app.Label, &app.Platform, &seen, &app.SignedInAt, &app.Model, &app.OSVersion, &app.AppVersion, &app.WaitingFiles, &app.WaitingBytes, &machines}, more...)...); err != nil {
+		return App{}, err
+	}
+	if machines != "" {
+		app.WaitingOn = strings.Split(machines, ",")
+	}
+	app.SignedInAt = app.SignedInAt.UTC()
+	if seen.Valid {
+		at := seen.Time.UTC()
+		app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
+	}
+	return app, nil
 }
 
 // appCapabilityFileReceive is the one capability of an app: it hosts nothing and receives files into its Inbox.
@@ -108,24 +151,19 @@ func (s *Service) Apps(ctx context.Context, userID string, opts AppListOptions) 
 	// The window counts the whole search before the cursor narrows it, so the total is the same on every page.
 	const filter = ` FROM cli_client_sessions WHERE user_id=$1 AND device_type='app' AND state='active' AND revoked_at IS NULL
  AND user_machine_id IS NULL AND recipe_id IS NULL AND api_token_id IS NULL AND ($2='' OR strpos(lower(client_label),lower($2))>0)`
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT id,client_label,os,last_used_at,total FROM (
- SELECT id,client_label,os,last_used_at,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) x
- WHERE $3::text IS NULL OR x.k COLLATE "C" < $3::text COLLATE "C" OR (x.k=$3::text AND x.id>$4::text)
- ORDER BY x.k COLLATE "C" DESC,x.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT `+appColumns+`,s.total FROM (
+ SELECT *,coalesce(to_char(last_used_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS k,count(*) OVER () AS total`+filter+`) s`+appWaiting+`
+ WHERE $3::text IS NULL OR s.k COLLATE "C" < $3::text COLLATE "C" OR (s.k=$3::text AND s.id>$4::text)
+ ORDER BY s.k COLLATE "C" DESC,s.id LIMIT $5`, userID, opts.Q, afterKey, afterID, opts.Limit+1)
 	if err != nil {
 		return nil, 0, nil, err
 	}
 	defer rows.Close()
 	total = -1
 	for rows.Next() {
-		app := App{Capabilities: []string{appCapabilityFileReceive}}
-		var seen sql.NullTime
-		if err := rows.Scan(&app.ID, &app.Label, &app.Platform, &seen, &total); err != nil {
+		app, err := s.scanApp(rows.Scan, &total)
+		if err != nil {
 			return nil, 0, nil, err
-		}
-		if seen.Valid {
-			at := seen.Time.UTC()
-			app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
 		}
 		apps = append(apps, app)
 	}
@@ -154,20 +192,35 @@ var ErrInvalidAppLabel = errors.New("invalid app name")
 
 // GetApp is one of the account's signed-in apps, ErrNotFound when appID is not one (or was signed out).
 func (s *Service) GetApp(ctx context.Context, userID, appID string) (App, error) {
-	app := App{Capabilities: []string{appCapabilityFileReceive}}
-	var seen sql.NullTime
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT id,client_label,os,last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&app.ID, &app.Label, &app.Platform, &seen)
+	app, err := s.scanApp(s.db.SQL().QueryRowContext(ctx, `SELECT `+appColumns+` FROM (SELECT * FROM cli_client_sessions WHERE `+appSessionWhere+`) s`+appWaiting, appID, userID).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
+	return app, err
+}
+
+// maxAppDeviceField bounds one reported field: a phone's model or version is a few words.
+const maxAppDeviceField = 120
+
+var ErrInvalidAppDevice = errors.New("invalid app device details")
+
+// SetAppDevice stores what the calling app says it runs on. The console only shows it; nothing is decided by it.
+func (s *Service) SetAppDevice(ctx context.Context, userID, appID string, device AppDevice) error {
+	for _, field := range []*string{&device.Model, &device.OSVersion, &device.AppVersion} {
+		*field = strings.TrimSpace(*field)
+		if len(*field) > maxAppDeviceField || !utf8.ValidString(*field) || strings.IndexFunc(*field, unicode.IsControl) >= 0 {
+			return ErrInvalidAppDevice
+		}
+	}
+	result, err := s.db.SQL().ExecContext(ctx, `UPDATE cli_client_sessions SET app_model=nullif($3,''),app_os_version=nullif($4,''),app_version=nullif($5,'') WHERE `+appSessionWhere,
+		appID, userID, device.Model, device.OSVersion, device.AppVersion)
 	if err != nil {
-		return App{}, err
+		return err
 	}
-	if seen.Valid {
-		at := seen.Time.UTC()
-		app.LastSeenAt, app.Online = &at, s.now().Sub(at) < appOnlineWindow
+	if n, _ := result.RowsAffected(); n == 0 {
+		return ErrNotFound
 	}
-	return app, nil
+	return nil
 }
 
 // RenameApp names one of the account's apps. The name is shown, not addressed (a phone has no hostname), so it keeps
@@ -189,7 +242,7 @@ func (s *Service) RenameApp(ctx context.Context, userID, appID, label string, ma
 }
 
 // SendToApp mints the sender's upload of one batch into its own machine's spool, held for the app. The sender
-// runs on sourceMachineID; the app must be the same account's and open (online); the machine must receive files.
+// runs on sourceMachineID; the app must be the same account's; the machine must receive files.
 func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID, cliClientSessionID, batchID string, fileCount int, intent TransferIntent) (AppDeliveryGrant, error) {
 	if s.controlSigner == nil || sourceMachineID == "" || appID == "" || cliClientSessionID == "" || appID == cliClientSessionID || batchID == "" || len(batchID) > maxAppBatchIDBytes || fileCount < 1 ||
 		s.fileTransferPolicy.MaxBatchFiles > 0 && fileCount > s.fileTransferPolicy.MaxBatchFiles || intent.Direction != "" {
@@ -208,7 +261,7 @@ func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID,
 	if err := s.descriptorSourceAllowed(ctx, userID, sourceMachineID, cliClientSessionID, appID, "files"); err != nil {
 		return AppDeliveryGrant{}, err
 	}
-	if err := s.requireAppOnline(ctx, userID, appID); err != nil {
+	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return AppDeliveryGrant{}, err
 	}
 	machine, err := s.appDeliveryMachine(ctx, userID, sourceMachineID)
@@ -224,19 +277,13 @@ func (s *Service) SendToApp(ctx context.Context, userID, sourceMachineID, appID,
 	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, input)
 }
 
-// requireAppOnline is ErrNotFound unless appID is one of the user's active apps, and ErrAppOffline unless
-// Paperboat is open on it (seen within appOnlineWindow).
-func (s *Service) requireAppOnline(ctx context.Context, userID, appID string) error {
-	var lastSeen sql.NullTime
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT last_used_at FROM cli_client_sessions WHERE `+appSessionWhere, appID, userID).Scan(&lastSeen)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
+// requireApp is ErrNotFound unless appID is one of the user's active apps. It may be closed: what is sent waits on the
+// machine until Paperboat is opened.
+func (s *Service) requireApp(ctx context.Context, userID, appID string) error {
+	if app, err := s.appSession(ctx, userID, appID); err != nil {
 		return err
-	}
-	if !lastSeen.Valid || s.now().Sub(lastSeen.Time) >= appOnlineWindow {
-		return ErrAppOffline
+	} else if !app {
+		return ErrNotFound
 	}
 	return nil
 }
@@ -254,7 +301,7 @@ const maxBrowserDeliveryFiles = 10000
 // HoldBrowserAppDelivery records that the user's own terminal session (the console's upload connection, owner
 // role) will fill the spool of its machine for an app of the same account. The delivery takes the terminal
 // session's id: the host files the browser's upload under its session, and the app collects with the delivery id
-// as its session, so it is shown exactly these files. The app must be open and the machine must receive files and
+// as its session, so it is shown exactly these files. The machine must receive files and
 // be online; another account's app or terminal session is ErrNotFound.
 func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, terminalSessionID string, fileCount int, intent TransferIntent) (BrowserAppDelivery, error) {
 	if appID == "" || terminalSessionID == "" || len(terminalSessionID) > maxAppBatchIDBytes || fileCount < 1 || fileCount > maxBrowserDeliveryFiles || intent.Direction != "" {
@@ -263,7 +310,7 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 	if err := s.checkTransferIntent(intent); err != nil {
 		return BrowserAppDelivery{}, err
 	}
-	if err := s.requireAppOnline(ctx, userID, appID); err != nil {
+	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return BrowserAppDelivery{}, err
 	}
 	var machineID string
@@ -284,7 +331,42 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 	return BrowserAppDelivery{DeliveryID: id, MachineID: machineID}, nil
 }
 
-// AppDeliveries lists what waits for this app, after dropping its expired deliveries.
+// PrepareInboxAppDelivery starts a send of a file already in a machine's Inbox: that machine holds its own copy, so no
+// bytes pass through the browser or the server. It checks the app (this account's) and the
+// machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
+// machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
+// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound.
+func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error) {
+	if err := s.requireApp(ctx, userID, appID); err != nil {
+		return "", 0, err
+	}
+	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
+		return "", 0, err
+	}
+	id := newID("delivery")
+	id, err = s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
+	return id, s.fileTransferPolicy.AutomaticMaxBatchBytes, err
+}
+
+// RecordInboxAppDelivery says the machine holds the one file, of size bytes, of the delivery PrepareInboxAppDelivery named.
+func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, deliveryID string, size int64) error {
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE app_deliveries SET total_bytes=$4 WHERE id=$1 AND user_id=$2 AND app_session_id=$3`, deliveryID, userID, appID, size); err != nil {
+		return err
+	}
+	return s.KeepAppDelivery(ctx, userID, appID, deliveryID)
+}
+
+// KeepAppDelivery makes a delivery last as long as its machine keeps the files, called once the machine has them all: an
+// upload that never finishes is forgotten soon instead. An app that already collected it leaves nothing to keep.
+func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
+	_, err := s.db.SQL().ExecContext(ctx, `UPDATE app_deliveries SET expires_at=greatest(expires_at,created_at+$4*interval '1 second') WHERE id=$1 AND user_id=$2 AND app_session_id=$3`,
+		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds)
+	return err
+}
+
+// AppDeliveries lists what waits for this app, after dropping its expired deliveries and those on a machine the person
+// may no longer use files on. Those on an online machine come
+// first: the app collects two at a time, and one it cannot reach must not hold up the rest.
 func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]AppDelivery, error) {
 	if app, err := s.appSession(ctx, userID, appID); err != nil {
 		return nil, err
@@ -292,12 +374,12 @@ func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]Ap
 		return nil, ErrNotFound
 	}
 	now := s.now().UTC()
-	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries WHERE app_session_id=$1 AND expires_at<=$2`, appID, now); err != nil {
+	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries d WHERE d.app_session_id=$1 AND (d.expires_at<=$2 OR NOT `+appDeliveryAllowed+`)`, appID, now); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT d.id,d.source_machine_id,m.alias,d.file_count,d.total_bytes,d.expires_at
  FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 ORDER BY d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
+ WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +475,7 @@ func (s *Service) holdAppDeliveryAs(ctx context.Context, wantID, userID, appID, 
 				return err
 			}
 		}
-		err := tx.QueryRow(ctx, `UPDATE app_deliveries SET expires_at=$5,file_count=$6,total_bytes=$7
+		err := tx.QueryRow(ctx, `UPDATE app_deliveries SET expires_at=greatest(expires_at,$5),file_count=$6,total_bytes=$7
  WHERE app_session_id=$1 AND user_id=$2 AND source_machine_id=$3 AND batch_id=$4 RETURNING id`, appID, userID, machineID, batchID, expires, fileCount, totalBytes).Scan(&id)
 		if err == nil || !errors.Is(err, sql.ErrNoRows) {
 			return err

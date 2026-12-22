@@ -33,7 +33,7 @@ pb api-token [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb api-token create](pb_api-token_create.md)	 - Create an API token and print its secret once
 * [pb api-token list](pb_api-token_list.md)	 - List API tokens
 * [pb api-token revoke](pb_api-token_revoke.md)	 - Revoke an API token

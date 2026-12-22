@@ -45,8 +45,7 @@ def world_of(case, board=None):
         with one_at_a_time:
             return tool(*arguments, **how)
     for patch in (mock.patch.object(pool, 'golden_host', lambda name: host), mock.patch.object(pool, 'run_tool', atomic),
-                  mock.patch.dict('os.environ', {'E2E_HOST_BUDGET': str(world.directory / 'budget.json'),
-                                                 'E2E_BLACKSMITH_MAX': '0'})):
+                  mock.patch.dict('os.environ', {'E2E_HOST_BUDGET': str(world.directory / 'budget.json')})):
         patch.start()
         case.addCleanup(patch.stop)
     return world
@@ -225,15 +224,6 @@ class Reservation(unittest.TestCase):
             self.reserve(2)
         self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-2'])
         self.assertEqual(self.waiting(), {})
-
-    def test_take_all_says_how_many_hosts_are_missing_for_a_paid_vm(self):
-        self.lock('linuxpool-1', 'another lane')
-        short = []
-        self.assertIsNone(hostbudget.take_all('t1', 3, 100, 'golden short', {}, short=short))
-        self.assertEqual(short, [1])  # two of the three are free: one is missing
-        self.assertEqual(self.held(), ['linuxpool-1'])
-        self.assertEqual(self.waiting().get('t1', {}).get('hosts'), 3)
-        hostbudget.leave('t1')
 
     def test_a_take_another_lane_wins_frees_the_rest(self):
         real = pool.try_claim

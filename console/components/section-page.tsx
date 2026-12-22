@@ -15,9 +15,12 @@ import { Skeleton } from "@/components/ui/skeleton"
  */
 export function SectionPage({
   id,
+  machineScoped = sections[id].machineScoped,
   children,
 }: {
   id: keyof typeof sections
+  /** Off on a tab of a machine-scoped section that is about the whole workspace. */
+  machineScoped?: boolean
   children?: React.ReactNode
 }) {
   const section = sections[id]
@@ -27,7 +30,7 @@ export function SectionPage({
         <Suspense fallback={<Crumb>{section.title}</Crumb>}>
           <SectionCrumb href={section.href} title={section.title} />
         </Suspense>
-        {section.machineScoped && (
+        {machineScoped && (
           <Suspense fallback={<Skeleton className="my-1.5 h-4 w-28" />}>
             {/* URL state reads search params, so it lives inside this boundary, not at the root. */}
             <NuqsAdapter>

@@ -40,7 +40,10 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await settle(tester);
     expect(find.text('ABCD-EFGH'), findsOneWidget);
-    expect(find.text('https://sign-in.example.test/device'), findsOneWidget);
+    expect(
+      find.text('Approve only if the page shows this code.'),
+      findsOneWidget,
+    );
     expect(find.text('Waiting for approval'), findsOneWidget);
     expect(
       core.calls,
@@ -130,6 +133,11 @@ void main() {
     await pumpApp(tester, core);
     await tester.tap(find.text('Sign in'));
     await settle(tester);
+    expect(find.byType(QrView), findsNothing); // this device opened the page
+    await tester.ensureVisible(find.text('Use another device'));
+    await tester.tap(find.text('Use another device'));
+    await settle(tester);
+    expect(find.text('https://sign-in.example.test/device'), findsOneWidget);
     final qr = tester.widget<QrView>(find.byType(QrView));
     expect(qr.data, 'https://sign-in.example.test/device?code=ABCD');
     expect(
@@ -137,6 +145,40 @@ void main() {
       findsOneWidget,
     );
     handle.dispose();
+  });
+
+  testWidgets('without a browser the QR code and address show at once', (
+    tester,
+  ) async {
+    final core = signedOut()
+      ..browserError = failure('unavailable', 'No browser.')
+      ..onSignInWait = () => Completer<Account>().future;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.byType(QrView), findsOneWidget);
+    expect(find.text('https://sign-in.example.test/device'), findsOneWidget);
+  });
+
+  testWidgets('Back leaves the step, not the app', (tester) async {
+    final core = signedOut()..onSignInWait = () => Completer<Account>().future;
+    await pumpApp(tester, core);
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(core.calls, contains('signIn.cancel'));
+    expect(find.text('Sign in to Paperboat'), findsOneWidget);
+    expect(find.text('ABCD-EFGH'), findsNothing);
+  });
+
+  testWidgets('a phone on its side scrolls to the button', (tester) async {
+    await pumpApp(tester, signedOut(), size: const Size(640, 300));
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Sign in'));
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Cancel works while the code is still being fetched', (
@@ -235,7 +277,7 @@ void main() {
     await tester.enterText(serverField, 'pb.example.test');
     await tester.tap(find.text('Use server'));
     await settle(tester);
-    expect(core.calls, contains('server.set pb.example.test'));
+    expect(core.calls, contains('server.set https://pb.example.test'));
     expect(find.text('Server: https://pb.example.test'), findsOneWidget);
 
     await tester.tap(find.text('Change server'));

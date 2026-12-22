@@ -208,6 +208,13 @@ func (s *runtimeObservationSender) applyMachineServicesPolicy(body []byte) {
 // as one line for pb status and pb doctor; it is removed once a response comes back without it.
 const MachineServicesNoticeFile = "machine-services-notice.txt"
 
+// machineServicesRefused reports whether the server's last answer refused this machine's ports at the sharing limit.
+func (s *runtimeObservationSender) machineServicesRefused() bool {
+	s.machineServicesMu.Lock()
+	defer s.machineServicesMu.Unlock()
+	return s.machineServicesLimitShown
+}
+
 // noteMachineServicesLimit prints the server's service-limit refusal once per episode (not on every
 // observation retry) and keeps the notice file in step; an empty message ends the episode.
 func (s *runtimeObservationSender) noteMachineServicesLimit(message string) {

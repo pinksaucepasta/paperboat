@@ -8,7 +8,7 @@ import { useApiQuery, useMachines, type Machine } from "@/lib/api"
 import { formatRelative } from "@/lib/format"
 import {
   closeTerminal,
-  terminalCountsQuery,
+  terminalTotalQuery,
   terminalKeys,
   terminalPageSize,
   terminalsPageQuery,
@@ -19,7 +19,8 @@ import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-term
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { StatusDot } from "@/components/machine-status"
-import { ConfirmAction, SearchField, useListScope, usePickedView, ViewToggle } from "@/components/list-toolbar"
+import { ConfirmAction, ListToolbar, useListScope, usePickedView } from "@/components/list-toolbar"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RecordingList } from "@/components/recordings/recording-list"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Badge } from "@/components/ui/badge"
@@ -33,6 +34,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
+import { useViewTotals } from "@/lib/use-view-totals"
 
 const day = 86_400_000
 
@@ -88,12 +90,20 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const [search, setSearch] = useShellState("terminal/terminal-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
-  const counts = useApiQuery(terminalCountsQuery(scope ?? undefined))
   const query = useApiQuery({
     ...terminalsPageQuery({ closed: view === "closed", q, page: pages.page, machine: scope ?? undefined }),
     enabled: view !== "recordings",
   })
   const total = query.data?.total ?? 0
+  const [openTotal, closedTotal] = useViewTotals(
+    [terminalTotalQuery(false, scope ?? undefined), terminalTotalQuery(true, scope ?? undefined)],
+    view === "closed" ? 1 : 0,
+    view === "recordings" ? { isPlaceholderData: false } : query,
+    { searching: q !== "" || view === "recordings" },
+  )
+  // A total that failed to load shows no number, rather than one that never arrives.
+  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
+  const everything = openTotal === undefined || closedTotal === undefined ? undefined : openTotal + closedTotal
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
 
   // Open terminals are current: live ones first, then those whose machine isn't reporting them (shown
@@ -133,23 +143,20 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   // Whether there were no terminals last time: then the page loads as its empty state, not as a table.
   const lastEmpty = useLastCount(
     `terminals-empty:${scope ?? ""}`,
-    counts.data ? Number(counts.data.open + counts.data.closed === 0) : undefined,
+    everything === undefined ? undefined : Number(everything === 0),
   )
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
-    { value: "open" as const, label: "Open", count: counts.data?.open },
-    { value: "closed" as const, label: "Closed", count: counts.data?.closed },
-    ...(tabMachine ? [] : [{ value: "recordings" as const, label: "Recordings" }]),
+    { id: "open" as const, title: "Open", ...counted(openTotal) },
+    { id: "closed" as const, title: "Closed", ...counted(closedTotal) },
+    ...(tabMachine ? [] : [{ id: "recordings" as const, title: "Recordings" }]),
   ]
-  if (view !== "recordings" && (counts.data ? counts.data.open + counts.data.closed === 0 : lastEmpty === 1)) {
+  const tabBar = <PageTabs label="Terminals" tabs={views} value={view} onChange={setView} />
+  if (view !== "recordings" && !q && (everything === undefined ? lastEmpty === 1 : everything === 0)) {
     return (
-      <section className="flex flex-col gap-3">
+      <section className="flex flex-col gap-6">
         {/* A member with no terminals of their own still reaches the team's recordings. */}
-        {!tabMachine && (
-          <div className="flex">
-            <ViewToggle value={view} onChange={setView} views={views} />
-          </div>
-        )}
+        {!tabMachine && tabBar}
         <Empty className="py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -171,107 +178,102 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
 
   if (view === "recordings")
     return (
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <ViewToggle value={view} onChange={setView} views={views} />
+      <section className="flex flex-col gap-6">
+        {tabBar}
+        <div {...tabPanelProps(view)}>
+          <RecordingList />
         </div>
-        <RecordingList />
       </section>
     )
 
   return (
-    <section className="flex flex-col gap-3">
-      {/* On a phone the search takes its own line, so the toggle and buttons keep their size. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full sm:w-auto sm:max-w-sm sm:flex-1">
-          <SearchField value={search} onChange={setSearch} placeholder="Search terminals" />
-        </div>
-        <ViewToggle value={view} onChange={setView} views={views} />
-        <div className="ml-auto">
+    <section className="flex flex-col gap-6">
+      {tabBar}
+      <div {...tabPanelProps(view)} className="flex flex-col gap-3">
+        <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search terminals" }}>
           <NewTerminalButton machine={machine} />
-        </div>
-      </div>
-
-      <div>
-        {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
-        <table className="w-full table-fixed text-sm">
-          <colgroup>
-            <col />
-            {!scope && <col className="hidden w-[16%] md:table-column" />}
-            {running && <col className="hidden w-[22%] lg:table-column" />}
-            <col className="hidden w-[24%] lg:table-column" />
-            <col className="hidden w-[14%] sm:table-column" />
-            <col className="w-12" />
-          </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-              <th>Terminal</th>
-              {!scope && <th className="hidden md:table-cell">Machine</th>}
-              {running && <th className="hidden lg:table-cell">Running</th>}
-              <th className="hidden lg:table-cell">Folder</th>
-              <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
-              <th className="w-12" aria-label="Actions" />
-            </tr>
-          </thead>
-          {query.isPending ? (
-            <tbody>
-              {lastOffline ? (
-                <tr>
-                  <SpanShown scope={Boolean(scope)} running={running}>
-                    <GroupLabel label="Offline machines" />
-                  </SpanShown>
-                </tr>
-              ) : null}
-              <TableRowsSkeleton
-                rows={
-                  lastRows ??
-                  Math.min((view === "open" ? counts.data?.open : counts.data?.closed) ?? 12, terminalPageSize)
-                }
-                columns={[
-                  { bar: "w-48" },
-                  !scope && { className: "hidden md:table-cell", bar: "w-20" },
-                  running && { className: "hidden lg:table-cell", bar: "w-16" },
-                  { className: "hidden lg:table-cell", bar: "w-28" },
-                  { className: "hidden sm:table-cell", bar: "w-24", second: view === "open" ? "w-16" : undefined },
-                  { empty: true },
-                ]}
-              />
-            </tbody>
-          ) : (
-            groups.map((group) => (
-              <Fragment key={group.key}>
-                {group.label && (
-                  <tbody>
-                    <tr>
-                      <SpanShown scope={Boolean(scope)} running={running}>
-                        <GroupLabel label={group.label} count={group.rows.length} />
-                      </SpanShown>
-                    </tr>
+        </ListToolbar>
+        <div>
+          {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
+          <table className="w-full table-fixed text-sm">
+            <colgroup>
+              <col />
+              {!scope && <col className="hidden w-[16%] md:table-column" />}
+              {running && <col className="hidden w-[22%] lg:table-column" />}
+              <col className="hidden w-[24%] lg:table-column" />
+              <col className="hidden w-[14%] sm:table-column" />
+              <col className="w-12" />
+            </colgroup>
+            <thead className="border-b border-divider text-left text-xs text-muted-foreground">
+              <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+                <th>Terminal</th>
+                {!scope && <th className="hidden md:table-cell">Machine</th>}
+                {running && <th className="hidden lg:table-cell">Running</th>}
+                <th className="hidden lg:table-cell">Folder</th>
+                <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
+                <th className="w-12" aria-label="Actions" />
+              </tr>
+            </thead>
+            {query.isPending ? (
+              <tbody>
+                {lastOffline ? (
+                  <tr>
+                    <SpanShown scope={Boolean(scope)} running={running}>
+                      <GroupLabel label="Offline machines" />
+                    </SpanShown>
+                  </tr>
+                ) : null}
+                <TableRowsSkeleton
+                  rows={
+                    lastRows ??
+                    Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)
+                  }
+                  columns={[
+                    { bar: "w-48", second: "w-32 sm:hidden" },
+                    !scope && { className: "hidden md:table-cell", bar: "w-20" },
+                    running && { className: "hidden lg:table-cell", bar: "w-16" },
+                    { className: "hidden lg:table-cell", bar: "w-28" },
+                    { className: "hidden sm:table-cell", bar: "w-24", second: view === "open" ? "w-16" : undefined },
+                    { empty: true },
+                  ]}
+                />
+              </tbody>
+            ) : (
+              groups.map((group) => (
+                <Fragment key={group.key}>
+                  {group.label && (
+                    <tbody>
+                      <tr>
+                        <SpanShown scope={Boolean(scope)} running={running}>
+                          <GroupLabel label={group.label} count={group.rows.length} />
+                        </SpanShown>
+                      </tr>
+                    </tbody>
+                  )}
+                  <tbody className="divide-y divide-divider border-b border-divider">
+                    {group.rows.map(({ session, time }) => (
+                      <Row
+                        key={session.id}
+                        session={session}
+                        time={time}
+                        now={now}
+                        showMachine={!scope}
+                        showRunning={running}
+                      />
+                    ))}
                   </tbody>
-                )}
-                <tbody className="divide-y divide-divider border-b border-divider">
-                  {group.rows.map(({ session, time }) => (
-                    <Row
-                      key={session.id}
-                      session={session}
-                      time={time}
-                      now={now}
-                      showMachine={!scope}
-                      showRunning={running}
-                    />
-                  ))}
-                </tbody>
-              </Fragment>
-            ))
+                </Fragment>
+              ))
+            )}
+          </table>
+          <ListPager page={pages.page} size={terminalPageSize} total={total} go={pages.go} />
+          {query.isError && <LoadError what="terminals" error={query.error} retry={() => query.refetch()} />}
+          {query.isSuccess && shown.length === 0 && (
+            <p className="py-12 text-center text-sm text-muted-foreground">
+              {q ? `No terminals match “${q}”` : view === "open" ? "No open terminals" : "No closed terminals"}
+            </p>
           )}
-        </table>
-        <ListPager page={pages.page} size={terminalPageSize} total={total} go={pages.go} />
-        {query.isError && <LoadError what="terminals" error={query.error} retry={() => query.refetch()} />}
-        {query.isSuccess && shown.length === 0 && (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            {q ? `No terminals match “${q}”` : view === "open" ? "No open terminals" : "No closed terminals"}
-          </p>
-        )}
+        </div>
       </div>
     </section>
   )
@@ -437,9 +439,22 @@ function Row({
           {/* Someone else's terminal; your own need no label. */}
           {session.role !== "owner" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-              {session.role === "viewer" ? "Shared with you · view only" : "Shared with you"}
+              {session.role === "viewer" ? "View only" : "Shared"}
             </Badge>
           )}
+        </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 truncate text-xs text-muted-foreground sm:hidden">
+          {showMachine && `${session.target.name} · `}
+          {away
+            ? offline
+              ? "machine offline"
+              : "machine not answering"
+            : open
+              ? session.state === "attached"
+                ? "in use"
+                : "idle"
+              : `ended ${lastUsedLabel}`}
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{session.target.name}</td>}
