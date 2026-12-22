@@ -2,11 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"slices"
-	"strings"
-	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
@@ -50,15 +47,5 @@ func environmentsList(c *command.Context) error {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"machines": machines, "total": total})
 	}
 	defer writeListFooter(c.ErrWriter, len(machines), total, "machines")
-	w := tabwriter.NewWriter(c.Writer, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSTATE\tPLATFORM\tID")
-	for _, machine := range machines {
-		state := machine.State
-		if machine.Online && state == "" {
-			state = "online"
-		}
-		platform := strings.Trim(strings.Join([]string{machine.Platform, machine.Architecture}, "/"), "/")
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", machine.Alias, state, platform, machine.ID)
-	}
-	return w.Flush()
+	return writeMachineTable(c.Writer, machines, false)
 }
