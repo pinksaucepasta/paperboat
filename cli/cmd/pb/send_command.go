@@ -202,7 +202,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		// One round trip replaces creating the inbox request, reading the transfer-mode preference and issuing the
 		// descriptor: each was a full trip to a control plane that can be 150 ms away.
 		var response api.SendPrepareResponse
-		response, list, err = prepareSend(ctx.Context, client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
+		response, list, err = prepareSend(sureOffline(ctx.Context, destination), client, api.SendPrepareRequest{DestinationMachineID: destination.ID, SourceMachineID: sourceMachineID, SessionID: sessionID, RequestID: requestID, OperationID: operationID, BatchID: batchID, ExpiresAt: serverclock.Now().UTC().Add(10 * time.Minute), TransferMode: unlimitedFlagMode(cobraCommand), DeclaredBytes: batchTotal(prepared.Sources)}, requestFiles, sendMode)
 		defer clear(list.key)
 		acceptance, prepared_ = response.Request, &response
 		if acceptance.Status == "consumed" {

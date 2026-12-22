@@ -202,3 +202,39 @@ func TestSendToATeammateAsksOnlyHowItIsTaken(t *testing.T) {
 		t.Fatalf("requests=%q err=%v", reached, err)
 	}
 }
+
+// A send to a machine that has been off for hours asked the server about it some forty times over 15 s before it said
+// so. One that went silent a moment ago may be restarting: it is still waited for.
+func TestSendToAnOfflineMachineAnswersAtOnce(t *testing.T) {
+	offline := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"machine_offline","message":"offline"}}`))
+	}
+	for name, test := range map[string]struct {
+		silent time.Duration
+		once   bool
+	}{"for hours": {3 * time.Hour, true}, "a moment": {5 * time.Second, false}} {
+		t.Run(name, func(t *testing.T) {
+			seen := time.Now().Add(-test.silent)
+			known := countedMachine("account_me")
+			known.RuntimeState = "offline"
+			file := filepath.Join(t.TempDir(), "offline.bin")
+			if err := os.WriteFile(file, []byte("offline"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			names, inRow, err := runCounted(t, []localapi.MachineStatus{known}, map[string]http.HandlerFunc{
+				"GET /v1/machines": func(w http.ResponseWriter, _ *http.Request) {
+					writeAPIData(t, w, map[string]any{"items": []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: "account_me", State: "offline", LastSeenAt: &seen, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true}}}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
+				},
+				"POST /v1/sends/prepare": offline,
+			}, "send", file, "--to", "destination")
+			if !machineOfflineError(err) {
+				t.Fatalf("err=%v, want the machine named offline", err)
+			}
+			if once := inRow == 2; once != test.once {
+				t.Fatalf("%d requests in a row (%q), asked once: %t, want %t", inRow, names, once, test.once)
+			}
+		})
+	}
+}
