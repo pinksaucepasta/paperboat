@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -76,18 +77,29 @@ func configSet(c *command.Context) error {
 		if err := configSetTelemetry(cfg, c.Args().Get(1)); err != nil {
 			return err
 		}
+	case "agent-skill":
+		value := c.Args().Get(1)
+		if value != "on" && value != "off" {
+			return localArgumentError("agent-skill must be on or off")
+		}
+		cfg.AgentSkill = map[string]string{"off": "off"}[value]
 	case "route":
 		if err := configSetRoute(cfg, c.Args().Get(1)); err != nil {
 			return err
 		}
 	default:
-		return localArgumentError("usage: pb config set server <url>, pb config set ssh-target-port <1-65535>, pb config set telemetry on|off|default or pb config set route <name>|default")
+		return localArgumentError("usage: pb config set server <url>, pb config set ssh-target-port <1-65535>, pb config set telemetry on|off|default, pb config set agent-skill on|off or pb config set route <name>|default")
 	}
 	if err := cfg.Save(); err != nil {
 		return err
 	}
 	if k := c.Args().First(); k == "telemetry" || k == "error-reporting" {
 		notifyDaemonTelemetry(c.Context)
+	}
+	if c.Args().First() == "agent-skill" { // saved first: if the files cannot be changed now, the service does it at its next start
+		if _, _, err := syncAgentSkill(cfg); err != nil {
+			return fmt.Errorf("the setting is saved, but the skill's files could not be changed: %w", err)
+		}
 	}
 	if c.Args().First() == "route" {
 		if err := tellServiceRoute(c.Context, cfg.Route); err != nil {
@@ -139,7 +151,7 @@ func configShow(c *command.Context) error {
 	}
 	sshPort, sshPortSet := configuredSSHTargetPort()
 	if c.Bool("json") {
-		shown := map[string]any{"path": d.cfg.Path(), "server_url": d.cfg.ServerURL, "auth_file_fallback": d.cfg.Auth.AllowFileFallback, "file_paste": d.cfg.FilePaste, "status_bar": d.cfg.StatusBar}
+		shown := map[string]any{"path": d.cfg.Path(), "server_url": d.cfg.ServerURL, "auth_file_fallback": d.cfg.Auth.AllowFileFallback, "file_paste": d.cfg.FilePaste, "status_bar": d.cfg.StatusBar, "agent_skill": cmp.Or(d.cfg.AgentSkill, "on")}
 		if sshPortSet {
 			shown["ssh_target_port"] = sshPort
 		}
@@ -156,5 +168,6 @@ func configShow(c *command.Context) error {
 	fmt.Fprintf(c.Writer, "status_bar.theme: %s\n", d.cfg.StatusBar.Theme)
 	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(localAccessDomain(c.Context)))
 	fmt.Fprintf(c.Writer, "telemetry: %s\n", orNone(d.cfg.Diagnostics.Telemetry))
+	fmt.Fprintf(c.Writer, "agent_skill: %s\n", cmp.Or(d.cfg.AgentSkill, "on"))
 	return nil
 }

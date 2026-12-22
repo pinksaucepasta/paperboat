@@ -301,6 +301,10 @@ func runHostChild(command *cobra.Command) error {
 	hostd, hostdServing := hostChildHostd(layout, executable, token, retire)
 	components := []hostComponent{
 		{name: "local daemon", run: func(ctx context.Context) error {
+			// Every install, update and container start passes here as the login user.
+			if _, err := syncAgentSkill(command); err != nil {
+				fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not update its skill for AI agents: %v\n", err)
+			}
 			return afterPreviousHostChild(ctx, hostChildStopLimit, func(ctx context.Context) error { return runLocalDaemonService(ctx, command, hooks) })
 		}},
 		{name: "hostd", outlivesSupervisor: hostdHandsOver, run: func(ctx context.Context) error {

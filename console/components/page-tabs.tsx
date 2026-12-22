@@ -9,8 +9,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 export type PageTab<Id extends string = string> = {
   id: Id
   title: string
-  /** Rows behind the tab. A key that is present but undefined is still loading, and holds its place. */
-  count?: number
+  /** Rows behind the tab. A key that is present but undefined is still loading, and holds its place; null
+   *  failed to load: it shows nothing, and keeps that place. */
+  count?: number | null
   /** A tab that is a route of its own; without it the tab calls `onChange`. */
   href?: string
   /** An extra after the title, like the dot for unsaved changes. */
@@ -64,6 +65,8 @@ export function PageTabs<Id extends string>({
       {"count" in tab &&
         (tab.count === undefined ? (
           <Skeleton className="h-2.5 w-[1ch]" />
+        ) : tab.count === null ? (
+          <span aria-hidden className="w-[1ch]" />
         ) : (
           <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
         ))}
@@ -86,7 +89,7 @@ export function PageTabs<Id extends string>({
               aria-selected={value === tab.id}
               tabIndex={value === tab.id ? 0 : -1}
               data-tab={tab.id}
-              data-count={tab.count}
+              data-count={tab.count ?? undefined}
               onClick={() => onChange(tab.id)}
               onKeyDown={(event) => {
                 const step = tabStep(event.key, index, tabs.length)

@@ -6,6 +6,18 @@ import { cn } from "@/lib/utils"
 
 /* Loading states shaped like what they stand in for, so nothing moves when the data lands. */
 
+/** What is said instead of a list or card, as high as its placeholders were: the page does not move when they go. */
+export function InPlaceOf({ placeholder, children }: { placeholder: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid flex-1 *:col-start-1 *:row-start-1 *:min-w-0">
+      <div aria-hidden inert className="invisible flex flex-col">
+        {placeholder}
+      </div>
+      {children}
+    </div>
+  )
+}
+
 /** A Section while its data loads: its title over `rows` label–value rows the size of `Row`. */
 export function SectionSkeleton({ title, rows }: { title: string; rows: number }) {
   return (

@@ -88,12 +88,12 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 		mcpcatalog.New(mcpcatalog.Tool{Name: "preview_create", Title: "Share a local app", Toolset: "previews", Kind: change, OpenWorld: true, Timeout: 2 * time.Minute,
 			Description: "Give something running on this computer a temporary address. Private by default; team or public needs the person's approval."},
 			map[string][]string{"access": {"private", "team", "public"}},
-			func(in mcpPreviewInput) string {
+			func(in mcpPreviewInput, _ mcpcatalog.Names) string {
 				switch in.Access {
 				case "team":
-					return "Let teammates with access open " + in.Target + " on this computer."
+					return "Let teammates with access open " + strconv.Quote(in.Target) + " on this computer."
 				case "public":
-					return "Let anyone with the link open " + in.Target + " on this computer."
+					return "Let anyone with the link open " + strconv.Quote(in.Target) + " on this computer."
 				}
 				return ""
 			},
@@ -113,11 +113,11 @@ func (s *mcpServer) localTools() []mcpcatalog.Tool {
 			}),
 		mcpcatalog.New(mcpcatalog.Tool{Name: "exit_node_use", Title: "Use an exit node", Toolset: "network", Kind: change, Idempotent: true, OpenWorld: true,
 			Description: "Send this computer's browser traffic through a machine, or stop doing so. Needs the person's approval to start."}, nil,
-			func(in mcpExitInput) string {
+			func(in mcpExitInput, names mcpcatalog.Names) string {
 				if in.Machine == "" {
 					return ""
 				}
-				return "Send this computer's browser traffic to the internet through " + in.Machine + "."
+				return "Send this computer's browser traffic to the internet through " + names.Machine(in.Machine) + "."
 			},
 			func(ctx context.Context, caller *mcpcatalog.Caller, in mcpExitInput) (any, error) {
 				if in.Machine == "" {

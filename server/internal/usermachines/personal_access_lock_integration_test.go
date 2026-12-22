@@ -80,7 +80,7 @@ func TestPostgresPersonalAccessSessionsDoNotQueueOnTheTeamLock(t *testing.T) {
 	}()
 	<-held
 	generation := func() (n int64) {
-		_ = store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='machine_access'),0)`, machine).Scan(&n)
+		_ = store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='peer_network'),0)`, machine).Scan(&n)
 		return n
 	}
 	before := generation()
@@ -109,7 +109,7 @@ func TestPostgresPersonalAccessSessionsDoNotQueueOnTheTeamLock(t *testing.T) {
 	// The 10 team-member sessions wake the host (their account may be new to its peer network); the 10 personal
 	// exec sessions are admitted from the host's standing rule and must not.
 	if after := generation(); after != before+10 {
-		t.Errorf("machine_access topic generation %d -> %d: want exactly the 10 team sessions to wake the host, not the 10 personal exec sessions", before, after)
+		t.Errorf("peer_network topic generation %d -> %d: want exactly the 10 team sessions to wake the host, not the 10 personal exec sessions", before, after)
 	}
 	// Sessions of one machine must not conflict with each other: they used to replay ~4 times each on the machine's
 	// topic row (bumped by an insert trigger), and 20 at once ran out of retries (40001 to the caller).
@@ -122,8 +122,8 @@ func TestPostgresPersonalAccessSessionsDoNotQueueOnTheTeamLock(t *testing.T) {
 	}
 }
 
-// A personal exec or terminal session leaves the host alone; a capability that needs a per-session scope still wakes it (team access is covered by the network lifecycle test).
-func TestPostgresAccessSessionWakesTheHostOnlyForCapabilitiesThatNeedAScope(t *testing.T) {
+// A new personal session leaves the host alone; revoking one wakes it at once (team access is covered by the network lifecycle test).
+func TestPostgresPersonalAccessSessionWakesTheHostOnlyWhenRevoked(t *testing.T) {
 	store := testStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -140,25 +140,22 @@ func TestPostgresAccessSessionWakesTheHostOnlyForCapabilitiesThatNeedAScope(t *t
 		_ = store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT generation FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='machine_access'),0)`, machine).Scan(&n)
 		return n
 	}
-	for i, test := range []struct {
-		capabilities []string
-		wakes        bool
-	}{{[]string{"exec"}, false}, {[]string{"terminal"}, false}, {[]string{"terminal", "exec"}, false}, {[]string{"files"}, true}, {[]string{"terminal", "files"}, true}} {
+	for i, capabilities := range [][]string{{"exec"}, {"terminal"}, {"files"}, {"terminal", "files", "private_access"}} {
 		before := generation()
 		id := fmt.Sprintf("session_aw_%s_%d", suffix, i)
-		if err := service.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{ID: id, UserMachineID: machine, UserID: owner, EnvironmentID: "env_" + suffix, CLIClientSessionID: "cli_" + owner, HttpBaseUrl: "https://example.test", HelperTerminalSessionID: "jti_" + id, ExpiresAt: time.Now().Add(time.Minute), Capabilities: test.capabilities, OperationID: id}); err != nil {
-			t.Fatalf("%v: %v", test.capabilities, err)
+		if err := service.createAccessSession(ctx, dbsqlc.CreateUserMachineAccessSessionParams{ID: id, UserMachineID: machine, UserID: owner, EnvironmentID: "env_" + suffix, CLIClientSessionID: "cli_" + owner, HttpBaseUrl: "https://example.test", HelperTerminalSessionID: "jti_" + id, ExpiresAt: time.Now().Add(time.Minute), Capabilities: capabilities, OperationID: id}); err != nil {
+			t.Fatalf("%v: %v", capabilities, err)
 		}
-		if woke := generation() != before; woke != test.wakes {
-			t.Errorf("capabilities %v: host woken=%v, want %v", test.capabilities, woke, test.wakes)
+		if generation() != before {
+			t.Errorf("capabilities %v: a new personal session woke the host", capabilities)
 		}
-		// Ending a session always wakes the host, whatever it carried: the revoke must reach it at once.
+		// Revoking a session wakes the host, whatever it carried: it must reach it at once.
 		before = generation()
 		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET state='revoked', revoked_at=now(), updated_at=now(), revocation_reason='test' WHERE id=$1`, id); err != nil {
 			t.Fatal(err)
 		}
 		if generation() == before {
-			t.Errorf("capabilities %v: revoking the session did not wake the host", test.capabilities)
+			t.Errorf("capabilities %v: revoking the session did not wake the host", capabilities)
 		}
 	}
 }

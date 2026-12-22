@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -48,13 +49,20 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if err != nil {
 				return err
 			}
-			// None of the three answers needs another: asked together, each still decides.
+			// None of the three answers needs another: asked together, each still decides. The machine's lookup, for a name
+			// the running service does not hold, has its own client: it may bind it to another workspace.
+			lookup, err := client.ForWorkspace(client.Workspace())
+			if err != nil {
+				return err
+			}
 			var asked sync.WaitGroup
 			var machine api.UserMachine
 			var services []api.MachineServicesMachine
 			var configuration clientapi.ClientConfiguration
 			var machineErr, servicesErr, configurationErr error
-			asked.Go(func() { machine, machineErr = resolveUserMachine(command.Context(), client, args[0]) })
+			asked.Go(func() {
+				machine, machineErr = resolveMachineWarmFirst(command.Context(), args[0], func() (*api.Client, error) { return lookup, nil })
+			})
 			asked.Go(func() { services, servicesErr = client.MachineServices(command.Context()) })
 			asked.Go(func() { configuration, configurationErr = client.ClientConfiguration(command.Context()) })
 			asked.Wait()
@@ -103,7 +111,7 @@ their exit node send through it is blocked at once, until they run pb exit off. 
 			if err != nil {
 				return err
 			}
-			machine, err := resolveUserMachine(command.Context(), client, args[0])
+			machine, err := resolveMachineWarmFirst(command.Context(), args[0], func() (*api.Client, error) { return client, nil })
 			if err != nil {
 				return friendlyCommandError(err)
 			}
@@ -167,23 +175,22 @@ func exitNodeStatus(command *cobra.Command, args []string) (exitnode.Status, err
 	if err != nil {
 		return exitnode.Status{}, err
 	}
-	var asked sync.WaitGroup
-	var machine api.UserMachine
-	var machineErr error
-	asked.Go(func() { machine, machineErr = client.GetUserMachine(command.Context(), selection.MachineID) })
-	services, servicesErr := client.MachineServices(command.Context())
-	asked.Wait()
-	allowed, err := exitNodeAllowed(services, servicesErr, selection.MachineID)
-	if err != nil || !allowed {
-		return exitnode.Evaluate(selection, true, false, false), err
+	services, err := client.MachineServices(command.Context())
+	allowed, err := exitNodeAllowed(services, err, selection.MachineID)
+	if err != nil || allowed {
+		return exitnode.Evaluate(selection, true, allowed, true), err
 	}
-	if machineErr != nil {
-		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, machineErr)
+	// The answer lists only machines that are online: an exit node missing from it may just be offline.
+	machine, err := client.GetUserMachine(command.Context(), selection.MachineID)
+	var refused *api.APIError
+	if err != nil && !(errors.As(err, &refused) && refused.Status == http.StatusNotFound) {
+		return exitnode.Status{}, fmt.Errorf("read exit node %s: %w", selection.Alias, err)
 	}
-	return exitnode.Evaluate(selection, true, true, machine.Online), nil
+	offline := err == nil && !machine.Online
+	return exitnode.Evaluate(selection, true, offline, false), nil
 }
 
-// exitNodeAllowed is the viewer snapshot's answer: the machine is offered and the policy allows this user exit_node.
+// exitNodeAllowed is the viewer snapshot's answer: the machine is online and offered, and the policy allows this user exit_node.
 func exitNodeAllowed(items []api.MachineServicesMachine, err error, machineID string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read which exit nodes you may use: %w", err)

@@ -43,6 +43,11 @@ also when `N` has no entry in `/etc/passwd` (set `HOME` to a directory it can wr
   same way, packet by packet: a program that sends one packet and exits at once may be refused, because nobody can tell
   whose it was.
   Containers that also share the process list (`shareProcessNamespace`, `--pid=container:`) count as one container.
+- **Sidecars**: containers that share this one's network can still get in its way. One that runs as root with
+  `CAP_NET_RAW`, which Docker and most Kubernetes runtimes give root by default, can read the traffic to `127.100.x.y` and forge UDP
+  packets: drop that right in sidecars (`--cap-drop NET_RAW`, or `capabilities: {drop: [ALL]}`). Any program can also
+  listen first on a `127.100.x.y` port that Paperboat does not hold. SSH and https notice the wrong machine; plain TCP
+  and http do not.
 - **Kubernetes volumes**: a `runAsNonRoot` pod gets its volumes owned by root and writable by others. Paperboat accepts
   such a volume for its state and as the home directory; mount it only in containers you trust as much as this one.
 - **Ports below 1024** (https names use 443) need the kernel's permission. Docker gives it to every user. Where

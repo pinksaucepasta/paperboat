@@ -65,10 +65,15 @@ func homeMenu(command *cobra.Command, home *homeData, revealEmail bool, selected
 	}
 	ctx := command.Context()
 	header, short := homeHeader(command, revealEmail)
+	view := home.snapshot()
+	items := homeRows(ctx, view)
+	if selected == "" && view.known && !view.loaded {
+		selected = items[0].ID // the sessions that arrive above it must not take the cursor
+	}
 	return selector.Options{
 		Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(),
 		Header: header, ShortHeader: short, HeaderAction: "toggle-email",
-		Items: homeRows(ctx, home.snapshot()), Selected: selected, Typed: homeTypedRows,
+		Items: items, Selected: selected, Typed: homeTypedRows,
 		Refresh: func(refreshCtx context.Context) ([]selector.Item, error) {
 			err := home.refresh(refreshCtx)
 			return homeRows(ctx, home.snapshot()), err

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,6 +46,18 @@ func TestNewClientRefusesAListenerOfAnotherAccount(t *testing.T) {
 	if _, err := squatted.OpenConnections(ctx); err == nil {
 		t.Fatal("a request went to a listener of another account")
 	}
+	// Nor does a command's sign-in: its server request goes straight to the server.
+	direct := 0
+	relay := &http.Client{Transport: ServerRelayTransport(socket, directFunc(func(*http.Request) (*http.Response, error) {
+		direct++
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+	}))}
+	if response, err := relay.Get("https://api.example.test/v1/me"); err != nil || response.StatusCode != http.StatusNoContent || direct != 1 {
+		t.Fatalf("response=%v err=%v direct=%d, want the request sent past the squatted socket", response, err, direct)
+	}
+	if _, err := dialTrusted(ctx, socket, time.Second); !errors.Is(err, ErrPermission) {
+		t.Fatalf("dialTrusted = %v, want ErrPermission", err)
+	}
 	connection, err := net.Dial("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -54,3 +67,7 @@ func TestNewClientRefusesAListenerOfAnotherAccount(t *testing.T) {
 		t.Fatalf("CheckListener = %v, want ErrPermission", err)
 	}
 }
+
+type directFunc func(*http.Request) (*http.Response, error)
+
+func (f directFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

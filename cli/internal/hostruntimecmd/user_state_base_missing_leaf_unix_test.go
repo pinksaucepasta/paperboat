@@ -38,3 +38,39 @@ func TestUserStateBaseBehindALinkWithAMissingLeafIsRefused(t *testing.T) {
 		t.Fatalf("a missing leaf below the user's own directory was refused: %v", err)
 	}
 }
+
+// Without XDG_STATE_HOME the state is in ~/.local/state: another account's ~/.local is refused, also behind a link.
+func TestHomeStateOfAnotherAccountIsRefused(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("only root can give a directory to another account")
+	}
+	home := t.TempDir()
+	local := filepath.Join(home, ".local")
+	check := func() error {
+		return checkUserStateBases(func(k string) string { return map[string]string{"HOME": home}[k] })
+	}
+	if err := check(); err != nil {
+		t.Fatalf("no ~/.local yet: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(local, "state"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err != nil {
+		t.Fatalf("own ~/.local: %v", err)
+	}
+	if err := os.Chown(local, 4711, 4711); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err == nil || !strings.Contains(err.Error(), local+" belongs to another account") {
+		t.Fatalf("another account's ~/.local: %v", err)
+	}
+	if err := os.Rename(local, filepath.Join(home, "theirs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("theirs", local); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(); err == nil || !strings.Contains(err.Error(), "belongs to another account") {
+		t.Fatalf("a link to another account's directory: %v", err)
+	}
+}

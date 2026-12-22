@@ -29,6 +29,7 @@ import { StatusDot } from "@/components/machine-status"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
+import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type Dialog = { kind: "rename" } | { kind: "remove" } | { kind: "add"; role: Role }
@@ -129,11 +130,8 @@ export function RegionPage({ id }: { id?: string }) {
         {(q || (installations.data?.total ?? 0) > cursorPageSize) && (
           <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }} />
         )}
-        {installations.isError && !regions.isError && (
-          <LoadError what="your machines" error={installations.error} retry={() => installations.refetch()} />
-        )}
         {(region || loading) &&
-          sections.map(({ role, title, capability, none }) => {
+          sections.map(({ role, title, capability, none }, index) => {
             const rows = nodesWith(capability)
             return (
               <section key={role} className="flex flex-col gap-3">
@@ -148,7 +146,19 @@ export function RegionPage({ id }: { id?: string }) {
                     )
                   }
                 />
-                {loading || rows.length > 0 ? (
+                {installations.isError && !installations.data ? (
+                  // Said once, in the first list's place; the second keeps its own.
+                  index === 0 ? (
+                    <LoadError
+                      what="your machines"
+                      error={installations.error}
+                      retry={() => installations.refetch()}
+                      instead={<MachineTable nodes={[]} loading />}
+                    />
+                  ) : (
+                    <InPlaceOf placeholder={<MachineTable nodes={[]} loading />}>{null}</InPlaceOf>
+                  )
+                ) : loading || rows.length > 0 ? (
                   <MachineTable nodes={rows} loading={loading} />
                 ) : (
                   <p className="border-y border-divider py-3 text-sm text-muted-foreground">

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -31,7 +32,8 @@ import (
 // ErrLoginUserGone means the recorded login user no longer exists; its home is left alone.
 var ErrLoginUserGone = errors.New("the recorded login user no longer exists")
 
-// CleanUserHome removes what pb created in the calling account's home: the shell hook line (envhook), the SSH config
+// CleanUserHome removes what pb created in the calling account's home: the shell hook line (envhook), pb's unchanged skill
+// for AI agents (agentskill), the SSH config
 // include, pb's managed identity and certificates and its ~/.ssh locks (managedssh), the local root the machine guard put in the
 // account's browser certificate stores (Linux NSS: Chrome, Firefox), and the Inbox only when it holds no user file
 // (inbox.Settle). It runs as the login user and refuses to run for another account's home. Nothing follows a link:
@@ -54,6 +56,9 @@ func CleanUserHome() error {
 	var result error
 	if _, err := envhook.RemoveFromRCFiles(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("shell hook: %w", err))
+	}
+	if _, _, err := agentskill.Sync(home, false); err != nil {
+		result = errors.Join(result, fmt.Errorf("skill for AI agents: %w", err))
 	}
 	if _, err := managedssh.UninstallOpenSSHConfig(home, uint32(euid)); err != nil {
 		result = errors.Join(result, fmt.Errorf("SSH config include: %w", err))
@@ -152,6 +157,12 @@ func runAsLoginUser(ctx context.Context, binary string, record statedir.Install,
 		return fmt.Errorf("%s %s: %w (%s)", filepath.Base(binary), strings.Join(args, " "), err, detail)
 	}
 	return nil
+}
+
+// LoginUserOutput runs the installed pb with args and returns its output. A pb started by root becomes the login user
+// itself for every command that touches a home (cmd/pb/login_user.go).
+func LoginUserOutput(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	return execCommand(ctx, executable, args...).Output()
 }
 
 // execCommand is exec.CommandContext; a variable for tests.

@@ -23,6 +23,7 @@ import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell
 import { StatusDot, machineVersion } from "@/components/machine-status"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
 import { useKeepAwake } from "@/components/machine-actions"
+import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DangerZone as DangerZonePanel, SectionHeading } from "@/components/section"
 import {
@@ -44,7 +45,7 @@ export function MachineOverview() {
     <div className="flex flex-col gap-10">
       <UpdateAttention machine={machine} />
       <Section title="Details">
-        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+        <dl className={detailsGrid}>
           <Detail label="Name">{machine.alias}</Detail>
           <Detail label="Owner">
             {owner === "you"
@@ -95,7 +96,7 @@ function OverviewSkeleton() {
   return (
     <div className="flex flex-col gap-10">
       <Section title="Details">
-        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+        <dl className={detailsGrid}>
           {detailLabels.map((label) => (
             <Detail key={label} label={label} tip={label === "Front desk" && <FrontDeskTip />}>
               <Skeleton className="h-4 w-32 max-w-full" />
@@ -114,6 +115,9 @@ function OverviewSkeleton() {
     </div>
   )
 }
+
+/** Two columns where a value has room: beside the sidebar (md) half a tablet is too narrow for an address or a port. */
+const detailsGrid = "grid border-t border-divider sm:gap-x-10 sm:max-md:grid-cols-2 lg:grid-cols-2"
 
 const detailLabels = [
   "Name",
@@ -199,7 +203,7 @@ function Network() {
           </h3>
           {!isPending && shown.length === 0 && (
             <InPlaceOf placeholder={<div className="grid gap-3 sm:grid-cols-2">{tilesLoading}</div>}>
-              {isError ? "Couldn’t load regions" : "No regions available"}
+              <p className="text-sm text-muted-foreground">{isError ? "Couldn’t load regions" : "No regions available"}</p>
             </InPlaceOf>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
@@ -227,24 +231,12 @@ function Network() {
             <RelayListSkeleton rows={lastRelays} />
           ) : (
             <InPlaceOf placeholder={<RelayListSkeleton rows={lastRelays} />}>
-              No relay times from {machine.alias} in the last hour.
+              <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
             </InPlaceOf>
           )}
         </div>
       </div>
     </Section>
-  )
-}
-
-/** A line said instead of a list, as high as the list's placeholders were: the page does not move when it turns out empty. */
-function InPlaceOf({ placeholder, children }: { placeholder: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div className="grid *:col-start-1 *:row-start-1">
-      <div aria-hidden className="invisible">
-        {placeholder}
-      </div>
-      <p className="text-sm text-muted-foreground">{children}</p>
-    </div>
   )
 }
 

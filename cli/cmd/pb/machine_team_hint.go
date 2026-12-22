@@ -4,13 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // machineOtherWorkspacesBudget bounds the lookup in the account's other workspaces.
@@ -29,41 +34,102 @@ func (e *machineInWorkspacesError) Error() string {
 }
 func (e *machineInWorkspacesError) Unwrap() error { return resolver.ErrMachineAmbiguous }
 
+type workspacesAnswer struct {
+	items []clientapi.Workspace
+	err   error
+}
+
+// askWorkspaces starts the list of the account's workspaces beside the lookup in the selected one, so a teammate's
+// machine costs no round trip more; end drops it when the machine was found. answer is nil unless the running service
+// says that the selected workspace has no machine of that name: otherwise the list would mostly be asked for nothing.
+func askWorkspaces(ctx context.Context, client *api.Client, requested string) (answer <-chan workspacesAnswer, end func()) {
+	if workspaceExplicit(ctx) || !unknownMachineName(ctx, requested) {
+		return nil, func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	answers := make(chan workspacesAnswer, 1)
+	// Its own client: the caller may bind client to another workspace while this one is dropped.
+	own, err := client.ForWorkspace(client.Workspace())
+	if err != nil {
+		answers <- workspacesAnswer{err: err}
+		return answers, cancel
+	}
+	go func() {
+		defer safego.Report()
+		page, err := own.ListWorkspaces(ctx)
+		answers <- workspacesAnswer{page.Items, err}
+	}()
+	return answers, cancel
+}
+
+func unknownMachineName(ctx context.Context, requested string) bool {
+	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
+	if err != nil {
+		return false
+	}
+	machines, _ := workspaceSnapshotMachines(ctx, snapshot.Machines)
+	return !slices.ContainsFunc(machines, func(m localapi.MachineStatus) bool {
+		return m.ID == requested || strings.EqualFold(m.Alias, requested)
+	})
+}
+
 // resolveInOtherWorkspaces is the decision of 2026-10-23 (coordinator, for the user): a name not found
 // in the selected workspace, when the user did not choose a workspace explicitly, is looked up in every
 // other workspace the account can use. One match is used: client is rebound to its workspace and one
 // line names it. Several matches are refused with the candidates. An explicit --workspace always wins.
 // Prior art: Tailscale resolves names only in the current tailnet; kubectl and gh need an explicit
 // context. This is friendlier, but never guesses between several.
-func resolveInOtherWorkspaces(ctx context.Context, client *api.Client, requested string, notFound error) (api.UserMachine, error) {
+func resolveInOtherWorkspaces(ctx context.Context, client *api.Client, requested string, workspaces <-chan workspacesAnswer, notFound error) (api.UserMachine, error) {
 	if !errors.Is(notFound, resolver.ErrMachineNotFound) || workspaceExplicit(ctx) {
 		return api.UserMachine{}, notFound
 	}
 	lookup, cancel := context.WithTimeout(ctx, machineOtherWorkspacesBudget)
 	defer cancel()
-	page, err := client.ListWorkspaces(lookup)
-	if err != nil {
+	var page workspacesAnswer
+	if workspaces == nil {
+		listed, err := client.ListWorkspaces(lookup)
+		page = workspacesAnswer{listed.Items, err}
+	} else {
+		select {
+		case page = <-workspaces:
+		case <-lookup.Done():
+			page.err = lookup.Err()
+		}
+	}
+	if page.err != nil {
 		return api.UserMachine{}, notFound
 	}
 	type match struct {
 		machine   api.UserMachine
 		workspace clientapi.Workspace
 	}
-	var matches []match
-	for _, workspace := range page.Items {
+	found := make([]*match, len(page.items))
+	var asked errgroup.Group
+	asked.SetLimit(8)
+	for i, workspace := range page.items {
 		if workspace.ID == client.Workspace() {
 			continue
 		}
-		scoped, err := client.ForWorkspace(workspace.ID)
-		if err != nil {
-			continue
-		}
-		machines, err := scoped.ListUserMachinesFiltered(lookup, url.Values{"q": {requested}})
-		if err != nil {
-			continue
-		}
-		if machine, err := resolveUserMachineIn(machines, requested); err == nil {
-			matches = append(matches, match{machine, workspace})
+		asked.Go(func() error {
+			scoped, err := client.ForWorkspace(workspace.ID)
+			if err != nil {
+				return nil
+			}
+			machines, err := scoped.ListUserMachinesFiltered(lookup, url.Values{"q": {requested}})
+			if err != nil {
+				return nil
+			}
+			if machine, err := resolveUserMachineIn(machines, requested); err == nil {
+				found[i] = &match{machine, workspace}
+			}
+			return nil
+		})
+	}
+	_ = asked.Wait()
+	var matches []match
+	for _, one := range found {
+		if one != nil {
+			matches = append(matches, *one)
 		}
 	}
 	switch len(matches) {

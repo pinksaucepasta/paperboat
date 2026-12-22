@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -63,21 +64,26 @@ func machineTools() []Tool {
 			}),
 		New(Tool{Name: "machine_update", Title: "Change a machine", Toolset: "machines", Kind: Change, Idempotent: true, OpenWorld: true, Scope: connectScope,
 			Description: "Rename a machine, keep it awake or let it sleep, or offer it as an exit node. Renaming and offering need the person's approval."}, nil,
-			func(in machineUpdateInput) string {
+			func(in machineUpdateInput, names Names) string {
+				offers := in.OfferExitNode != nil && *in.OfferExitNode
+				if in.Name == "" && !offers {
+					return ""
+				}
+				machine := names.Machine(in.Machine)
 				var changes []string
 				if in.Name != "" {
 					// Policy rules name machines, so a new name can bring a machine under another rule.
-					changes = append(changes, "Rename the machine "+in.Machine+" to "+machinename.Sanitize(in.Name)+". Access rules that use the new name then apply to it.")
+					changes = append(changes, "Rename "+machine+" to "+strconv.Quote(machinename.Sanitize(in.Name))+". Access rules that use the new name then apply to it.")
 				}
-				if in.OfferExitNode != nil && *in.OfferExitNode {
-					changes = append(changes, "Offer "+in.Machine+" as an exit node: people your policy allows can then send their browser traffic through it.")
+				if offers {
+					changes = append(changes, "Offer "+machine+" as an exit node: people your policy allows can then send their browser traffic through it.")
 				}
 				return strings.Join(changes, " ")
 			}, updateMachine),
 		New(Tool{Name: "machine_revoke", Title: "Remove a machine", Toolset: "machines", Kind: Destroy, Idempotent: true, Scope: connectScope,
 			Description: "Disconnect a machine from Paperboat for good: its sessions, previews and tunnels end, and it must be paired again to come back. Needs the person's approval."}, nil,
-			func(in machineInput) string {
-				return "Remove the machine " + in.Machine + " from Paperboat. Its sessions, previews and tunnels end, and it must be paired again to come back."
+			func(in machineInput, names Names) string {
+				return "Remove " + names.Machine(in.Machine) + " from Paperboat. Its sessions, previews and tunnels end, and it must be paired again to come back."
 			},
 			func(ctx context.Context, c *Caller, in machineInput) (any, error) {
 				machine, err := c.machine(ctx, in.Machine)
@@ -272,8 +278,8 @@ func sessionTools() []Tool {
 			}),
 		New(Tool{Name: "session_close", Title: "Close a terminal session", Toolset: "sessions", Kind: Destroy, Idempotent: true, Scope: connectScope,
 			Description: "Close a terminal session and end the programs running in it. Needs the person's approval."}, nil,
-			func(in sessionInput) string {
-				return "Close the terminal session " + in.Session + " on " + in.Machine + " and end every program running in it."
+			func(in sessionInput, names Names) string {
+				return "Close " + names.session(in) + " and end every program running in it."
 			},
 			func(ctx context.Context, c *Caller, in sessionInput) (any, error) {
 				machine, err := c.machine(ctx, in.Machine)

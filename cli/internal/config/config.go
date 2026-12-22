@@ -62,6 +62,9 @@ type Config struct {
 	Diagnostics DiagnosticsConfig `json:"diagnostics,omitempty"`
 	// StatusBar controls the local terminal status line during interactive sessions.
 	StatusBar StatusBarConfig `json:"status_bar,omitempty"`
+	// AgentSkill is "off" when pb must not keep its skill in the AI agents' folders (internal/agentskill). Set with
+	// `pb config set agent-skill`.
+	AgentSkill string `json:"agent_skill,omitempty"`
 
 	// path is where this config was loaded from (or would be written to).
 	path                  string `json:"-"`

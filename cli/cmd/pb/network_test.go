@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,6 +27,7 @@ func TestMain(m *testing.M) {
 		os.Exit(actAsForMCPTest(mode))
 	}
 	// Keep local test servers independent of the developer's system proxy settings.
+	agentSkillHome = func() (string, error) { return "", errors.New("no home in tests") }
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)
 	}

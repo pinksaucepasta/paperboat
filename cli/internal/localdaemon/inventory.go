@@ -627,6 +627,13 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			RouterProtocol:    "unknown",
 			MappingLifetime:   "unknown",
 			UpdateHealth:      updateHealth(machine),
+
+			State:                machine.State,
+			Permissions:          machine.Permissions,
+			CanManage:            machine.CanManage,
+			AvailabilityMode:     machine.Availability.DesiredMode,
+			TerminalReadiness:    capabilityReadiness(machine.Online, machine.Capabilities.TerminalHost),
+			EnvironmentInjection: machine.Capabilities.EnvironmentInjection.Configured,
 		}
 		if machine.State == "revoked" || machine.State == "deleted" {
 			status.Health = []localapi.HealthItem{{Code: "machine_unavailable", Severity: "error", Title: "Machine is unavailable", Recovery: "Set up the machine again", ETag: "machine_unavailable"}}
