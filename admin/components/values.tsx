@@ -13,7 +13,7 @@ export function StatusBadge({ state }: { state: string }) {
   const color = good.has(state) ? "bg-success" : bad.has(state) ? "bg-destructive" : waiting.has(state) ? "bg-amber-500" : "bg-muted-foreground/35"
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-state-word={state}>
-      <span className={cn("size-1.5 shrink-0 rounded-full", color)} aria-hidden />
+      <span className={cn("dot-beside-text size-1.5 shrink-0 rounded-full", color)} aria-hidden />
       <span className="inline-block first-letter:uppercase">{state.replaceAll("_", " ")}</span>
     </span>
   )

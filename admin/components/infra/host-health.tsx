@@ -31,7 +31,7 @@ export function HostHealth() {
             {alerts.map((a) => (
               <li key={a.id} className="flex flex-col gap-0.5 py-2" data-alert={a.id}>
                 <span className="flex items-center gap-2 font-medium">
-                  <span className={cn("size-1.5 shrink-0 rounded-full", bar[a.level === "critical" ? "critical" : "warning"])} aria-hidden />
+                  <span className={cn("dot-beside-text size-1.5 shrink-0 rounded-full", bar[a.level === "critical" ? "critical" : "warning"])} aria-hidden />
                   {a.title}
                 </span>
                 <span className="text-muted-foreground">{a.body}</span>
@@ -65,7 +65,7 @@ export function HostHealth() {
                               <span className="tabular-nums">{r.percent}%</span>
                             </div>
                           </td>
-                          <td><span className="inline-flex items-center gap-1.5"><span className={cn("size-1.5 rounded-full", bar[r.level])} aria-hidden /><span className="inline-block first-letter:uppercase">{r.level}</span></span></td>
+                          <td><span className="inline-flex items-center gap-1.5"><span className={cn("dot-beside-text size-1.5 rounded-full", bar[r.level])} aria-hidden /><span className="inline-block first-letter:uppercase">{r.level}</span></span></td>
                         </tr>
                       )),
                 )}
@@ -80,7 +80,7 @@ export function HostHealth() {
         ) : (
           <div className="flex flex-col gap-2 text-sm" data-canary-red={canary.payload.red}>
             <span className="inline-flex items-center gap-2 font-medium">
-              <span className={cn("size-1.5 rounded-full", canary.payload.red ? bar.critical : bar.normal)} aria-hidden />
+              <span className={cn("dot-beside-text size-1.5 rounded-full", canary.payload.red ? bar.critical : bar.normal)} aria-hidden />
               {canary.payload.red ? "Failing" : "Passing"}
             </span>
             {canary.payload.last && <p className="text-muted-foreground">Last run {canary.payload.last.finished && <Time iso={canary.payload.last.finished} relative />}: {canary.payload.last.ok ? "all steps passed" : "failed"}.</p>}

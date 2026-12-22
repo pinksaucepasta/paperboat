@@ -28,7 +28,7 @@ export function NoticePreview({ title, body, link }: { title: string; body: stri
   return (
     <div className="flex flex-col gap-2 rounded-md border border-divider px-3 py-3 text-sm" data-preview="notice">
       <div className="flex min-w-0 items-baseline gap-2">
-        <span className="size-2 shrink-0 self-center rounded-full bg-primary" aria-hidden />
+        <span className="dot-beside-text size-2 shrink-0 self-center rounded-full bg-primary" aria-hidden />
         <span className="min-w-0 break-words font-medium">{title || "Title"}</span>
       </div>
       {body && <p className="break-words text-muted-foreground">{body}</p>}

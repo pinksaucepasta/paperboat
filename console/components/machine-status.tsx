@@ -26,7 +26,7 @@ export function StatusDot({ online, warn, className }: { online: boolean; warn?:
     <span
       aria-hidden
       className={cn(
-        "inline-block size-2 shrink-0 rounded-full",
+        "dot-beside-text inline-block size-2 shrink-0 rounded-full",
         online ? "bg-success" : warn ? "bg-warning" : "bg-muted-foreground/35",
         className,
       )}
