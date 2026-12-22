@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,8 +27,9 @@ func machineReads(names []string) []string {
 }
 
 func listedMachines(t *testing.T, items ...any) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		writeAPIData(t, w, map[string]any{"items": items, "pagination": map[string]any{"limit": 50, "offset": 0, "total": len(items), "next_offset": nil}, "total": len(items)})
+	return func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		writeAPIData(t, w, map[string]any{"items": items, "pagination": map[string]any{"limit": limit, "offset": 0, "total": len(items), "next_offset": nil}, "total": len(items)})
 	}
 }
 
