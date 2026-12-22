@@ -599,4 +599,24 @@ func TestPreviewRulesApplyToThePermanentTunnel(t *testing.T) {
 			t.Errorf("%s: an allow on the preview applies to its tunnel and to no other", action)
 		}
 	}
+	// What is shown to a person names the tunnel, whichever of the two names the rule has, and never the old preview.
+	onTunnel := `{"src": ["user:bo@example.test"], "dst": ["tunnel:api"], "allow": ["inspect"]}`
+	onPreview := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "allow": ["inspect"]}`
+	denied := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect"]}`
+	none := mustCompile(t, `{"rules": []}`, inv)
+	for _, allow := range []string{onTunnel, onPreview, onTunnel + "," + onPreview} {
+		c := mustCompile(t, `{"rules": [`+allow+`]}`, inv)
+		if what := c.WhatCan("bo"); len(what) != 1 || what[0].Target != "tunnel:api" {
+			t.Errorf("%s: what bo can do = %+v", allow, what)
+		}
+		closed := mustCompile(t, `{"rules": [`+allow+`,`+denied+`]}`, inv)
+		if len(closed.WhatCan("bo")) != 0 {
+			t.Errorf("%s: denied, but shown as allowed: %+v", allow, closed.WhatCan("bo"))
+		}
+		for _, after := range []Compiled{none, closed} {
+			if got := Changes(c, after); len(got) != 1 || got[0].Change != "lost" || got[0].Target != "tunnel:api" {
+				t.Errorf("%s: the change to confirm = %+v", allow, got)
+			}
+		}
+	}
 }
