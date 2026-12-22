@@ -94,12 +94,20 @@ func TestStoredManifestRoundTripAndRefusals(t *testing.T) {
 // sealRaw seals any JSON, so the test reaches OpenManifest with lists SealManifest refuses.
 func sealRaw(t *testing.T, id string, plain, key []byte) ([]byte, string) {
 	t.Helper()
-	aead, err := manifestCipher(key)
+	manifestKey, err := ManifestKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aead, err := newCipher(manifestKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := commitment(manifestKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nonce := make([]byte, aead.NonceSize())
-	sealed := aead.Seal(nonce, nonce, plain, manifestAD(id))
+	sealed := aead.Seal(append(commit, nonce...), nonce, plain, manifestAD(id))
 	return sealed, digest(sealed)
 }
 

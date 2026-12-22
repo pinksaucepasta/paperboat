@@ -74,11 +74,13 @@ export async function liveNames(
           lists: grant.lists,
           grant: grant.credential,
         })
+        // A machine names only the sends it was asked about.
+        .then((answer) => answer.lists?.filter((one) => grant.lists?.some((list) => list.request_id === one.request_id)))
         .catch(() => undefined),
     ),
   )
   const named: Record<string, NamedFile[]> = {}
-  for (const { request_id, files } of answers.flatMap((answer) => answer?.lists ?? [])) {
+  for (const { request_id, files } of answers.flatMap((lists) => lists ?? [])) {
     const request = requests.find((one) => one.request_id === request_id)
     if (request && matches(request, files)) named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
   }

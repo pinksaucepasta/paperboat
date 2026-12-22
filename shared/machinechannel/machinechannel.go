@@ -3,6 +3,8 @@
 // what it may do; the machine checks that signature on every request.
 package machinechannel
 
+import "github.com/pinksaucepasta/paperboat/shared/terminaldetails"
+
 const (
 	// Role is the browser ticket role of the channel.
 	Role = "machine"

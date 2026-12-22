@@ -78,8 +78,9 @@ func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, proces
 			}
 		}
 		rules, err := s.store.UnsealRules(row.SealedRules, row.RewriteRules)
-		if err != nil { // one route without its rules, not an edge without its routes
+		if err != nil { // without its rules a route could answer what they hold back: it stays out, the others go
 			slog.ErrorContext(ctx, "tunnel rules cannot be read", "error", err.Error(), "route_id", row.RouteID)
+			continue
 		}
 		row.RewriteRules = rules
 		items = append(items, tunnelEdgeRouteJSON(row))

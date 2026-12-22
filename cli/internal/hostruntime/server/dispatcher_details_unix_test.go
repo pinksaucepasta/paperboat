@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ type privateSessions struct {
 	session.Service
 	closed  []string
 	release chan struct{}
+	stalled atomic.Int32 // reads of the silent terminal
 }
 
 func (s *privateSessions) Snapshot(id string) (session.Snapshot, error) {
@@ -33,6 +35,7 @@ func (s *privateSessions) Snapshot(id string) (session.Snapshot, error) {
 func (s *privateSessions) SnapshotAtGeneration(id string, _ uint64) (session.Snapshot, error) {
 	switch id {
 	case "stalled":
+		s.stalled.Add(1)
 		<-s.release
 	case "gone":
 		return session.Snapshot{}, session.ErrSessionUnknown
@@ -76,7 +79,7 @@ func readDetails(t *testing.T, d *Dispatcher, authorization Authorization, ids .
 
 // The machine tells the holder of a grant what the named terminals show, and who is in them only with that scope.
 func TestTerminalDetailsAnswerExactlyTheGrant(t *testing.T) {
-	d, _ := detailsDispatcher(t)
+	d, sessions := detailsDispatcher(t)
 	answer, code := readDetails(t, d, Authorization{Value: detailsClaims(true, "one", "gone", "stalled")}, "one", "gone", "stalled")
 	if code != "" || len(answer.Sessions) != 1 {
 		t.Fatalf("details %q %+v: a missing or silent terminal must leave out only itself", code, answer)
@@ -87,6 +90,10 @@ func TestTerminalDetailsAnswerExactlyTheGrant(t *testing.T) {
 	}
 	if answer, code = readDetails(t, d, Authorization{Value: detailsClaims(false, "one")}, "one"); code != "" || len(answer.Sessions) != 1 || answer.Sessions[0].Participants != nil {
 		t.Fatalf("without the people scope: %q %+v", code, answer)
+	}
+	// A silent terminal is read once, however often a grant is used.
+	if _, code = readDetails(t, d, Authorization{Value: detailsClaims(true, "stalled")}, "stalled"); code != "" || sessions.stalled.Load() != 1 {
+		t.Fatalf("a silent terminal was read %d times (%q)", sessions.stalled.Load(), code)
 	}
 	many := make([]string, terminaldetails.MaxSessions+1)
 	for i := range many {

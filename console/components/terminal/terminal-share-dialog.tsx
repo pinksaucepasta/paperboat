@@ -35,7 +35,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -206,31 +213,34 @@ function Share({
       )}
 
       {shown.audience !== "team" && (
-          <AccessList
-            entries={shown.emails}
-            disabled={save.isPending}
-            onChange={(emails) => setPeople(emails, shown.typists.filter((entry) => emails.includes(entry)))}
-            hint={
-              shown.emails.length
-                ? "Only these people can join, after signing in."
-                : "Leave empty to let anyone with the link and code join."
-            }
-            rowAction={(email) => (
-              <RoleMenu
-                value={shown.typists.includes(email) ? "interactive" : "viewer"}
-                disabled={email.startsWith("*@") || save.isPending}
-                onChange={(role) => {
-                  const typists =
-                    role === "interactive"
-                      ? [...shown.typists, email]
-                      : shown.typists.filter((entry) => entry !== email)
-                  if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                  else setPeople(shown.emails, typists)
-                }}
-              />
-            )}
-            whenEmpty={<JoiningInfo session={session} access={code} now={now} onConfirm={setConfirm} />}
-          />
+        <AccessList
+          entries={shown.emails}
+          disabled={save.isPending}
+          onChange={(emails) =>
+            setPeople(
+              emails,
+              shown.typists.filter((entry) => emails.includes(entry)),
+            )
+          }
+          hint={
+            shown.emails.length
+              ? "Only these people can join, after signing in."
+              : "Leave empty to let anyone with the link and code join."
+          }
+          rowAction={(email) => (
+            <RoleMenu
+              value={shown.typists.includes(email) ? "interactive" : "viewer"}
+              disabled={email.startsWith("*@") || save.isPending}
+              onChange={(role) => {
+                const typists =
+                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
+                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
+                else setPeople(shown.emails, typists)
+              }}
+            />
+          )}
+          whenEmpty={<JoiningInfo session={session} access={code} now={now} onConfirm={setConfirm} />}
+        />
       )}
 
       <DialogFooter>
@@ -403,8 +413,8 @@ function JoiningInfo({
       </div>
       <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
         Guests
-        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people can
-        join for
+        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people
+        can join for
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={change.isPending}
@@ -428,7 +438,7 @@ function JoiningInfo({
         </DropdownMenu>
       </div>
       {guests > 0 && (
-        <p className="text-xs text-muted-foreground wrap-anywhere">
+        <p className="text-xs wrap-anywhere text-muted-foreground">
           {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
           stopping disconnects them.
         </p>
@@ -467,7 +477,9 @@ function InviteButton({ session, access, now }: { session: TerminalSession; acce
     <Button
       size="lg"
       disabled={access && (!code || !codeIsLive(access, now))}
-      onClick={() => copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")}
+      onClick={() =>
+        copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")
+      }
     >
       {copied === "invite" ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
       Copy invite

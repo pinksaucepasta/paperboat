@@ -99,7 +99,7 @@ test("a person's machine names live requests; a list that is not the one the ser
     request: (async (machine: string, _workspace: string, ask: unknown) => {
       asked.push(ask)
       if (machine === "m2") throw new Error("offline")
-      return { lists: ["r1", "r2", "foreign"].map((request_id) => ({ request_id, files: [{ basename: "a\u202etxt.exe", size: 10, sha256: "x" }] })) }
+      return { lists: ["r1", "r2", "r3", "foreign"].map((request_id) => ({ request_id, files: [{ basename: "a\u202etxt.exe", size: request_id === "r3" ? 1 : 10, sha256: "x" }] })) }
     }) as MachineChannels["request"],
   })
   expect(asked.slice(0, 2)).toEqual([["r1", "r2", "r3"], { action: "terminal-details", lists: lists.slice(0, 2), grant: "signed m1" }])

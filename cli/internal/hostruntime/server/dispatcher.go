@@ -73,6 +73,7 @@ type Dispatcher struct {
 	config                DispatcherConfig
 	browserTransferCreate chan struct{}
 	ssh                   sshStreamRegistry
+	snapshots             singleflight.Group // terminal details being read, by session
 	// browserScreens maps a live browser attachment to its stream's checkpoint requests ("screen").
 	browserScreens sync.Map
 }

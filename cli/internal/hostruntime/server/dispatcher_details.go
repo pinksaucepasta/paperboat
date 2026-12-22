@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
@@ -102,34 +104,24 @@ func within[T any](answers []T) []T {
 func (d *Dispatcher) terminalDetails(ctx context.Context, ids []string, people bool) operation.Outcome {
 	ctx, cancel := context.WithTimeout(ctx, terminalDetailsWait)
 	defer cancel()
-	type answer struct {
-		index    int
-		snapshot session.Snapshot
-		err      error
-	}
-	answers := make(chan answer, len(ids))
-	for index, id := range ids { // together: a shell that does not answer loses only its own details
-		go func() {
-			snapshot, err := d.config.Sessions.Snapshot(id)
-			answers <- answer{index, snapshot, err}
-		}()
-	}
-	described := make([]*terminaldetails.Session, len(ids))
-collect:
-	for range ids {
-		select {
-		case found := <-answers:
-			if found.err == nil {
-				described[found.index] = terminalDetailsOf(found.snapshot, people)
-			}
-		case <-ctx.Done():
-			break collect
-		}
+	// Together, so a shell that does not answer loses only its own details; and it is asked once, however many ask.
+	answers := make([]<-chan singleflight.Result, len(ids))
+	for index, id := range ids {
+		answers[index] = d.snapshots.DoChan(id, func() (any, error) { return d.config.Sessions.Snapshot(id) })
 	}
 	sessions := []terminaldetails.Session{}
-	for _, one := range described {
-		if one != nil {
-			sessions = append(sessions, *one)
+	for _, answer := range answers {
+		var found singleflight.Result
+		select {
+		case found = <-answer:
+		case <-ctx.Done():
+			select { // the time is up, yet this one may have answered
+			case found = <-answer:
+			default:
+			}
+		}
+		if snapshot, ok := found.Val.(session.Snapshot); ok && found.Err == nil {
+			sessions = append(sessions, *terminalDetailsOf(snapshot, people))
 		}
 	}
 	return result(terminaldetails.Answer{Sessions: within(sessions)})

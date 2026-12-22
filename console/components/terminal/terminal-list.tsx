@@ -95,7 +95,13 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
   const query = useApiQuery({
-    ...terminalsPageQuery({ workspace: ws, closed: view === "closed", q, page: pages.page, machine: scope ?? undefined }),
+    ...terminalsPageQuery({
+      workspace: ws,
+      closed: view === "closed",
+      q,
+      page: pages.page,
+      machine: scope ?? undefined,
+    }),
     enabled: Boolean(workspace) && view !== "recordings",
   })
   const total = query.data?.total ?? 0

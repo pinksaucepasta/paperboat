@@ -1,6 +1,15 @@
 "use client"
 
-import { ArrowsOutIcon, ListIcon, LockSimpleIcon, PowerIcon, RecordIcon, StopIcon, UploadSimpleIcon, UsersIcon } from "@phosphor-icons/react"
+import {
+  ArrowsOutIcon,
+  ListIcon,
+  LockSimpleIcon,
+  PowerIcon,
+  RecordIcon,
+  StopIcon,
+  UploadSimpleIcon,
+  UsersIcon,
+} from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -81,7 +90,8 @@ export function TerminalPage({
 }) {
   const query = useApiQuery({ ...terminalQuery(id), enabled: Boolean(id) })
   const alias = useMachine(machine && !machine.name ? machine.id : null).data?.alias
-  const session = query.data ?? (machine && startingSession({ id: machine.id, name: machine.name || alias || "" }, shell))
+  const session =
+    query.data ?? (machine && startingSession({ id: machine.id, name: machine.name || alias || "" }, shell))
   if (!session && query.isPending) {
     return (
       <Frame>
@@ -156,7 +166,9 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
             <Fragment key={index}>
               {/* Beside a terminal's tools a phone has room for the first crumb only; the tab above names the terminal. */}
               <BreadcrumbSeparator className={cn(actions && index > 0 && "max-sm:hidden")} />
-              <BreadcrumbItem className={cn("min-w-0", actions && index > 0 && "max-sm:hidden")}>{crumb}</BreadcrumbItem>
+              <BreadcrumbItem className={cn("min-w-0", actions && index > 0 && "max-sm:hidden")}>
+                {crumb}
+              </BreadcrumbItem>
             </Fragment>
           ))}
         </BreadcrumbList>
@@ -272,9 +284,10 @@ export function TerminalRoom({
                 onClick={() => {
                   // Focus stays on this button after a click, so the next Space or Enter typed into the shell would toggle recording.
                   connection.focus()
-                  void (connection.recording
-                    ? connection.controlRecording("record-stop")
-                    : startRecording(connection.controlRecording, recordingWorkspace)
+                  void (
+                    connection.recording
+                      ? connection.controlRecording("record-stop")
+                      : startRecording(connection.controlRecording, recordingWorkspace)
                   )
                     .then((code) => {
                       if (code) toast.error(recordingSentences[code] ?? code)
@@ -331,7 +344,7 @@ export function TerminalRoom({
                   aria-pressed={peopleOpen}
                   aria-label={`People (${people?.length ?? 0})`}
                   className={cn(
-                    "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm sm:pr-2.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30",
+                    "flex h-8 items-center gap-1.5 rounded-md px-1 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 sm:pr-2.5",
                     peopleOpen && "bg-accent",
                     !people?.length && "px-2.5",
                   )}
@@ -349,7 +362,9 @@ export function TerminalRoom({
                   ) : (
                     <UsersIcon className="size-4" />
                   )}
-                  <span className={cn("text-muted-foreground tabular-nums", people?.length && "max-sm:hidden")}>{people?.length ?? 0}</span>
+                  <span className={cn("text-muted-foreground tabular-nums", people?.length && "max-sm:hidden")}>
+                    {people?.length ?? 0}
+                  </span>
                 </button>
               </>
             )}
@@ -406,7 +421,9 @@ export function TerminalRoom({
           />
           <StatusLine session={session} connection={connection} theme={theme} />
         </div>
-        {peopleOpen && <TerminalPeople session={session} people={people} meId={me?.id} onClose={() => setPeopleOpen(false)} />}
+        {peopleOpen && (
+          <TerminalPeople session={session} people={people} meId={me?.id} onClose={() => setPeopleOpen(false)} />
+        )}
       </div>
 
       {isOwner && (
@@ -454,10 +471,7 @@ function StatusLine({
               : null
   // The shell's window title usually names the directory too (vantage-b@laptop: ~/go); the folder and program the
   // machine reports are the fallback.
-  const place =
-    title ||
-    details?.title ||
-    [details?.folder, details?.foreground_process].filter(Boolean).join(" · ")
+  const place = title || details?.title || [details?.folder, details?.foreground_process].filter(Boolean).join(" · ")
   return (
     <div
       className="flex h-7 shrink-0 items-center gap-3 border-t px-3 font-mono text-[11px]"
@@ -483,7 +497,15 @@ function StatusLine({
   )
 }
 
-function CloseTerminal({ session, onClose, onEnded }: { session: TerminalSession; onClose: () => void; onEnded?: () => void }) {
+function CloseTerminal({
+  session,
+  onClose,
+  onEnded,
+}: {
+  session: TerminalSession
+  onClose: () => void
+  onEnded?: () => void
+}) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const close = useMutation({
@@ -536,7 +558,9 @@ function useNames(session: TerminalSession, starting: boolean, attached: HostPar
     if (starting || session.role !== "owner") return
     const fresh = attached?.filter(
       ({ account_id: id }) =>
-        id !== session.owner_account && !asked.current.has(id) && !session.people?.some((person) => person.account_id === id),
+        id !== session.owner_account &&
+        !asked.current.has(id) &&
+        !session.people?.some((person) => person.account_id === id),
     )
     if (!fresh?.length) return
     fresh.forEach((person) => asked.current.add(person.account_id))
