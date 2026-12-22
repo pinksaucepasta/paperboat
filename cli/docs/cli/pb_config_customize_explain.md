@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb config customize explain -- <arguments...> [flags]
 ```
 
+### Examples
+
+```
+  pb config customize explain -- connect homelab
+```
+
 ### Options
 
 ```
