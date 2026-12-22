@@ -24,7 +24,9 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/link/pipe"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/icmp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
@@ -392,7 +394,7 @@ func listMachinePorts(c *Core, ports ...int) {
 // appStack is another app on the device: its own TCP stack at 10.0.0.2 whose packets reach the VPN over link.
 func appStack(t *testing.T, link stack.LinkEndpoint) *stack.Stack {
 	t.Helper()
-	st := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol}})
+	st := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol, icmp.NewProtocol4}})
 	t.Cleanup(st.Close)
 	if err := st.CreateNIC(1, link); err != nil {
 		t.Fatal(err)
