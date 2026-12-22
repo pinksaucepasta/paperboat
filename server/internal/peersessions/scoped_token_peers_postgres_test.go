@@ -108,8 +108,8 @@ VALUES($2,$1,'cli',NULL,1,0,1,sha256(convert_to('key'||$1,'UTF8')),sha256(conver
 	shared, _ := session("shared", team, nil, rule{"all_machines", "", "exec"})
 	want("a team's token: no personal machine that is not in the team", shared, "m_4")
 	// A session opened under the scope brings its machine, also one of another account.
-	exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,team_id,capabilities)
-VALUES('control_plane_signed',$1,$2,$3,$4,$5,'',now()+interval '10 minutes',$6,ARRAY['exec'])`, "session_"+s, host, user, other+"_env_0", shared, team)
+	exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,operation_id,expires_at,team_id,capabilities)
+VALUES('control_plane_signed',$1,$2,$3,$4,$5,'https://m.example.test',$1||'_t',$1||'_f',$1||'_op',now()+interval '10 minutes',$6,ARRAY['exec'])`, "session_"+s, host, user, other+"_env_0", shared, team)
 	want("a team's token with an open exec", shared, "host m_4")
 	// Once the service is gone, its machine leaves with the next document, at most meshMaxAge later.
 	exec(`DELETE FROM paperboat.machine_port_names WHERE id=$1`, service)
