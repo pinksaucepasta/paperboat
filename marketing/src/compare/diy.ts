@@ -172,7 +172,7 @@ export const diy: Product = {
     },
     {
       q: "Is a DIY stack cheaper?",
-      a: "The software is free, and you pay for servers and for the time to patch and rotate keys. Paperboat Free is $0 with every personal feature and 5 GB a month of hosted bandwidth.",
+      a: "The software is free, and you pay for servers and for the time to patch and rotate keys. Paperboat Free is $0 for personal use, with 100 machines and 5 GB a month of hosted bandwidth.",
     },
     {
       q: "What about tmate for sharing?",
