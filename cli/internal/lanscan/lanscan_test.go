@@ -110,10 +110,10 @@ func TestMDNSAnswersJoinServicesAndNames(t *testing.T) {
 	hints := answers.hints()
 	got := hints[netip.MustParseAddr("192.168.1.20")]
 	if got == nil || !slices.Equal(got.names, []string{"nas"}) || len(got.services) != 2 ||
-		!slices.Contains(got.services, wire.MDNSService{"_ssh._tcp", 22}) || !slices.Contains(got.services, wire.MDNSService{"_smb._tcp", 445}) {
+		!slices.Contains(got.services, wire.MDNSService{Type: "_ssh._tcp", Port: 22}) || !slices.Contains(got.services, wire.MDNSService{Type: "_smb._tcp", Port: 445}) {
 		t.Fatalf("nas hint = %+v", got)
 	}
-	if p := hints[netip.MustParseAddr("192.168.1.30")]; p == nil || !slices.Equal(p.names, []string{"printer"}) || !slices.Equal(p.services, []wire.MDNSService{{"_ipp._tcp", 631}}) {
+	if p := hints[netip.MustParseAddr("192.168.1.30")]; p == nil || !slices.Equal(p.names, []string{"printer"}) || !slices.Equal(p.services, []wire.MDNSService{{Type: "_ipp._tcp", Port: 631}}) {
 		t.Fatalf("printer hint = %+v", p)
 	}
 	if len(hints) != 2 {
@@ -159,7 +159,7 @@ func TestMergeFiltersAndBounds(t *testing.T) {
 	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
 	table := []neighbor{{netip.MustParseAddr("192.168.1.20"), mac}, {netip.MustParseAddr("192.168.1.10"), mac}, {netip.MustParseAddr("192.168.1.255"), mac},
 		{netip.MustParseAddr("169.254.169.254"), mac}, {netip.MustParseAddr("fe80::1"), mac}, {netip.MustParseAddr("127.0.0.1"), mac}}
-	hints := map[netip.Addr]*mdnsHint{netip.MustParseAddr("192.168.1.20"): {names: []string{"nas"}, services: []wire.MDNSService{{"_ssh._tcp", 22}}}, netip.MustParseAddr("192.168.1.5"): {names: []string{"tv"}},
+	hints := map[netip.Addr]*mdnsHint{netip.MustParseAddr("192.168.1.20"): {names: []string{"nas"}, services: []wire.MDNSService{{Type: "_ssh._tcp", Port: 22}}}, netip.MustParseAddr("192.168.1.5"): {names: []string{"tv"}},
 		netip.MustParseAddr("203.0.113.7"): {names: []string{"spoofed"}}} // off this machine's subnets: dropped
 	now := time.Now().UTC()
 	got := merge(table, hints, own, now)
