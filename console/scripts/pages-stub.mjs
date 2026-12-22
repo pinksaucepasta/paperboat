@@ -3,7 +3,7 @@
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
-// pages), "failing" (every list answers 503), "slow" (reads never answer). Selecting the workspace works as in production
+// pages), "large" (1000 machines, terminals, files and the like), "failing" (every list answers 503), "slow" (reads never answer). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -378,6 +378,17 @@ const manyTerminals = spread(openTerminals, 72, (row, i) => ({ id: `${row.id}_${
 const manyRecordings = spread(recordings, 72, (row, i) => ({ id: `${row.id}_${i}`, machine_name: longName(row.machine_name, i) }))
 const manyFiles = spread(files, 60, (row, i) => ({ id: `${row.id}_${i}`, name: `${long}-${i}-${row.name}` }))
 
+// Rows for measuring: 1000 of everything a list can hold, with ordinary names.
+const thousand = (rows, change) => spread(rows, 1000, (row, i) => ({ id: `${row.id}_${i}`, ...change?.(row, i) }))
+const large = {
+  machines: thousand(machines, (row, i) => ({ alias: `${row.alias}-${i}`, assigned_ip: `100.64.${1 + (i >> 8)}.${i & 255}` })),
+  previews: thousand(previews, (_, i) => ({ endpoint: `https://brave-otter-${i}.preview.example.test` })),
+  tunnels: thousand(tunnels, (row, i) => ({ name: `${row.name}-${i}`, stable_endpoint: `https://${row.name}-${i}.tunnel.example.test` })),
+  terminals: thousand(openTerminals, (row, i) => ({ name: `${row.name} ${i}` })),
+  recordings: thousand(recordings),
+  files: thousand(files, (row, i) => ({ name: `${i}-${row.name}` })),
+}
+
 /** One page of rows by offset or by cursor, whichever the caller used. */
 function paged(rows, url, field = "items") {
   const limit = Number(url.searchParams.get("limit") ?? 50)
@@ -395,9 +406,10 @@ function answer(path, url, scenario, wrote) {
   const many = scenario === "many"
   const q = (url.searchParams.get("q") ?? "").toLowerCase()
   const at = url.searchParams.get("machine_id") ?? url.searchParams.get("machine")
-  const pick = (rows, large, machineOf = () => undefined, text = JSON.stringify) =>
-    (empty ? [] : many ? large : rows).filter((row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)))
-  const own = empty ? [] : machines
+  const big = scenario === "large" ? large : null
+  const pick = (rows, longer, machineOf = () => undefined, text = JSON.stringify) =>
+    (empty ? [] : many || big ? longer : rows).filter((row) => (!at || machineOf(row) === at) && (!q || text(row).toLowerCase().includes(q)))
+  const own = empty ? [] : (big?.machines ?? machines)
   // On Free a public link is gated in browsers; one resource read also says which teams it is attached to.
   const gate = (row) => row.access_mode === "public" && scenario !== "pro" ? { ...row, effective_access: "signin_required_free" } : row
   const one = (row) => row && { ...gate(row), attached_team_ids: /_[pt]1$/.test(row.id) ? ["acme"] : [] }
@@ -416,7 +428,7 @@ function answer(path, url, scenario, wrote) {
     case "client-configuration":
       return { ...answerFor(path), installer_base_url: "https://get.example.test", local_access_base_domain: "boats.example.test", preview_base_domain: "preview.example.test", tunnel_base_domain: "tunnel.example.test", runtime_base_domain: "run.example.test", purchase_consent: { version: "stub", text: "The plan renews until you cancel it. Payments are not refunded except where the law requires it. The service starts at once." } }
     case "machines":
-      return paged(own.filter((row) => !q || row.alias.includes(q)), url)
+      return paged(own.filter((row) => !q || row.alias.includes(q)).map((row) => (big && row.online ? { ...row, last_seen_at: new Date().toISOString() } : row)), url)
     case "machines/overview":
       return { machine_count: own.length, machine_limit: 100, available_machines: own.filter((row) => row.online).length, bootstrap_command: "curl -fsSL https://get.example.test | sh" }
     case "apps":
@@ -425,13 +437,13 @@ function answer(path, url, scenario, wrote) {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))
       const rows = wanted === "ended" ? [...own, ...endedPreviews] : own
-      return paged(pick(rows, wanted === "ended" ? endedPreviews : manyPreviews, (row) => row.owner_machine_id).map(gate), url)
+      return paged(pick(rows, wanted === "ended" ? endedPreviews : (big?.previews ?? manyPreviews), (row) => row.owner_machine_id).map(gate), url)
     }
     case "tunnels":
-      return paged(pick(tunnels, manyTunnels, (row) => row.created_by_host_id).map(gate), url)
+      return paged(pick(tunnels, big?.tunnels ?? manyTunnels, (row) => row.created_by_host_id).map(gate), url)
     case "terminal-sessions": {
       const closed = url.searchParams.get("closed") === "true"
-      return paged(closed ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id) : pick(openTerminals, manyTerminals, (row) => row.target.machine_id), url, "sessions")
+      return paged(closed ? pick(closedTerminals, closedTerminals, (row) => row.target.machine_id) : pick(openTerminals, big?.terminals ?? manyTerminals, (row) => row.target.machine_id), url, "sessions")
     }
     case "config-sync/status": {
       const wanted = url.searchParams.get("state")
@@ -489,11 +501,11 @@ function answer(path, url, scenario, wrote) {
       return policyView(path.split("/")[1], state.policy[path.split("/")[1]])
   }
   if ((m = path.match(/^machines\/([^/]+)$/))) return own.find((row) => row.id === m[1])
-  if ((m = path.match(/^machines\/([^/]+)\/inbox$/))) return { items: empty ? [] : many ? manyFiles : files, total: empty ? 0 : many ? 60 : files.length }
+  if ((m = path.match(/^machines\/([^/]+)\/inbox$/))) return { items: empty ? [] : (big?.files ?? (many ? manyFiles : files)), total: empty ? 0 : (big?.files ?? (many ? manyFiles : files)).length }
   if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")
-    const rows = pick(recordings, manyRecordings, (row) => row.machine_id).filter((row) => !kind || row.kind === kind)
+    const rows = pick(recordings, big?.recordings ?? manyRecordings, (row) => row.machine_id).filter((row) => !kind || row.kind === kind)
     return { recordings: paged(rows, url).items, total: rows.length }
   }
   if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
