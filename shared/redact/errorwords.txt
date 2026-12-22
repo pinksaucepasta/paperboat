@@ -915,6 +915,7 @@ carrier
 carrier-tunnel
 carrier_acquire
 carrier_activate
+carrier_attachment_loop
 carrier_authentication_failed
 carrier_canceled
 carrier_client
@@ -1496,6 +1497,7 @@ control_trust_failed
 control_tunnel_nodes
 control_unavailable
 control_url
+control_usage_counters
 control_usage_receipts
 control_usage_receipts_total
 controlbackoff
@@ -3835,6 +3837,8 @@ machine_approval_pending
 machine_attachments
 machine_capabilities
 machine_capability_unavailable
+machine_carrier_attachment_burst
+machine_carrier_attachment_per_minute
 machine_control
 machine_control_bootstrap_invalid
 machine_control_credential
@@ -5486,6 +5490,7 @@ preview_reconnecting
 preview_recovery
 preview_registration
 preview_resolve
+preview_routes
 preview_session_limit_reached
 preview_starting
 preview_state

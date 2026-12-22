@@ -574,7 +574,8 @@ func New(opts Options) (*App, error) {
 		previewEdgeVerifier.SetNodeCredentials(nodeCredentials)
 		runtimeAttachmentHandler = &runtimeattachment.Handler{Service: &runtimeattachment.Service{DB: store, Events: machineEventHub, CarrierDown: func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error {
 			return tunnelv1.RefreshHealth(ctx, tx, accountID, tunnelIDs, time.Now().UTC())
-		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository}
+		}}, Machine: previewAttachmentMachineVerifier, Edge: previewEdgeVerifier, OriginHealth: tunnelRepository,
+			Attachments: ratelimit.New(opts.Config.RateLimits.MachineCarrierAttachmentPerMinute, opts.Config.RateLimits.MachineCarrierAttachmentBurst, opts.Config.RateLimits.MaxClients), Loops: ratelimit.NewPerHour(1, 1, opts.Config.RateLimits.MaxClients)}
 		if len(trustedLoginOrigins) > 0 {
 			newBrowserService := browseraccess.NewService
 			if opts.Config.Environment != config.EnvironmentProduction {

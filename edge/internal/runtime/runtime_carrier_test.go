@@ -29,14 +29,19 @@ type runtimeSourceFake struct {
 	// endpointUpdate, when set, answers endpoint pulls; endpointPulls records each since sent.
 	endpointUpdate func(since string) control.EndpointUpdate
 	endpointPulls  []string
-	pulls          int // RuntimeCarrierAdmissions calls, failed ones too
+	// runtimeUpdate, when set, answers runtime pulls.
+	runtimeUpdate func(since string) control.EndpointUpdate
+	pulls         int // RuntimeCarrierAdmissions calls, failed ones too
 }
 
-func (s *runtimeSourceFake) RuntimeCarrierAdmissions(context.Context, string, string) ([]runtimewire.Admission, error) {
+func (s *runtimeSourceFake) RuntimeCarrierAdmissions(_ context.Context, _, _, since string) (control.EndpointUpdate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pulls++
-	return append([]runtimewire.Admission(nil), s.admissions...), s.err
+	if s.runtimeUpdate != nil {
+		return s.runtimeUpdate(since), s.err
+	}
+	return control.EndpointUpdate{Complete: true, Admissions: append([]runtimewire.Admission(nil), s.admissions...)}, s.err
 }
 
 // pullsAfter waits for n more admission pulls to start: the worker pulls one at a time, so the pulls before the last

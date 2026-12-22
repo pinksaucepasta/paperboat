@@ -31,6 +31,9 @@ const (
 	// TopicPrivateRoutes moves when the private-access routes a machine can open change (a route becoming
 	// ready, stopping, moving edge or changing audience). Time-only expiry does not move it.
 	TopicPrivateRoutes = "private_routes"
+	// TopicPreviewRoutes moves when the route of any preview of the account changes, a public one's too. Only the app's
+	// account wait has it: no machine opens a public preview through us (migration 733).
+	TopicPreviewRoutes = "preview_routes"
 	// TopicRecordingPolicy moves when a team machine's recording policy may have changed (shared/recording).
 	TopicRecordingPolicy = "recording_policy"
 	// TopicStoredFiles moves when a stored (offline) team file becomes deliverable to a machine.
@@ -321,7 +324,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -366,6 +369,7 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 		}
 	}
 	watch(accountKey(account))
+	watch("app:" + account) // publish_preview_routes
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	recheck := time.NewTicker(recheckInterval)
