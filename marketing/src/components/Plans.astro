@@ -3,7 +3,7 @@
  * The three plans as cards, monthly or yearly (a switch above; no script). Every card has the same
  * rows in the same order, then what the plan adds, then its action at the bottom. Team is the blue card.
  */
-import { auditRetention, consoleUrl, flowLogRetention, plans, publicTcp, topUp } from "../site"
+import { auditRetention, consoleUrl, flowLogRetention, plans, publicTcp, publicUdp, topUp } from "../site"
 
 const forWhom = ["For personal use", "For heavy users", "For teams"]
 const rows: [string, (i: number) => string][] = [
@@ -11,7 +11,8 @@ const rows: [string, (i: number) => string][] = [
   ["Machines", (i) => plans[i].machines],
   ["Previews and tunnels", (i) => plans[i].publications],
   ["Console terminals", (i) => plans[i].browserTerminals],
-  ["Public TCP and UDP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
+  ["Public TCP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
+  ["Public UDP addresses", (i) => publicUdp[i].replace(" per seat", "/seat")],
   // Free has no audit log, only the activity page in the console.
   ["Audit log", (i) => auditRetention[i]],
   ["Network flow logs", (i) => flowLogRetention[i]],

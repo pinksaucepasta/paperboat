@@ -10185,12 +10185,13 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp"
+              "public_tcp",
+              "public_udp"
             ],
             "properties": {
               "machines": {
@@ -10310,6 +10311,38 @@
                       }
                     ],
                     "description": "Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
+                  },
+                  "granted": {
+                    "type": "boolean",
+                    "description": "The limit is an operator's override, not the plan's."
+                  },
+                  "self_hosted": {
+                    "type": "boolean",
+                    "description": "The workspace runs its own edges, so what goes through them is not limited (limit is null)."
+                  }
+                }
+              },
+              "public_udp": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer"
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
                   },
                   "granted": {
                     "type": "boolean",
@@ -10792,9 +10825,10 @@
                   "machines",
                   "publications",
                   "browser_terminals",
-                  "public_tcp"
+                  "public_tcp",
+                  "public_udp"
                 ],
-                "description": "Count limits; null is unlimited. public_tcp is per seat for a team.",
+                "description": "Count limits; null is unlimited. public_tcp and public_udp are per seat for a team.",
                 "properties": {
                   "machines": {
                     "type": [
@@ -10815,6 +10849,12 @@
                     ]
                   },
                   "public_tcp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_udp": {
                     "type": [
                       "integer",
                       "null"
@@ -20986,6 +21026,7 @@
               "publications",
               "browser_terminals",
               "public_tcp",
+              "public_udp",
               "seats",
               "viewers_per_terminal",
               "sso",

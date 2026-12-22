@@ -115,7 +115,7 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if err := checkPublicPortLimit(ctx, tx, input.AccountID, tunnel, candidate.Protocol); err != nil {
+		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
 			return err
 		}
 		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {

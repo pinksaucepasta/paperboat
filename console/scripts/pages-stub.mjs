@@ -297,8 +297,8 @@ const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-think
 
 const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
 const plan = (allowance_bytes, limits) => ({ plan: { allowance_bytes, relay_mbit: 100, throttle_mbit: 1, limits } })
-const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10 })
-const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10 })
+const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10, public_udp: 10 })
+const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10, public_udp: 10 })
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
   product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year", proPlan),
@@ -325,7 +325,7 @@ const billing = (over) =>
     relay_mbit: 100,
     throttle_mbit: 1,
     topups: [],
-    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 } },
+    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 }, public_udp: { used: 0, limit: 1 } },
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
@@ -342,7 +342,7 @@ const teamBilling = billing({
   usage_bytes: 420 * GB,
   allowance_seats: 8,
   allowance_per_seat_bytes: 200 * GB,
-  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null } },
+  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null }, public_udp: { used: 0, limit: null } },
 })
 
 const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })

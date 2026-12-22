@@ -3,7 +3,7 @@ import { ApiError } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { ErrorMessage } from "@/components/error-reference"
 
-const limitCodes = new Set(["machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached"])
+const limitCodes = new Set(["machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached"])
 
 export const isLimitReached = (error: unknown): error is ApiError =>
   error instanceof ApiError && limitCodes.has(error.code)
@@ -27,7 +27,7 @@ export function LimitReached({ error, removeMachines }: { error: ApiError; remov
             Remove machines
           </Button>
         )}
-        {error.code === "public_tcp_limit_reached" && (
+        {(error.code === "public_tcp_limit_reached" || error.code === "public_udp_limit_reached") && (
           // Workspaces on their own edge have no limit on public TCP and UDP.
           <Button variant="secondary" size="sm" nativeButton={false} render={<Link href="/network/regions" />}>
             Use your own edge

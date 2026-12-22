@@ -97,6 +97,7 @@ accounts_mid_rotation
 accounts_with_ssh_ca
 achieved_rps
 ack_failed
+acknowledge_abuse_risk
 acknowledged
 acknowledgement
 acknowledgements
@@ -307,6 +308,7 @@ answered
 answering
 answers
 any
+anyone
 anyway
 anywhere
 apex_routing
@@ -1134,6 +1136,7 @@ client_helper_read
 client_id
 client_ip
 client_label
+client_limit
 client_refresh_redemptions
 client_report
 client_secret
@@ -1304,6 +1307,7 @@ configured
 configured_capabilities
 configuring
 confirm
+confirm_abused_service
 confirm_email
 confirm_interactive_access
 confirm_total_loss
@@ -1837,6 +1841,7 @@ directory_url
 disable
 disable_action
 disabled
+disagree
 disappeared
 discard
 disco
@@ -2555,6 +2560,7 @@ floor_rollback
 floor_version
 flow
 flow_control_stall
+flow_limit
 flow_parameters
 flow_retention_free
 flow_retention_pro
@@ -3377,6 +3383,7 @@ invoice_id
 invoking
 io
 ip
+ip-rules
 ip_block
 ip_block_add
 ip_block_remove
@@ -4289,6 +4296,7 @@ never
 never_seen
 new
 new-name
+new_flow_rate
 new_key_missing
 new_owner
 new_set_id
@@ -4330,6 +4338,7 @@ no_daemon
 no_desktop
 no_edge_decision
 no_eligible_path
+no_flow
 no_fresh_probe
 no_heartbeat
 no_holder
@@ -4776,8 +4785,10 @@ package_id
 packet
 packet-too-big
 packet_number
+packet_rate
 packet_transport_close
 packet_type
+packets
 page
 page_404
 pages
@@ -5551,6 +5562,7 @@ protocol_error
 protocol_incompatible
 protocol_rejected
 protocol_version
+protocols
 prove
 proven
 provide
@@ -5575,7 +5587,9 @@ provisional
 provisioning
 proxies
 proxy
+proxy-protocol
 proxy_authorization
+proxy_protocol
 proxycommand
 pto_count
 pty
@@ -5620,6 +5634,11 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
+public_udp
+public_udp_channel
+public_udp_clients
+public_udp_limit_reached
+public_udp_packets_refused
 public_wildcard
 publication
 publication_block
@@ -6133,6 +6152,7 @@ repeatedly
 repeats
 replace
 replaced
+replaced_by_quic
 replaced_machine_id
 replacement
 replaces_machine_id
@@ -6150,6 +6170,7 @@ replays
 replica
 replica_dsn
 reply
+reply_limit
 repo
 report
 report_cleanup
@@ -6751,6 +6772,7 @@ selfupdate
 send
 send_invoice
 send_mode_changed
+send_origin_acknowledge_abuse_risk
 send_valid_idempotency_key
 sender
 sender_account
@@ -7792,6 +7814,7 @@ transport_fallback
 transport_lost
 transport_status
 transport_unavailable
+travel
 traverse
 tray
 traybin
@@ -7879,6 +7902,7 @@ tunnel_status
 tunnel_tcp
 tunnel_tls
 tunnel_transport
+tunnel_udp
 tunnel_unavailable
 tunnelcert
 tunnelcreatejournal
@@ -7906,10 +7930,14 @@ ubuntu
 udp
 udp4
 udp6
+udp_forward
 udp_ipv4
 udp_ipv6
+udp_over_tcp
+udp_public
 udp_write_end
 udp_write_start
+udpflow
 udpsocket
 ufw
 uid

@@ -204,8 +204,8 @@ Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
 optional TLS. It has no HTTP path and does not use Paperboat's private-access helper.
-Public `tcp` and `udp` routes need Pro (Pro 10, Team 10 per paid seat, both kinds together; a self-hosted
-tunnel edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
+Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
+edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by
 the server name (SNI) the client sends, and forwards the encrypted bytes unchanged. Your origin
 presents its own certificate and ends TLS, so Paperboat cannot read the traffic or add its own login
@@ -221,8 +221,7 @@ supported.
 
 `pb tunnel create minecraft --udp 19132` gives a UDP service (a game server, WireGuard, HTTP/3, voice,
 DNS) a host name and a port. Anyone can send to it without pb; the application supplies its own
-authentication. A `tcp` and a `udp` route of one tunnel always share one public port number, and count
-once against the plan.
+authentication. A `tcp` and a `udp` route of one tunnel always share one public port number.
 
 - Packets of up to 9,000 bytes pass whole, in both directions, and a lost packet does not hold up the others.
 - Each client reaches your service from its own local port, which stays the same through reconnects of the

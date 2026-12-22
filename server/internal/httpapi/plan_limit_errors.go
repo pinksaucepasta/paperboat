@@ -30,8 +30,9 @@ func planLimitDetails(limit *planlimits.LimitError) map[string]any {
 	return details
 }
 
-// PublicTCPNeedsPro answers a public TCP or UDP tunnel on a plan that includes none (Free).
-const PublicTCPNeedsPro = "Public TCP and UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+// PublicTCPNeedsPro and PublicUDPNeedsPro answer a public TCP or UDP tunnel on a plan that includes none (Free).
+const PublicTCPNeedsPro = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+const PublicUDPNeedsPro = "Public UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 
 // BrowserPublicNeedsPro answers a fully public viewer policy on the Free plan (P4); a self-hosted edge is not gated.
 const BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
@@ -46,7 +47,12 @@ func planLimitMessage(l *planlimits.LimitError) string {
 		if l.Limit == 0 && l.Plan == planlimits.Free {
 			return PublicTCPNeedsPro
 		}
-		return fmt.Sprintf("This workspace has reached its plan's limit of %d public TCP and UDP ports. Stop one you no longer need, upgrade your plan, or run your own tunnel edge (self-hosted tunnels are not limited).", l.Limit)
+		return fmt.Sprintf("This workspace has reached its plan's limit of %d public TCP tunnels. Stop one you no longer need, upgrade your plan, or run your own tunnel edge (self-hosted tunnels are not limited).", l.Limit)
+	case planlimits.PublicUDP:
+		if l.Limit == 0 && l.Plan == planlimits.Free {
+			return PublicUDPNeedsPro
+		}
+		return fmt.Sprintf("This workspace has reached its plan's limit of %d public UDP tunnels. Stop one you no longer need, upgrade your plan, or run your own tunnel edge (self-hosted tunnels are not limited).", l.Limit)
 	default:
 		return fmt.Sprintf("This workspace has reached its plan's limit of %d open browser terminals. Close one, or upgrade your plan.", l.Limit)
 	}

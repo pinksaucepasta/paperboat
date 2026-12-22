@@ -402,8 +402,8 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := checkAbusedService(input.Origin.Scheme, input.Origin.Address, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if publicPortProtocol(input.Origin.Scheme) && input.AccessMode == AccessPublic {
-			if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.PublicTCP); err != nil {
+		if input.AccessMode == AccessPublic {
+			if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, input.Origin.Scheme); err != nil {
 				return err
 			}
 		}

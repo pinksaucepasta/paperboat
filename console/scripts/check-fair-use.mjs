@@ -56,13 +56,13 @@ const billing = () => {
             machines: { used: 1, limit: 100 },
             publications: { used: 0, limit: null, self_hosted: true },
             browser_terminals: { used: 0, limit: 10 },
-            public_tcp: { used: 0, limit: null, self_hosted: true },
+            public_tcp: { used: 0, limit: null, self_hosted: true }, public_udp: { used: 0, limit: null, self_hosted: true },
           }
         : {
             machines: { used: 1, limit: 100 },
             publications: { used: 0, limit: 100 },
             browser_terminals: { used: 0, limit: 10 },
-            public_tcp: { used: 0, limit: 1 },
+            public_tcp: { used: 0, limit: 1 }, public_udp: { used: 0, limit: 1 },
           },
   }
 }
