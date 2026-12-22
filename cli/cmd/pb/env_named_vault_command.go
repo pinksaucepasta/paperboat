@@ -62,7 +62,7 @@ func toNamedWraps(wraps []api.EnvVaultWrap) []env.NamedVaultWrap {
 
 func addNamedVaultCommands(root *cobra.Command) {
 	vault := &cobra.Command{Use: "vault", Short: "Manage vaults: sets of variables for machines made from a recipe", Long: `A vault is a separate set of variables, for example canary-env. Machines made from a recipe
-that lists it under [env] vaults get them, even with nobody online; your other machines don't.
+that lists it under env.vaults get them, even with nobody online; your other machines don't.
 On a recipe machine, a variable set for you or the machine wins over the vault's.
 Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>.`, Args: commandArgs(cobra.NoArgs)}
 
@@ -130,7 +130,7 @@ variables first with pb env unlock. Names use lowercase letters, digits and -, u
 	list.Flags().Bool("json", false, "print JSON")
 
 	remove := &cobra.Command{Use: "delete <vault>", Short: "Delete a vault and its variables", Long: `Delete a vault and its variables. A vault a recipe still reads cannot be deleted:
-remove it from the recipe's [env] vaults and run pb recipe update first.`, Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+remove it from the recipe's env.vaults and run pb recipe update first.`, Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
 			return err

@@ -54,7 +54,7 @@ func (e *engine) recordRoot(kind, owner string) ([]byte, uint64, error) {
 				return key.Key, key.Epoch, nil
 			}
 		}
-		return nil, 0, errors.New("You don’t have this team’s current key. Ask an owner or admin for it.")
+		return nil, 0, errors.New("You need this team’s current key. Ask an owner or admin for it.")
 	}
 	return nil, 0, env.ErrInvalid
 }
