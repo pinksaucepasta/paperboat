@@ -1471,7 +1471,6 @@
         "required": [
           "id",
           "name",
-          "title",
           "machine",
           "started_in",
           "state",
@@ -1481,8 +1480,6 @@
           "role",
           "browser_only",
           "sharing",
-          "participants",
-          "participants_available",
           "desired_state",
           "runtime_state"
         ],
@@ -1493,11 +1490,6 @@
           "name": {
             "type": "string"
           },
-          "title": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Automatic OSC 0/2 application title; empty when unavailable. Use foreground_process as display fallback."
-          },
           "machine": {
             "type": "string"
           },
@@ -1507,8 +1499,6 @@
           },
           "state": {
             "enum": [
-              "attached",
-              "detached",
               "running",
               "closed",
               "unavailable",
@@ -1659,72 +1649,6 @@
               }
             }
           },
-          "participants": {
-            "type": "array",
-            "maxItems": 128,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "attachment_id",
-                "account_id",
-                "client_id",
-                "role",
-                "connected_at",
-                "kind"
-              ],
-              "properties": {
-                "attachment_id": {
-                  "type": "string"
-                },
-                "account_id": {
-                  "type": "string"
-                },
-                "client_id": {
-                  "type": "string"
-                },
-                "role": {
-                  "enum": [
-                    "owner",
-                    "viewer",
-                    "interactive"
-                  ]
-                },
-                "connected_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "kind": {
-                  "enum": [
-                    "member",
-                    "guest"
-                  ],
-                  "description": "member is a signed-in account; guest joined with the terminal code."
-                },
-                "display_name": {
-                  "type": "string",
-                  "description": "The account's name, or what a guest typed. Present only for the session owner and for the participant themselves."
-                },
-                "email": {
-                  "type": "string",
-                  "description": "Present only when the viewer is the owner or the participant and may already know it: the participant's own, a shared team's, or an address the owner allowed for this terminal."
-                }
-              }
-            }
-          },
-          "participants_available": {
-            "type": "boolean"
-          },
-          "current_directory": {
-            "type": "string",
-            "maxLength": 1024,
-            "description": "Live directory observed by the terminal host; omitted when unavailable."
-          },
-          "foreground_process": {
-            "type": "string",
-            "maxLength": 128,
-            "description": "Observed foreground process name; omitted when unavailable."
-          },
           "owner_team_id": {
             "type": "string",
             "description": "Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account."
@@ -1757,8 +1681,40 @@
             "type": "string",
             "format": "date-time",
             "description": "When the session was closed; present only once it is closed."
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 512,
+            "description": "For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "account_id",
+                "kind",
+                "display_name"
+              ],
+              "properties": {
+                "account_id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "member",
+                    "guest"
+                  ]
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "What the server knows of a terminal. What it shows and who is attached only its machine says, to the viewer itself (POST /v1/terminal-sessions/details)."
       },
       "SharedTerminalSessionResponse": {
         "type": "object",
@@ -1793,6 +1749,69 @@
               },
               "pagination": {
                 "$ref": "#/components/schemas/InventoryOffsetPagination"
+              }
+            }
+          }
+        }
+      },
+      "TerminalDetailGrantsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "grants"
+            ],
+            "properties": {
+              "grants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "machine_id",
+                    "session_ids",
+                    "credential",
+                    "expires_at",
+                    "environment_id",
+                    "machine_generation",
+                    "access_session_id"
+                  ],
+                  "properties": {
+                    "machine_id": {
+                      "type": "string"
+                    },
+                    "session_ids": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "credential": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "environment_id": {
+                      "type": "string"
+                    },
+                    "machine_generation": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "access_session_id": {
+                      "type": "string"
+                    }
+                  }
+                }
               }
             }
           }
@@ -19248,9 +19267,6 @@
           "name": {
             "type": "string"
           },
-          "title": {
-            "type": "string"
-          },
           "machine": {
             "type": "string"
           },
@@ -19271,21 +19287,6 @@
             "type": "string",
             "format": "date-time"
           },
-          "current_directory": {
-            "type": "string"
-          },
-          "foreground_process": {
-            "type": "string"
-          },
-          "attached_count": {
-            "type": "integer"
-          },
-          "columns": {
-            "type": "integer"
-          },
-          "rows": {
-            "type": "integer"
-          },
           "last_active_at": {
             "type": "string",
             "format": "date-time"
@@ -19298,7 +19299,6 @@
         "required": [
           "id",
           "name",
-          "title",
           "machine",
           "started_in",
           "is_default",
@@ -25512,16 +25512,6 @@
             }
           },
           {
-            "name": "live",
-            "in": "query",
-            "required": false,
-            "description": "false returns the stored sessions without probing each host for live metadata (current directory, foreground process, participants). Authorization is unchanged.",
-            "schema": {
-              "type": "boolean",
-              "default": true
-            }
-          },
-          {
             "name": "machine_id",
             "in": "query",
             "required": false,
@@ -25530,6 +25520,86 @@
               "maxLength": 128
             },
             "description": "Only the sessions on this machine (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Pagination totals count the filtered set."
+          }
+        ]
+      }
+    },
+    "/v1/terminal-sessions/details": {
+      "post": {
+        "summary": "Authorize asking machines what listed terminals show",
+        "description": "Signs one-minute grants for the caller's own client to ask the machines of these sessions for the title, current folder, foreground program, size and the people attached, end-to-end encrypted: pb and the app over a native stream, a browser over its machine channel. The server never receives the answers. Sessions the caller cannot see, closed sessions and sessions on offline machines are left out. API tokens are refused.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "session_ids"
+                ],
+                "properties": {
+                  "session_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "source_machine_id": {
+                    "type": "string",
+                    "description": "The machine pb runs on; the app and the console omit it."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One or more grants per machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalDetailGrantsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_terminal_session_details",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
       }
@@ -25546,8 +25616,8 @@
         }
       ],
       "get": {
-        "summary": "Get terminal sharing and live participants",
-        "description": "Current grantees can see runtime-derived participants. Owners also see all grants and exclusions.",
+        "summary": "Get a terminal session and its sharing",
+        "description": "Current grantees see the session and their own grants. Its owner also sees every grant and exclusion, and the names of the people who may be attached.",
         "security": [
           {
             "bearerAccess": []
@@ -25561,7 +25631,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Sharing state and participant snapshot.",
+            "description": "Session and sharing state.",
             "content": {
               "application/json": {
                 "schema": {

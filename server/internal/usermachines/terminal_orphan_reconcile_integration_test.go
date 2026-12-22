@@ -57,7 +57,7 @@ func (h *hostWithSessions) Terminal(ctx context.Context, _, _, operation, sessio
 	if h.exited[session] {
 		return helperruntime.Snapshot{ID: session, State: "exited", Generation: 1}, nil
 	}
-	return helperruntime.Snapshot{ID: session, Name: h.names[session], CWD: "/work", State: "running", Generation: 1}, nil
+	return helperruntime.Snapshot{ID: session, Name: h.names[session], State: "running", Generation: 1}, nil
 }
 
 // terminalOrphanFixture is a machine with a live route to a host, owned by one account.

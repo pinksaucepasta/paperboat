@@ -325,7 +325,8 @@ Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/se
 Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
 is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
 the shared catalog (`shared/mcpcatalog`), the same names and inputs `pb mcp` serves. Commands, terminals, files, local
-apps and ENV stay in `pb mcp` on the person's computer. The address takes options: `?readonly=1`, `toolsets=a,b`,
+apps and ENV stay in `pb mcp` on the person's computer, and so does what a terminal shows: hosted, `session_list` answers
+name, machine, state and last activity only, because the rest never reaches Paperboat's servers. The address takes options: `?readonly=1`, `toolsets=a,b`,
 `tools=a,b`, and `tool_search=1` (three tools that find and run the others, for a small context). In the WorkOS
 dashboard (production environment):
 

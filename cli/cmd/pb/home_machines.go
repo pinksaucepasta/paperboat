@@ -196,7 +196,7 @@ type machineSession struct {
 }
 
 // listMachineSessionsForMachines lists the caller's sessions on the given terminal hosts with one
-// catalog request (stored rows, no live host probes): one request per machine took tens of seconds
+// catalog request: one request per machine took tens of seconds
 // on accounts with many machines.
 func listMachineSessionsForMachines(ctx context.Context, client *api.Client, machines []api.UserMachine) ([]machineSession, error) {
 	targets := make(map[string]environmentTarget, len(machines))
@@ -208,7 +208,7 @@ func listMachineSessionsForMachines(ctx context.Context, client *api.Client, mac
 	if len(targets) == 0 {
 		return nil, nil
 	}
-	catalog, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}, "live": {"false"}})
+	catalog, err := client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"mine"}})
 	if err != nil {
 		return nil, err
 	}
@@ -226,8 +226,7 @@ func listMachineSessionsForMachines(ctx context.Context, client *api.Client, mac
 
 func catalogSession(item api.SharedTerminalSession, target environmentTarget) machineSession {
 	return machineSession{target: target, session: api.TerminalSession{
-		ID: item.ID, Name: item.Name, Title: item.Title, Machine: item.Machine, StartedIn: item.StartedIn,
-		CurrentDirectory: item.CurrentDirectory, ForegroundProcess: item.ForegroundProcess,
+		ID: item.ID, Name: item.Name, Machine: item.Machine, StartedIn: item.StartedIn,
 		State: item.State, IsDefault: item.IsDefault, LastActiveAt: item.LastActiveAt,
 		CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
 	}}

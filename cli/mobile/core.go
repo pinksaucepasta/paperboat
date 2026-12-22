@@ -220,6 +220,7 @@ func (c *Core) methods() map[string]handler {
 		"app.foreground":        c.appForeground, // account_events.go
 		"terminal.sessions":     c.terminalSessions,
 		"terminals.list":        c.terminalsList,
+		"terminals.details":     c.terminalsDetails,
 		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,

@@ -15,11 +15,7 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true, "live", "machine_id")
-		if !valid {
-			return
-		}
-		withoutLive, valid := readWithoutLive(w, r)
+		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true, "machine_id")
 		if !valid {
 			return
 		}
@@ -28,12 +24,49 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 		if !valid {
 			return
 		}
-		items, total, err := service.TerminalSessionInventory(personalWorkspaceContext(r.Context()), account, usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, MachineID: machineID, WithoutLiveMetadata: withoutLive})
+		items, total, err := service.TerminalSessionInventory(personalWorkspaceContext(r.Context()), account, usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, MachineID: machineID})
 		if err != nil {
 			writeError(w, r, 500, "internal_error", "Terminal sessions could not be loaded.", err)
 			return
 		}
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"sessions": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+	}
+}
+
+// terminalSessionDetails signs grants to ask the machines of listed terminals what they show and who is attached
+// (shared/terminaldetails). A person's own client asks: an API token or a cloud MCP client gets none, as neither can
+// read a machine without the server in between.
+func terminalSessionDetails(service *usermachines.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, ok := vaultScopePrincipal(w, r)
+		if !ok {
+			return
+		}
+		if _, token := auth.APITokenFromContext(r.Context()); token || auth.ScopedToken(r.Context()).Valid {
+			writeError(w, r, http.StatusForbidden, "forbidden", "Terminal details go from the machine to pb, the app or the console only. Use pb on your own computer.")
+			return
+		}
+		var in struct {
+			SessionIDs      []string `json:"session_ids"`
+			SourceMachineID string   `json:"source_machine_id"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		if len(in.SessionIDs) == 0 || len(in.SessionIDs) > 200 {
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Name 1 to 200 terminal sessions.")
+			return
+		}
+		viewer := usermachines.TerminalViewer{AccountID: account, SourceMachineID: in.SourceMachineID}
+		if p, _ := principalFromContext(r.Context()); p.Client != nil {
+			viewer.CLIClientSessionID = p.Client.SessionID
+		}
+		grants, err := service.TerminalDetailGrants(personalWorkspaceContext(r.Context()), viewer, in.SessionIDs)
+		if err != nil {
+			writeError(w, r, 500, "internal_error", "Terminal details could not be authorized.", err)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"grants": grants}})
 	}
 }
 func terminalSessionSharing(service *usermachines.Service) http.HandlerFunc {
@@ -51,10 +84,8 @@ func terminalSessionSharing(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, 500, "internal_error", "Terminal sharing could not be loaded.", err)
 			return
 		}
-		if auth.ScopedToken(r.Context()).Valid { // who else is there, not who they are
-			for i := range item.Participants {
-				item.Participants[i].DisplayName, item.Participants[i].Email = "", ""
-			}
+		if auth.ScopedToken(r.Context()).Valid { // a token learns nobody's name
+			item.People = nil
 		}
 		writeJSON(w, 200, SuccessResponse{Data: item})
 	}
@@ -145,15 +176,4 @@ func writeTerminalSharingMutation(w http.ResponseWriter, r *http.Request, item u
 	default:
 		writeJSON(w, 200, SuccessResponse{Data: item})
 	}
-}
-
-// readWithoutLive reads live=false: the stored rows without probing each host (shell completion refreshes, session
-// name resolution); authorization is unchanged.
-func readWithoutLive(w http.ResponseWriter, r *http.Request) (withoutLive, valid bool) {
-	live := r.URL.Query().Get("live")
-	if live != "" && live != "true" && live != "false" {
-		writeError(w, r, 400, "invalid_inventory_query", "Use one valid limit (1–200), nonnegative offset, and supported inventory filters.")
-		return false, false
-	}
-	return live == "false", true
 }

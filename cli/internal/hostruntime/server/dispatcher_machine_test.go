@@ -22,7 +22,7 @@ func machineChannelFixture(t *testing.T) (*Dispatcher, string, func(Authorizatio
 	return d, root, func(authorization Authorization, request machinechannel.Request) (json.RawMessage, []byte, string) {
 		t.Helper()
 		payload, _ := json.Marshal(request)
-		outcome := d.machineChannel(authorization, payload)
+		outcome := d.machineChannel(context.Background(), authorization, payload)
 		if outcome.ErrorCode != "" {
 			return nil, nil, outcome.ErrorCode
 		}

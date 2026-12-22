@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const (
@@ -56,6 +57,10 @@ The agent gets tools to run commands on your machines, read and write files, and
 tunnels, previews, services, access and teams. Calls that let more people in, or lose something for good,
 ask you first in the agent's own window. A client that cannot ask you gets those calls refused. Running
 commands and writing files follow your agent's own approval settings.
+
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
 
 --read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
 keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
@@ -142,6 +147,13 @@ func newMCPRunner(command *cobra.Command) (*mcpServer, error) {
 		return client, nil
 	}
 	s.caller = mcpcatalog.Caller{About: map[string]any{"pb_version": buildinfo.Version}, CreateTunnel: s.createTunnel}
+	s.caller.TerminalDetails = func(ctx context.Context, sessions []string) map[string]terminaldetails.Session {
+		client, err := signedIn()
+		if err != nil {
+			return nil
+		}
+		return hostDependenciesOf(ctx).terminalDetails(ctx, client, sessions)
+	}
 	s.caller.API = func(ctx context.Context, workspace string, request mcpcatalog.Request) (mcpcatalog.Answer, error) {
 		client, err := signedIn()
 		if err != nil {

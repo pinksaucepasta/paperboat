@@ -18,14 +18,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestSnapshotStrictlyDecodesTerminalModesAndParticipants(t *testing.T) {
-	var snapshot Snapshot
-	raw := []byte(`{"id":"session_1","title":"vim main.go","current_directory":"/workspace/api","foreground_process":"vim","cwd":"/workspace","terminal_modes":{"alternate_screen":true,"mouse_click":true,"mouse_drag":true,"mouse_motion":true,"mouse_urxvt":true,"mouse_sgr":true,"focus_events":true,"bracketed_paste":true},"participants":[{"attachment_id":"attach_1","account_id":"account_1","client_id":"client_1","role":"viewer","connected_at":"2026-09-12T12:00:00Z"}]}`)
-	if err := decodeResponse(raw, &snapshot); err != nil || snapshot.Title != "vim main.go" || snapshot.CurrentDirectory != "/workspace/api" || snapshot.ForegroundProcess != "vim" || snapshot.CWD != "/workspace" || !snapshot.TerminalModes.BracketedPaste || !snapshot.TerminalModes.AlternateScreen || !snapshot.TerminalModes.MouseClick || !snapshot.TerminalModes.MouseDrag || !snapshot.TerminalModes.MouseMotion || !snapshot.TerminalModes.MouseURXVT || !snapshot.TerminalModes.MouseSGR || !snapshot.TerminalModes.FocusEvents || !ValidParticipants(snapshot.Participants) {
-		t.Fatalf("snapshot=%#v err=%v", snapshot, err)
-	}
-}
-
 func TestTerminalCloseRequiresMatchingCanonicalHelperAcknowledgement(t *testing.T) {
 	requests := make(chan frame, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -60,7 +52,7 @@ func TestTerminalCloseRequiresMatchingCanonicalHelperAcknowledgement(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if observed.ID != "pts_1" || observed.State != "closed" || observed.CWD != "/workspace" || observed.LatestSequence != 12 || observed.Dimensions.Columns != 80 || observed.Exit == nil || observed.Exit.Signal != "SIGTERM" {
+	if observed.ID != "pts_1" || observed.State != "closed" || observed.LatestSequence != 12 || observed.Exit == nil || observed.Exit.Signal != "SIGTERM" {
 		t.Fatalf("observed = %#v", observed)
 	}
 	operation := <-requests

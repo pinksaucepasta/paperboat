@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const (
@@ -443,28 +444,29 @@ var credentialPolicies = map[string]struct {
 	scopes   []string
 	maxTTL   time.Duration
 }{
-	"helper_enrollment":            {audience: "paperboat-enrollment", scopes: []string{"helper:enroll"}, maxTTL: 10 * time.Minute},
-	"helper_identity":              {audience: "paperboat-control", scopes: []string{"helper:connect", "helper:renew"}, maxTTL: time.Hour},
-	"machine_control":              {audience: "paperboat-control", scopes: []string{"machine:connect", "machine:renew"}, maxTTL: time.Hour},
-	"config_compare":               {audience: "paperboat-machine", scopes: []string{"config:compare"}, maxTTL: 2 * time.Minute},
-	"config_sync":                  {audience: "paperboat-machine", scopes: []string{"config:pull", "config:apply", "config:report"}, maxTTL: 5 * time.Minute},
-	"terminal_operation":           {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
-	"browser_terminal_operation":   {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
-	"browser_inspector_operation":  {audience: "paperboat-machine", scopes: []string{"inspector:use"}, maxTTL: 5 * time.Minute},
-	"exec_operation":               {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
-	"ssh_operation":                {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
-	"preview_launch":               {audience: "paperboat-machine", scopes: []string{"preview:launch"}, maxTTL: 5 * time.Minute},
-	"tunnel_create":                {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
-	"inbox_read":                   {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
-	"inbox_delete":                 {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
-	"inbox_list":                   {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
-	"inbox_size":                   {audience: "paperboat-machine", scopes: []string{"inbox:size"}, maxTTL: 2 * time.Minute},
-	"inbox_hold":                   {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
-	"private_access":               {audience: "paperboat-edge", scopes: []string{"private:access"}, maxTTL: 2 * time.Minute},
-	"native_private":               {audience: "paperboat-machine", scopes: []string{"private:native"}, maxTTL: 5 * time.Minute},
-	"file_transfer":                {audience: "paperboat-machine", scopes: []string{"file:transfer"}, maxTTL: 5 * time.Minute},
-	machinechannel.CredentialClass: {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
-	recording.CredentialClass:      {audience: "paperboat-machine", scopes: []string{recording.Scope}, maxTTL: recording.TicketLifetime},
+	"helper_enrollment":             {audience: "paperboat-enrollment", scopes: []string{"helper:enroll"}, maxTTL: 10 * time.Minute},
+	"helper_identity":               {audience: "paperboat-control", scopes: []string{"helper:connect", "helper:renew"}, maxTTL: time.Hour},
+	"machine_control":               {audience: "paperboat-control", scopes: []string{"machine:connect", "machine:renew"}, maxTTL: time.Hour},
+	"config_compare":                {audience: "paperboat-machine", scopes: []string{"config:compare"}, maxTTL: 2 * time.Minute},
+	"config_sync":                   {audience: "paperboat-machine", scopes: []string{"config:pull", "config:apply", "config:report"}, maxTTL: 5 * time.Minute},
+	"terminal_operation":            {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
+	"browser_terminal_operation":    {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
+	"browser_inspector_operation":   {audience: "paperboat-machine", scopes: []string{"inspector:use"}, maxTTL: 5 * time.Minute},
+	"exec_operation":                {audience: "paperboat-machine", scopes: []string{"exec:operate"}, maxTTL: 5 * time.Minute},
+	"ssh_operation":                 {audience: "paperboat-machine", scopes: []string{"ssh:operate"}, maxTTL: 5 * time.Minute},
+	"preview_launch":                {audience: "paperboat-machine", scopes: []string{"preview:launch"}, maxTTL: 5 * time.Minute},
+	"tunnel_create":                 {audience: "paperboat-machine", scopes: []string{"tunnel:create"}, maxTTL: 2 * time.Minute},
+	"inbox_read":                    {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
+	"inbox_delete":                  {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
+	"inbox_list":                    {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
+	"inbox_size":                    {audience: "paperboat-machine", scopes: []string{"inbox:size"}, maxTTL: 2 * time.Minute},
+	"inbox_hold":                    {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
+	"private_access":                {audience: "paperboat-edge", scopes: []string{"private:access"}, maxTTL: 2 * time.Minute},
+	"native_private":                {audience: "paperboat-machine", scopes: []string{"private:native"}, maxTTL: 5 * time.Minute},
+	"file_transfer":                 {audience: "paperboat-machine", scopes: []string{"file:transfer"}, maxTTL: 5 * time.Minute},
+	machinechannel.CredentialClass:  {audience: "paperboat-machine", maxTTL: 5 * time.Minute},
+	recording.CredentialClass:       {audience: "paperboat-machine", scopes: []string{recording.Scope}, maxTTL: recording.TicketLifetime},
+	terminaldetails.CredentialClass: {audience: "paperboat-machine", maxTTL: terminaldetails.GrantLifetime},
 }
 
 // private_access grants use the audience for the concrete edge protocol. The
@@ -489,6 +491,9 @@ func credentialScopesAllowed(class string, scopes, fixed []string) bool {
 	}
 	if class == machinechannel.CredentialClass {
 		return slices.Equal(scopes, machinechannel.Scopes(false)) || slices.Equal(scopes, machinechannel.Scopes(true))
+	}
+	if class == terminaldetails.CredentialClass {
+		return slices.Equal(scopes, terminaldetails.Scopes(false)) || slices.Equal(scopes, terminaldetails.Scopes(true))
 	}
 	return slices.Equal(scopes, fixed)
 }
@@ -760,6 +765,12 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		}
 		claims["machine_id"], claims["user_id"], claims["account_id"] = input.MachineID, input.UserID, input.AccountID
 		claims["browser_attachment_id"], claims["browser_public_key_sha256"] = input.BrowserAttachmentID, input.BrowserPublicKeySHA256
+	case terminaldetails.CredentialClass:
+		if !validTerminalDetails(input.MachineID, input.UserID, input.AccountID, input.AssignmentID, input.RequestHash) || input.SessionID != "" || input.BrowserAttachmentID != "" {
+			return "", errors.New("terminal details bindings are required")
+		}
+		claims["machine_id"], claims["user_id"], claims["account_id"] = input.MachineID, input.UserID, input.AccountID
+		claims["assignment_id"], claims["request_hash"] = input.AssignmentID, input.RequestHash
 	case recording.CredentialClass:
 		if !validRecordingReplay(input.MachineID, input.UserID, input.AccountID, input.WorkspaceID, input.ResourceKind, input.ResourceID, input.CLIClientSessionID, input.BrowserAttachmentID, input.BrowserPublicKeySHA256) || input.SessionID != "" || input.SourceMachineID != "" {
 			return "", errors.New("recording replay bindings are required")
@@ -1014,6 +1025,10 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		}
 	case "browser_inspector_operation", machinechannel.CredentialClass:
 		if claims.MachineID == "" || claims.UserID == "" || claims.AccountID != claims.UserID || claims.BrowserAttachmentID == "" || !validBrowserKeyDigest(claims.BrowserPublicKeySHA256) || claims.SessionID != "" || claims.ExpectedGeneration != 0 || claims.PolicyGeneration != 0 || claims.CLIClientSessionID != "" || claims.SourceMachineID != "" {
+			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
+		}
+	case terminaldetails.CredentialClass:
+		if !validTerminalDetails(claims.MachineID, claims.UserID, claims.AccountID, claims.AssignmentID, claims.RequestHash) || claims.SessionID != "" || claims.BrowserAttachmentID != "" {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case recording.CredentialClass:
@@ -1515,6 +1530,11 @@ func validRecordingReplay(machine, user, account, workspace, kind, resource, cli
 	native := cli != "" && attachment == "" && keyDigest == ""
 	browser := cli == "" && attachment != "" && validBrowserKeyDigest(keyDigest)
 	return machine != "" && user != "" && account == user && workspace != "" && kind == recording.ResourceKind && recording.ValidRecordingID(resource) && (native || browser)
+}
+
+// validTerminalDetails accepts a grant for one person to ask one machine about the terminals its request hash names.
+func validTerminalDetails(machine, user, account, assignment, requestHash string) bool {
+	return machine != "" && user != "" && account == user && assignment != "" && len(requestHash) == 2*sha256.Size
 }
 
 func processCredentialClass(class string) bool {

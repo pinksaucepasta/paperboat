@@ -13,6 +13,10 @@ tunnels, previews, services, access and teams. Calls that let more people in, or
 ask you first in the agent's own window. A client that cannot ask you gets those calls refused. Running
 commands and writing files follow your agent's own approval settings.
 
+The agent also sees what your terminals show: title, folder, running program and how many are attached. pb reads
+that from the machine itself, end-to-end encrypted. An agent connected to Paperboat's web address instead gets
+only a terminal's name, machine, state and last activity.
+
 --read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
 keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
 

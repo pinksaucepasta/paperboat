@@ -36,13 +36,26 @@ type MachineChannel struct {
 }
 
 // ResolveMachineChannel says whether userID may open the console's encrypted channel to a machine, and what for:
-// managing its Inbox. Anyone else gets ErrNotFound, as for a machine that does not exist.
+// managing its Inbox, or only asking about terminals they can see on it (each question carries its own grant,
+// TerminalDetailGrants). Anyone else gets ErrNotFound, as for a machine that does not exist.
 func (s *Service) ResolveMachineChannel(ctx context.Context, userID, machineID string) (MachineChannel, error) {
-	if err := s.CanManageInbox(ctx, userID, machineID); err != nil {
+	channel := MachineChannel{Inbox: true}
+	err := s.CanManageInbox(ctx, userID, machineID)
+	if errors.Is(err, ErrNotFound) {
+		channel.Inbox = false
+		closed := false
+		visible, _, listErr := s.TerminalSessionInventory(ctx, userID, InventoryOptions{Limit: maximumTerminalCatalog, MachineID: machineID, Closed: &closed})
+		if listErr != nil {
+			return MachineChannel{}, listErr
+		}
+		if len(visible) > 0 {
+			err = nil
+		}
+	}
+	if err != nil {
 		return MachineChannel{}, err
 	}
-	channel := MachineChannel{Inbox: true}
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT user_id,coalesce(owner_team_id,user_id) FROM user_machines WHERE id=$1 AND deleted_at IS NULL`, machineID).
+	err = s.db.SQL().QueryRowContext(ctx, `SELECT user_id,coalesce(owner_team_id,user_id) FROM user_machines WHERE id=$1 AND deleted_at IS NULL`, machineID).
 		Scan(&channel.OwnerAccountID, &channel.WorkspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MachineChannel{}, ErrNotFound

@@ -24,8 +24,8 @@ func TestMachineSessionMenuListsSessionsInOneCatalogRequest(t *testing.T) {
 			return
 		}
 		catalog++
-		if query := r.URL.Query(); query.Get("owner") != "mine" || query.Get("live") != "false" {
-			t.Errorf("catalog query %q, want owner=mine and live=false", r.URL.RawQuery)
+		if query := r.URL.Query(); query.Get("owner") != "mine" {
+			t.Errorf("catalog query %q, want owner=mine", r.URL.RawQuery)
 		}
 		row := func(id, name, machine string, active time.Time) map[string]any {
 			return map[string]any{"id": id, "name": name, "state": "running", "is_default": name == "default", "last_active_at": active, "created_at": now.Add(-time.Hour), "updated_at": active,

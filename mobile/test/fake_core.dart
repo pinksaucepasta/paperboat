@@ -465,6 +465,22 @@ class FakeCore implements Core {
       q.isEmpty ||
       fields.any((f) => (f ?? '').toLowerCase().contains(q.toLowerCase()));
 
+  /// What the machines say about their terminals, by terminal.
+  Map<String, TerminalDetails> terminalDetails = {};
+  Completer<void>? detailsGate;
+
+  @override
+  Future<List<TerminalRow>> describeTerminals(
+    List<TerminalRow> rows, {
+    String? machineId,
+  }) async {
+    await detailsGate?.future;
+    return [
+      for (final t in rows)
+        if (terminalDetails[t.id] case final d?) t.describe(d) else t,
+    ];
+  }
+
   @override
   Future<Paged<TerminalRow>> terminalsList({
     String? machineId,

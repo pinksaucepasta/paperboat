@@ -766,6 +766,7 @@ func NewRouter(opts Options) http.Handler {
 					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, h))))
 				}
 				mux.Handle("GET /v1/terminal-sessions", terminalRead(terminalSessionCatalog(opts.Machines)))
+				mux.Handle("POST /v1/terminal-sessions/details", terminalWrite(terminalSessionDetails(opts.Machines)))
 				mux.Handle("GET /v1/terminal-sessions/{session_id}/sharing", terminalRead(terminalSessionSharing(opts.Machines)))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionGrant(opts.Machines)))
 				mux.Handle("DELETE /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionEndSharing(opts.Machines)))

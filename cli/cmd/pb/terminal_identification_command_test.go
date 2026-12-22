@@ -6,8 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func TestSessionIdentificationListHumanAndJSON(t *testing.T) {
@@ -18,7 +22,7 @@ func TestSessionIdentificationListHumanAndJSON(t *testing.T) {
 		case "/v1/machines":
 			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "machine_ident", "alias": "laptop", "state": "ready", "online": true, "capabilities": map[string]any{"terminal_host": map[string]any{"configured": true, "observed": true}}}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
 		case "/v1/machines/machine_ident/terminal-sessions":
-			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "terminal_ident", "name": "backend-work", "title": "✳ Fixing auth", "foreground_process": "claude", "current_directory": "/projects/api", "started_in": "/home/user", "state": "detached"}, {"id": "terminal_shell", "name": "shell-work", "title": "", "foreground_process": "bash", "started_in": "/home/user", "state": "detached"}}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 2, "next_offset": nil}})
+			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "terminal_ident", "name": "backend-work", "started_in": "/home/user", "state": "running"}, {"id": "terminal_shell", "name": "shell-work", "started_in": "/home/user", "state": "running"}}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 2, "next_offset": nil}})
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -26,13 +30,25 @@ func TestSessionIdentificationListHumanAndJSON(t *testing.T) {
 	}))
 	defer server.Close()
 	writeTestProfile(t, dir, configPath, server.URL)
+	// Title, folder and program come from the machine; the server above does not have them.
+	ctx := withHostDependencies(context.Background(), func(d *hostDependencies) {
+		d.terminalDetails = func(_ context.Context, _ *api.Client, sessions []string) map[string]terminaldetails.Session {
+			if !slices.Equal(sessions, []string{"terminal_ident", "terminal_shell"}) {
+				t.Errorf("asked about %v", sessions)
+			}
+			return map[string]terminaldetails.Session{
+				"terminal_ident": {Title: "✳ Fixing auth", ForegroundProcess: "claude", CurrentDirectory: "/projects/api", Participants: &[]terminaldetails.Participant{}},
+				"terminal_shell": {ForegroundProcess: "bash"},
+			}
+		}
+	})
 	for _, mode := range []string{"", "--wide", "--json"} {
 		var output bytes.Buffer
 		args := []string{"--config", configPath, "session", "list", "laptop"}
 		if mode != "" {
 			args = append(args, mode)
 		}
-		if code := run(context.Background(), args, &output, &output); code != 0 {
+		if code := run(ctx, args, &output, &output); code != 0 {
 			t.Fatalf("%s exit%d: %s", mode, code, output.String())
 		}
 		for _, value := range []string{"backend-work", "✳ Fixing auth", "/projects/api", "shell-work", "bash"} {
@@ -59,8 +75,8 @@ func TestSessionListWithoutAMachineListsEveryMachine(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/terminal-sessions":
 			writeAPIData(t, w, map[string]any{"sessions": []map[string]any{
-				{"id": "terminal_a", "name": "zoë build", "title": "vim", "state": "running", "target": map[string]any{"kind": "user_machine", "id": "machine_m", "name": "studio-mac"}},
-				{"id": "terminal_b", "name": "logs", "foreground_process": "tail", "state": "detached", "target": map[string]any{"kind": "user_machine", "id": "machine_w", "name": "studio-win"}},
+				{"id": "terminal_a", "name": "zoë build", "state": "running", "target": map[string]any{"kind": "user_machine", "id": "machine_m", "name": "studio-mac"}},
+				{"id": "terminal_b", "name": "logs", "state": "unavailable", "target": map[string]any{"kind": "user_machine", "id": "machine_w", "name": "studio-win"}},
 			}, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": 2, "next_offset": nil}})
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)

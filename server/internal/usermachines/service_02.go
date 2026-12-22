@@ -588,22 +588,16 @@ func (s *Service) Overview(ctx context.Context, userID string) (Overview, error)
 }
 
 type TerminalSession struct {
-	CurrentDirectory  string     `json:"current_directory,omitempty"`
-	ForegroundProcess string     `json:"foreground_process,omitempty"`
-	ID                string     `json:"id"`
-	Name              string     `json:"name"`
-	Title             string     `json:"title"`
-	Machine           string     `json:"machine"`
-	StartedIn         string     `json:"started_in"`
-	IsDefault         bool       `json:"is_default"`
-	State             string     `json:"state"`
-	AttachedCount     *int       `json:"attached_count,omitempty"`
-	Columns           *int       `json:"columns,omitempty"` // the live PTY size in cells; absent while the host is unobserved
-	Rows              *int       `json:"rows,omitempty"`
-	LastActiveAt      *time.Time `json:"last_active_at,omitempty"`
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Machine      string     `json:"machine"`
+	StartedIn    string     `json:"started_in"`
+	IsDefault    bool       `json:"is_default"`
+	State        string     `json:"state"`
+	LastActiveAt *time.Time `json:"last_active_at,omitempty"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 // BandwidthReservation is a trusted capacity grant. A data-plane relay must

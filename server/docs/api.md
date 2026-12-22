@@ -227,6 +227,12 @@ current browser email, domain, or team policy. `browser_only: true` means the re
 applies only to the browser console; it grants no native join or machine access. Catalog
 entries use the same current verified-email decision as browser stream admission.
 
+Lists hold what the server knows: name, machine, state and sharing. What a terminal shows (title, current folder,
+foreground program, size) and who is attached only its machine says, and only to the viewer, end-to-end encrypted.
+`POST /v1/terminal-sessions/details` with `{ "session_ids": [...] }` signs one-minute grants for the caller's own
+client to ask; pb and the app ask over a native stream, the console over its machine channel. API tokens and cloud MCP
+clients get no grants.
+
 - `GET /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session.
 - `PUT /v1/terminal-sessions/{session_id}/browser-access-policy` requires an owner browser session
   and CSRF token. It replaces the full policy and requires `expected_generation`; stale updates

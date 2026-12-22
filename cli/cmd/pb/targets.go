@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -216,14 +215,17 @@ func terminalHostError(machine api.UserMachine) error {
 }
 
 func listTerminalSessionsForTarget(ctx context.Context, client *api.Client, target environmentTarget) ([]api.TerminalSession, error) {
-	sessions, err := client.ListUserMachineTerminalSessions(ctx, target.id)
-	return sessions, api.ForMachine(err, target.name)
+	sessions, err := listStoredTerminalSessionsForTarget(ctx, client, target)
+	if err == nil {
+		describeSessions(ctx, client, sessions)
+	}
+	return sessions, err
 }
 
-// listStoredTerminalSessionsForTarget lists a machine's sessions without the host probe per session (live=false): for
-// callers that match names or states, where the live metadata would cost one host round trip per session.
+// listStoredTerminalSessionsForTarget lists a machine's sessions without asking the machine what they show: for callers
+// that match names or states.
 func listStoredTerminalSessionsForTarget(ctx context.Context, client *api.Client, target environmentTarget) ([]api.TerminalSession, error) {
-	sessions, err := client.ListUserMachineTerminalSessionsFiltered(ctx, target.id, url.Values{"live": {"false"}})
+	sessions, err := client.ListUserMachineTerminalSessions(ctx, target.id)
 	return sessions, api.ForMachine(err, target.name)
 }
 

@@ -10,6 +10,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/theme/motion.dart';
 import 'package:paperboat/ui/lists.dart';
 import 'package:paperboat/widgets/skeleton.dart';
+import 'package:paperboat/widgets/tap_row.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -1147,7 +1148,7 @@ void main() {
       expect(find.text('New terminal'), findsNothing);
     });
 
-    testWidgets('a session shows the title its program set', (tester) async {
+    testWidgets('a session shows what its machine says about it, without a jump', (tester) async {
       final core = FakeCore()
         ..terminals = [
           const TerminalRow(
@@ -1155,11 +1156,25 @@ void main() {
             name: 'work',
             machineId: 'm1',
             state: 'running',
-            running: 'vim notes.md',
           ),
-        ];
+        ]
+        ..terminalDetails = {
+          'work': const TerminalDetails(
+            folder: '/srv/notes',
+            running: 'vim notes.md',
+            attached: 1,
+          ),
+        }
+        ..detailsGate = Completer<void>();
       await openDetails(tester, core);
-      expect(find.textContaining('vim notes.md'), findsOneWidget);
+      // The row is there before its machine answers, at the size it keeps.
+      expect(find.text('Running'), findsOneWidget);
+      final before = tester.getSize(find.byType(TapRow).last);
+      core.detailsGate!.complete();
+      await settle(tester);
+      expect(find.text('/srv/notes'), findsOneWidget);
+      expect(find.text('In use · vim notes.md'), findsOneWidget);
+      expect(tester.getSize(find.byType(TapRow).last), before);
     });
   });
 

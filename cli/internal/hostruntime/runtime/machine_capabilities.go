@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const machineCapabilitiesSchemaV1 = "paperboat.machine-capabilities/v1"
@@ -141,7 +142,7 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 	desired := c.desired
 	c.mu.RUnlock()
 	switch capability {
-	case "terminal.v1":
+	case "terminal.v1", terminaldetails.Capability:
 		return desired.Terminal
 	case "exec.v1":
 		return desired.Exec

@@ -21,13 +21,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"math"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -353,16 +353,7 @@ func (s *Service) ListTerminalSessions(ctx context.Context, userID, userMachineI
 	}
 	out := make([]TerminalSession, 0, len(rows))
 	for _, row := range rows {
-		item := mapTerminalSession(row)
-		item.Machine = cleanTerminalMetadata(machine.Alias, 128)
-		if live, liveErr := s.TerminalSessionSharing(ctx, userID, item.ID); liveErr == nil {
-			item.Title, item.StartedIn, item.State, item.LastActiveAt, item.ExpiresAt = live.Title, live.StartedIn, live.State, live.LastActiveAt, live.ExpiresAt
-			item.CurrentDirectory, item.ForegroundProcess = live.CurrentDirectory, live.ForegroundProcess
-			count := len(live.Participants)
-			item.AttachedCount = &count
-			item.Columns, item.Rows = live.Columns, live.Rows
-		}
-		out = append(out, item)
+		out = append(out, s.listedTerminalSession(row, machine))
 	}
 	return out, nil
 }
@@ -625,17 +616,6 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 		return nil
 	})
 	return result, err
-}
-
-func cleanTerminalMetadata(value string, maximum int) string {
-	value = strings.TrimSpace(value)
-	out := make([]rune, 0, minInt(utf8.RuneCountInString(value), maximum))
-	for _, r := range value {
-		if !unicode.IsControl(r) && !unicode.In(r, unicode.Bidi_Control) && len(out) < maximum {
-			out = append(out, r)
-		}
-	}
-	return string(out)
 }
 
 // CloseTerminalSession queues a signed Helper control operation. It returns
@@ -953,15 +933,27 @@ func minInt(left, right int) int {
 }
 
 func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
-	session := TerminalSession{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, State: "unavailable", StartedIn: cleanTerminalMetadata(row.LaunchCwd, 1024), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	session := TerminalSession{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, State: terminalDisplayState(row.DesiredState, row.RuntimeState, false), StartedIn: terminaldetails.Text(row.LaunchCwd, 1024), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 	if !row.IsDefault {
 		session.ExpiresAt = terminalSessionExpiresAt(row.RuntimeState, row.ClosedAt)
 	}
-	session.State = terminalDisplayState(row.DesiredState, row.RuntimeState, false, 0)
 	if row.LastActivityAt.Valid {
 		value := row.LastActivityAt.Time
 		session.LastActiveAt = &value
 	}
+	return session
+}
+
+// terminalReportFresh is how long a host's own signed report of its sessions stands (terminalInventoryQuery says it in SQL).
+const terminalReportFresh = 15 * time.Minute
+
+// listedTerminalSession is a stored session on its machine: it runs while the machine is online and its report is fresh.
+func (s *Service) listedTerminalSession(row dbsqlc.UserMachineTerminalSession, machine UserMachine) TerminalSession {
+	session := mapTerminalSession(row)
+	session.Machine = terminaldetails.Text(machine.Alias, 128)
+	terminals := machine.Capabilities.TerminalHost
+	ready := machine.Online && terminals.Configured && terminals.Observed
+	session.State = terminalDisplayState(row.DesiredState, row.RuntimeState, ready && row.LastRuntimeSyncAt.Valid && s.now().Sub(row.LastRuntimeSyncAt.Time) < terminalReportFresh)
 	return session
 }
 

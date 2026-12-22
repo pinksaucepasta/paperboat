@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 var ErrCredentialPolicy = errors.New("credential policy unavailable")
@@ -95,6 +96,10 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 	browserRecording := replay && claims.BrowserAttachmentID != ""
 	browserMachine := claims.CredentialClass == machinechannel.CredentialClass
 	if (browserMachine || frame.Capability == machinechannel.Capability) && (frame.Capability != machinechannel.Capability || frame.Type == "ack" || frame.Type == "detach" || !validBrowserMachineClaims(claims)) {
+		return Authorization{}, ErrCredentialPolicy
+	}
+	details := claims.CredentialClass == terminaldetails.CredentialClass
+	if (details || frame.Capability == terminaldetails.Capability) && (frame.Capability != terminaldetails.Capability || frame.Type == "ack" || frame.Type == "detach" || !validTerminalDetailsClaims(claims)) {
 		return Authorization{}, ErrCredentialPolicy
 	}
 	var revoked *atomic.Bool
@@ -245,6 +250,13 @@ func validBrowserInspectorClaims(claims auth.Claims) bool {
 // validBrowserMachineClaims accepts the console's channel to this machine.
 func validBrowserMachineClaims(claims auth.Claims) bool {
 	return claims.CredentialClass == machinechannel.CredentialClass && (slices.Equal(claims.Scope, machinechannel.Scopes(false)) || slices.Equal(claims.Scope, machinechannel.Scopes(true))) && validBrowserChannelClaims(claims)
+}
+
+// validTerminalDetailsClaims accepts a grant that names a person, this machine and the terminals of one request.
+func validTerminalDetailsClaims(claims auth.Claims) bool {
+	return claims.CredentialClass == terminaldetails.CredentialClass && (slices.Equal(claims.Scope, terminaldetails.Scopes(false)) || slices.Equal(claims.Scope, terminaldetails.Scopes(true))) &&
+		claims.EnvironmentID != "" && claims.MachineID != "" && claims.UserID != "" && claims.AccountID == claims.UserID && claims.RequestHash != "" && claims.AssignmentID != "" &&
+		claims.SessionID == "" && claims.ExpectedGeneration == 0 && claims.BrowserAttachmentID == ""
 }
 
 func validBrowserChannelClaims(claims auth.Claims) bool {

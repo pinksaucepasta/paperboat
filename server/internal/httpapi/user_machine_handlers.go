@@ -908,15 +908,11 @@ func userMachineTerminalSessionsList(service *usermachines.Service) http.Handler
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true, "live")
+		query, valid := readInventoryQuery(w, r, []string{"running", "closed", "unavailable"}, true)
 		if !valid {
 			return
 		}
-		withoutLive, valid := readWithoutLive(w, r)
-		if !valid {
-			return
-		}
-		items, total, err := service.ListTerminalSessionInventory(personalWorkspaceContext(r.Context()), p.User.ID, r.PathValue("machine_id"), usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed, WithoutLiveMetadata: withoutLive})
+		items, total, err := service.ListTerminalSessionInventory(personalWorkspaceContext(r.Context()), p.User.ID, r.PathValue("machine_id"), usermachines.InventoryOptions{Limit: query.Limit, Offset: query.Offset, Q: query.Q, State: query.State, Owner: query.Owner, Closed: query.Closed})
 		if userMachineTerminalSessionError(w, r, err) {
 			return
 		}

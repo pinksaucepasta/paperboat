@@ -39,11 +39,14 @@ export type BrowserTerminalEvent = {
 
 /** A request on a machine channel and the answer to an Inbox read (shared/machinechannel on the Go side). */
 export type MachineRequest = {
-  action: "inbox-list" | "inbox-read" | "inbox-delete"
+  action: "inbox-list" | "inbox-read" | "inbox-delete" | "terminal-details"
   file_id?: string
   offset?: number
   length?: number
   etag?: string
+  session_ids?: string[]
+  /** The server's signature that this account may ask about `session_ids` (POST terminal-sessions/details). */
+  grant?: string
 }
 export type InboxRange = { name: string; size: number; etag: string; offset: number; length: number }
 

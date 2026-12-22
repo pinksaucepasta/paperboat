@@ -44,6 +44,9 @@ type Request struct {
 	Length int64  `json:"length,omitempty"`
 	// Etag names the file's content as an earlier InboxRange did; a read continues only that content.
 	Etag string `json:"etag,omitempty"`
+	// SessionIDs and Grant ask for terminals' details (shared/terminaldetails, Action); any open channel may.
+	SessionIDs []string `json:"session_ids,omitempty"`
+	Grant      string   `json:"grant,omitempty"`
 }
 
 // InboxRange answers ActionInboxRead.

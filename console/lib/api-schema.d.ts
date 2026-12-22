@@ -320,6 +320,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/terminal-sessions/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Authorize asking machines what listed terminals show
+         * @description Signs one-minute grants for the caller's own client to ask the machines of these sessions for the title, current folder, foreground program, size and the people attached, end-to-end encrypted: pb and the app over a native stream, a browser over its machine channel. The server never receives the answers. Sessions the caller cannot see, closed sessions and sessions on offline machines are left out. API tokens are refused.
+         */
+        post: operations["post_v1_terminal_session_details"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/terminal-sessions/{session_id}/sharing": {
         parameters: {
             query?: never;
@@ -330,8 +350,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get terminal sharing and live participants
-         * @description Current grantees can see runtime-derived participants. Owners also see all grants and exclusions.
+         * Get a terminal session and its sharing
+         * @description Current grantees see the session and their own grants. Its owner also sees every grant and exclusion, and the names of the people who may be attached.
          */
         get: operations["get_v1_terminal_session_sharing"];
         put?: never;
@@ -10633,16 +10653,15 @@ export interface components {
         TerminalBrowserAccessPolicyResponse: {
             data: components["schemas"]["TerminalBrowserAccessPolicy"];
         };
+        /** @description What the server knows of a terminal. What it shows and who is attached only its machine says, to the viewer itself (POST /v1/terminal-sessions/details). */
         SharedTerminalSession: {
             id: string;
             name: string;
-            /** @description Automatic OSC 0/2 application title; empty when unavailable. Use foreground_process as display fallback. */
-            title: string;
             machine: string;
             /** @description Launch directory; never relabeled as a current directory. */
             started_in: string;
             /** @enum {unknown} */
-            state: "attached" | "detached" | "running" | "closed" | "unavailable" | "closing" | "failed";
+            state: "running" | "closed" | "unavailable" | "closing" | "failed";
             /** Format: date-time */
             last_active_at?: string | null;
             is_default?: boolean;
@@ -10687,29 +10706,6 @@ export interface components {
                     generation: number;
                 }[];
             };
-            participants: {
-                attachment_id: string;
-                account_id: string;
-                client_id: string;
-                /** @enum {unknown} */
-                role: "owner" | "viewer" | "interactive";
-                /** Format: date-time */
-                connected_at: string;
-                /**
-                 * @description member is a signed-in account; guest joined with the terminal code.
-                 * @enum {unknown}
-                 */
-                kind: "member" | "guest";
-                /** @description The account's name, or what a guest typed. Present only for the session owner and for the participant themselves. */
-                display_name?: string;
-                /** @description Present only when the viewer is the owner or the participant and may already know it: the participant's own, a shared team's, or an address the owner allowed for this terminal. */
-                email?: string;
-            }[];
-            participants_available: boolean;
-            /** @description Live directory observed by the terminal host; omitted when unavailable. */
-            current_directory?: string;
-            /** @description Observed foreground process name; omitted when unavailable. */
-            foreground_process?: string;
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             /**
@@ -10729,6 +10725,14 @@ export interface components {
              * @description When the session was closed; present only once it is closed.
              */
             closed_at?: string;
+            /** @description For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. */
+            people?: {
+                account_id: string;
+                /** @enum {unknown} */
+                kind: "member" | "guest";
+                display_name: string;
+                email?: string;
+            }[];
         };
         SharedTerminalSessionResponse: {
             data: components["schemas"]["SharedTerminalSession"];
@@ -10737,6 +10741,20 @@ export interface components {
             data: {
                 sessions: components["schemas"]["SharedTerminalSession"][];
                 pagination: components["schemas"]["InventoryOffsetPagination"];
+            };
+        };
+        TerminalDetailGrantsResponse: {
+            data: {
+                grants: {
+                    machine_id: string;
+                    session_ids: string[];
+                    credential: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    environment_id: string;
+                    machine_generation: number;
+                    access_session_id: string;
+                }[];
             };
         };
         SharedTerminalDescriptorRequest: {
@@ -15284,7 +15302,6 @@ export interface components {
         TerminalSessionCreated: {
             id: string;
             name: string;
-            title: string;
             machine: string;
             started_in: string;
             is_default: boolean;
@@ -15293,11 +15310,6 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            current_directory?: string;
-            foreground_process?: string;
-            attached_count?: number;
-            columns?: number;
-            rows?: number;
             /** Format: date-time */
             last_active_at?: string;
             /** Format: date-time */
@@ -17478,8 +17490,6 @@ export interface operations {
                 /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
                 owner?: string;
                 closed?: boolean;
-                /** @description false returns the stored sessions without probing each host for live metadata (current directory, foreground process, participants). Authorization is unchanged. */
-                live?: boolean;
                 /** @description Only the sessions on this machine (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Pagination totals count the filtered set. */
                 machine_id?: string;
             };
@@ -17501,6 +17511,40 @@ export interface operations {
             401: components["responses"]["Error"];
         };
     };
+    post_v1_terminal_session_details: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    session_ids: string[];
+                    /** @description The machine pb runs on; the app and the console omit it. */
+                    source_machine_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description One or more grants per machine. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalDetailGrantsResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     get_v1_terminal_session_sharing: {
         parameters: {
             query?: {
@@ -17515,7 +17559,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Sharing state and participant snapshot. */
+            /** @description Session and sharing state. */
             200: {
                 headers: {
                     [name: string]: unknown;

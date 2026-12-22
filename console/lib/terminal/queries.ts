@@ -8,7 +8,6 @@ import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
 
 export type AccessPolicy = Data<"/v1/terminal-sessions/{session_id}/browser-access-policy">
 export type CodeAccess = Data<"/v1/terminal-sessions/{session_id}/code-access">
-export type Participant = TerminalSession["participants"][number]
 
 const sessionPath = (id: string) => `terminal-sessions/${encodeURIComponent(id)}`
 const json = (method: string, body: unknown): RequestInit => ({
@@ -19,6 +18,7 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 export const terminalKeys = {
   list: ["terminal-sessions"] as const,
+  details: ["terminal-details"] as const,
   session: (id: string) => ["terminal-sessions", id] as const,
   policy: (id: string) => ["terminal-sessions", id, "policy"] as const,
   code: (id: string) => ["terminal-sessions", id, "code-access"] as const,
@@ -74,24 +74,22 @@ export const terminalTotalQuery = (workspace: string, closed: boolean, machine?:
     queryFn: async ({ signal }) =>
       (
         await api<TerminalPage>(
-          terminalsPath({ workspace, limit: "1", closed: String(closed), live: "false", ...(machine && { machine_id: machine }) }),
+          terminalsPath({ workspace, limit: "1", closed: String(closed), ...(machine && { machine_id: machine }) }),
           { signal },
         )
       ).pagination.total,
     refetchInterval: 30_000,
   })
 
-/**
- * One terminal with its live participants. Newer hosts push who is attached on the terminal's own
- * stream, and then this is only a safety net (`pushed`, 60 s); older hosts don't, so the page polls every 4 s.
- */
-export const participantsPollMs = (pushed: boolean) => (pushed ? 60_000 : 4_000)
+/** How often a terminal's page reads its sharing again. What happens in it comes from its machine at once. */
+export const terminalRefreshMs = 60_000
 
-export const terminalQuery = (id: string, pushed = false) =>
+/** One terminal as the server knows it: its name, machine, sharing and, for its owner, the names of people in it. */
+export const terminalQuery = (id: string) =>
   queryOptions({
     queryKey: terminalKeys.session(id),
     queryFn: ({ signal }) => api<TerminalSession>(`${sessionPath(id)}/sharing`, { signal }),
-    refetchInterval: participantsPollMs(pushed),
+    refetchInterval: terminalRefreshMs,
   })
 
 /** Owner only: who may open this terminal in a browser. */
@@ -176,7 +174,6 @@ export const startShell = (machineId: string, workspace: string, key = idempoten
 export const startingSession = (machine: { id: string; name: string }, shell?: StartedShell): TerminalSession => ({
   id: shell?.id ?? "",
   name: shell?.name ?? "New terminal",
-  title: "",
   machine: machine.id,
   started_in: shell?.started_in ?? "",
   state: "running",
@@ -188,8 +185,6 @@ export const startingSession = (machine: { id: string; name: string }, shell?: S
   browser_only: false,
   target: { kind: "machine", id: machine.id, name: machine.name, machine_id: machine.id, machine_generation: 1, status: "ready", reason: "" },
   sharing: { generation: 0, team_id: "", audience: "none", grants: [], recent_output_warning: "" },
-  participants: [],
-  participants_available: false,
 })
 
 /** Ends the shell on the machine for everyone. The server may queue it (202) until the machine confirms. */

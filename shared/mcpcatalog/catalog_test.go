@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func tool(t *testing.T, name string) Tool {
@@ -399,5 +400,38 @@ func TestToolSearch(t *testing.T) {
 	call("run_read_tool", row{"tool": "machine_list"})
 	if want := []string{`tunnel_delete{"tunnel":"x"}`, "machine_listnull"}; !slices.Equal(ran, want) {
 		t.Errorf("ran %v", ran)
+	}
+}
+
+// Hosted, a session is its name, state and last activity: Paperboat's servers cannot read the rest. pb mcp asks the
+// machine.
+func TestSessionListSaysWhatRunsOnlyOnThePersonsComputer(t *testing.T) {
+	f := &fakeAPI{answers: map[string]func(Request) (any, error){
+		"GET /machines": always(map[string]any{"items": []any{map[string]any{"id": "m1", "alias": "a"}}, "pagination": map[string]any{"total": 1}}),
+		"GET /machines/m1/terminal-sessions": always(map[string]any{"items": []any{
+			map[string]any{"id": "s1", "name": "build", "state": "running"}, map[string]any{"id": "s2", "name": "old", "state": "closed"}}}),
+	}}
+	list := tool(t, "session_list")
+	args, err := list.Arguments(json.RawMessage(`{"machines":["a"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hosted, err := list.Run(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args)
+	if err != nil || !strings.Contains(hosted, "build") || strings.Contains(hosted, "attached") {
+		t.Fatalf("hosted = %q, %v", hosted, err)
+	}
+	local, err := list.Run(t.Context(), &Caller{API: f.call, Workspace: "personal", TerminalDetails: func(_ context.Context, ids []string) map[string]terminaldetails.Session {
+		if !slices.Equal(ids, []string{"s1"}) {
+			t.Errorf("asked about %v", ids)
+		}
+		return map[string]terminaldetails.Session{"s1": {Title: "Fixing auth", ForegroundProcess: "claude", CurrentDirectory: "/srv", Participants: &[]terminaldetails.Participant{{}}}}
+	}}, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Fixing auth", "claude", "/srv", "attached_count"} {
+		if !strings.Contains(local, want) {
+			t.Errorf("pb mcp left out %q: %s", want, local)
+		}
 	}
 }

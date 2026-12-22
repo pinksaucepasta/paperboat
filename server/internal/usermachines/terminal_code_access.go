@@ -17,8 +17,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 const TerminalCodeAttemptsPerMinute = 120
@@ -302,22 +302,16 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	out.Target = SharedTerminalTarget{Kind: "machine", ID: decision.MachineID, MachineID: decision.MachineID, EnvironmentID: decision.EnvironmentID}
 	out.Sharing.RecentOutputWarning = terminalRecentOutputWarning
 	out.Sharing.Grants = []SharedTerminalGrant{}
-	out.Participants = []SessionParticipant{}
 	err = s.db.Pool().QueryRow(ctx, `SELECT t.name,t.runtime_state,m.alias,t.launch_cwd FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&out.Name, &out.State, &out.Target.Name, &out.StartedIn)
 	if err != nil {
 		return SharedTerminalSession{}, err
 	}
 	out.RuntimeState = out.State
-	out.Machine = cleanTerminalMetadata(out.Target.Name, 128)
-	out.StartedIn = cleanTerminalMetadata(out.StartedIn, 1024)
+	out.Machine = terminaldetails.Text(out.Target.Name, 128)
+	out.StartedIn = terminaldetails.Text(out.StartedIn, 1024)
 	current, err := s.resolveTerminalBrowserDecision(ctx, decision)
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-	if observed, observeErr := s.SnapshotTerminalForBrowser(ctx, current); observeErr == nil {
-		projectTerminalIdentification(&out, observed.Snapshot)
-	} else {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_terminal", "service_error", "terminal_host_unavailable", observeErr)
 	}
 	return out, nil
 }

@@ -1,0 +1,123 @@
+// Package terminaldetails names what only a machine says about its terminals: the title, the current folder, the
+// foreground program and who is attached. A person who may see a terminal reads them from its machine, end-to-end
+// encrypted: pb, the app and the menu bar over a native stream, a browser over its machine channel. The server decides
+// which terminals and signs that decision; it and the edge never receive the answer.
+package terminaldetails
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	// CredentialClass is the grant's class; on a native stream the grant is the stream's credential.
+	CredentialClass = "terminal_details"
+	// Capability is the frame capability of a native request.
+	Capability = "terminal.details.v1"
+	// Action is the one request, on a native stream and on the browser's machine channel.
+	Action = "terminal-details"
+
+	// ScopeRead reads the details. ScopePeople adds who is attached; someone who holds only a browser link has no such scope.
+	ScopeRead   = "terminal:details"
+	ScopePeople = "terminal:people"
+
+	// GrantLifetime bounds how long a withdrawn access still reads.
+	GrantLifetime = time.Minute
+	// MaxSessions bounds one request, so its answer fits a control frame.
+	MaxSessions = 32
+)
+
+// Scopes are the scopes of a grant.
+func Scopes(people bool) []string {
+	if people {
+		return []string{ScopeRead, ScopePeople}
+	}
+	return []string{ScopeRead}
+}
+
+// SessionsHash is the grant's request hash: it names exactly the terminals of one request, in its order.
+func SessionsHash(sessions []string) string {
+	list, _ := json.Marshal(sessions) // a list of strings always encodes, and unambiguously
+	sum := sha256.Sum256(append([]byte("terminal-details\x00"), list...))
+	return hex.EncodeToString(sum[:])
+}
+
+// Request asks for the terminals the grant names.
+type Request struct {
+	Action     string   `json:"action"`
+	SessionIDs []string `json:"session_ids"`
+}
+
+// Answer holds the terminals the machine could describe; one it does not have, or that did not answer in time, is absent.
+type Answer struct {
+	Sessions []Session `json:"sessions"`
+}
+
+// Of is what the machine said about each of the asked sessions, ready to show: a machine is not trusted to keep its
+// answer to them, or its text free of control and direction characters.
+func (a Answer) Of(sessions []string) map[string]Session {
+	out := make(map[string]Session, len(sessions))
+	for _, one := range a.Sessions {
+		if !slices.Contains(sessions, one.SessionID) {
+			continue
+		}
+		one.Title, one.CurrentDirectory, one.ForegroundProcess = Text(one.Title, 128), Text(one.CurrentDirectory, 1024), Text(one.ForegroundProcess, 128)
+		out[one.SessionID] = one
+	}
+	return out
+}
+
+// Text is value without control and direction characters, at most maximum characters long.
+func Text(value string, maximum int) string {
+	value = strings.TrimSpace(value)
+	out := make([]rune, 0, min(utf8.RuneCountInString(value), maximum))
+	for _, r := range value {
+		if !unicode.IsControl(r) && !unicode.In(r, unicode.Bidi_Control) && len(out) < maximum {
+			out = append(out, r)
+		}
+	}
+	return string(out)
+}
+
+type Session struct {
+	SessionID         string `json:"session_id"`
+	State             string `json:"state"`
+	Title             string `json:"title,omitempty"`
+	CurrentDirectory  string `json:"current_directory,omitempty"`
+	ForegroundProcess string `json:"foreground_process,omitempty"`
+	Columns           int    `json:"columns,omitempty"`
+	Rows              int    `json:"rows,omitempty"`
+	// Participants is absent without ScopePeople, and empty when nobody is attached.
+	Participants *[]Participant `json:"participants,omitempty"`
+}
+
+type Participant struct {
+	AttachmentID string    `json:"attachment_id"`
+	AccountID    string    `json:"account_id"`
+	ClientID     string    `json:"client_id"`
+	Role         string    `json:"role"`
+	ConnectedAt  time.Time `json:"connected_at"`
+}
+
+// Grant is the server's answer for one machine: ask it for exactly SessionIDs with Credential. The rest is what a native
+// stream to the machine needs; a browser opens its machine channel instead.
+type Grant struct {
+	MachineID         string    `json:"machine_id"`
+	SessionIDs        []string  `json:"session_ids"`
+	Credential        string    `json:"credential"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	EnvironmentID     string    `json:"environment_id"`
+	MachineGeneration int64     `json:"machine_generation"`
+	AccessSessionID   string    `json:"access_session_id"`
+}
+
+// Names reports whether sessions may be asked for with a grant of this request hash.
+func Names(requestHash string, sessions []string) bool {
+	return len(sessions) > 0 && len(sessions) <= MaxSessions && !slices.Contains(sessions, "") && requestHash == SessionsHash(sessions)
+}

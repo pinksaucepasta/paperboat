@@ -3799,7 +3799,7 @@ func (r *terminalCompositionRuntime) CreateTerminal(_ context.Context, route, cr
 	if !r.ready {
 		return helperruntime.Snapshot{}, errors.New("fixture terminal host not ready")
 	}
-	return helperruntime.Snapshot{ID: sessionID, Name: name, CWD: cwd, State: "running", Generation: 1}, nil
+	return helperruntime.Snapshot{ID: sessionID, Name: name, State: "running", Generation: 1}, nil
 }
 
 func oneShotHash(key []byte, value string) string {

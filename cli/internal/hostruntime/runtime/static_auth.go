@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 var ErrStaticAuthInvalid = errors.New("invalid static authorization configuration")
@@ -112,6 +113,10 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.CredentialClass = recording.CredentialClass
 		base.Scopes = []string{recording.Scope}
 		base.MaxLifetime = recording.TicketLifetime
+	case terminaldetails.Capability:
+		base.CredentialClass = terminaldetails.CredentialClass
+		base.AnyScopes = [][]string{terminaldetails.Scopes(false), terminaldetails.Scopes(true)}
+		base.MaxLifetime = terminaldetails.GrantLifetime
 	case "terminal.v1":
 		base.CredentialClass = r.terminalCredentialClass()
 		base.AnyScopes = [][]string{{"terminal:operate"}, {"terminal:view"}, {"terminal:control"}}

@@ -267,22 +267,15 @@ against a live machine from this console; that needs a signed-in browser on the 
 
 Server gaps the UI works around:
 
-- **Participant identity.** `participants[]` carries `account_id` only, so people other than you
-  and the owner show as "Participant 9f3a". Needed: display name and email (owner-visible), or
-  an endpoint that resolves account ids the viewer is allowed to see.
 - **Changing someone's role while they're connected.** Typing is granted by email
   (`interactive_emails`) and participants have no email, so the People panel can only remove
   people. Needed: set viewer/interactive by account id on a live terminal.
 - **Who is typing.** No input-attribution event, so the panel cannot show who is typing now.
-- **The list knows little about open terminals.** `GET /v1/terminal-sessions` returns no
-  participants (`participants_available: false`) and no start time, and `last_active_at` is often
-  empty while a terminal is open. So the list can't show who's in a terminal or when it started;
-  open terminals are listed as current, and only closed ones group by date. Needed: participant
-  count (or ids) and `created_at` in the catalog.
-- **Live presence pushes.** No event stream for joins and leaves; the page polls `sharing`
-  every 4 s.
-- **Guests in the People panel.** Code access lists admitted guests, not who is connected;
-  `participants[]` does not say whether guests appear there.
+- **What a terminal shows comes from its machine** (`lib/terminal/details.ts`): title, folder, program and who is attached.
+  The list shows its rows at once from the server, asks the server for a signed grant (`terminal-sessions/details`) and
+  each machine over the page's encrypted channel (six connections at most), and fills the held places in; every 15 s, or
+  60 s with more than six machines on the page. An open terminal is told on its own stream. The server gives the owner
+  the names behind the account ids (`people` of `/sharing`); a guest or viewer sees "Owner" and "Participant 9f3a".
 - **Reading the join code back.** The code comes back only in the response that creates it, so
   the owner's browser keeps it until it expires (`lib/terminal/invite.ts`); another browser can
   only show it by making a new one, which disconnects guests who used the old one. Needed: an
@@ -290,8 +283,7 @@ Server gaps the UI works around:
 - **Joining with a code** works without an account: `/terminal/{id}` sends people with access to the
   terminal and asks everyone else for the code and a name. The console relay lets exactly
   `code-join` and `guest-browser-ticket` through without a session (the control plane checks the
-  origin and the terminal's guest cookie). Guests see no participants: `browser-session` returns
-  none for them. Invites and the Share link carry `?join=code`, which only picks the first screen
+  origin and the terminal's guest cookie). Guests see account ids only, not names. Invites and the Share link carry `?join=code`, which only picks the first screen
   (code form vs. sign in); the server alone decides access and never says whether codes are on.
 - **Signed-in people without access join with a code as guests.** `code-join` ignores the account,
   so they show up under the name they type, not their identity. Linking the guest to the account

@@ -70,9 +70,9 @@ type terminalOutputStream struct {
 // participantsInterval bounds how soon a viewer learns that someone joined, left or changed role.
 const participantsInterval = 500 * time.Millisecond
 
-// participantsEvent reports the session's participants when they changed since this stream last
-// reported them, so viewers update their people list without polling the control plane. The first
-// call reports the current list.
+// participantsEvent reports who is attached, the title, the folder and the foreground program when one of them changed
+// since this stream last reported them: viewers learn them from here only, the control plane does not know them. The
+// first call reports the current ones.
 func (s *terminalOutputStream) participantsEvent() error {
 	if time.Since(s.participantsCheckedAt) < participantsInterval {
 		return nil
@@ -85,7 +85,7 @@ func (s *terminalOutputStream) participantsEvent() error {
 	if err := s.recordingEvent(snapshot); err != nil {
 		return err
 	}
-	signature := participantSignature(snapshot.Participants)
+	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess}, "\x02")
 	if signature == s.participants {
 		return nil
 	}
@@ -95,10 +95,13 @@ func (s *terminalOutputStream) participantsEvent() error {
 		participants = []session.Participant{}
 	}
 	payload, err := json.Marshal(struct {
-		Event        string                `json:"event"`
-		SessionID    string                `json:"session_id"`
-		Participants []session.Participant `json:"participants"`
-	}{"participants", snapshot.ID, participants})
+		Event             string                `json:"event"`
+		SessionID         string                `json:"session_id"`
+		Participants      []session.Participant `json:"participants"`
+		Title             string                `json:"title"`
+		CurrentDirectory  string                `json:"current_directory"`
+		ForegroundProcess string                `json:"foreground_process"`
+	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess})
 	if err != nil {
 		return err
 	}

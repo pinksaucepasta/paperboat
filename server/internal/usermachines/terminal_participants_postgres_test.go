@@ -3,13 +3,12 @@ package usermachines
 import (
 	"context"
 	"fmt"
+	"maps"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 )
 
-func TestTerminalParticipantsAreNamedOnlyForTheOwnerAndThemselvesOnPostgres(t *testing.T) {
+func TestOnlyTheOwnerIsToldWhoMayBeAttachedOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()
 	prefix := "participants_" + fmt.Sprint(time.Now().UnixNano()) + "_"
@@ -41,62 +40,43 @@ func TestTerminalParticipantsAreNamedOnlyForTheOwnerAndThemselvesOnPostgres(t *t
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account) VALUES($1,$2,'shared','/workspace',$3)`, session, machine, owner)
 	exec(`INSERT INTO paperboat.terminal_code_access(terminal_session_id,generation,enabled,code_hash,role,expires_at) VALUES($1,1,true,decode(repeat('ab',32),'hex'),'viewer',now()+interval '1 hour')`, session)
 	exec(`INSERT INTO paperboat.terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at) VALUES($1,decode(repeat('cd',32),'hex'),$2,1,'Guesty',now()+interval '1 hour')`, guest, session)
-	service := New(store, nil, Policy{}, nil)
-	live := []helperruntime.Participant{
-		{AttachmentID: "a1", AccountID: owner, ClientID: "c1", Role: "owner"},
-		{AttachmentID: "a2", AccountID: mate, ClientID: "c2", Role: "interactive"},
-		{AttachmentID: "a3", AccountID: outsider, ClientID: "c3", Role: "viewer"},
-		{AttachmentID: "a4", AccountID: guest, ClientID: "c4", Role: "viewer"},
+	for i, account := range []string{mate, outsider} { // both opened it in a browser; an unused ticket admits nobody
+		browser := prefix + fmt.Sprint(i)
+		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES($1,$2,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),now()+interval '1 hour',$1,now()+interval '1 hour')`, browser, account)
+		exec(`INSERT INTO paperboat.browser_terminal_tickets(token_hash,user_id,browser_session_id,terminal_session_id,origin,role,policy_generation,browser_public_key_sha256,expires_at,consumed_at) VALUES(decode(md5($1)||md5($1),'hex'),$2,$1,$3,'https://app.example.test','viewer',1,repeat('A',43),now()+interval '1 minute',CASE WHEN $4 THEN now() END)`, browser, account, session, account != outsider)
 	}
+	service := New(store, nil, Policy{}, nil)
 	type shown struct{ kind, name, email string }
-	describe := func(viewer string) map[string]shown {
+	people := func(viewer string) map[string]shown {
 		t.Helper()
-		got, err := service.describeParticipants(ctx, viewer, owner, session, live)
+		item, err := service.TerminalSessionSharing(ctx, viewer, session)
 		if err != nil {
 			t.Fatal(err)
 		}
 		out := map[string]shown{}
-		for _, participant := range got {
-			out[participant.AccountID] = shown{participant.Kind, participant.DisplayName, participant.Email}
+		for _, person := range item.People {
+			out[person.AccountID] = shown{person.Kind, person.DisplayName, person.Email}
 		}
 		return out
 	}
-	// The owner sees everyone's name; emails only where the owner may already know them: their own and a
-	// team mate's, not an unrelated account's, and a guest has none.
-	want := map[string]shown{
-		owner: {"member", "Ada Owner", owner + "@example.test"}, mate: {"member", "Bo Mate", mate + "@example.test"},
-		outsider: {"member", "Cy Outsider", ""}, guest: {"guest", "Guesty", ""},
+	// The owner gets the name of everyone who was let in; emails only where the owner may already know them: their own
+	// and a team mate's, not an unrelated account's, and a guest has none.
+	want := map[string]shown{owner: {"member", "Ada Owner", owner + "@example.test"}, mate: {"member", "Bo Mate", mate + "@example.test"}, guest: {"guest", "Guesty", ""}}
+	if got := people(owner); !maps.Equal(got, want) {
+		t.Errorf("the owner got %+v, want %+v", got, want)
 	}
-	for id, w := range want {
-		if got := describe(owner)[id]; got != w {
-			t.Errorf("owner sees %s as %+v, want %+v", id, got, w)
-		}
+	exec(`UPDATE paperboat.browser_terminal_tickets SET consumed_at=now() WHERE terminal_session_id=$1`, session)
+	if got := people(owner)[outsider]; got != (shown{"member", "Cy Outsider", ""}) {
+		t.Errorf("someone outside the team: %+v", got)
 	}
 	// An address the owner allow-listed for this terminal is known to the owner.
 	exec(`UPDATE paperboat.terminal_browser_access_policies SET audience='specific_emails',team_id=NULL,allowed_emails=ARRAY[$2]::text[],interactive_emails=ARRAY[]::text[] WHERE terminal_session_id=$1`, session, outsider+"@example.test")
-	if got := describe(owner)[outsider]; got.email != outsider+"@example.test" {
-		t.Errorf("an allow-listed participant's email was hidden from the owner: %+v", got)
+	if got := people(owner)[outsider]; got.email != outsider+"@example.test" {
+		t.Errorf("an allow-listed person's email was hidden from the owner: %+v", got)
 	}
-	// Anyone else sees kinds, never names: only their own entry is described.
-	for _, viewer := range []string{mate, outsider, guest} {
-		seen := describe(viewer)
-		for id, entry := range seen {
-			if id == viewer {
-				if entry.name == "" {
-					t.Errorf("%s does not see their own name", viewer)
-				}
-				continue
-			}
-			if entry.name != "" || entry.email != "" {
-				t.Errorf("%s was shown %s as %+v", viewer, id, entry)
-			}
-			if entry.kind == "" {
-				t.Errorf("kind missing for %s", id)
-			}
-		}
-	}
-	if seen := describe(mate)[guest]; seen.kind != "guest" {
-		t.Errorf("a guest looked like %q to a member", seen.kind)
+	// Nobody else is told a name.
+	if got := people(outsider); len(got) != 0 {
+		t.Errorf("a viewer was told %+v", got)
 	}
 }
 

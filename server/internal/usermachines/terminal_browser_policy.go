@@ -12,7 +12,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
@@ -82,9 +81,8 @@ type TerminalBrowserDecision struct {
 // account's current policy. Generation is the authoritative host PTY process
 // generation used when a future gateway issues browser_terminal_operation.
 type TerminalBrowserRuntimeSnapshot struct {
-	State      string                 `json:"state"`
-	Generation uint64                 `json:"generation"`
-	Snapshot   helperruntime.Snapshot `json:"snapshot"`
+	State      string
+	Generation uint64
 }
 
 func (s *Service) TerminalBrowserAccessPolicy(ctx context.Context, accountID, sessionID string) (TerminalBrowserAccessPolicy, error) {
@@ -396,12 +394,12 @@ func (s *Service) SnapshotTerminalForBrowser(ctx context.Context, want TerminalB
 		return TerminalBrowserRuntimeSnapshot{}, ErrTerminalSessionNotFound
 	}
 	if snapshot.State == "closed" || snapshot.State == "exited" || snapshot.State == "deleted" {
-		return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation, Snapshot: snapshot}, ErrTerminalBrowserSessionClosed
+		return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation}, ErrTerminalBrowserSessionClosed
 	}
 	if snapshot.Generation == 0 {
 		return TerminalBrowserRuntimeSnapshot{}, fmt.Errorf("%w: host returned no process generation", ErrTerminalBrowserSessionClosed)
 	}
-	return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation, Snapshot: snapshot}, nil
+	return TerminalBrowserRuntimeSnapshot{State: snapshot.State, Generation: snapshot.Generation}, nil
 }
 
 func readTerminalBrowserPolicyTx(ctx context.Context, tx *db.Tx, sessionID string) (TerminalBrowserAccessPolicy, error) {

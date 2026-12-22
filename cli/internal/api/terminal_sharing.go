@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func (c *Client) SharedTerminalConnectionDescriptor(ctx context.Context, sessionID string) (ConnectionDescriptor, error) {
@@ -33,6 +36,9 @@ type TerminalSharingGrant struct {
 	Active     bool   `json:"active"`
 	Generation uint64 `json:"generation"`
 }
+
+// SharedTerminalSession is a session of the catalog. Its title, folder, program and participants come from its machine
+// (Describe); the server does not know them.
 type SharedTerminalSession struct {
 	Title             string     `json:"title"`
 	CurrentDirectory  string     `json:"current_directory,omitempty"`
@@ -68,6 +74,58 @@ type SharedTerminalSession struct {
 	Participants          []SharedTerminalParticipant `json:"participants"`
 	ParticipantsAvailable bool                        `json:"participants_available"`
 }
+
+// Describe adds what the machine says about the session.
+func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
+	s.Title, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.CurrentDirectory, details.ForegroundProcess
+	if details.Participants == nil {
+		return
+	}
+	s.State, s.ParticipantsAvailable = attachedState(s.State, len(*details.Participants)), true
+	for _, p := range *details.Participants {
+		s.Participants = append(s.Participants, SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role})
+	}
+}
+
+// Describe adds what the machine says about the session.
+func (s *TerminalSession) Describe(details terminaldetails.Session) {
+	s.Title, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.CurrentDirectory, details.ForegroundProcess
+	if details.Columns > 0 && details.Rows > 0 {
+		s.Columns, s.Rows = &details.Columns, &details.Rows
+	}
+	if details.Participants != nil {
+		count := len(*details.Participants)
+		s.State, s.AttachedCount = attachedState(s.State, count), &count
+	}
+}
+
+// attachedState is a session that its machine described: it runs, with or without someone attached.
+func attachedState(state string, attached int) string {
+	switch {
+	case state != "running" && state != "unavailable":
+		return state // closing: the machine still has it
+	case attached > 0:
+		return "attached"
+	default:
+		return "detached"
+	}
+}
+
+// TerminalDetailGrants asks the server for the right to ask the machines of sessions what they show.
+func (c *Client) TerminalDetailGrants(ctx context.Context, sessions []string) ([]terminaldetails.Grant, error) {
+	var out []terminaldetails.Grant
+	for page := range slices.Chunk(sessions, 200) {
+		var answer struct {
+			Grants []terminaldetails.Grant `json:"grants"`
+		}
+		if err := c.do(ctx, http.MethodPost, "/v1/terminal-sessions/details", map[string]any{"session_ids": page, "source_machine_id": c.sourceMachineID}, &answer); err != nil {
+			return nil, err
+		}
+		out = append(out, answer.Grants...)
+	}
+	return out, nil
+}
+
 type TerminalSharingMutation struct {
 	OperationID        string `json:"operation_id"`
 	ExpectedGeneration uint64 `json:"expected_generation"`

@@ -180,6 +180,7 @@ class ChannelCore implements Core {
   @override
   Future<void> forgetCached() async {
     _forgets++;
+    _said.clear();
     for (final key in await _prefs.getKeys()) {
       if (key.startsWith(_cachePrefix)) await _prefs.remove(key);
     }
@@ -219,10 +220,55 @@ class ChannelCore implements Core {
   static String _terminalsKey(String? machineId, bool closed) =>
       'terminals.${machineId ?? '*'}.$closed';
 
-  static Paged<TerminalRow> _terminals(Json j) {
+  /// What each terminal's machine last said, by terminal, for the rows of a refresh.
+  final _said = <String, TerminalDetails>{};
+
+  static String _detailsKey(String? machineId) =>
+      'terminals.${machineId ?? '*'}.details';
+
+  static Map<String, TerminalDetails> _details(Json j) => {
+    for (final MapEntry(:key, :value) in asJson(j['sessions']).entries)
+      key: TerminalDetails.fromJson(asJson(value)),
+  };
+
+  TerminalRow _withSaid(TerminalRow t) => switch (_said[t.id]) {
+    final d? when t.state == 'running' => t.describe(d),
+    _ => t,
+  };
+
+  @override
+  Future<List<TerminalRow>> describeTerminals(
+    List<TerminalRow> rows, {
+    String? machineId,
+  }) async {
+    final open = [
+      for (final t in rows)
+        if (t.state != 'closed') t.id,
+    ];
+    if (open.isEmpty) return rows;
+    final said = _details(
+      await _callKept(_detailsKey(machineId), 'terminals.details', {
+        'ids': open,
+      }),
+    );
+    open.forEach(_said.remove);
+    _said.addAll(said);
+    while (_said.length > 1000) {
+      _said.remove(_said.keys.first);
+    }
+    return [
+      for (final t in rows)
+        if (said[t.id] case final d?) t.describe(d) else t,
+    ];
+  }
+
+  Paged<TerminalRow> _terminals(Json j) {
     final next = j['nextOffset'];
     return Paged(
-      [for (final s in asJsonList(j['sessions'])) TerminalRow.fromJson(s)],
+      [
+        for (final s in asJsonList(j['sessions']))
+          _withSaid(TerminalRow.fromJson(s)),
+      ],
       asInt(j['total']),
       next is num ? '${next.toInt()}' : null,
       workspace: asText(j['workspace']),
@@ -233,7 +279,11 @@ class ChannelCore implements Core {
   Future<Paged<TerminalRow>?> keptTerminals({
     String? machineId,
     bool closed = false,
-  }) => _readKept(_terminalsKey(machineId, closed), _terminals);
+  }) async {
+    final said = await _readKept(_detailsKey(machineId), _details);
+    said?.forEach((id, d) => _said.putIfAbsent(id, () => d));
+    return _readKept(_terminalsKey(machineId, closed), _terminals);
+  }
 
   @override
   Future<Paged<PreviewLink>> previewsList({

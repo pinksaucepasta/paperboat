@@ -191,29 +191,31 @@ const terminal = (id, name, over = {}) => {
   return named("SharedTerminalSession", {
     id: `term_${id}`,
     name,
-    title: "",
     machine: machineId,
     started_in: "/home/ana",
-    current_directory: "/home/ana/src/api",
-    foreground_process: "",
-    state: "detached",
+    state: "running",
     role: "owner",
     can_manage: true,
     owner_account: me.id,
     desired_state: "open",
     runtime_state: "running",
-    participants: [],
-    participants_available: false,
     target: { kind: "machine", id: machineId, name: alias(machineId), machine_id: machineId, machine_generation: 1, status: "online", reason: "" },
     ...over,
   })
 }
 const openTerminals = [
-  terminal("1", "api server", { state: "attached", title: "vim main.go", foreground_process: "vim" }),
-  terminal("2", "deploy logs", { machine_id: "m3", foreground_process: "tail" }),
+  terminal("1", "api server", {}),
+  terminal("2", "deploy logs", { machine_id: "m3" }),
   terminal("3", "pairing with Ben", { machine_id: "m2", role: "viewer", can_manage: false, owner_account: "acc_1" }),
   terminal("4", "backup job", { machine_id: "m4", state: "unavailable", target: { kind: "machine", id: "m4", name: "old-thinkpad", machine_id: "m4", machine_generation: 1, status: "offline", reason: "" } }),
 ]
+/** What the machines say about them, for `stubMachines(context, { terminals: terminalDetails })`: the API does not know it. */
+const attached = (account_id, role) => ({ attachment_id: `at_${account_id}`, account_id, client_id: "c", role, connected_at: ago(minute) })
+export const terminalDetails = {
+  m1: { term_1: { title: "vim main.go", current_directory: "/home/ana/src/api", foreground_process: "vim", participants: [attached(me.id, "owner")] } },
+  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "tail", participants: [] } },
+  m2: { term_3: { title: "", current_directory: "/Users/ben", foreground_process: "zsh", participants: [attached("acc_1", "owner")] } },
+}
 const closedTerminals = ["exited", "user_closed", "host_closed", "host_gone"].map((closed_reason, i) =>
   terminal(`c${i}`, ["migrations", "htop", "npm run dev", "old shell"][i], { state: "closed", desired_state: "closed", closed_reason, closed_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i]), last_active_at: ago([2 * hour, 27 * hour, 4 * day, 40 * day][i]) }),
 )
@@ -417,7 +419,7 @@ const longName = (value, i) => `${value}-${long}-${i}`.slice(0, 63)
 const spread = (rows, count, change) => Array.from({ length: count }, (_, i) => ({ ...rows[i % rows.length], ...change(rows[i % rows.length], i) }))
 const manyPreviews = spread(previews, 72, (row, i) => ({ id: `${row.id}_${i}`, endpoint: `https://${longName("preview", i)}.preview.example.test` }))
 const manyTunnels = spread(tunnels, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i), stable_endpoint: `https://${longName(row.name, i)}.tunnel.example.test` }))
-const manyTerminals = spread(openTerminals, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i), current_directory: `/home/ana/work/${long}/services/api` }))
+const manyTerminals = spread(openTerminals, 72, (row, i) => ({ id: `${row.id}_${i}`, name: longName(row.name, i) }))
 const manyRecordings = spread(recordings, 72, (row, i) => ({ id: `${row.id}_${i}`, machine_name: longName(row.machine_name, i) }))
 
 /** One page of rows by offset or by cursor, whichever the caller used. */
@@ -573,7 +575,7 @@ function answer(path, url, scenario, wrote) {
   if (path.startsWith("browser-access/policies/")) return named("BrowserViewerPolicy", { configured: false, generation: 0, audience: "owner", allowed_emails: [], allowed_domains: [] })
   if ((m = path.match(/^terminal-sessions\/([^/]+)\/sharing$/))) {
     const found = [...openTerminals, ...closedTerminals].find((row) => row.id === m[1])
-    return found && { ...found, participants_available: true, participants: [{ attachment_id: "at1", account_id: me.id, client_id: "c1", role: "owner", connected_at: ago(hour), kind: "member", display_name: "Ana Kovač", email: me.email }, { attachment_id: "at2", account_id: "acc_1", client_id: "c2", role: "viewer", connected_at: ago(minute), kind: "member", display_name: "Ben Osei", email: "ben@example.test" }] }
+    return found && { ...found, people: [{ account_id: me.id, kind: "member", display_name: "Ana Kovač", email: me.email }, { account_id: "acc_1", kind: "member", display_name: "Ben Osei", email: "ben@example.test" }] }
   }
   if (path.match(/^terminal-sessions\/[^/]+\/browser-access-policy$/)) return named("TerminalBrowserAccessPolicy", { audience: "owner", allowed_emails: [], interactive_emails: [], generation: 1 })
   if (path.match(/^terminal-sessions\/[^/]+\/code-access$/)) return named("TerminalCodeAccess", { enabled: true, role: "viewer", generation: 1, expires_at: ahead(7 * hour), guests: [], code: "481 902" })
@@ -593,6 +595,11 @@ function change(method, path, body) {
     state.previews = [created, ...state.previews]
     state.lastPreview = body
     return created
+  }
+  if (method === "POST" && path === "terminal-sessions/details") {
+    const asked = [...openTerminals, ...manyTerminals].filter((row) => body.session_ids.includes(row.id) && row.target.status === "online")
+    const grant = (machine_id) => ({ machine_id, session_ids: asked.filter((row) => row.target.machine_id === machine_id).map((row) => row.id), credential: `grant ${machine_id}`, expires_at: ahead(minute), environment_id: "env_1", machine_generation: 1, access_session_id: "access_1" })
+    return { grants: [...new Set(asked.map((row) => row.target.machine_id))].map(grant) }
   }
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
     const at = new Date().toISOString()

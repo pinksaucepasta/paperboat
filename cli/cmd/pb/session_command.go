@@ -127,6 +127,7 @@ func sessionList(c *command.Context) error {
 	if err != nil {
 		return friendlyCommandError(api.ForMachine(err, target.name))
 	}
+	describeSessions(c.Context, client, sessions)
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "environment": map[string]string{"id": target.id, "kind": target.kind, "alias": target.name}, "sessions": sessions, "total": total})
 	}
@@ -159,6 +160,7 @@ func sessionListAll(c *command.Context, client *api.Client, maxItems int) error 
 	if err != nil {
 		return friendlyCommandError(err)
 	}
+	describeSharedSessions(c.Context, client, sessions)
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "sessions": sessions, "total": total})
 	}

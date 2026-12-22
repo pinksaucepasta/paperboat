@@ -79,6 +79,14 @@ abstract class Core {
     int offset = 0,
   });
 
+  /// [rows] with what their machines say now (title, folder, program, in use or idle). A list shows its rows first and
+  /// then this; [terminalsList] and [keptTerminals] carry what was last said, so a refresh changes nothing back.
+  /// [machineId] is the list's.
+  Future<List<TerminalRow>> describeTerminals(
+    List<TerminalRow> rows, {
+    String? machineId,
+  });
+
   /// One page of previews, live (`active`) or `ended`; [cursor] is the previous page's `next`.
   Future<Paged<PreviewLink>> previewsList({
     String? machineId,

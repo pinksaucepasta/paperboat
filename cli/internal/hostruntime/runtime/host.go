@@ -366,7 +366,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath,
+		InboxPath: config.InboxPath, Grants: dependencies.Authorizer,
 	})
 	if err != nil {
 		return nil, err
@@ -441,7 +441,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 	}
 	websocketHandler, err := server.NewWebSocketHandler(server.WebSocketHandlerConfig{
-		Server: protocolServer, Authorizer: dependencies.Authorizer,
+		Server: protocolServer, Authorizer: server.ControlPlaneAuthorizer(dependencies.Authorizer),
 		OriginPatterns: append([]string(nil), config.OriginPatterns...),
 		MaxConnections: resources.MaxAttachments * resources.MaxSessions,
 		Limiter:        connectionLimiter,
@@ -522,7 +522,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		}
 		dispatchConfig.ServeStream = func(streamCtx context.Context, header streamauth.Header, conn net.Conn) error {
 			switch header.Consumer {
-			case "terminal", "exec", "config_compare", "recording":
+			case "terminal", "exec", "config_compare", "recording", peerconsumer.TerminalDetails:
 				return nativeManager.Serve(conn)
 			case "file_transfer":
 				return server.ServeHTTPConnection(streamCtx, conn, nativeTransferHandler)

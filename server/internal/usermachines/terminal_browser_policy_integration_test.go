@@ -109,7 +109,7 @@ VALUES($1,$2,$3,$4,'member','/workspace','open','running')`, teamSession, teamMa
 	if catalog, catalogErr := service.TerminalSessionCatalog(ctx, viewer); catalogErr != nil || len(catalog) != 1 || catalog[0].ID != session || catalog[0].Role != "viewer" || !catalog[0].BrowserOnly {
 		t.Fatalf("browser-only shared terminal catalog=%+v err=%v", catalog, catalogErr)
 	}
-	if detail, detailErr := service.TerminalSessionSharing(ctx, viewer, session); detailErr != nil || !detail.BrowserOnly || detail.ParticipantsAvailable {
+	if detail, detailErr := service.TerminalSessionSharing(ctx, viewer, session); detailErr != nil || !detail.BrowserOnly || detail.People != nil {
 		t.Fatalf("browser-only shared terminal detail=%+v err=%v", detail, detailErr)
 	}
 	if _, err = service.ResolveTerminalBrowserRole(ctx, unverifiedViewer, session); !errors.Is(err, ErrTerminalSessionNotFound) {

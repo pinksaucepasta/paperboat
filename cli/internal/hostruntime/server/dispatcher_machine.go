@@ -13,17 +13,21 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // machineChannel answers the console's end-to-end encrypted channel to this machine (shared/machinechannel): its Inbox
-// is listed, read in ranges and deleted from here, so no name and no byte passes the server or an edge in the clear.
-func (d *Dispatcher) machineChannel(authorization Authorization, payload json.RawMessage) operation.Outcome {
+// is listed, read in ranges and deleted from here, and its terminals say what they show, so no name and no byte passes the server or an edge in the clear.
+func (d *Dispatcher) machineChannel(ctx context.Context, authorization Authorization, payload json.RawMessage) operation.Outcome {
 	var request machinechannel.Request
 	if !authorization.BrowserMachine {
 		return failure("not_found_or_forbidden")
 	}
 	if decodeStrict(payload, &request) != nil {
 		return failure("invalid_request")
+	}
+	if request.Action == terminaldetails.Action {
+		return d.grantedTerminalDetails(ctx, authorization, request)
 	}
 	capability, ok := map[string]string{
 		machinechannel.ActionInboxList:   inboxListCapability,

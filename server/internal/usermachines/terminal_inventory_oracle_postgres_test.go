@@ -232,7 +232,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}
 						for i, row := range got {
-							row = append(row[:19:19], row[22:]...) // host_confirmed, runtime_generation and runtime_participants (19-21) are newer than the oracle
+							row = append(row[:19:19], row[21:]...) // host_confirmed and runtime_generation (19-20) are newer than the oracle
 							last := len(row) - 1
 							if row[last] != int64(total) || !reflect.DeepEqual(row[:last], want[i]) {
 								t.Fatalf("%v row %d:\n new %v\n old %v count %d", pageArgs, i, row, want[i], total)
@@ -243,7 +243,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 						}
 						if only == nil && scope == "" && page[0] == 3 {
 							opts := filter
-							opts.Limit, opts.Offset, opts.WithoutLiveMetadata = page[0], page[1], true
+							opts.Limit, opts.Offset = page[0], page[1]
 							if _, got, err := f.service.TerminalSessionInventory(t.Context(), viewer, opts); err != nil || got != total {
 								t.Fatalf("%v: service total %d, old %d, err %v", pageArgs, got, total, err)
 							}
@@ -273,7 +273,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 	}
 	// Past the end there is no row to carry the count; the service still reports it.
 	ctx := workspace.WithContext(t.Context(), workspace.Scope{ID: "personal"})
-	if _, total, err := f.service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 1, Offset: 400, WithoutLiveMetadata: true}); err != nil || total == 0 {
+	if _, total, err := f.service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 1, Offset: 400}); err != nil || total == 0 {
 		t.Errorf("past the end of the personal list: total %d err %v", total, err)
 	}
 }
