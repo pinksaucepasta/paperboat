@@ -242,8 +242,8 @@ function useMachineList(
   return useApiQuery({
     ...machineListQuery(workspace ?? "", text, filters, page, source),
     enabled: Boolean(workspace),
-    // The other tab only shows its count.
-    ...(!open && { refetchInterval: 30_000 }),
+    // The other tab only shows its count, read with the page.
+    ...(!open && { refetchInterval: false as const, refetchOnWindowFocus: true }),
   })
 }
 

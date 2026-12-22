@@ -16,6 +16,7 @@ import {
 import {
   cancelEnrollment,
   enrollmentQuery,
+  finishedStates,
   installCommand,
   installUrlFrom,
   nameProblem,
@@ -24,6 +25,7 @@ import {
   startEnrollment,
   type Shell,
 } from "@/lib/enrollment"
+import { awaitPresence } from "@/lib/presence"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { cn } from "@/lib/utils"
 import { PickMachine } from "@/components/share-machine-dialog"
@@ -241,6 +243,9 @@ function AddMachine({
   const live = useApiQuery({ ...enrollmentQuery(enrollment?.id ?? ""), enabled: Boolean(enrollment) })
   const state = live.data?.state ?? enrollment?.state
   const machineId = live.data?.machine_id
+  // The lists behind the dialog follow the join closely until it ends.
+  const joining = Boolean(state && !finishedStates.has(state))
+  useEffect(() => (joining ? awaitPresence() : undefined), [joining])
 
   // Closing the dialog before the machine pairs revokes the unused token.
   const pending = useRef<string | undefined>(undefined)
@@ -266,7 +271,7 @@ function AddMachine({
 
   const finalName = name.replace(/-+$/, "")
   // Names are unique per workspace: a name another machine already has gets no command at all.
-  const { data: machines } = useApiQuery({ ...machinesQuery(workspace), refetchInterval: false })
+  const { data: machines } = useApiQuery({ ...machinesQuery(workspace) })
   const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
     ? installCommand(installUrl, shell)

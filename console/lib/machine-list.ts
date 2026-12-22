@@ -2,7 +2,8 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { cursorPage } from "@/lib/cursor-pages"
-import { MACHINE_PRESENCE_POLL_MS, type Machine } from "@/lib/api"
+import type { Machine } from "@/lib/api"
+import { presence, presenceRead } from "@/lib/presence"
 import { queryKeys, keepWithinWorkspace } from "@/lib/query-keys"
 import type { Filters } from "@/lib/machine-filter"
 
@@ -27,16 +28,17 @@ export type MachineSource = "direct" | "recipe"
 export const machineListQuery = (workspace: string, text: string, filters: Filters, page: number, source?: MachineSource) =>
   queryOptions({
     queryKey: queryKeys.machineList(workspace, text, filters, page, source),
-    queryFn: async ({ signal }) =>
-      cursorPage<Machine>(
-        "machines",
-        { workspace, ...(text && { q: text }), ...serverFilters(filters), ...(source && { source }) },
-        page,
-        signal,
+    queryFn: async ({ signal, client, queryKey }) =>
+      presenceRead(
+        client,
+        queryKey,
+        await cursorPage<Machine>(
+          "machines",
+          { workspace, ...(text && { q: text }), ...serverFilters(filters), ...(source && { source }) },
+          page,
+          signal,
+        ),
       ),
     placeholderData: keepWithinWorkspace(workspace),
-    // Presence changes show within 3 s while the page is visible; hidden tabs never poll
-    // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".
-    refetchInterval: MACHINE_PRESENCE_POLL_MS,
-    refetchIntervalInBackground: false,
+    ...presence,
   })

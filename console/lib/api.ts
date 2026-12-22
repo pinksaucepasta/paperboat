@@ -21,6 +21,7 @@ import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { isPhone } from "@/lib/phones"
+import { machinePresence, presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
 
@@ -138,6 +139,8 @@ async function checkSession(here: string): Promise<void> {
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const here = currentPage()
+  // Someone adds, renames, restarts, updates or removes a machine.
+  if (init?.method && init.method !== "GET" && /^machine(s|-enrollments)\b/.test(path)) presenceMatters()
   const response = await send(`/api/v1/${path}`, {
     ...init,
     headers: { accept: "application/json", ...init?.headers },
@@ -375,10 +378,9 @@ async function fetchMachines(params: Record<string, string>, signal?: AbortSigna
 export const machinesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machines(workspace),
-    queryFn: async ({ signal }) => (await fetchAllPages(machinePage, { workspace }, signal))!,
-    // Every machine of the workspace: read for names, so not at the rate presence is (useMachines(true) asks for that).
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
+    // Read for names, so not polled; who shows which are online asks for that (useMachines).
+    queryFn: async ({ signal, client, queryKey }) =>
+      presenceRead(client, queryKey, (await fetchAllPages(machinePage, { workspace }, signal))!),
     select: computers,
   })
 
@@ -393,7 +395,8 @@ export const machineSummaryQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machineSummary(workspace),
     queryFn: ({ signal }) => api<MachineSummary>(`machines/summary?${new URLSearchParams({ workspace })}`, { signal }),
-    refetchInterval: 15_000,
+    // A presence answer that changes re-reads it at once (lib/presence.ts); this catches the machines on other pages.
+    refetchInterval: 60_000,
   })
 
 /** Server-side search by name or ID, for workspaces too large to list. */
@@ -405,17 +408,13 @@ export const machineSearchQuery = (workspace: string, q: string) =>
     staleTime: 30_000,
   })
 
-/** How often machine presence is re-read while a machines list or machine page is visible. */
-export const MACHINE_PRESENCE_POLL_MS = 3_000
-
 export const machineQuery = (id: string) =>
   queryOptions({
     queryKey: queryKeys.machine(id),
-    queryFn: ({ signal }) => api<Machine>(`machines/${encodeURIComponent(id)}`, { signal }),
-    // Presence changes show within 3 s while the page is visible; hidden tabs never poll
-    // (refetchIntervalInBackground stays off). Live push: WHITEBOARD "Console live machine presence".
-    refetchInterval: MACHINE_PRESENCE_POLL_MS,
-    refetchIntervalInBackground: false,
+    queryFn: async ({ signal, client, queryKey }) =>
+      presenceRead(client, queryKey, await api<Machine>(`machines/${encodeURIComponent(id)}`, { signal })),
+    ...presence,
+    refetchInterval: machinePresence(id),
   })
 
 /** Seat limits and the install command exist for the personal workspace only. */
@@ -576,14 +575,14 @@ export function useWorkspace(): Workspace | undefined {
 }
 
 /**
- * The workspace's computers in use, all of them: for a list to choose from. `live` while that list is on screen and says
- * which are online. A page about one machine uses `useMachine`.
+ * The workspace's computers in use, all of them: for a list to choose from, or names. `live` while a list on screen says
+ * which are online: at the rate of presence, or a slower one in milliseconds. A page about one machine uses `useMachine`.
  */
-export function useMachines(live = false) {
+export function useMachines(live: boolean | number = false) {
   const workspace = useWorkspace()
   return useApiQuery({
     ...machinesQuery(workspace?.id ?? ""),
-    ...(live && { refetchInterval: MACHINE_PRESENCE_POLL_MS }),
+    ...(live === true ? presence : live && { refetchInterval: live }),
     enabled: Boolean(workspace),
     select: (page: MachinePage) => computers(page).items,
   })
@@ -593,7 +592,7 @@ export function useMachines(live = false) {
 export function usePhones(enabled: boolean) {
   return useApiQuery({
     ...machinesQuery("personal"),
-    refetchInterval: MACHINE_PRESENCE_POLL_MS,
+    ...presence,
     enabled,
     select: (page: MachinePage) => page.items.filter(isPhone),
   })
