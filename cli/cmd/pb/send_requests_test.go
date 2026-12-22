@@ -238,3 +238,27 @@ func TestSendToAnOfflineMachineAnswersAtOnce(t *testing.T) {
 		})
 	}
 }
+
+// A teammate's machine is found in two round trips, however many teams the person is in: the own machines and the
+// list of teams together, then every team's machines together.
+func TestATeammatesMachineIsFoundInTwoRoundTrips(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "teammate.bin")
+	if err := os.WriteFile(file, []byte("teammate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names, inRow, err := runCounted(t, nil, map[string]http.HandlerFunc{
+		"GET /v1/workspaces": func(w http.ResponseWriter, _ *http.Request) {
+			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "kind": "personal"}, {"id": "team-a", "kind": "team"}, {"id": "team-b", "kind": "team"}, {"id": "team-c", "kind": "team"}}})
+		},
+		"GET /v1/machines": func(w http.ResponseWriter, r *http.Request) {
+			items := []api.UserMachine{}
+			if r.URL.Query().Get("workspace") == "team-b" {
+				items = append(items, api.UserMachine{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", Ownership: "personal", OwnerAccount: "account_teammate", State: "revoked", InstallationGeneration: 1})
+			}
+			writeAPIData(t, w, map[string]any{"items": items, "pagination": api.Pagination{Limit: 200, Total: len(items)}})
+		},
+	}, "send", file, "--to", "destination")
+	if err == nil || !strings.Contains(err.Error(), "revoked") || inRow != 2 {
+		t.Fatalf("%d in a row (%q), err=%v, want 2 and the machine named revoked", inRow, names, err)
+	}
+}
