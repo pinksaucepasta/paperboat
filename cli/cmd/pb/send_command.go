@@ -413,10 +413,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			reportDeliveredReceiptFailure(ctx.Context, cobraCommand.ErrOrStderr(), jsonOutput, err)
 		}
 	}
-	// The files are delivered and the receipt says so, also when closing the connection failed.
-	if closeErr != nil {
-		return transferCut(closeErr)
-	}
+	warnTransferClose(cobraCommand.ErrOrStderr(), closeErr)
 	if jsonOutput {
 		return json.NewEncoder(cobraCommand.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": batch})
 	}
@@ -432,6 +429,13 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		fmt.Fprintf(cobraCommand.OutOrStdout(), "%s: delivered to %s on %s%s\n", item.Basename, path, destination.Alias, note)
 	}
 	return nil
+}
+
+// warnTransferClose tells of a connection that did not close after every file arrived: the send itself succeeded.
+func warnTransferClose(writer io.Writer, err error) {
+	if err != nil {
+		fmt.Fprintf(writer, "Warning: the files were delivered, but closing the connection failed: %v\n", err)
+	}
 }
 
 // transferCutError is a transfer whose stream ended early and outlived the client's own resume window (GO-4F): the
