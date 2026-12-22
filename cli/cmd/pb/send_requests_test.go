@@ -88,14 +88,7 @@ func runCounted(t *testing.T, machines []localapi.MachineStatus, answer map[stri
 	backend := newCountedServer(t, answer)
 	_, configPath := localDaemonReadinessTestConfig(t, true)
 	t.Setenv("PAPERBOAT_TERMINAL_SESSION_ID", "")
-	dir := filepath.Dir(configPath)
-	writeTestProfile(t, dir, configPath, backend.URL)
-	profiles := filepath.Join(dir, "credentials")
-	store := config.ProfileStore{Path: profiles, Secrets: config.FileSecretStore{Dir: filepath.Join(profiles, "secrets")}}
-	expires := time.Now().Add(time.Hour)
-	if err := store.Save(config.Profile{Issuer: backend.URL, Account: config.Account{ID: "account_me"}, CLIClientSessionID: "cls_test", AccessExpiresAt: expires}, config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires}); err != nil {
-		t.Fatal(err)
-	}
+	writeTestProfileOf(t, filepath.Dir(configPath), configPath, backend.URL, config.Account{ID: "account_me"})
 	prepareTestRegistration(t, backend.URL)
 	paths, err := hostDependenciesOf(t.Context()).daemonPaths()
 	if err != nil {
