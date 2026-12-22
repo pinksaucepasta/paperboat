@@ -286,41 +286,38 @@ function CreateTeamForm() {
       </Field>
       <Field className="gap-1.5" title={paid ? undefined : notLiveTitle}>
         <FieldLabel>Seats</FieldLabel>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Fewer seats"
-              disabled={!paid || seats <= 1}
-              onClick={() => setSeats(seats - 1)}
-            >
-              <MinusIcon />
-            </Button>
-            <span className="w-6 text-center tabular-nums">{seats}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="More seats"
-              disabled={!paid}
-              onClick={() => setSeats(seats + 1)}
-            >
-              <PlusIcon />
-            </Button>
-          </span>
-          <ToggleGroup
-            value={[period]}
-            onValueChange={(next) => next[0] && setPeriod(next[0] as "month" | "year")}
+        <span className="flex items-center gap-2">
+          <Button
+            type="button"
             variant="outline"
-            spacing={0}
-            disabled={!paid}
+            size="icon-sm"
+            aria-label="Fewer seats"
+            disabled={!paid || seats <= 1}
+            onClick={() => setSeats(seats - 1)}
           >
-            <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
-            <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
+            <MinusIcon />
+          </Button>
+          <span className="w-6 text-center tabular-nums">{seats}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label="More seats"
+            disabled={!paid}
+            onClick={() => setSeats(seats + 1)}
+          >
+            <PlusIcon />
+          </Button>
+        </span>
+        <ToggleGroup
+          value={[period]}
+          onValueChange={(next) => next[0] && setPeriod(next[0] as "month" | "year")}
+          variant="segmented"
+          disabled={!paid}
+        >
+          <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
+          <ToggleGroupItem value="year">Yearly</ToggleGroupItem>
+        </ToggleGroup>
         <span className="text-xs text-muted-foreground">
           {paid
             ? "You take one seat. Add more any time; new seats are charged for the rest of the period."

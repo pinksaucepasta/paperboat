@@ -379,8 +379,7 @@ function AddRuleDialog({
           <ToggleGroup
             value={[action]}
             onValueChange={(next) => next[0] && setAction(next[0] as RecordingAction)}
-            variant="outline"
-            spacing={0}
+            variant="segmented"
           >
             <ToggleGroupItem value="record">Record sessions</ToggleGroupItem>
             <ToggleGroupItem value="recording_view">Allow replay</ToggleGroupItem>
@@ -391,8 +390,7 @@ function AddRuleDialog({
               <ToggleGroup
                 value={[who]}
                 onValueChange={(next) => next[0] && setWho(next[0] as Who)}
-                variant="outline"
-                spacing={0}
+                variant="segmented"
               >
                 <ToggleGroupItem value="*">Everyone</ToggleGroupItem>
                 <ToggleGroupItem value="role:admin">Admins</ToggleGroupItem>
@@ -415,8 +413,7 @@ function AddRuleDialog({
               <ToggleGroup
                 value={[where]}
                 onValueChange={(next) => next[0] && setWhere(next[0] as Where)}
-                variant="outline"
-                spacing={0}
+                variant="segmented"
               >
                 <ToggleGroupItem value="tag">Tagged machines</ToggleGroupItem>
                 <ToggleGroupItem value="machine">One machine</ToggleGroupItem>

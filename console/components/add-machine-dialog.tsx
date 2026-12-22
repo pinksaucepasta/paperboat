@@ -281,8 +281,7 @@ function AddMachine({
         <ToggleGroup
           value={[shell]}
           onValueChange={(next) => next[0] && setShell(next[0] as Shell)}
-          variant="outline"
-          spacing={0}
+          variant="segmented"
           aria-label="Operating system of the new computer"
         >
           <ToggleGroupItem value="posix">macOS and Linux</ToggleGroupItem>
