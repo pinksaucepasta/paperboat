@@ -1172,6 +1172,7 @@ cloudflare_api_url
 cname
 code
 code_verifier
+codes
 codes_left
 codesign
 cohort_seed
@@ -4863,6 +4864,7 @@ paperboat_edge_traffic_bytes_total
 paperboat_edge_update_operations_total
 paperboat_edge_visitor_errors_total
 paperboat_edge_watchdog_failures_total
+paperboat_encryption_key
 paperboat_github_client_id
 paperboat_github_client_secret
 paperboat_machine_id
