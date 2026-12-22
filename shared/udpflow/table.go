@@ -211,6 +211,7 @@ type Table struct {
 	flows    map[netip.AddrPort]*flow
 	lists    [trusts]flowList
 	newFlows bucket
+	known    map[netip.AddrPort]time.Time // clients another table of this address proved, and until when
 }
 
 // NewTable is a table on shared; idle, when set, is how long a client that sent again may be silent.
@@ -255,8 +256,11 @@ func (t *Table) Inbound(address netip.AddrPort, payload []byte, now time.Time) V
 			t.drop(victim, now)
 		}
 		f = &flow{client: c, address: address}
+		if until, known := t.known[address]; known && now.Before(until) {
+			f.trust = proven
+		}
 		t.flows[address] = f
-		t.lists[once].push(f)
+		t.lists[f.trust].push(f)
 	}
 	f.client.mu.Lock()
 	ok := f.client.packets.take(t.limits.Packets, 1, now)
@@ -371,6 +375,27 @@ func (t *Table) expire(now time.Time) {
 		for f := t.lists[of].oldest; f != nil && now.Sub(f.last) > t.idle(of); f = t.lists[of].oldest {
 			t.drop(f, now)
 		}
+	}
+}
+
+// Proven lists the clients that proved they receive our replies; Trust gives them to the table that replaces this one
+// (an edge restart), which never sees the exchange that proved them.
+func (t *Table) Proven() []netip.AddrPort {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []netip.AddrPort
+	for f := t.lists[proven].oldest; f != nil; f = f.newer {
+		out = append(out, f.address)
+	}
+	return out
+}
+
+func (t *Table) Trust(clients []netip.AddrPort, now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.known = make(map[netip.AddrPort]time.Time, len(clients))
+	for _, client := range clients {
+		t.known[client] = now.Add(t.limits.Idle)
 	}
 }
 

@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"maps"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -216,6 +218,7 @@ type Mux struct {
 	packet   uint32
 	mu       sync.RWMutex
 	channels map[ID]*Channel
+	ended    bool
 	// Unknown counts datagrams for no open channel (a route that just stopped).
 	Unknown atomic.Uint64
 }
@@ -243,11 +246,30 @@ func (m *Mux) remove(c *Channel) {
 	m.mu.Unlock()
 }
 
+// close ends the channels with their connection: a channel's stream may run over another one.
+func (m *Mux) close() {
+	m.mu.Lock()
+	m.ended = true
+	channels := slices.Collect(maps.Values(m.channels))
+	m.mu.Unlock()
+	for _, c := range channels {
+		_ = c.Close()
+	}
+}
+
+// Ended reports whether the connection is gone.
+func (m *Mux) Ended() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.ended
+}
+
 func (m *Mux) receive(ctx context.Context) {
 	var parts reassembler
 	for {
 		b, err := m.conn.ReceiveDatagram(ctx)
 		if err != nil {
+			m.close()
 			return
 		}
 		f, err := parseFrame(b)

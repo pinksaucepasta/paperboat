@@ -11,36 +11,46 @@ func addr(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
 
 var start = time.Unix(1_800_000_000, 0)
 
-// Each real protocol's first contact passes the reply limit, with its real packet sizes (UDP payload bytes).
+// Each real protocol's first contact passes the reply limit, with its real packet sizes (UDP payload bytes). echo is a
+// packet of the client that carries what the service told it, as that protocol does.
 func TestFirstContactOfRealProtocols(t *testing.T) {
-	type step struct{ in, out int }
+	type step struct {
+		in, out int
+		echo    bool
+	}
 	for name, steps := range map[string][]step{
-		"RakNet unconnected ping, long MOTD":    {{33, 35 + 340}},
-		"RakNet open connection 1 and 2":        {{1464, 28}, {60, 35}},
-		"A2S_INFO without challenge":            {{25, 1400}},
-		"A2S_INFO with challenge":               {{25, 9}, {29, 1400}},
-		"A2S_PLAYER with challenge":             {{9, 9}, {9, 1400}},
-		"A2S_PLAYER without challenge":          {{9, 1400}},
-		"A2S_RULES, two packets, no challenge":  {{9, 1400}, {0, 1260}},
-		"A2S_RULES with challenge, six packets": {{9, 9}, {9, 1400}, {0, 1400}, {0, 1400}, {0, 1400}, {0, 1400}, {0, 1400}},
-		"WireGuard handshake":                   {{148, 92}, {32, 32}},
-		"QUIC Initial, large certificate":       {{1200, 1200}, {0, 1200}, {0, 1200}, {1200, 1200}, {0, 1200}, {0, 1200}},
-		"DNS, EDNS 1232":                        {{40, 1232}},
-		"DNS, EDNS 4096":                        {{40, 4096}},
-		"STUN binding":                          {{20, 108}},
-		"DTLS ClientHello, HelloVerify, flight": {{180, 60}, {212, 1400}, {0, 1400}, {0, 1400}},
+		"RakNet unconnected ping, long MOTD":    {{in: 33, out: 35 + 340}},
+		"RakNet open connection 1 and 2":        {{in: 1464, out: 28}, {in: 60, out: 35}},
+		"A2S_INFO without challenge":            {{in: 25, out: 1400}},
+		"A2S_INFO with challenge":               {{in: 25, out: 9}, {in: 29, out: 1400, echo: true}},
+		"A2S_PLAYER with challenge":             {{in: 9, out: 9}, {in: 9, out: 1400, echo: true}},
+		"A2S_PLAYER without challenge":          {{in: 9, out: 1400}},
+		"A2S_RULES, two packets, no challenge":  {{in: 9, out: 1400}, {out: 1260}},
+		"A2S_RULES with challenge, six packets": {{in: 9, out: 9}, {in: 9, out: 1400, echo: true}, {out: 1400}, {out: 1400}, {out: 1400}, {out: 1400}, {out: 1400}},
+		"WireGuard handshake":                   {{in: 148, out: 92}, {in: 32, out: 32, echo: true}},
+		"QUIC Initial, large certificate":       {{in: 1200, out: 1200}, {out: 1200}, {out: 1200}, {in: 1200, out: 1200, echo: true}, {out: 1200}, {out: 1200}},
+		"DNS, EDNS 1232":                        {{in: 40, out: 1232}},
+		"DNS, EDNS 4096":                        {{in: 40, out: 4096}},
+		"STUN binding":                          {{in: 20, out: 108}},
+		"DTLS ClientHello, HelloVerify, flight": {{in: 180, out: 60}, {in: 212, out: 1400, echo: true}, {out: 1400}, {out: 1400}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			table := NewTable(NewShared(DefaultLimits()), 0)
 			client, now := addr("192.0.2.1:4000"), start
+			var told []byte
 			for i, s := range steps {
 				now = now.Add(30 * time.Millisecond)
 				if s.in > 0 {
-					if v := table.Inbound(client, make([]byte, s.in), now); v != Pass {
+					packet := secret(s.in)
+					if s.echo {
+						copy(packet[s.in-4:], told[len(told)-4:])
+					}
+					if v := table.Inbound(client, packet, now); v != Pass {
 						t.Fatalf("step %d in: %s", i, v)
 					}
 				}
-				if v := table.Outbound(client, make([]byte, s.out), now); v != Pass {
+				told = secret(s.out)
+				if v := table.Outbound(client, told, now); v != Pass {
 					t.Fatalf("step %d out: %s", i, v)
 				}
 			}
@@ -242,9 +252,10 @@ func TestForgedSendersOfAnAmplifier(t *testing.T) {
 					continue
 				}
 				for range 1 << 20 / len(piece) {
-					if table.Outbound(from, piece, now) == Pass {
-						out += len(piece)
+					if table.Outbound(from, piece, now) != Pass {
+						break
 					}
+					out += len(piece)
 				}
 			}
 			if beyond := float64(out - amplification*in); beyond > a.most {
@@ -275,5 +286,21 @@ func TestWhatIsNoProof(t *testing.T) {
 	}
 	if table.flows[client].trust != again {
 		t.Fatal("a client that never received a reply is proven")
+	}
+}
+
+func TestProvenClientsOutliveTheirTable(t *testing.T) {
+	shared, client := NewShared(DefaultLimits()), addr("192.0.2.1:4000")
+	old, replacement := NewTable(shared, 0), NewTable(shared, 0)
+	prove(t, old, client, start)
+	replacement.Trust(old.Proven(), start)
+	replacement.Inbound(client, []byte("x"), start)
+	if v := replacement.Outbound(client, make([]byte, MaxPacket), start); v != Pass {
+		t.Fatalf("a client proven before the restart: %s", v)
+	}
+	stranger := addr("192.0.2.2:4000")
+	replacement.Inbound(stranger, []byte("x"), start)
+	if v := replacement.Outbound(stranger, make([]byte, MaxPacket), start); v != DropReplyLimit {
+		t.Fatalf("another client: %s", v)
 	}
 }
