@@ -125,13 +125,9 @@ func (c *Client) ApplyPolicy(ctx context.Context) error {
 	return err
 }
 
-// ReleaseMachines withdraws this connection's listeners in one guard policy change.
-func (c *Client) ReleaseMachines(ctx context.Context, listeners []netip.AddrPort) error {
-	in := request{Operation: "release_all"}
-	for _, listener := range listeners {
-		in.Listeners = append(in.Listeners, listener.String())
-	}
-	_, err := c.exchange(ctx, in)
+// ReleaseMachines withdraws this connection's listeners (ListenerKey) in one guard policy change.
+func (c *Client) ReleaseMachines(ctx context.Context, listeners []string) error {
+	_, err := c.exchange(ctx, request{Operation: "release_all", Listeners: listeners})
 	return err
 }
 
@@ -161,7 +157,7 @@ func (c *Client) acquire(ctx context.Context, in request) (net.Listener, netip.A
 		ip = assigned
 	}
 	proxy := &windowsProxyListener{path: string(out.Socket), done: make(chan struct{})}
-	return &windowsOwnedListener{windowsProxyListener: proxy, client: c, ip: ip.String(), port: in.Port}, ip, nil
+	return &windowsOwnedListener{windowsProxyListener: proxy, client: c, ip: ip.String(), port: in.Port, protocol: in.Protocol}, ip, nil
 }
 func (c *Client) ReplaceAliases(ctx context.Context, aliases map[string]string) error {
 	_, err := c.exchange(ctx, request{Operation: "aliases", Names: aliases})
@@ -199,16 +195,17 @@ func (c *Client) Close() error {
 
 type windowsOwnedListener struct {
 	*windowsProxyListener
-	client *Client
-	ip     string
-	port   int
-	once   sync.Once
-	err    error
+	client   *Client
+	ip       string
+	port     int
+	protocol string
+	once     sync.Once
+	err      error
 }
 
 func (l *windowsOwnedListener) Close() error {
 	l.once.Do(func() {
-		_, releaseErr := l.client.exchange(context.Background(), request{Operation: "release", IP: l.ip, Port: l.port})
+		_, releaseErr := l.client.exchange(context.Background(), request{Operation: "release", IP: l.ip, Port: l.port, Protocol: l.protocol})
 		l.err = errors.Join(releaseErr, l.windowsProxyListener.Close())
 	})
 	return l.err

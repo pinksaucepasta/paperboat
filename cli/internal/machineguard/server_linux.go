@@ -51,17 +51,28 @@ func peerUID(conn *net.UnixConn) (uint32, error) {
 	}
 	return cred.Uid, nil
 }
+
+// markedSocket gives the guard's sockets the mark its rules match.
+var markedSocket = net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
+	if directBind.Load() {
+		return nil // SO_MARK needs CAP_NET_ADMIN, and no rule matches the mark without nft
+	}
+	var optionErr error
+	err := raw.Control(func(fd uintptr) { optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, guardMark) })
+	return errors.Join(err, optionErr)
+}}
+
 func listenProtected(ctx context.Context, address, _ string) (net.Listener, error) {
-	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
-		if directBind.Load() {
-			return nil // SO_MARK needs CAP_NET_ADMIN, and no rule matches the mark without nft
-		}
-		var optionErr error
-		err := raw.Control(func(fd uintptr) { optionErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, guardMark) })
-		return errors.Join(err, optionErr)
-	}}
-	listener, err := config.Listen(ctx, "tcp4", address)
+	listener, err := markedSocket.Listen(ctx, "tcp4", address)
 	return listener, classifyProtectedBindError(err)
+}
+
+func listenProtectedUDP(ctx context.Context, address, _ string) (net.Listener, error) {
+	conn, err := markedSocket.ListenPacket(ctx, "udp4", address)
+	if err != nil {
+		return nil, classifyProtectedBindError(err)
+	}
+	return &udpSocket{UDPConn: conn.(*net.UDPConn)}, nil
 }
 
 // NotifyReady sends READY=1 to systemd (Type=notify; nothing without NOTIFY_SOCKET): paperboatd once the guard's
@@ -128,10 +139,10 @@ func protectionIntact(ctx context.Context, _ Config, _ []*guardedLease) (bool, e
 func protectionRules(leases []*guardedLease) (string, error) {
 	var script strings.Builder
 	fmt.Fprintf(&script, "table inet %s {\n", guardTable)
-	redirects := map[string]string{} // ip:port -> rule; gateway leases of several uids share one
+	redirects := map[string]string{} // ListenerKey -> rule; gateway leases of several uids share one
 	for _, l := range leases {
 		if port := leaseListenPort(l); port != l.port {
-			redirects[net.JoinHostPort(l.ip, strconv.Itoa(l.port))] = fmt.Sprintf("ip daddr %s tcp dport %d dnat ip to %s:%d\n", l.ip, l.port, l.ip, port)
+			redirects[ListenerKey(l.ip, l.port, l.udp)] = fmt.Sprintf("ip daddr %s %s dport %d dnat ip to %s:%d\n", l.ip, l.protocol(), l.port, l.ip, port)
 		}
 	}
 	if len(redirects) > 0 {
@@ -152,7 +163,7 @@ func protectionRules(leases []*guardedLease) (string, error) {
 			fmt.Fprintf(&script, "ip daddr %s tcp dport %d accept\n", l.ip, leaseListenPort(l))
 			continue
 		}
-		fmt.Fprintf(&script, "ip daddr %s tcp dport %d meta skuid %d accept\n", l.ip, leaseListenPort(l), uid)
+		fmt.Fprintf(&script, "ip daddr %s %s dport %d meta skuid %d accept\n", l.ip, l.protocol(), leaseListenPort(l), uid)
 	}
 	// Replies can target the protected gateway address itself. Only a marked
 	// broker socket in an already admitted connection may bypass the UID check.
@@ -166,6 +177,13 @@ func protectionRules(leases []*guardedLease) (string, error) {
 	}
 	for _, l := range leases {
 		port := leaseListenPort(l)
+		if l.udp {
+			// Every packet needs the guard's socket, also one of a flow under way: UDP has no handshake that would keep a
+			// flow from reaching a socket bound in its place.
+			fmt.Fprintf(&script, "ip daddr %s udp dport %d socket mark %d ct mark set %d accept\n", l.ip, port, guardMark, guardMark)
+			fmt.Fprintf(&script, "ip daddr %s udp dport %d reject\n", l.ip, port)
+			continue
+		}
 		fmt.Fprintf(&script, "ip daddr %s tcp dport %d tcp flags & (syn | ack) == syn socket mark %d ct mark set %d accept\n", l.ip, port, guardMark, guardMark)
 		fmt.Fprintf(&script, "ip daddr %s tcp dport %d tcp flags & syn == 0 ct mark %d ct state established,related accept\n", l.ip, port, guardMark)
 	}
@@ -181,11 +199,11 @@ func shutdownListener(listener net.Listener) error {
 	if route, ok := listener.(*gatewayRoute); ok {
 		return route.release()
 	}
-	tcp, ok := listener.(*net.TCPListener)
+	socket, ok := listener.(syscall.Conn) // *net.TCPListener or *udpSocket
 	if !ok {
 		return errors.Join(errors.New("machine guard listener lost kernel ownership"), listener.Close())
 	}
-	raw, err := tcp.SyscallConn()
+	raw, err := socket.SyscallConn()
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
@@ -196,6 +214,9 @@ func shutdownListener(listener net.Listener) error {
 		}
 		shutdownErr = unix.Shutdown(int(fd), unix.SHUT_RDWR)
 	})
+	if _, udp := listener.(*udpSocket); udp && errors.Is(shutdownErr, unix.ENOTCONN) {
+		shutdownErr = nil // it has no peer; the shutdown is done all the same
+	}
 	return errors.Join(err, optionErr, shutdownErr, listener.Close())
 }
 

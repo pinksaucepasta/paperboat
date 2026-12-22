@@ -13,12 +13,13 @@ import (
 // the port, family and whether another user owns it, nothing else.
 const maxTCPListeners = 1024
 
-// TCPListener is one loopback or wildcard listener as the asking user may see it.
+// TCPListener is one loopback or wildcard listener, or unconnected UDP socket, as the asking user may see it.
 type TCPListener struct {
 	Port uint16 `json:"p"`
 	IPv6 bool   `json:"6,omitempty"`
 	// Other marks a listener the asking user does not own.
 	Other bool `json:"o,omitempty"`
+	UDP   bool `json:"u,omitempty"`
 }
 
 // listTCP serves "tcp_listeners" for the peer's uid, one scan at a time, keeping the asking user's own listeners
@@ -82,6 +83,12 @@ func boundTCPListeners(listeners []TCPListener) []TCPListener {
 		}
 		if a.Port != b.Port {
 			return int(a.Port) - int(b.Port)
+		}
+		if a.UDP != b.UDP {
+			if a.UDP {
+				return 1
+			}
+			return -1
 		}
 		if a.IPv6 != b.IPv6 {
 			if a.IPv6 {
