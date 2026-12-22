@@ -52,3 +52,12 @@ func TestUninstallShowsTheWayOutOfAnUnreadableInstallRecord(t *testing.T) {
 		t.Fatalf("message = %q", message)
 	}
 }
+
+// A home the uninstall could not clean is not fixed by another uninstall: the message says what to delete, and no retry.
+func TestUninstallSaysWhatToDeleteInTheHomeByHand(t *testing.T) {
+	refused := &hostinstall.HomeCleanupError{ByHand: "delete the line", Err: errors.New("exit status 1")}
+	message := uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: refused}}.Error()
+	if !strings.HasSuffix(message, "By hand: delete the line.") || strings.Contains(message, "sudo pb uninstall") || strings.Contains(message, "Retry") {
+		t.Fatalf("message = %q", message)
+	}
+}

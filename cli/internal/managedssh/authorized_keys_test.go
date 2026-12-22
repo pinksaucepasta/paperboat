@@ -205,6 +205,24 @@ func TestRemoveManagedAuthorizedKeysLeavesWhatIsNotOurs(t *testing.T) {
 	if err := RemoveManagedAuthorizedKeys(home, uid); err != nil {
 		t.Fatalf("link: %v", err)
 	}
+	linked := own + "ssh-ed25519 AAAA " + managedAuthorizedKeyMarker + "x\n"
+	if err := os.WriteFile(target, []byte(linked), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = RemoveManagedAuthorizedKeys(home, uid)
+	if !errors.Is(err, ErrAuthorizedKeysConflict) || !strings.Contains(err.Error(), managedAuthorizedKeyMarker+" from "+resolved) {
+		t.Fatalf("our line behind a link: %v", err)
+	}
+	if value, err := os.ReadFile(target); err != nil || string(value) != linked {
+		t.Fatalf("wrote through the link: %q %v", value, err)
+	}
+	if err := os.WriteFile(target, []byte(own), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := errors.Join(os.Remove(path), os.Rename(target, path)); err != nil {
 		t.Fatal(err)
 	}
