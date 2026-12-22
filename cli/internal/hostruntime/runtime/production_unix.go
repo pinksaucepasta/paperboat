@@ -54,7 +54,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeattachment"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	hosttelemetry "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
@@ -337,7 +336,10 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err := validateMachineWorkspace(workspaceRoot); err != nil {
 		return nil, err
 	}
-	listen := valueOrRuntime(environ("PAPERBOAT_RUNTIME_LISTEN_ADDRESS"), runtimeport.Primary)
+	listen := strings.TrimSpace(environ(ListenAddressEnv))
+	if !LoopbackAddress(listen) {
+		return nil, errors.Join(ErrProductionInvalid, errors.New("hostd passed no runtime loopback address"))
+	}
 	localControlToken, err := writeLocalControlToken(runtimeConfig.StateRoot)
 	if err != nil {
 		return nil, err

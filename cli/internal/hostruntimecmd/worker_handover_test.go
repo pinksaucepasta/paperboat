@@ -5,14 +5,17 @@ package hostruntimecmd
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
+	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
 // Fakes for the hostd generation handover tests (worker_handover_unix_test.go, host_child_handover_windows_test.go).
@@ -117,6 +120,14 @@ func echoHostFactory(address string) hostdHostFactory {
 	return func(context.Context, string, func(string) string) (hostdHost, error) { return echoHost{address}, nil }
 }
 
+// takeoverHostFactory is the next generation's host: it uses the address the running generation holds, as
+// hostruntime.NewProductionOwner does.
+func takeoverHostFactory() hostdHostFactory {
+	return func(_ context.Context, _ string, environ func(string) string) (hostdHost, error) {
+		return echoHost{environ(hostruntime.ListenAddressEnv)}, nil
+	}
+}
+
 func (echoHost) StartHostd(context.Context) error            { return nil }
 func (echoHost) ShutdownHostd(context.Context) error         { return nil }
 func (echoHost) WorkloadStatus() hostdproto.WorkloadStatus   { return hostdproto.WorkloadStatus{} }
@@ -140,6 +151,9 @@ func echoWorkerFactory(name string) hostdWorkerFactory {
 		listener, err := net.FileListener(request.Listener)
 		if err != nil {
 			return nil, err
+		}
+		if told := os.Getenv(hostruntime.ListenAddressEnv); told != listener.Addr().String() {
+			return nil, fmt.Errorf("the worker is told address %q, hostd bound %s", told, listener.Addr())
 		}
 		w := &echoWorker{name: name, listener: listener, conns: map[net.Conn]bool{}, served: make(chan struct{})}
 		go w.serve()

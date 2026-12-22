@@ -24,6 +24,9 @@ type BrowserLoginState struct {
 	Profile           *Profile    `json:"profile,omitempty"`
 	Credential        *Credential `json:"credential,omitempty"`
 	UserCode          string      `json:"user_code,omitempty"`
+	// Activated: the approved sign-in is this profile's active one. Pairing then replaces its session with the
+	// machine's own, so the session id alone cannot tell a resumed login that.
+	Activated bool `json:"activated,omitempty"`
 	// Enrollment keeps the approved login's one-shot machine enrollment until the machine has
 	// paired, so a failed pairing resumes with `pb login` instead of asking for approval again.
 	Enrollment *LoginEnrollment `json:"enrollment,omitempty"`
