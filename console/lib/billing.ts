@@ -190,11 +190,7 @@ export function formatPrice(product: BillingProduct) {
   return formatMoney(product.unit_amount, product.currency)
 }
 
-/** What an included amount is counted on, as the Usage page says it: direct traffic is never metered (server resourceusage). */
-export const hostedTraffic = (mbit: number) =>
-  `through Paperboat’s edges and relays, then ${formatSpeed(mbit)}. Direct connections are free and unlimited.`
-
-/** What a plan gives, in short lines, from the limits the server enforces. */
+/** What a plan gives, in short lines, from the limits the server enforces. The speed after the amount is on the Usage page. */
 export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
   if (!plan) return []
   const team = catalog_type === "team_subscription"
@@ -209,7 +205,7 @@ export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
     ...(plan.allowance_bytes === null
       ? []
       : [
-          `${formatBytes(plan.allowance_bytes)} a month${team ? " per seat, shared by the team," : ""} ${hostedTraffic(plan.throttle_mbit)}`,
+          `${formatBytes(plan.allowance_bytes)} of traffic a month${team ? " per seat" : ""}, direct connections free`,
         ]),
     counts.charAt(0).toUpperCase() + counts.slice(1),
     `Public links open without signing in, and ${count(public_tcp, "public TCP and UDP tunnels")}${team ? " per seat" : ""}`,

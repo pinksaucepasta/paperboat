@@ -18,7 +18,6 @@ import {
   type BillingProduct,
   type BillingWorkspace,
   formatLimit,
-  hostedTraffic,
   planFacts,
 } from "@/lib/billing"
 import { Addons } from "@/components/billing/billing-addon"
@@ -182,7 +181,7 @@ function Plan({
       <Row label="Traffic included">
         {formatAllowance(billing)}
         {billing.allowance_bytes !== null && (
-          <span className="block text-xs text-wrap text-muted-foreground">Monthly, {hostedTraffic(billing.throttle_mbit)}</span>
+          <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
         )}
       </Row>
       {billing.limits && (

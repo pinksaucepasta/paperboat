@@ -84,7 +84,7 @@ func (g RelayGrant) Check(now time.Time) error {
 		return invalid("grant identity")
 	case fingerprintErr != nil || len(fingerprint) != 32 || hex.EncodeToString(fingerprint) != g.CertificateFingerprint || !ValidKey(g.QUICPublicKey):
 		return invalid("grant key encoding")
-	case !ValidKey(g.WireGuardPublicKey) || g.DiscoPublicKey != "" && !ValidKey(g.DiscoPublicKey):
+	case !ValidWireGuardKey(g.WireGuardPublicKey) || g.DiscoPublicKey != "" && !ValidWireGuardKey(g.DiscoPublicKey):
 		return invalid("grant endpoint keys")
 	}
 	if len(g.Memberships) == 0 {
