@@ -1,4 +1,7 @@
 import { execSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import type { NextConfig } from "next"
 import { withSentryConfig } from "@sentry/nextjs/config"
 
@@ -17,6 +20,16 @@ const release =
       return undefined
     }
   })()
+
+/** What a worker and the WebAssembly beside it are asked for with: their contents, so browsers may keep them until a build changes them. */
+const versionOf = (assets: string) => {
+  const folder = join(import.meta.dirname, "public", assets)
+  const hash = createHash("sha256")
+  for (const name of readdirSync(folder).sort()) hash.update(name).update(readFileSync(join(folder, name)))
+  return hash.digest("hex").slice(0, 16)
+}
+const workers = { terminal: versionOf("terminal"), "environment-vault": versionOf("environment-vault") }
+const forGood = [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }]
 
 // The admin panel's policy (admin/next.config.ts) with what the console needs besides.
 const csp = [
@@ -41,7 +54,11 @@ const csp = [
 ].join("; ")
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
+  env: {
+    NEXT_PUBLIC_SENTRY_RELEASE: release ?? "",
+    NEXT_PUBLIC_TERMINAL_VERSION: workers.terminal,
+    NEXT_PUBLIC_VAULT_VERSION: workers["environment-vault"],
+  },
   // tools/console-prod.sh builds into the slot the live server is not running from.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
@@ -77,7 +94,6 @@ const nextConfig: NextConfig = {
     ]
   },
   async headers() {
-    // The Ghostty core's URL carries its version, so browsers may keep it for good.
     return [
       {
         source: "/:path*",
@@ -89,10 +105,17 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
-      {
-        source: "/terminal/ghostty-vt-0.6.1.wasm",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-      },
+      // The Ghostty core's URL carries its version, so browsers may keep it for good.
+      { source: "/terminal/ghostty-vt-0.6.1.wasm", headers: forGood },
+      // Only this build's version: a page from before a deploy must not keep the new files under the old one.
+      // A development server hashes once and its files may change after.
+      ...(process.env.NODE_ENV === "production"
+        ? Object.entries(workers).map(([folder, version]) => ({
+            source: `/${folder}/:file`,
+            has: [{ type: "query" as const, key: "v", value: version }],
+            headers: forGood,
+          }))
+        : []),
     ]
   },
   experimental: {

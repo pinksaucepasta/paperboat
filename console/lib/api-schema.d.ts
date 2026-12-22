@@ -2793,6 +2793,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wait for a change to the signed-in person's machine list
+         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
+         */
+        get: operations["get_v1_machines_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/overview": {
         parameters: {
             query?: never;
@@ -22780,6 +22800,48 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    get_v1_machines_events: {
+        parameters: {
+            query?: {
+                /** @description The generation of the last answer. */
+                generation?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current generation. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            generation: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description Too many waits are held. */
+            429: {
+                headers: {
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["Error"];
         };
     };
     get_v1_user_machines_overview: {

@@ -91,7 +91,8 @@ export function MachineMenuContent({
   onChoose: (machine: Machine) => void
   finalFocus?: React.ComponentProps<typeof PopoverContent>["finalFocus"]
 }) {
-  const machines = useMachines(open)
+  // Read when the menu opens: a page without it open shows none of them.
+  const machines = useMachines(open, open)
   // The server's name order, kept within both halves.
   const list = useMemo(
     () => [...(machines.data ?? [])].sort((a, b) => Number(canHostTerminal(b)) - Number(canHostTerminal(a))),

@@ -109,15 +109,20 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     const connecting = unsafe && route === "github/oauth/callback"
     // Sending an Inbox file to a phone: the machine copies the file before it answers (the server gives it 90 s).
     const copying = unsafe && /^machines\/[^/]+\/inbox\/[^/]+\/send$/.test(route)
+    // Waiting for a machine to change (lib/presence-live.ts): the server answers within 25 s.
+    const waiting = route === "machines/events"
     upstream = await controlPlaneFetch(
       `/v1/${path.join("/")}${search}`,
       {
         method: request.method,
         headers,
         body: unsafe ? await request.arrayBuffer() : undefined,
-        signal: connecting || copying ? withDeadline(request.signal, copying ? 100_000 : 65_000) : request.signal,
+        signal:
+          connecting || copying || waiting
+            ? withDeadline(request.signal, copying ? 100_000 : connecting ? 65_000 : 35_000)
+            : request.signal,
       },
-      { deadline: !open && !connecting && !copying },
+      { deadline: !open && !connecting && !copying && !waiting },
     )
   } catch (error) {
     // The browser going away (Next's ResponseAborted) is neither an outage nor a failure: nobody reads this answer.

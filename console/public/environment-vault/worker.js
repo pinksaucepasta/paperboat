@@ -1,12 +1,15 @@
 // Runs the ENV vault WASM (cli/cmd/environmentvault-wasm) off the page's thread. Keys live only
 // in this worker's WASM memory; terminating the worker is the lock. Built assets (gitignored):
 // environment-vault.wasm and wasm_exec.js, from scripts/build-environment-vault-wasm.sh.
-importScripts("/environment-vault/wasm_exec.js")
+// Both carry the version this worker was asked for with: browsers keep them for good (next.config.ts).
+const version = self.location.search
+const module = fetch(`/environment-vault/environment-vault.wasm${version}`)
+module.catch(() => {}) // reported below
+importScripts(`/environment-vault/wasm_exec.js${version}`)
 
 const ready = (async () => {
   const go = new Go()
-  // Asked for again every time, downloaded (2.5 MB) only when it changed.
-  const response = await fetch("/environment-vault/environment-vault.wasm", { cache: "no-cache" })
+  const response = await module
   if (!response.ok) throw new Error("ENV cryptography is unavailable.")
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject)
   void go.run(instance)

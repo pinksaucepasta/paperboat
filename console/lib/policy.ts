@@ -90,7 +90,7 @@ const ws = (workspace: string) => `workspaces/${encodeURIComponent(workspace)}`
 
 export const policyQuery = (workspace: string) =>
   queryOptions({
-    queryKey: ["policy", workspace],
+    queryKey: queryKeys.policy(workspace),
     queryFn: ({ signal }) => call<Policy>("Loading the policy", `${ws(workspace)}/policy`, { signal }),
     enabled: Boolean(workspace),
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,

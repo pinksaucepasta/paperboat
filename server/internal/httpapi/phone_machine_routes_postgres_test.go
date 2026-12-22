@@ -47,8 +47,20 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if code, body := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 200 || !strings.Contains(body, `"alias":"Pocket"`) || !strings.Contains(body, `"phone":{`) || strings.Contains(body, "session_"+phone) {
 		t.Fatalf("read = %d %s", code, body)
 	}
+	// Both change the machine list, so an open console's wait must hear them.
+	inventory := func() (generation int64) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='inventory'`, me).Scan(&generation); err != nil {
+			t.Fatal(err)
+		}
+		return generation
+	}
+	before := inventory()
 	if code, body := do("PATCH", "/v1/machines/"+phone, `{"alias":"My Pixel"}`, nil, desktop.AccessToken); code != 200 || !strings.Contains(body, `"alias":"My Pixel"`) {
 		t.Fatalf("rename = %d %s", code, body)
+	}
+	if inventory() <= before {
+		t.Error("renaming a phone did not move the account's inventory")
 	}
 	if code, body := do("PATCH", "/v1/machines/"+phone, `{"device_type":"laptop"}`, mine, ""); code != 409 || !strings.Contains(body, "My Pixel is a phone: its type cannot be changed.") {
 		t.Fatalf("device type = %d %s", code, body)
@@ -83,8 +95,12 @@ VALUES($1,$2,'paperboat','Pocket','app','android','{machines:connect}','active',
 	if code, _ := do("DELETE", "/v1/machines/"+phone, "", nil, desktop.AccessToken); code == 200 {
 		t.Error("a client without clients:revoke removed the phone")
 	}
+	before = inventory()
 	if code, body := do("DELETE", "/v1/machines/"+phone, "", mine, ""); code != 200 {
 		t.Fatalf("remove = %d %s", code, body)
+	}
+	if inventory() <= before {
+		t.Error("removing a phone did not move the account's inventory")
 	}
 	if code, _ := do("GET", "/v1/machines/"+phone, "", mine, ""); code != 404 {
 		t.Errorf("a removed phone answers %d", code)

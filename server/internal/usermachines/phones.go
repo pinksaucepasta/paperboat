@@ -157,7 +157,8 @@ func (s *Service) RenamePhone(ctx context.Context, userID, machineID, name strin
 	if name == "" || len(name) > maxBytes || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return UserMachine{}, ErrInvalidPhoneName
 	}
-	if err := s.updatePhone(ctx, `UPDATE phones SET name=$3 WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2)`, machineID, userID, name); err != nil {
+	if err := s.updatePhone(ctx, `WITH renamed AS (UPDATE phones SET name=$3 WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2) RETURNING user_id)
+ SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM renamed`, machineID, userID, name); err != nil {
 		return UserMachine{}, err
 	}
 	return s.Phone(ctx, userID, machineID)

@@ -92,8 +92,6 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-84** Self-host installer matrix: relay, edge, both, upgrade: `selfhost_rows.sh`, `selfhost_commands.sh`, `selfhost-install:*`
 - **PL-85** TUF signed tamper refused, reproducible, floor published: `tuf_metadata_tamper.py`, `update_crossbuild.py`, `build_release_asset.sh`
 
-- **Console live machine presence (2026-11-30).** The machines list and machine page poll every 3 s while visible (MACHINE_PRESENCE_POLL_MS); make them live instead: a user-session long-poll `GET /v1/machines/events?generation=N` on the existing machineevents hub, waiting on the inventory topic (presence transitions move it since the offline goodbye), authorized to the caller's own and team machines (~150 lines + auth + tests, ~2.5 h), and a console hook that holds it and invalidates the machine list/page queries on return, keeping the poll as fallback (~50 lines, ~1 h). Total ~3-4 h.
-
 ## Not in launch golden (user 12-02)
 
 Left out of the launch golden run on purpose; each still needs its own check later.
