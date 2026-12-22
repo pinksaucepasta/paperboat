@@ -279,7 +279,7 @@ export function StopPreview({
   )
 }
 
-function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: string }) {
+function Row({ preview, now, machineName }: { preview: Preview; now: number; machineName?: React.ReactNode }) {
   const [stopping, setStopping] = useState(false)
   const live = !ended(preview, now)
   const host = hostOf(preview.endpoint)

@@ -48,7 +48,7 @@ export function PageTabs<Id extends string>({
       {tab.mark}
       {"count" in tab &&
         (tab.count === undefined ? (
-          <Skeleton className="h-2.5 w-3" />
+          <Skeleton className="h-2.5 w-[1ch]" />
         ) : (
           <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
         ))}

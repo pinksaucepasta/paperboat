@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
 /*
@@ -123,10 +124,15 @@ export function useListScope(tabMachine?: Machine) {
   return { scope: tabMachine?.id ?? picked, machine: tabMachine ?? found }
 }
 
-/** Names the machine of a row that carries only its id (tunnels, previews). */
+/** Names the machine of a row that carries only its id (tunnels, previews); a placeholder until the machines are in. */
 export function useMachineAlias() {
   const machines = useMachines()
-  return (id: string) => machines.data?.find((entry) => entry.id === id)?.alias
+  return (id: string): React.ReactNode =>
+    machines.isPending ? (
+      <Skeleton className="inline-block h-2.5 w-16 align-middle" />
+    ) : (
+      machines.data?.find((entry) => entry.id === id)?.alias
+    )
 }
 
 export function SearchField({
