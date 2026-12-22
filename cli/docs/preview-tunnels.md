@@ -232,7 +232,9 @@ authentication. A `tcp` and a `udp` route of one tunnel always share one public 
   when the machine's network blocks UDP: the tunnel then works over TCP, slower.
 - Some UDP services are often abused to flood other people (DNS on port 53, NTP, Memcached and others): pb asks
   once before it shares one, and `--yes` answers. Until a client proves that it receives the replies, any
-  service sends it only a small multiple of what it sent.
+  service sends it only a small multiple of what it sent, and at most 256 KB/s. QUIC, WireGuard, games and calls
+  prove it with their first packets; a service that only streams to a client that never answers stays at that pace.
+- On your own edge, test from another computer: the edge ignores packets that come from its own network address.
 
 A `tcp_private` route has no public listener or HTTP hostname/path matcher and never
 enters the public route table.
