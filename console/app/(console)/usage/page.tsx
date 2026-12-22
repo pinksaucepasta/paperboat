@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Suspense } from "react"
 import { sections } from "@/lib/sections"
 import { UrlScope } from "@/components/list-toolbar"
 import { SectionPage } from "@/components/section-page"
@@ -13,9 +14,12 @@ export default function Page() {
     // The allowance arrives with the session. Usage itself takes a second or more and would hold the page back.
     <WithSession>
       <SectionPage id="usage">
-        {/* The page reads ?machine= and ?workspace=, which stream in after the static shell. */}
-        <UrlScope>
+        {/* ?workspace= (useSearchParams), which a prerender can't know; it draws nothing. */}
+        <Suspense>
           <WorkspaceFromLink />
+        </Suspense>
+        {/* The page reads ?machine=, which streams in after the static shell. */}
+        <UrlScope>
           <UsagePage />
         </UrlScope>
       </SectionPage>
