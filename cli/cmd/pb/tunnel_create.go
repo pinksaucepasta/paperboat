@@ -214,14 +214,18 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		expiry, _ := command.Flags().GetDuration("duration")
-		if command.Flags().Changed("duration") && expiry <= 0 {
-			return localArgumentError("duration must be greater than zero")
+		expiry, _ := command.Flags().GetDuration("ttl")
+		if command.Flags().Changed("ttl") && expiry <= 0 {
+			return localArgumentError("ttl must be greater than zero")
 		}
 		scheme, address, err := splitTunnelOrigin(origin)
 		if err != nil {
 			// splitTunnelOrigin returns only command-owned constraint text, never the value.
 			return localArgumentError(err.Error())
+		}
+		hostHeader, err := hostHeaderFlag(command, scheme)
+		if err != nil {
+			return err
 		}
 		mode := chosenAccess(command, allowed)
 		if scheme == "udp" {
@@ -272,7 +276,7 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
-		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, expiry, domains, allowed)
+		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader, expiry, domains, allowed)
 		if err != nil {
 			return err
 		}
@@ -292,8 +296,13 @@ func tunnelCreateCommand() *cobra.Command {
 		journal := workflow.Snapshot()
 		hadTunnel := journal.TunnelID != ""
 		expires = journal.ExpiresAt
+		originInput := api.TunnelOriginInput{Scheme: scheme, Address: address, AcknowledgeAbuseRisk: acknowledged}
+		if hostHeader != "" {
+			preserve := false
+			originInput.PreserveHost, originInput.HostOverride = &preserve, &hostHeader
+		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: api.TunnelOriginInput{Scheme: scheme, Address: address, AcknowledgeAbuseRisk: acknowledged}, ExpiresAt: expires}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: originInput, ExpiresAt: expires}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError
@@ -437,13 +446,11 @@ func tunnelCreateCommand() *cobra.Command {
 		return nil
 	})
 	command.Args = commandArgs(tunnelCreateNameArgs) // the second argument may be a URL, which other tunnel commands refuse as a name
+	addLinkFlags(command)
 	command.Flags().Int("port", 0, "local TCP port to serve (or use --from)")
 	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's")
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
 	addYesFlag(command)
-	command.Flags().StringSlice("domain", nil, "custom domain to add after creation (repeatable)")
-	addAccessFlags(command, "HTTP tunnel")
-	command.Flags().Duration("duration", 0, "tunnel lifetime (default: the tunnel does not expire)")
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
@@ -483,7 +490,7 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }
 
-func tunnelCreateRequestDigest(name, mode, scheme, address string, duration time.Duration, domains, allowed []string) (string, error) {
+func tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader string, duration time.Duration, domains, allowed []string) (string, error) {
 	// A create without an allow list keeps the digest it had before the list existed.
 	allow := append([]string(nil), allowed...)
 	sort.Strings(allow)
@@ -493,10 +500,11 @@ func tunnelCreateRequestDigest(name, mode, scheme, address string, duration time
 		AccessMode    string   `json:"access_mode"`
 		OriginScheme  string   `json:"origin_scheme"`
 		OriginAddress string   `json:"origin_address"`
+		HostHeader    string   `json:"host_header,omitempty"`
 		DurationNanos int64    `json:"duration_nanos"`
 		Domains       []string `json:"domains"`
 		Allow         []string `json:"allow,omitempty"`
-	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, int64(duration), append([]string(nil), domains...), allow}
+	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, hostHeader, int64(duration), append([]string(nil), domains...), allow}
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", err

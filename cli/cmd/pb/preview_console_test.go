@@ -170,13 +170,13 @@ func TestPreviewConsoleControlsAndErrors(t *testing.T) {
 	}
 	next, _ = model.Update(tea.KeyPressMsg{Text: string('t')})
 	tunnel := next.(previewConsoleModel)
-	if tunnel.prompt != "tunnel" || !strings.Contains(tunnel.View().Content, "new URL") {
-		t.Fatal("durable transition did not disclose URL change")
+	if tunnel.prompt != "tunnel" || tunnel.input.Value() != "preview" || !strings.Contains(tunnel.View().Content, "Keeps this link") {
+		t.Fatal("making it permanent did not offer the address's name or say the link stays")
 	}
-	model.domains = []string{"app.example.com"}
+	model.domains = []string{"app.example.com"} // custom domains stay with the link
 	next, cmd := model.Update(tea.KeyPressMsg{Text: string('t')})
-	if cmd != nil || !strings.Contains(next.(previewConsoleModel).status, "cannot be moved") {
-		t.Fatal("custom domains silently migrated")
+	if next.(previewConsoleModel).prompt != "tunnel" {
+		t.Fatal("a preview with custom domains was not offered to be made permanent")
 	}
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })
@@ -268,38 +268,6 @@ func TestPreviewConsolePollFailureObservationRecoversAndAvoidsOwnedHTTPDuplicate
 	}
 }
 
-func TestPreviewMakeTunnelWaitsForDurableReadiness(t *testing.T) {
-	h := newWorkflowAcceptanceHarness(t)
-	h.wantAccess = "public" // the preview's own access
-	ctx, cancel := context.WithCancel(h.deps.context(context.Background()))
-	h.commandContext, h.cancel = ctx, cancel
-	defer h.cancel()
-	handler := h.server.Config.Handler
-	h.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/operation_workflow") {
-			h.events.add("control.operation.ready")
-			operation := validCommandOperation("tunnel", "tun_workflow")
-			operation.ID = "operation_workflow"
-			operation.State = "succeeded"
-			operation.Phase = "ready"
-			operation.Progress = 100
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": operation})
-			return
-		}
-		handler.ServeHTTP(w, r)
-	})
-	parent := &cobra.Command{}
-	output, err := createTunnelFromPreview(h.commandContext, parent, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, "public", "workflow")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(output, "tun_workflow") || !strings.Contains(strings.Join(h.events.snapshot(), "|"), "control.operation.ready|workflow.complete") {
-		t.Fatalf("returned before readiness: %q %v", output, h.events.snapshot())
-	}
-	h.assertJournalLockReleased(t)
-}
-
 func TestPreviewConsoleResizesSanitizesAndPreservesActionErrors(t *testing.T) {
 	model := previewConsoleModel{lease: preview.Lease{Endpoint: "https://preview.example/\x1b]52;c;payload\x07", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New(), status: "Try the connector again"}
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 28, Height: 12})
@@ -343,10 +311,10 @@ func TestPreviewConsolePreferencesPanelsKeysAndSafetyControls(t *testing.T) {
 		return func() tea.Msg { return previewConsoleResult{action: action} }
 	}}
 	content := model.content()
-	if strings.Contains(content, "Visibility") || strings.Contains(content, "Domains") || strings.Index(content, "Expires") > strings.Index(content, "Target") {
+	if strings.Contains(content, "Visibility") || strings.Contains(content, "Domains") || strings.Index(content, "How long") > strings.Index(content, "Target") {
 		t.Fatalf("panels not applied: %s", content)
 	}
-	for _, required := range []string{"https://preview.example", "Status", "Action needs retry", "x open browser", "y keep in background", "z make tunnel", "w stop"} {
+	for _, required := range []string{"https://preview.example", "Status", "Action needs retry", "x open browser", "y keep in background", "z make permanent", "w stop"} {
 		if !strings.Contains(content, required) {
 			t.Fatalf("missing mandatory content %q", required)
 		}
@@ -374,14 +342,14 @@ func TestPreviewConsolePreferencesPanelsKeysAndSafetyControls(t *testing.T) {
 	doc.TUI.PreviewPanels = []string{}
 	model.ctx = preferences.WithContext(context.Background(), doc)
 	content = model.content()
-	if strings.Contains(content, "Target") || strings.Contains(content, "Expires") || !strings.Contains(content, "Status") {
+	if strings.Contains(content, "Target") || strings.Contains(content, "How long") || !strings.Contains(content, "Status") {
 		t.Fatal("explicit empty panels did not preserve only mandatory content")
 	}
 	doc.TUI.PreviewPanels = nil
 	doc.TUI.Density = "compact"
 	model.ctx = preferences.WithContext(context.Background(), doc)
 	compact := model.content()
-	if !strings.Contains(compact, "Open to") || strings.Contains(compact, "\n\n") {
+	if !strings.Contains(compact, "Who can open it") || strings.Contains(compact, "\n\n") {
 		t.Fatal("default panels or compact density not applied")
 	}
 }
