@@ -17,6 +17,7 @@ import {
   type InboxFile,
   type InboxRequest,
 } from "@/lib/files"
+import { cursorPageSize } from "@/lib/cursor-pages"
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { RequestFileName } from "@/components/files/request-files"
@@ -25,6 +26,7 @@ import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
 import { Transfers } from "@/components/files/transfers"
 import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
+import { ListPager } from "@/components/list-pager"
 import { MachineChooser } from "@/components/machine-chooser"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -35,7 +37,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
-import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { errorToast } from "@/components/error-reference"
+import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
 
 const filesOf = (id: string) => `/files?machine=${encodeURIComponent(id)}`
@@ -96,6 +99,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
   })
   const [search, setSearch] = useShellState("files/file-list.tsx:search", "")
   const q = useDeferredValue(search.trim().toLowerCase())
+  const pages = usePageParam(`files|${q}|${machineId}`)
   const [selected, setSelected] = useShellState<Set<string>>("files/file-list.tsx:selected", new Set())
   const [deletingSelected, setDeletingSelected] = useShellState("files/file-list.tsx:deletingSelected", false)
   const drop = usePageFileDrop()
@@ -105,18 +109,21 @@ function MachineInbox({ machineId }: { machineId: string }) {
   const outdated = inbox.error instanceof ApiError && inbox.error.code === "machine_update_required"
   const loading = !machine || (machine.online && inbox.isPending && !offline)
   const owner = { id: machineId, alias: machine?.alias ?? "" }
-  const lastRows = useLastCount(`files:${machineId}`, inbox.data ? (inbox.data.items?.length ?? 0) : undefined)
+  const lastRows = useLastCount(`files:${machineId}`, inbox.data ? Math.min(inbox.data.items?.length ?? 0, cursorPageSize) : undefined)
   const rows: Row[] = (inbox.data?.items ?? [])
     .filter((file) => !q || file.name.toLowerCase().includes(q))
     .map((file) => ({ file, machine: owner }))
+  // Deleting the last page's files leaves the page before it.
+  const page = Math.min(pages.page, Math.max(1, Math.ceil(rows.length / cursorPageSize)))
+  const from = (page - 1) * cursorPageSize
+  const shown = rows.slice(from, from + cursorPageSize)
   const truncated = inbox.data && inbox.data.total > inbox.data.items.length
   const selectedRows = rows.filter((row) => selected.has(rowKey(row)))
-  const allSelected = rows.length > 0 && selectedRows.length === rows.length
-  const toggle = (key: string, on: boolean) =>
+  const allSelected = shown.length > 0 && shown.every((row) => selected.has(rowKey(row)))
+  const toggle = (keys: string[], on: boolean) =>
     setSelected((current) => {
       const next = new Set(current)
-      if (on) next.add(key)
-      else next.delete(key)
+      for (const key of keys) next[on ? "add" : "delete"](key)
       return next
     })
 
@@ -212,7 +219,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                     aria-label="Select all"
                     checked={allSelected}
                     disabled={!rows.length}
-                    onCheckedChange={(on) => setSelected(on ? new Set(rows.map(rowKey)) : new Set())}
+                    onCheckedChange={(on) => toggle(shown.map(rowKey), on)}
                   />
                 </th>
                 <th>Name</th>
@@ -234,17 +241,18 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   ]}
                 />
               ) : (
-                rows.map((row) => (
+                shown.map((row) => (
                   <FileRow
                     key={rowKey(row)}
                     row={row}
                     selected={selected.has(rowKey(row))}
-                    onSelect={(on) => toggle(rowKey(row), on)}
+                    onSelect={(on) => toggle([rowKey(row)], on)}
                   />
                 ))
               )}
             </tbody>
           </table>
+          <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
             <p className="py-12 text-center text-sm text-muted-foreground">No files match “{search.trim()}”</p>
           )}
