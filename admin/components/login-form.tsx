@@ -20,7 +20,7 @@ type Step = "email" | "password" | "setup_password" | "setup_invited" | "verify"
 type Enrollment = { secret: string; otpauth_uri: string }
 
 /**
- * Operator sign-in: email, password (or first-time password setup), then the second factor: a code from the
+ * Operator sign-in: email, password (or first-time password setup with a setup token), then the second factor: a code from the
  * authenticator, or on the first sign-in a short enrolment (scan, confirm, save recovery codes).
  */
 export function LoginForm() {
@@ -62,6 +62,7 @@ export function LoginForm() {
     setStep("enroll")
   }
 
+  const choosing = step === "setup_password" || step === "setup_invited"
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setBusy(true)
@@ -70,10 +71,10 @@ export function LoginForm() {
       if (step === "email") {
         const answer = await post<{ next: "password" | "setup_password" }>("/v1/operator/email", { email })
         setStep(answer.next)
-      } else if (step === "password" || step === "setup_password" || step === "setup_invited") {
+      } else if (step === "password" || choosing) {
         const session = await post<{ mfa: MfaState }>(
           step === "password" ? "/v1/operator/login" : "/v1/operator/setup",
-          step === "setup_invited" ? { email, token: token.trim(), password } : { email, password },
+          choosing ? { email, token: token.trim(), password } : { email, password },
         )
         setPassword("")
         setToken("")
@@ -96,7 +97,6 @@ export function LoginForm() {
     }
   }
 
-  const choosing = step === "setup_password" || step === "setup_invited"
   const credentials = step === "email" || step === "password" || choosing
   return (
     <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4" data-login-step={step}>
@@ -113,10 +113,15 @@ export function LoginForm() {
           <Input id="email" type="email" autoComplete="username" required value={email} disabled={(step !== "email" && step !== "setup_invited") || busy} onChange={(e) => setEmail(e.target.value)} />
         </div>
       )}
-      {step === "setup_invited" && (
+      {choosing && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="token">Setup token</Label>
           <Input id="token" autoComplete="off" required autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
+          {step === "setup_password" && (
+            <span className="text-xs text-muted-foreground">
+              Run <code className="font-mono">paperboat-server admin operator-setup-token</code> on the server to see it.
+            </span>
+          )}
         </div>
       )}
       {(step === "password" || choosing) && (
@@ -128,7 +133,7 @@ export function LoginForm() {
             autoComplete={choosing ? "new-password" : "current-password"}
             required
             minLength={choosing ? 12 : undefined}
-            autoFocus={step !== "setup_invited"}
+            autoFocus={!choosing}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />

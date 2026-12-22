@@ -52728,7 +52728,7 @@
     "/v1/operator/setup": {
       "post": {
         "operationId": "operator_setup",
-        "summary": "Set an operator password (first operator, or an invited operator with their setup token)",
+        "summary": "Set an operator password (the first operator, or an invited one) with their setup token",
         "responses": {
           "200": {
             "description": "OK",
@@ -52787,7 +52787,8 @@
                 "additionalProperties": false,
                 "required": [
                   "email",
-                  "password"
+                  "password",
+                  "token"
                 ],
                 "properties": {
                   "email": {
@@ -52799,7 +52800,7 @@
                   },
                   "token": {
                     "type": "string",
-                    "description": "The single-use setup token from an admin's invitation. Without it this is the first operator's setup."
+                    "description": "The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server."
                   }
                 }
               }

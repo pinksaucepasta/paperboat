@@ -6350,7 +6350,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set an operator password (first operator, or an invited operator with their setup token) */
+        /** Set an operator password (the first operator, or an invited one) with their setup token */
         post: operations["operator_setup"];
         delete?: never;
         options?: never;
@@ -31876,8 +31876,8 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     password: string;
-                    /** @description The single-use setup token from an admin's invitation. Without it this is the first operator's setup. */
-                    token?: string;
+                    /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
+                    token: string;
                 };
             };
         };

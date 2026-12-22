@@ -18,8 +18,12 @@ Set `PAPERBOAT_OPERATOR_EMAIL` to the first operator's email in the server
 environment. The email-first API is `POST /v1/operator/email` with
 `{"email":"..."}`; it returns `setup_password` for the configured email until
 the first operator is created, `password` for an existing active operator, and
-404 otherwise. Submit `{"email":"...","password":"..."}` to
-`POST /v1/operator/setup` once, or to `POST /v1/operator/login` afterward.
+404 otherwise. The first operator also needs the setup token that
+`paperboat-server admin operator-setup-token` prints on the server (in its
+container, with the server's own settings): it follows from the server's
+encryption key, so knowing the email is not enough. Submit
+`{"email":"...","token":"...","password":"..."}` to `POST /v1/operator/setup`
+once, or `{"email":"...","password":"..."}` to `POST /v1/operator/login` afterward.
 The first setup is permanently consumed in the database, including across
 restarts and configuration changes. The password is stored as an Argon2id hash.
 

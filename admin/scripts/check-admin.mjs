@@ -465,7 +465,7 @@ const fixture = http.createServer((req, res) => {
   req.on("data", (c) => (body += c))
   req.on("end", () => {
     const json = body ? JSON.parse(body) : {}
-    if (url.pathname === "/v1/operator/email") return send(200, { data: { next: "password" } })
+    if (url.pathname === "/v1/operator/email") return send(200, { data: { next: json.email === "first@example.test" ? "setup_password" : "password" } })
     if (url.pathname === "/v1/operator/setup") {
       seen.setup = json
       if (json.token !== "setup-FIXTURE-token" || (json.password ?? "").length < 12) return send(400, { error: { code: "invalid_request", message: "Operator setup was rejected.", request_id: "req_setup", support_reference: refFor("setup") } }, { "support-reference": refFor("setup") })
@@ -1648,6 +1648,12 @@ try {
     await p.click("[data-operator-email]")
     await p.getByRole("menuitem", { name: "Sign out" }).click()
     await p.waitForURL(/\/login/)
+    // The first operator is asked for the token the server prints, and told how to print it.
+    await p.fill("#email", "first@example.test")
+    await p.click('button[type="submit"]')
+    await p.waitForSelector('[data-login-step="setup_password"] #token')
+    expect((await text('[data-login-step="setup_password"]')).includes("admin operator-setup-token"), "how to print the setup token is missing")
+    await p.goto(`${ORIGIN}/login`)
     // The email answer never says who has an invitation: the invitee asks for the token step themselves.
     await p.getByRole("button", { name: "I have a setup token" }).click()
     await p.waitForSelector('[data-login-step="setup_invited"]')

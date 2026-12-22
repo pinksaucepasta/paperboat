@@ -5,6 +5,7 @@ package operatorauth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -150,11 +151,35 @@ func (s *Service) Discover(ctx context.Context, email string) (string, error) {
 	}
 	return "", ErrInvalid
 }
-func (s *Service) Setup(ctx context.Context, email, password string) (Session, error) {
-	email = canonicalEmail(email)
-	if email == "" || email != canonicalEmail(s.BootstrapEmail) {
-		return Session{}, ErrInvalid
+
+// SetupToken is what the first operator enters besides their email: it follows from the server's encryption key, so
+// only someone who can read this server has it (`paperboat-server admin operator-setup-token` prints it). The first
+// setup consumes it for good.
+func (s *Service) SetupToken() (string, error) {
+	key, err := s.key()
+	if err != nil {
+		return "", err
 	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("operator-setup:" + canonicalEmail(s.BootstrapEmail)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// Setup sets a new operator's password: the first operator's with the server's setup token, anyone else's with the
+// token of their invitation.
+func (s *Service) Setup(ctx context.Context, email, token, password string) (Session, error) {
+	email = canonicalEmail(email)
+	want, err := s.SetupToken()
+	if err != nil {
+		return Session{}, err
+	}
+	if email == "" || email != canonicalEmail(s.BootstrapEmail) || !hmac.Equal([]byte(want), []byte(token)) {
+		return s.setupInvited(ctx, email, token, password)
+	}
+	return s.setupFirst(ctx, email, password)
+}
+
+func (s *Service) setupFirst(ctx context.Context, email, password string) (Session, error) {
 	encoded, err := passwordHash(password)
 	if err != nil {
 		return Session{}, err
