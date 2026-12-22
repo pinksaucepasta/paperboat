@@ -409,29 +409,6 @@ export function setDefaultAccess(text: string, kind: keyof DefaultAccess, mode: 
   return JSON.stringify(parsePolicy(out)?.default_access) === JSON.stringify(next) ? out : undefined
 }
 
-/** A line diff (longest common subsequence), for comparing policy versions. Sizes are bounded by the file limit. */
-export function lineDiff(before: string, after: string): { kind: " " | "-" | "+"; text: string }[] {
-  const a = before.split("\n")
-  const b = after.split("\n")
-  const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1])
-  const out: { kind: " " | "-" | "+"; text: string }[] = []
-  let i = 0
-  let j = 0
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      out.push({ kind: " ", text: a[i] })
-      i++
-      j++
-    } else if (j < b.length && (i === a.length || table[i][j + 1] >= table[i + 1][j]))
-      out.push({ kind: "+", text: b[j++] })
-    else out.push({ kind: "-", text: a[i++] })
-  }
-  return out
-}
-
 /** " by <who>" for the policy's last save; empty when the server saved it. */
 export function savedBy(policy: Policy) {
   if (!policy.updated_by) return ""

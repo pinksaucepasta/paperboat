@@ -427,9 +427,31 @@ function paged(rows, url, field = "items") {
   return { [field]: rows.slice(offset, offset + limit), total: rows.length, next_cursor: next === null ? "" : String(next), pagination: { limit, offset, total: rows.length, next_offset: next, next_cursor: next === null ? "" : String(next) } }
 }
 
-const defaultPolicy = '{"version":1,"rules":[{"src":["*"],"dst":["tag:prod"],"allow":["record"]},{"src":["role:admin"],"dst":["machine:*"],"allow":["recording_view"]}]}'
+const policyFile = (rules) => `{
+  "version": 1,
+  // People who carry the pager.
+  "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
+  "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
+  "default_access": { "previews": "public", "tunnels": "public" },
+  "allow_private_access": true,
+  "rules": [
+${rules.map((rule) => `    ${rule},`).join("\n")}
+  ],
+  "tests": [
+    { "src": "user:sam@example.test", "dst": "tag:prod", "allow": ["terminal"] },
+  ],
+}
+`
+const shared = [
+  '{ "src": ["role:owner"], "dst": ["machine:*"], "allow": ["terminal", "exec", "files"] }',
+  '{ "src": ["group:platform"], "dst": ["tag:staging"], "allow": ["terminal", "exec"] }',
+]
+const defaultPolicy = policyFile([...shared, '{ "src": ["role:admin"], "dst": ["tag:prod"], "allow": ["terminal", "recording_view"] }', '{ "src": ["role:member"], "dst": ["tag:staging"], "allow": ["files"] }'])
+// History: v2 lacks a rule and allows less on production; v1 is the same as the current file.
+const earlierPolicy = policyFile([...shared, '{ "src": ["role:admin"], "dst": ["tag:prod"], "allow": ["terminal"] }'])
+const versionRows = [3, 2, 1].map((version) => ({ version, digest: `d${version}`, created_at: ago((4 - version) * day), author: "user:sam@example.test", message: version === 2 ? "Staging only" : "", gained: version === 2 ? 1 : 0, lost: 0, kind: "saved" }))
 const policyView = (workspace, policy = defaultPolicy) =>
-  named("PolicyView", { workspace, version: 1, policy, digest: "x", updated_at: ago(day), updated_by: me.id, can_edit: "all", names: { users: emails.map((e) => `user:${e}`), groups: ["group:platform"], tags: ["tag:prod"], machines: machines.map((row) => `machine:${row.alias}`) } })
+  named("PolicyView", { workspace, version: 3, policy, digest: "x", updated_at: ago(day), updated_by: me.id, can_edit: "all", names: { users: emails.map((e) => `user:${e}`), groups: ["group:platform"], tags: ["tag:prod"], machines: machines.map((row) => `machine:${row.alias}`) } })
 
 function answer(path, url, scenario, wrote) {
   const empty = scenario === "empty"
@@ -545,7 +567,14 @@ function answer(path, url, scenario, wrote) {
       return named("TeamIdentityStatus", { organization: true, can_manage: true, sso_addon: true, scim_addon: true, sso: { required: false, jit: true, session_seconds: 86400, session_min_seconds: 3600, session_max_seconds: 2592000, exempt: [me.id], exempt_max: 3, connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }], domains: [{ domain: "example.test", state: "verified" }, { domain: "acme.test", state: "pending" }] }, directory: { directory: { id: "dir1", type: "okta scim v2.0", state: "linked", name: "Okta" }, users: 42, groups: [{ id: "g1", name: "Engineering", role: "member" }, { id: "g2", name: "Platform", role: "admin" }], mapped_only: false, synced_at: ago(hour) } })
     case "workspaces/acme/policy":
     case "workspaces/personal/policy":
+      {
+        const asked = url.searchParams.get("version")
+        if (asked) return { ...policyView(path.split("/")[1], asked === "2" ? earlierPolicy : defaultPolicy), version: Number(asked) }
+      }
       return policyView(path.split("/")[1], state.policy[path.split("/")[1]])
+    case "workspaces/acme/policy/versions":
+    case "workspaces/personal/policy/versions":
+      return { versions: versionRows, total: versionRows.length, next_cursor: "" }
   }
   if ((m = path.match(/^teams\/(platform|design|full|old)(\/machines)?$/))) return m[2] ? { items: sharedInto(m[1]), next_cursor: "", total: sharedInto(m[1]).length } : otherTeam(m[1])
   if (path.startsWith("teams/bank")) return { refused: 403, code: "team_sso_required", message: "This team requires signing in through your company's SSO." }
