@@ -95,11 +95,22 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names})
 	}
 	c.mu.Unlock()
+	failures := make([]error, len(account.Workspaces))
+	semaphore := make(chan struct{}, maximumConcurrentTeamReads)
+	var wait sync.WaitGroup
 	for index := range account.Workspaces {
-		client, err := scoped(account.Workspaces[index].ID)
-		if err == nil {
-			account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
-		}
+		wait.Go(func() {
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			client, err := scoped(account.Workspaces[index].ID)
+			if err == nil {
+				account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
+			}
+			failures[index] = err
+		})
+	}
+	wait.Wait()
+	for index, err := range failures {
 		var unavailable *api.WorkspaceAccessError
 		var refused *api.APIError
 		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
@@ -122,6 +133,18 @@ func (c *teamSharedMachines) names(selected string, own []api.UserMachine) daemo
 	names := daemonrpc.NameMachines(namedMachines(machines))
 	names.Workspace = selected
 	return names
+}
+
+// heldNames is names from the last lookup alone; false when it did not answer for the selected workspace.
+func (c *teamSharedMachines) heldNames(selected string) (daemonrpc.MachineNames, bool) {
+	c.mu.Lock()
+	own := c.own
+	_, known := c.last[selected]
+	c.mu.Unlock()
+	if selected != personalWorkspace && !known {
+		return daemonrpc.MachineNames{}, false
+	}
+	return c.names(selected, own), true
 }
 
 // activeWorkspace is the workspace `pb switch` saved for the signed-in account, read from the record pb switch

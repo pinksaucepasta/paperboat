@@ -58,7 +58,9 @@ type DaemonConfig struct {
 	IssuePeerStream         func(context.Context, localapi.PeerStreamRequest) (localapi.PeerStreamRequest, error)
 	FileTransfers           localapi.FileTransferBroker
 	ReconcileMachines       func(context.Context, []api.UserMachine) error
-	OnMachines              func(context.Context, []api.UserMachine)
+	// ApplyWorkspace names local machines after a just saved workspace (see InventoryConfig.ApplyWorkspace).
+	ApplyWorkspace func(context.Context) bool
+	OnMachines     func(context.Context, []api.UserMachine)
 	// SharedSSHMachines are machines teams shared for managed SSH, added to the OpenSSH aliases only.
 	SharedSSHMachines func() []api.UserMachine
 	// InventoryEvents wakes the machine inventory refresh when the server reports a change.
@@ -141,7 +143,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		return err
 	}
 	diagnosticAPI := &diagnosticService{recorder: recorder, snapshots: store, stateRoot: config.Paths.StateRoot, ownerUID: config.OwnerUID, clock: diagnosticClock, peer: config.PeerDiagnostics}
-	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
+	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, ApplyWorkspace: config.ApplyWorkspace, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
 		if config.OnMachines != nil {
 			config.OnMachines(refreshCtx, machines)
 		}

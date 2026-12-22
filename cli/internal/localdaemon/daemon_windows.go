@@ -117,6 +117,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		RequestTimeout:    config.RequestTimeout,
 		Clock:             config.Clock,
 		ReconcileMachines: config.ReconcileMachines,
+		ApplyWorkspace:    config.ApplyWorkspace,
 		Events:            config.InventoryEvents,
 		AccessEvents:      config.AccessEvents,
 		Nudge:             config.LocalAccessChanged,

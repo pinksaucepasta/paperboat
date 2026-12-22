@@ -89,8 +89,11 @@ type InventoryConfig struct {
 	Clock           func() time.Time
 	// ReconcileMachines must finish before a successful refresh can publish ready.
 	ReconcileMachines func(context.Context, []api.UserMachine) error
-	OnMachines        func(context.Context, []api.UserMachine)
-	OnRefresh         func(error)
+	// ApplyWorkspace names local machines after the workspace `pb switch` just saved, from what is already held and
+	// without asking the server; false when it cannot (nothing read yet, or local access refused it).
+	ApplyWorkspace func(context.Context) bool
+	OnMachines     func(context.Context, []api.UserMachine)
+	OnRefresh      func(error)
 	// Events wakes a refresh when the server reports an inventory change; while its wait loop is
 	// healthy the periodic refresh becomes a safety net. Nil refreshes on the interval only.
 	Events *machineevents.Subscription
@@ -115,6 +118,7 @@ type Inventory struct {
 	requestTimeout    time.Duration
 	clock             func() time.Time
 	reconcileMachines func(context.Context, []api.UserMachine) error
+	applyWorkspace    func(context.Context) bool
 	onMachines        func(context.Context, []api.UserMachine)
 	onRefresh         func(error)
 	events            *machineevents.Subscription
@@ -123,9 +127,12 @@ type Inventory struct {
 	eventSpacing      time.Duration
 	eventFallback     time.Duration
 	wake              chan struct{} // RequestRefresh; one pending request is enough
-	mu                sync.Mutex
-	setupSince        time.Time // first local-access reconcile attempt (after start or pairing); bounds the grace
-	reconciledOnce    bool      // a local-access reconcile has succeeded since start; guarded by store.Update
+	mu                sync.Mutex    // held for a whole pass
+	askMu             sync.Mutex    // guards ask and its waiters
+	ask               *refreshAsk   // the Refresh callers whose pass has not begun
+	askedPassAt       time.Time     // when the last successful pass of a Refresh began; guarded by mu
+	setupSince        time.Time     // first local-access reconcile attempt (after start or pairing); bounds the grace
+	reconciledOnce    bool          // a local-access reconcile has succeeded since start; guarded by store.Update
 	completionMu      sync.RWMutex
 	completion        localapi.CompletionSnapshot
 	cachePath         string
@@ -173,6 +180,7 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		requestTimeout:    config.RequestTimeout,
 		clock:             config.Clock,
 		reconcileMachines: config.ReconcileMachines,
+		applyWorkspace:    config.ApplyWorkspace,
 		onMachines:        config.OnMachines,
 		onRefresh:         config.OnRefresh,
 		events:            config.Events,
@@ -184,15 +192,6 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		cachePath:         config.CachePath,
 		cacheFailures:     errorreport.Streak{Component: "paperboat-daemon", Operation: "machine", Code: "diagnostic_storage_unavailable"},
 	}, nil
-}
-
-// RequestRefresh asks the running inventory for one more refresh soon, for a local change the server
-// does not announce (managed SSH became ready after the first refresh). It never blocks.
-func (i *Inventory) RequestRefresh() {
-	select {
-	case i.wake <- struct{}{}:
-	default:
-	}
 }
 
 // SignedOut classifies a failed local operation from current authentication state.
@@ -208,92 +207,8 @@ func (i *Inventory) Snapshot(ctx context.Context) (localapi.Snapshot, error) {
 	return i.store.Snapshot(ctx)
 }
 
-// Run refreshes once, then coalesces topic moves and local wakes into one bounded debounce.
-// Refused event waits refresh immediately; outages keep their existing backoff.
-func (i *Inventory) Run(ctx context.Context) error {
-	var started time.Time
-	var pending <-chan time.Time
-	var due time.Time
-	forceReconcile := true
-	requested := false
-	outages := 0
-	failed := false
-	refreshWithin := func(reuse bool, freshness time.Duration) {
-		pending = nil
-		started = time.Now()
-		failed = i.refresh(ctx, reuse && !requested, forceReconcile || !reuse, freshness) != nil
-		forceReconcile = false
-		requested = false
-	}
-	refresh := func(reuse bool) { refreshWithin(reuse, inventoryProjectionFreshness) }
-	i.restoreCachedMachines()
-	refresh(false)
-	timer := time.NewTimer(i.refreshInterval)
-	defer timer.Stop()
-	schedule := func(delay time.Duration, force bool) {
-		forceReconcile = forceReconcile || force
-		next := time.Now().Add(delay)
-		if pending == nil || next.Before(due) {
-			due = next
-			pending = time.After(delay)
-		}
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-i.wake:
-			// Managed SSH finished starting (or the network changed): refresh its local
-			// projection even if the server's machine inputs are identical.
-			requested = true
-			schedule(max(0, requestedRefreshSpacing-time.Since(started)), true)
-		case <-i.nudge:
-			delay := i.eventSpacing
-			if i.pendingLocalAccess.Load() {
-				delay = max(0, requestedRefreshSpacing-time.Since(started))
-			}
-			schedule(delay, true)
-		case <-i.accessEvents.Changed():
-			schedule(min(i.eventSpacing, defaultEventRefreshSpacing), true)
-		case <-i.events.Changed():
-			if !i.events.Healthy() {
-				refresh(false)
-			} else {
-				// The stream is back: restart the outage backoff, so a listing that still fails right after the
-				// recovery is retried on the interval, not minutes later (F21-01 W stayed unavailable 3m48s).
-				if failed && outages > 0 {
-					outages = 0
-					timer.Reset(i.refreshInterval)
-				}
-				schedule(i.eventSpacing, false)
-			}
-		case <-pending:
-			refresh(true)
-		case <-timer.C:
-			healthy := i.events.Healthy()
-			switch {
-			case !healthy || failed:
-				refresh(false)
-			case time.Since(started) >= i.eventFallback:
-				refreshWithin(true, healthyProjectionFreshness)
-			}
-			if healthy && !failed {
-				outages = 0
-			} else {
-				outages = min(outages+1, 32)
-			}
-			timer.Reset(outageRefreshDelay(i.refreshInterval, outages))
-		}
-	}
-}
-
-func (i *Inventory) Refresh(ctx context.Context) error {
-	return i.refresh(ctx, false, true, inventoryProjectionFreshness)
-}
-
+// refresh is one pass; mu is held.
 func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, freshness time.Duration) (refreshErr error) {
-	i.mu.Lock()
-	defer i.mu.Unlock()
 	defer func() {
 		if i.onRefresh != nil {
 			i.onRefresh(refreshErr)
@@ -314,6 +229,22 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 	sameMachines := reuse && reflect.DeepEqual(machines, i.projectionMachines)
 	reuseReconcile := sameMachines && !forceReconcile && !i.pendingLocalAccess.Load() &&
 		!i.reconcileAt.IsZero() && i.clock().Sub(i.reconcileAt) < freshness
+	reuseCompletion := sameMachines && !i.completionAt.IsZero() && i.clock().Sub(i.completionAt) < freshness
+	reuseOnMachines := sameMachines && !i.onMachinesAt.IsZero() && i.clock().Sub(i.onMachinesAt) < freshness
+	var completionItems []localapi.CompletionItem
+	var completionErr error
+	var completion sync.WaitGroup
+	if sourceErr == nil && !reuseCompletion {
+		i.completionAt = time.Time{}
+		if source, ok := i.source.(CompletionInventorySource); ok {
+			// Both need only the machine list, so the completions are read beside the reconcile.
+			completion.Go(func() {
+				stage(func(stageCtx context.Context) {
+					completionItems, completionErr = source.ListCompletionItems(stageCtx, machines)
+				})
+			})
+		}
+	}
 	var reconcileErr error
 	var pending LocalAccessPendingError
 	if sourceErr == nil && i.reconcileMachines != nil && !reuseReconcile {
@@ -334,18 +265,7 @@ func (i *Inventory) refresh(ctx context.Context, reuse, forceReconcile bool, fre
 		}
 	}
 	i.pendingLocalAccess.Store(pending.Step != "")
-	reuseCompletion := sameMachines && !i.completionAt.IsZero() && i.clock().Sub(i.completionAt) < freshness
-	reuseOnMachines := sameMachines && !i.onMachinesAt.IsZero() && i.clock().Sub(i.onMachinesAt) < freshness
-	var completionItems []localapi.CompletionItem
-	var completionErr error
-	if sourceErr == nil && !reuseCompletion {
-		i.completionAt = time.Time{}
-		if source, ok := i.source.(CompletionInventorySource); ok {
-			stage(func(stageCtx context.Context) {
-				completionItems, completionErr = source.ListCompletionItems(stageCtx, machines)
-			})
-		}
-	}
+	completion.Wait()
 	// A local-access-only failure (the machine guard still starting, say) leaves the snapshot showing local access
 	// unavailable and the coordinator retrying; it does not fail the refresh a pb login asked for.
 	refreshReconcileErr := reconcileErr

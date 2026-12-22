@@ -57,6 +57,8 @@ type Coordinator struct {
 	inventoryRevision uint64
 	inventoryMachines []api.UserMachine
 	inventoryNames    daemonrpc.MachineNames
+	inventoryServices []api.MachineServicesMachine
+	servicesListedAt  time.Time // when inventoryServices was handed over: a lease is judged then, not on every use
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
@@ -234,13 +236,23 @@ func (c *Coordinator) ApplyServices(ctx context.Context, services []api.MachineS
 	if c == nil {
 		return errors.New("local access coordinator is unavailable")
 	}
+	// Held to the end: with the lock dropped before the apply, a pb switch in between got the old names back.
 	c.inventoryMu.Lock()
-	machines, names := slices.Clone(c.inventoryMachines), c.inventoryNames
-	c.inventoryMu.Unlock()
-	if machines == nil {
+	defer c.inventoryMu.Unlock()
+	if c.inventoryMachines == nil {
 		return nil
 	}
-	return c.ApplyNamedMachines(ctx, machines, services, names)
+	return c.applyInventoryLocked(ctx, c.inventoryMachines, services, c.inventoryNames, serverclock.Now())
+}
+
+// ApplyNames gives the machines and services of the last inventory other names; false before the first inventory.
+func (c *Coordinator) ApplyNames(ctx context.Context, names daemonrpc.MachineNames) (bool, error) {
+	c.inventoryMu.Lock()
+	defer c.inventoryMu.Unlock()
+	if c.inventoryMachines == nil {
+		return false, nil
+	}
+	return true, c.applyInventoryLocked(ctx, c.inventoryMachines, c.inventoryServices, names, c.servicesListedAt)
 }
 
 // ApplyMachines projects machines that are all named in one group (see ApplyNamedMachines).
@@ -256,6 +268,11 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 	}
 	c.inventoryMu.Lock()
 	defer c.inventoryMu.Unlock()
+	return c.applyInventoryLocked(ctx, machines, services, names, serverclock.Now())
+}
+
+// applyInventoryLocked projects one inventory whose services were listed at listedAt; c.inventoryMu held.
+func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, listedAt time.Time) error {
 	c.mu.Lock()
 	parent := c.ctx
 	c.mu.Unlock()
@@ -269,6 +286,7 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		return err
 	}
 	c.inventoryMachines, c.inventoryNames = slices.Clone(machines), names
+	c.inventoryServices, c.servicesListedAt = services, listedAt
 	serviceMachines := lanroute.ServiceMachines(machines, services)
 	ambiguous := make(map[string]bool, len(names.Shared))
 	for alias := range names.Shared {
@@ -288,7 +306,7 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 	// A listed service stays forwarded until the next list (topic, nudge or idle refresh) or until
 	// its machine leaves the inventory; the server's snapshot lease is the host's to renew.
 	for _, service := range services {
-		if service.ExpiresAt.After(serverclock.Now()) {
+		if service.ExpiresAt.After(listedAt) {
 			byID[service.MachineID] = service
 		}
 	}

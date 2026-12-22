@@ -41,7 +41,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
-	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/spf13/cobra"
@@ -478,7 +477,14 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			}
 			return account, err
 		}
-		var workspaceProblem string // logged once per change
+		reconciler := &inventoryReconciler{
+			credential: func(ctx context.Context) (config.Credential, error) { return authSource.WithContext(ctx).Credential() },
+			client: func(credential config.Credential) *api.Client {
+				return api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport})
+			},
+			teams: teamShared, coordinator: coordinator,
+			workspace: func() (string, error) { return activeWorkspace(cfg, store) },
+		}
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
 			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
@@ -493,45 +499,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			LAN:      lan,
 			OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 			SharedSSHMachines: teamShared.sshMachines,
-			ReconcileMachines: func(ctx context.Context, machines []api.UserMachine) error {
-				credential, err := authSource.WithContext(ctx).Credential()
-				if err != nil {
-					return fmt.Errorf("refresh local machine access credentials: %w", coordinatorOperationFailure("credentials", err))
-				}
-				scoped := func(workspace string) (*api.Client, error) {
-					client := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport})
-					return client, client.SetWorkspace(workspace)
-				}
-				services, err := api.New(cfg.ServerURL, credential, &http.Client{Transport: controlTransport}).MachineServices(ctx)
-				if err != nil {
-					return fmt.Errorf("refresh authorized local browser services: %w", coordinatorOperationFailure("browser_services", err))
-				}
-				// A team lookup failure must not take the account's own machines offline.
-				own := machines
-				var sharedErr error
-				machines, sharedErr = teamShared.join(ctx, machines, scoped)
-				if sharedErr != nil {
-					diagnosticlog.TryWarn("machines shared by teams are unavailable; keeping the last known ones", "error", sharedErr)
-				}
-				selected, workspaceErr := activeWorkspace(cfg, store)
-				if problem := fmt.Sprint(workspaceErr); workspaceErr != nil && problem != workspaceProblem {
-					diagnosticlog.TryWarn("the workspace pb switch saved could not be read; local machine names follow the personal workspace", "error", workspaceErr)
-				}
-				workspaceProblem = ""
-				if workspaceErr != nil {
-					workspaceProblem = workspaceErr.Error()
-				}
-				if err := coordinator.ApplyNamedMachines(ctx, machines, services, teamShared.names(selected, own)); err != nil {
-					return localAccessStepped(err)
-				}
-				if workspaceErr != nil {
-					return localdaemon.LocalAccessPendingError{Step: "workspace_preference", Detail: workspaceProblem}
-				}
-				if step := coordinator.PendingLocalAccessStep(); step != "" {
-					return localdaemon.LocalAccessPendingError{Step: step, Detail: coordinator.PendingLocalAccessDetail()}
-				}
-				return nil
-			},
+			ReconcileMachines: reconciler.reconcile, ApplyWorkspace: reconciler.applyWorkspace,
 			OpenPeerStream: localdaemon.TunnelPeerStreamOpener(ctx, peerTunnel), ProbePeer: localdaemon.TunnelPeerProbe(peerTunnel), InspectorRequest: localdaemon.TunnelInspectorRequest(peerTunnel), FileTransfers: fileTransfers, InvalidatePeerAuthority: peerTunnel.InvalidateMachine, WarmPeerMetadata: peerTunnel.WarmMachines, NativeTransport: peerTunnel.NativeTransport,
 			RelayInventory: func(ctx context.Context) (localapi.RelayInventory, error) {
 				nodes, err := peerTunnel.NativeRelayCandidates(ctx)

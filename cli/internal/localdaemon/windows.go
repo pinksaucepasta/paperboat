@@ -65,7 +65,9 @@ type DaemonConfig struct {
 	IssuePeerStream         func(context.Context, localapi.PeerStreamRequest) (localapi.PeerStreamRequest, error)
 	FileTransfers           localapi.FileTransferBroker
 	ReconcileMachines       func(context.Context, []api.UserMachine) error
-	OnMachines              func(context.Context, []api.UserMachine)
+	// ApplyWorkspace names local machines after a just saved workspace (see InventoryConfig.ApplyWorkspace).
+	ApplyWorkspace func(context.Context) bool
+	OnMachines     func(context.Context, []api.UserMachine)
 	// SharedSSHMachines are machines teams shared for managed SSH, added to the OpenSSH aliases only.
 	SharedSSHMachines func() []api.UserMachine
 	// InventoryEvents wakes the machine inventory refresh when the server reports a change.

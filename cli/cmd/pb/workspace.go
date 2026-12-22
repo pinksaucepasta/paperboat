@@ -143,8 +143,8 @@ func saveSelectedWorkspace(command *cobra.Command, cfg *config.Config, accountID
 	if err := saveWorkspaceDefault(cfg, cfg.ServerURL, accountID, selector); err != nil {
 		return fmt.Errorf("save active workspace: %w", err)
 	}
-	// The daemon names local machines after this workspace; its forced refresh applies it now.
-	if err := refreshLocalInventory(command.Context()); err != nil {
+	// The daemon names local machines after this workspace before it answers; it reads the server again after that.
+	if err := applyLocalWorkspace(command.Context()); err != nil {
 		fmt.Fprintf(command.ErrOrStderr(), "Warning: refreshing local machine names failed (%v). If the Paperboat service runs, run `pb switch %s` again.\n", err, selector)
 	}
 	if strings.TrimSpace(os.Getenv("PAPERBOAT_WORKSPACE")) == "" {

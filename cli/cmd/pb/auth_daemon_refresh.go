@@ -59,6 +59,15 @@ const renameInventoryRefreshTimeout = 20 * time.Second
 // refreshLocalInventory asks the running daemon to re-read the account's machines, so `pb status`
 // shows a change this command just made. Without a running daemon there is nothing to refresh.
 func refreshLocalInventory(ctx context.Context) error {
+	return askLocalInventory(ctx, (*localapi.Client).RefreshInventory)
+}
+
+// applyLocalWorkspace has the running daemon name local machines after the workspace just saved.
+func applyLocalWorkspace(ctx context.Context) error {
+	return askLocalInventory(ctx, (*localapi.Client).WorkspaceChanged)
+}
+
+func askLocalInventory(ctx context.Context, ask func(*localapi.Client, context.Context) error) error {
 	paths, err := hostDependenciesOf(ctx).daemonPaths()
 	if err != nil {
 		return err
@@ -67,5 +76,5 @@ func refreshLocalInventory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return client.RefreshInventory(ctx)
+	return ask(client, ctx)
 }
