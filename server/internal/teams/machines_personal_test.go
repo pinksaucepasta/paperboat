@@ -132,8 +132,17 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	}
 	mutate(owner, MutationRequest{OperationID: "admin", Action: "role", AccountID: enroller, Role: "admin"})
 	mutate(owner, MutationRequest{OperationID: "admin_gone", Action: "role", AccountID: gone, Role: "admin"})
+	// A terminal opened before the move stays usable: it belongs to the team with the machine.
+	early := "tp_term_early_" + suffix
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'early')`, early, machine, enroller); err != nil {
+		t.Fatal(err)
+	}
 	if err = act(enroller, machine, "transfer_to_team", "to_team"); err != nil {
 		t.Fatal(err)
+	}
+	var earlyTeam string
+	if err = store.SQL().QueryRowContext(ctx, `SELECT coalesce(owner_team_id,'') FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, early).Scan(&earlyTeam); err != nil || earlyTeam != team {
+		t.Fatalf("terminal opened before the move: team %q, %v", earlyTeam, err)
 	}
 	if err = act(gone, orphan, "transfer_to_team", "to_team_orphan"); err != nil {
 		t.Fatal(err)
