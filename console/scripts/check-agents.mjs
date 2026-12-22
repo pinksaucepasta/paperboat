@@ -25,7 +25,7 @@ const longValue = "tunnel-with-a-long-name-" + "0123456789abcdef".repeat(12)
 const approval = (id, state, over = {}) => ({
   id, mcp_client_id: "c2", client_id: cursor.client_id, tool: "tunnel_delete",
   arguments: { workspace: "personal", tunnel: longValue, note: "line one\nline two", options: { keep_dns: true } },
-  question: "Delete the tunnel for good? Its address stops working.",
+  question: `Delete the tunnel "blog" (tunnel_7). Its address stops working for good.`,
   created_at: minutes(-2), expires_at: minutes(8), decided_at: state === "pending" ? null : minutes(-1), state, ...over,
 })
 const state = {

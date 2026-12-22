@@ -78,13 +78,9 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 	var missing notFound
 	tunnel, err := c.tunnel(ctx, in.Link)
 	if errors.As(err, &missing) {
-		answer, previewErr := c.API(ctx, c.Workspace, Request{Method: http.MethodGet, Path: Path("previews", in.Link)})
+		preview, previewErr := c.preview(ctx, in.Link)
 		if previewErr != nil {
 			return linkAccess{}, errors.New("there is no tunnel or preview " + in.Link + " in this workspace; tunnel_list and preview_list show them")
-		}
-		preview, err := decodeRow(answer)
-		if err != nil {
-			return linkAccess{}, err
 		}
 		a := linkAccess{kind: "preview", id: text(preview, "id"), mode: text(preview, "access_mode"), route: text(preview, "route_id"), signIn: text(preview, "effective_access") == signInFree}
 		if text(sub(preview, "target"), "scheme") == "tcp" {

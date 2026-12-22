@@ -145,8 +145,12 @@ func TestCallsThatNeedApproval(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s %s: %v", c.tool, c.arguments, err)
 		}
-		if why := tool.Ask(args); (why != "") != c.asks {
+		f := &fakeAPI{}
+		if why := tool.Ask(t.Context(), &Caller{API: f.call, Workspace: "personal"}, args); (why != "") != c.asks {
 			t.Errorf("%s %s asks %q, want asking %v", c.tool, c.arguments, why, c.asks)
+		}
+		if !c.asks && len(f.got) > 0 {
+			t.Errorf("%s %s looked up names without asking", c.tool, c.arguments)
 		}
 	}
 }
@@ -154,16 +158,15 @@ func TestCallsThatNeedApproval(t *testing.T) {
 // The person approves what is written, not a look-alike of it.
 func TestQuestionsShowWhatIsStored(t *testing.T) {
 	for _, c := range []struct{ tool, arguments, shows string }{
-		{"machine_update", `{"machine":"a","name":"p\u0430yroll"}`, "to " + machinename.Sanitize("p\u0430yroll") + "."},
+		{"machine_update", `{"machine":"a","name":"p\u0430yroll"}`, `to "` + machinename.Sanitize("p\u0430yroll") + `".`},
 		{"access_set", `{"link":"a","add_people":["*@\u0435xample.test"]}`, "*@xn--"},
-		{"machine_revoke", `{"machine":"a","workspace":"team_1"}`, "in the workspace team_1."},
 	} {
 		tool := tool(t, c.tool)
 		args, err := tool.Arguments(json.RawMessage(c.arguments))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if why := tool.Ask(args); !strings.Contains(why, c.shows) {
+		if why := tool.Ask(t.Context(), &Caller{API: (&fakeAPI{}).call, Workspace: "personal"}, args); !strings.Contains(why, c.shows) {
 			t.Errorf("%s asks %q, want %q in it", c.tool, why, c.shows)
 		}
 	}

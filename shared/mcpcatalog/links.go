@@ -64,32 +64,36 @@ func linkTools() []Tool {
 		New(Tool{Name: "tunnel_create", Title: "Create a tunnel", Toolset: "tunnels", Kind: Change, OpenWorld: true, Scope: tunnelScope, Timeout: 2 * time.Minute,
 			Description: "Give a service on a machine a lasting address. Private by default; team or public needs the person's approval."},
 			map[string][]string{"access": accessModes},
-			func(in TunnelCreate) string {
+			func(in TunnelCreate, names Names) string {
 				if in.Access == "" || in.Access == "private" {
 					return ""
 				}
-				return fmt.Sprintf("Create the tunnel %s to %s on %s and let %s open it.", in.Name, in.Target, in.Machine, audience(in.Access))
+				return fmt.Sprintf("Create the tunnel %q to %q on %s and let %s open it.", in.Name, in.Target, names.Machine(in.Machine), audience(in.Access))
 			}, createTunnel),
 		New(Tool{Name: "tunnel_update", Title: "Change a tunnel", Toolset: "tunnels", Kind: Change, Scope: tunnelScope, Idempotent: true,
 			Description: "Pause, resume, extend or rename a tunnel. Resuming, extending and renaming need the person's approval."},
 			map[string][]string{"state": {"active", "paused"}},
-			func(in tunnelUpdateInput) string {
+			func(in tunnelUpdateInput, names Names) string {
+				if in.State != "active" && in.ExpiresIn == "" && in.Name == "" {
+					return ""
+				}
+				tunnel := names.tunnel(in.Tunnel)
 				var changes []string
 				if in.State == "active" {
-					changes = append(changes, "Put the tunnel "+in.Tunnel+" back online: the people it is open to can open it again.")
+					changes = append(changes, "Put "+tunnel+" back online: the people it is open to can open it again.")
 				}
 				if in.ExpiresIn != "" {
-					changes = append(changes, "Keep the tunnel "+in.Tunnel+" open for "+in.ExpiresIn+" from now.")
+					changes = append(changes, "Keep "+tunnel+" open for "+strconv.Quote(in.ExpiresIn)+" from now.")
 				}
 				if in.Name != "" { // policy rules name tunnels, so a new name can bring one under another rule
-					changes = append(changes, "Rename the tunnel "+in.Tunnel+" to "+in.Name+". Access rules that use the new name then apply to it.")
+					changes = append(changes, "Rename "+tunnel+" to "+strconv.Quote(in.Name)+". Access rules that use the new name then apply to it.")
 				}
 				return strings.Join(changes, " ")
 			}, updateTunnel),
 		New(Tool{Name: "tunnel_delete", Title: "Delete a tunnel", Toolset: "tunnels", Kind: Destroy, Idempotent: true, Scope: tunnelScope,
 			Description: "Delete a tunnel and its address for good. tunnel_update can pause one instead. Needs the person's approval."}, nil,
-			func(in tunnelInput) string {
-				return "Delete the tunnel " + in.Tunnel + ". Its address stops working for good."
+			func(in tunnelInput, names Names) string {
+				return "Delete " + names.tunnel(in.Tunnel) + ". Its address stops working for good."
 			},
 			func(ctx context.Context, c *Caller, in tunnelInput) (any, error) {
 				tunnel, err := c.tunnel(ctx, in.Tunnel)
@@ -119,7 +123,7 @@ func linkTools() []Tool {
 		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope + " " + previewScope,
 			Description: "Change who can open a tunnel or preview. Private is only the person and the people on the list. Letting more people in needs the person's approval."},
 			map[string][]string{"access": accessModes},
-			func(in accessInput) string {
+			func(in accessInput, names Names) string {
 				var changes []string
 				if in.Access == "team" || in.Access == "public" {
 					changes = append(changes, "let "+audience(in.Access)+" open it")
@@ -134,7 +138,7 @@ func linkTools() []Tool {
 				if len(changes) == 0 {
 					return ""
 				}
-				return "Change who can open " + in.Link + ": " + strings.Join(changes, "; ") + "."
+				return "Change who can open " + names.link(in.linkInput) + ": " + strings.Join(changes, "; ") + "."
 			}, setAccess),
 	}
 }
