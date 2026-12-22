@@ -13,8 +13,11 @@ var pendingRefusals struct {
 
 // NoteRefusal counts one request or connection to hostname the edge refused for flood protection
 // (a client address over its limit, or the name over its share of the edge), so its owner learns it.
-func NoteRefusal(hostname string) {
-	if hostname == "" {
+func NoteRefusal(hostname string) { NoteRefusals(hostname, 1) }
+
+// NoteRefusals counts n at once.
+func NoteRefusals(hostname string, n uint64) {
+	if hostname == "" || n == 0 {
 		return
 	}
 	pendingRefusals.mu.Lock()
@@ -23,7 +26,7 @@ func NoteRefusal(hostname string) {
 		pendingRefusals.hosts = make(map[string]uint64)
 	}
 	if _, counted := pendingRefusals.hosts[hostname]; counted || len(pendingRefusals.hosts) < maxPendingRefusalHosts {
-		pendingRefusals.hosts[hostname]++
+		pendingRefusals.hosts[hostname] += n
 	}
 }
 

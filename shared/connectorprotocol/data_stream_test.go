@@ -67,7 +67,7 @@ func TestStreamOpenRequiresExactIdentityAndRouteFields(t *testing.T) {
 		{name: "wrong protocol", mutate: func(value *StreamOpen) { value.Protocol = "paperboat.connector.other" }},
 		{name: "missing session", mutate: func(value *StreamOpen) { value.SessionID = "" }},
 		{name: "missing generation", mutate: func(value *StreamOpen) { value.Generation = 0 }},
-		{name: "unknown kind", mutate: func(value *StreamOpen) { value.Kind = "udp_public" }},
+		{name: "unknown kind", mutate: func(value *StreamOpen) { value.Kind = "udp_private" }},
 		{name: "missing route", mutate: func(value *StreamOpen) { value.RouteID = "" }},
 	}
 	for _, test := range cases {

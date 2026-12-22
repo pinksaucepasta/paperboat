@@ -269,6 +269,7 @@ type e2eCore struct {
 	caaResolver  string
 	edge         *exec.Cmd
 	edgeDone     chan error
+	udpPort      int // the public port of the UDP tunnel assertUDP keeps for the whole run
 	// previous is the skew check's directory of the previous release's pb, paperboat-edge, paperboat-relay and
 	// selfhost-node.test (tools/device-smoke/skew_check.sh); empty runs HEAD everywhere.
 	previous string

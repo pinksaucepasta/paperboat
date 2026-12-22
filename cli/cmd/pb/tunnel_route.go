@@ -56,6 +56,9 @@ func routeListCommand() *cobra.Command {
 			if route.PublicTCPPort != 0 {
 				endpoint = net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicTCPPort)))
 			}
+			if route.PublicUDPPort != 0 {
+				endpoint = udpEndpoint(route)
+			}
 			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s://%s\t%s\n", route.ID, route.Name, route.Protocol, endpoint, route.Origin.Scheme, route.Origin.Address, route.DesiredState); err != nil {
 				return err
 			}
@@ -80,8 +83,21 @@ func routeAddCommand() *cobra.Command {
 		if !validTunnelCLIName(name, 80) {
 			return errors.New("route name is invalid")
 		}
-		if protocol != "http" && protocol != "tcp" && protocol != "tls" && protocol != "tcp_private" {
-			return errors.New("protocol must be http, tcp, tls, or tcp_private")
+		if scheme == "udp" && !command.Flags().Changed("protocol") {
+			protocol = "udp"
+		}
+		if protocol != "http" && protocol != "tcp" && protocol != "udp" && protocol != "tls" && protocol != "tcp_private" {
+			return errors.New("protocol must be http, tcp, udp, tls, or tcp_private")
+		}
+		if (protocol == "udp") != (scheme == "udp") {
+			return errors.New("a udp route takes a udp:// origin, and only a udp route does")
+		}
+		if protocol == "udp" && (host != "" || command.Flags().Changed("path")) {
+			return errors.New("a udp route answers at the tunnel's own hostname and port, without --domain or --path")
+		}
+		proxyProtocol, e := proxyProtocolFlag(command, protocol)
+		if e != nil {
+			return e
 		}
 		pathPrefix, _ := command.Flags().GetString("path")
 		var pathValue *string
@@ -135,7 +151,10 @@ func routeAddCommand() *cobra.Command {
 			return errors.New("HTTP routes cannot target a tcp origin")
 		}
 		preserveHost, _ := command.Flags().GetBool("preserve-host")
-		originValue := api.TunnelRouteOrigin{Scheme: scheme, Address: address, PreserveHost: preserveHost && scheme != "tcp"} // a raw TCP origin has no Host header
+		originValue := api.TunnelRouteOrigin{Scheme: scheme, Address: address, PreserveHost: preserveHost && scheme != "tcp" && scheme != "udp"} // a raw TCP or UDP origin has no Host header
+		if originValue.AcknowledgeAbuseRisk, e = confirmAbusedUDP(command, scheme, address); e != nil {
+			return e
+		}
 		if scheme == "https" {
 			originValue.TLS = &api.TunnelRouteTLS{Verification: "system"}
 		}
@@ -165,7 +184,7 @@ func routeAddCommand() *cobra.Command {
 		// Public routes answer on the tunnel's own hostname unless --domain names
 		// another; the edge cannot serve a public catch-all. Private HTTP routes
 		// keep catch_all.
-		if protocol == "tcp" || protocol == "tls" {
+		if protocol == "tcp" || protocol == "udp" || protocol == "tls" {
 			// The server names the tunnel's managed hostname; a self-hosted-only account has no customer URL to copy it from.
 			// A TLS route is served at a customer domain bound afterwards with `pb tunnel domain add --route`.
 			hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact"}
@@ -187,7 +206,7 @@ func routeAddCommand() *cobra.Command {
 			}
 		}
 		out, e := retryTunnelRead(ctx, func() (api.TunnelRouteMutation, error) {
-			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams})
+			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol})
 		})
 		if e != nil {
 			return e
@@ -204,7 +223,9 @@ func routeAddCommand() *cobra.Command {
 	}
 	command.Flags().String("domain", "", "exact hostname or one-label wildcard match")
 	command.Flags().String("path", "", "HTTP path prefix, optionally ending in *")
-	command.Flags().String("protocol", "http", "route protocol (http, tcp, tls passthrough, or tcp_private)")
+	command.Flags().String("protocol", "http", "route protocol (http, tcp, udp, tls passthrough, or tcp_private)")
+	addProxyProtocolFlag(command)
+	addYesFlag(command)
 	tunnelRouteOriginFlags(command, true)
 	tunnelRouteRuleFlags(command, false)
 	command.Flags().Int32("priority", 0, "route priority")
@@ -331,7 +352,7 @@ func routeUpdateCommand() *cobra.Command {
 			patch.DesiredState = &state
 			changed = true
 		}
-		if tunnelRouteOriginFlagsChanged(command) || tunnelRouteRuleFlagsChanged(command) {
+		if tunnelRouteOriginFlagsChanged(command) || tunnelRouteRuleFlagsChanged(command) || command.Flags().Changed("proxy-protocol") {
 			changed = true
 		}
 		if !changed {
@@ -353,12 +374,27 @@ func routeUpdateCommand() *cobra.Command {
 			origin := current.Origin
 			if originTargetChanged {
 				origin.Scheme, origin.Address = requestedOriginScheme, requestedOriginAddress
+				if (origin.Scheme == "udp") != (current.Protocol == "udp") {
+					return errors.New("a udp route takes a udp:// origin, and only a udp route does")
+				}
+				if origin.Address != current.Origin.Address {
+					if origin.AcknowledgeAbuseRisk, e = confirmAbusedUDP(command, origin.Scheme, origin.Address); e != nil {
+						return e
+					}
+				}
 			}
 			origin, e = applyTunnelRouteOriginFlags(command, origin)
 			if e != nil {
 				return e
 			}
 			patch.Origin = &origin
+		}
+		if command.Flags().Changed("proxy-protocol") {
+			proxyProtocol, flagErr := proxyProtocolFlag(command, current.Protocol)
+			if flagErr != nil {
+				return flagErr
+			}
+			patch.ProxyProtocol = &proxyProtocol
 		}
 		if tunnelRouteRuleFlagsChanged(command) {
 			applied, ruleErr := applyTunnelRouteRuleFlags(command, current.RewriteRules)
@@ -419,6 +455,8 @@ func routeUpdateCommand() *cobra.Command {
 	command.Flags().String("to", "", "new origin URL")
 	command.Flags().String("protocol", "", "new route protocol (http or tcp_private)")
 	command.Flags().String("domain", "", "new exact hostname, wildcard, or empty catch-all")
+	addProxyProtocolFlag(command)
+	addYesFlag(command)
 	command.Flags().String("path", "", "new HTTP path prefix")
 	command.Flags().Bool("clear-path", false, "remove the HTTP path prefix")
 	command.Flags().Int32("priority", 0, "new route priority")

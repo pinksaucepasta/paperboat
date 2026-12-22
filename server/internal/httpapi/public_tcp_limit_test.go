@@ -61,6 +61,25 @@ func TestPublicTCPOnFreeNeedsPro(t *testing.T) {
 	}
 }
 
+// UDP is counted apart from TCP, so its refusals name UDP.
+func TestPublicUDPLimitNamesUDP(t *testing.T) {
+	for want, limit := range map[string]*planlimits.LimitError{
+		PublicUDPNeedsPro:                {Kind: planlimits.PublicUDP, Plan: planlimits.Free},
+		"limit of 10 public UDP tunnels": {Kind: planlimits.PublicUDP, Plan: planlimits.Pro, Limit: 10, Used: 10},
+	} {
+		recorder := httptest.NewRecorder()
+		if !writePreviewTunnelLimitReached(recorder, httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil), limit) {
+			t.Fatal("the limit was not handled")
+		}
+		var body struct {
+			Error struct{ Code, Message string }
+		}
+		if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil || body.Error.Code != "public_udp_limit_reached" || !strings.Contains(body.Error.Message, want) {
+			t.Fatalf("status=%d body=%s, want %q", recorder.Code, recorder.Body.String(), want)
+		}
+	}
+}
+
 // P4 on Free: a fully public viewer policy is refused, naming Pro and the self-hosted edge that is not gated.
 func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 	recorder := httptest.NewRecorder()

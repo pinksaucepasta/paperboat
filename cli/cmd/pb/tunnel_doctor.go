@@ -147,15 +147,12 @@ func tunnelStatusCommand() *cobra.Command {
 	return command
 }
 
-// tunnelStatusText is the human status: the unchanged "id code summary" line, then, when the tunnel is
-// not ready, what to do about it and whether Paperboat keeps retrying by itself.
+// tunnelStatusText is the human status: the unchanged "id code summary" line, then what to do about
+// it, if anything, and whether Paperboat keeps retrying by itself.
 func tunnelStatusText(health api.TunnelHealth) string {
 	text := fmt.Sprintf("%s\t%s\t%s", health.ResourceID, health.OverallCode, health.Summary)
 	if health.FloodProtection != nil {
 		text += "\n  " + health.FloodProtection.Summary
-	}
-	if health.OverallCode == "ready" {
-		return text
 	}
 	if health.RepairAction != "" && health.RepairAction != "No action required." {
 		text += "\n  What to do: " + health.RepairAction

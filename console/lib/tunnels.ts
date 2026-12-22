@@ -242,13 +242,20 @@ export const createTunnel = (input: {
   name: string
   port: number
   access: Tunnel["access_mode"]
+  udp: boolean
+  /** The person said yes to sharing a service that is often abused (`confirm_abused_service`). */
+  acknowledge: boolean
 }) =>
   change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
     body: {
       workspace: input.workspace,
       name: input.name,
       access_mode: input.access,
-      origin: { scheme: "http", address: `localhost:${input.port}` },
+      origin: {
+        scheme: input.udp ? "udp" : "http",
+        address: `localhost:${input.port}`,
+        ...(input.acknowledge && { acknowledge_abuse_risk: true }),
+      },
     },
   })
 
@@ -307,7 +314,7 @@ export type RouteInput = {
   name: string
   host_match: TunnelRoute["host_match"]
   path_prefix: string | null
-  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean }
+  origin: { scheme: TunnelRoute["origin"]["scheme"]; address: string; preserve_host: boolean; acknowledge_abuse_risk?: true }
 }
 
 /** Creates a route and returns its ID (from the route, or from the operation still applying it). */
@@ -316,7 +323,7 @@ export async function createRoute(tunnelId: string, input: RouteInput) {
     `${tunnelPath(tunnelId)}/routes`,
     "POST",
     {
-      body: { ...input, protocol: input.origin.scheme === "tcp" ? "tcp" : "http" },
+      body: { ...input, protocol: input.origin.scheme === "tcp" || input.origin.scheme === "udp" ? input.origin.scheme : "http" },
     },
   )
   return result.kind === "operation" ? result.resource_id! : result.id

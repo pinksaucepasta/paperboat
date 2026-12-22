@@ -12,8 +12,9 @@ pb-tunnel-route-add - Add a tunnel route
 .SH DESCRIPTION
 Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
 the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
-prefix, which may end in *. --protocol is http (the default), tcp, tls passthrough or
-tcp_private.
+prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
+tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
+--proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
 
 .PP
 Origin options: --host-header or --preserve-host choose the Host the app sees; --tls-verification
@@ -94,7 +95,11 @@ JSON output is supported with --json.
 
 .PP
 \fB--protocol\fP="http"
-	route protocol (http, tcp, tls passthrough, or tcp_private)
+	route protocol (http, tcp, udp, tls passthrough, or tcp_private)
+
+.PP
+\fB--proxy-protocol\fP="off"
+	udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every)
 
 .PP
 \fB--redirect\fP=[]
@@ -140,6 +145,10 @@ JSON output is supported with --json.
 \fB--wait\fP[=false]
 	wait for the operation to reach a terminal state
 
+.PP
+\fB--yes\fP[=false]
+	do not ask for confirmation
+
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
@@ -166,6 +175,7 @@ JSON output is supported with --json.
 .EX
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
   pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432 --domain db.example.com
+  pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait
 .EE
 

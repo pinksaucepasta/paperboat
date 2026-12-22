@@ -54,6 +54,7 @@ var (
 		"preview_public_https_wss": {},
 		"tunnel_https_wss":         {},
 		"tunnel_tcp":               {},
+		"tunnel_udp":               {},
 		"tunnel_private_tcp":       {},
 	}
 )

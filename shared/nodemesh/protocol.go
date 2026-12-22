@@ -20,6 +20,8 @@ import (
 const (
 	// EdgeForwardALPN is negotiated on an edge's public HTTPS port by the node-to-node forward link.
 	EdgeForwardALPN = "paperboat-edge-forward-v1"
+	// EdgeDatagramALPN is negotiated on an edge's public HTTP/3 port by the connection that carries the link's UDP packets.
+	EdgeDatagramALPN = "paperboat-edge-datagram-v1"
 	// RelayMeshALPN is negotiated on a relay's QUIC port by the relay-to-relay mesh link.
 	RelayMeshALPN = "paperboat-derp-mesh-v1"
 
@@ -174,9 +176,20 @@ const TCPKeyPrefix = "tcp:"
 // TCPKey is the holder key of the raw TCP tunnel listening on port.
 func TCPKey(port uint16) string { return TCPKeyPrefix + strconv.Itoa(int(port)) }
 
+// UDPKeyPrefix starts the holder key of a public UDP tunnel: "udp:<public port>".
+const UDPKeyPrefix = "udp:"
+
+// UDPKey is the holder key of the public UDP tunnel on port.
+func UDPKey(port uint16) string { return UDPKeyPrefix + strconv.Itoa(int(port)) }
+
 // ParseTCPKey returns the public port of a raw TCP key.
-func ParseTCPKey(key string) (uint16, bool) {
-	rest, ok := strings.CutPrefix(key, TCPKeyPrefix)
+func ParseTCPKey(key string) (uint16, bool) { return parsePortKey(key, TCPKeyPrefix) }
+
+// ParseUDPKey returns the public port of a UDP key.
+func ParseUDPKey(key string) (uint16, bool) { return parsePortKey(key, UDPKeyPrefix) }
+
+func parsePortKey(key, prefix string) (uint16, bool) {
+	rest, ok := strings.CutPrefix(key, prefix)
 	if !ok || rest == "" || rest[0] == '0' || len(rest) > 5 {
 		return 0, false
 	}
@@ -210,11 +223,17 @@ func WildcardMatch(name string) (string, bool) {
 }
 
 // ValidKey accepts what a node can hold and forward: a lower-case DNS name (HTTPS and TLS passthrough
-// tunnels, and per-session names), a one-label wildcard key, or a raw TCP key.
+// tunnels, and per-session names), a one-label wildcard key, or a raw TCP or UDP key.
 func ValidKey(key string) error {
 	if strings.HasPrefix(key, TCPKeyPrefix) {
 		if _, ok := ParseTCPKey(key); !ok {
 			return fmt.Errorf("%w: tcp key", ErrInvalid)
+		}
+		return nil
+	}
+	if strings.HasPrefix(key, UDPKeyPrefix) {
+		if _, ok := ParseUDPKey(key); !ok {
+			return fmt.Errorf("%w: udp key", ErrInvalid)
 		}
 		return nil
 	}
@@ -255,7 +274,30 @@ func (o Open) Validate() error {
 	return nil
 }
 
-// OpenAck answers an Open: OK, or a Refusal reason.
+// OpenUDP asks the holder of a public UDP tunnel to serve the sender's clients. Packets then name their client themselves.
+type OpenUDP struct {
+	V       int    `json:"v"`
+	Port    uint16 `json:"port"`
+	From    string `json:"from"`
+	Hop     int    `json:"hop"`
+	Channel string `json:"channel"` // names the packets of this stream on the datagram connection (udpflow.IDOf)
+	// Datagrams: the sender has a datagram connection to this process; otherwise the packets travel on the stream.
+	Datagrams bool `json:"datagrams,omitempty"`
+	// Trusted are clients that have proven their address to the sender.
+	Trusted []netip.AddrPort `json:"trusted,omitempty"`
+}
+
+// MaxTrustedClients keeps an OpenUDP under MaxFrame.
+const MaxTrustedClients = 1024
+
+func (o OpenUDP) Validate() error {
+	if o.V != 1 || o.Port == 0 || o.Hop != ForwardHop || o.From == "" || len(o.From) > 128 || len(o.Channel) < 16 || len(o.Channel) > 64 || len(o.Trusted) > MaxTrustedClients {
+		return fmt.Errorf("%w: open udp", ErrInvalid)
+	}
+	return nil
+}
+
+// OpenAck answers an Open or OpenUDP: OK, or a Refusal reason.
 type OpenAck struct {
 	OK      bool   `json:"ok"`
 	Refusal string `json:"refusal,omitempty"`

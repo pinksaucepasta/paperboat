@@ -36,10 +36,12 @@ export function LinkLive({
         <Button variant="secondary" size="lg" onClick={onDone}>
           Done
         </Button>
-        <Button size="lg" render={<a href={endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
-          <ArrowSquareOutIcon data-icon="inline-start" />
-          Open
-        </Button>
+        {/^https?:/.test(endpoint) && (
+          <Button size="lg" render={<a href={endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
+            <ArrowSquareOutIcon data-icon="inline-start" />
+            Open
+          </Button>
+        )}
       </div>
     </div>
   )

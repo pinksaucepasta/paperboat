@@ -66,6 +66,8 @@ type OriginStreamForwarder struct {
 	// Restricted: the engine tunnel is team or private, so every stream must be an http_browser
 	// stream with a decision the agent re-checks; a plain public stream is refused.
 	Restricted bool
+	// UDP serves the public UDP routes; their clients outlive this forwarder and its carrier.
+	UDP *UDPOrigins
 }
 
 // opaqueTCP reports a TCP, TLS passthrough or private TCP route: its streams are bytes to a tcp origin.
@@ -208,7 +210,8 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			_ = stream.Close()
 			continue
 		}
-		if !ok || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes)) {
+		if !ok || !(route.Protocol == "http" && validOriginStreamKind(open.Kind) || opaqueTCP(route) && open.Kind == tcpStreamKind(route) && (f.IngressAuthority != nil || f.EngineRoutes) ||
+			route.Protocol == "udp" && open.Kind == connectorprotocol.UDPPublic && f.EngineRoutes && f.UDP != nil && !f.Restricted) {
 			refuseOriginStream(ctx, open, "route_binding")
 			_ = stream.Close()
 			continue
@@ -250,6 +253,10 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 				}
 				defer release()
 				streamCtx = authorized
+			}
+			if route.Protocol == "udp" {
+				fallback, failure = "udp_forward", f.UDP.Serve(streamCtx, stream, open, route)
+				return
 			}
 			bounded := boundedOriginStream(countedOriginStream{stream, end}, route)
 			if opaqueTCP(route) {

@@ -54,6 +54,7 @@ type ConfigRoute struct {
 	IdleTimeoutMs           int32   `json:"idle_timeout_ms"`
 	MaxConcurrentStreams    int32   `json:"max_concurrent_streams"` // 0 is no limit
 	DesiredState            string  `json:"desired_state"`
+	ProxyProtocol           string  `json:"proxy_protocol,omitempty"` // udp: "first" or "every" packet starts with a PROXY v2 header
 }
 
 // ParseConfigSnapshot is the one validator of a tunnel configuration snapshot (the control plane before it stores one,
@@ -98,7 +99,7 @@ func ParseConfigSnapshot(payload []byte, tunnelID string, generation uint64) (Co
 				return ConfigSnapshot{}, fmt.Errorf("%w: route field %s is required", ErrSnapshotRejected, field)
 			}
 		}
-		if (route.Protocol == "tls" || route.Protocol == "tcp") && snapshot.AccessMode != "public" {
+		if (route.Protocol == "tls" || route.Protocol == "tcp" || route.Protocol == "udp") && snapshot.AccessMode != "public" {
 			return ConfigSnapshot{}, ErrSnapshotRejected
 		}
 		if err := validateWireConfigRoute(route); err != nil {
@@ -135,6 +136,9 @@ func validateWireConfigRoute(route ConfigRoute) error {
 	if ValidateIdentifier(route.ID) != nil || strings.TrimSpace(route.Name) != route.Name || len(route.Name) == 0 || len(route.Name) > 80 || strings.TrimSpace(route.OriginAddress) != route.OriginAddress || len(route.OriginAddress) == 0 || len(route.OriginAddress) > 512 || strings.ContainsAny(route.OriginAddress, "\r\n@") {
 		return ErrInvalidInput
 	}
+	if (route.Protocol == "udp") != (route.OriginScheme == "udp") || route.ProxyProtocol != "" && (route.Protocol != "udp" || route.ProxyProtocol != "first" && route.ProxyProtocol != "every") {
+		return ErrInvalidInput
+	}
 	switch route.Protocol {
 	case "http":
 		if route.OriginScheme == "tcp" {
@@ -144,8 +148,8 @@ func validateWireConfigRoute(route ConfigRoute) error {
 		if route.OriginScheme != "tcp" {
 			return ErrInvalidInput
 		}
-	case "tcp":
-		if route.OriginScheme != "tcp" || route.MatchType != "managed_exact" || route.PathPrefix != nil {
+	case "tcp", "udp":
+		if route.OriginScheme != route.Protocol || route.MatchType != "managed_exact" || route.PathPrefix != nil {
 			return ErrInvalidInput
 		}
 	case "tls":
@@ -172,7 +176,7 @@ func validateWireConfigRoute(route ConfigRoute) error {
 		return ErrInvalidInput
 	}
 	switch route.OriginScheme {
-	case "http", "https", "h2c", "unix", "tcp":
+	case "http", "https", "h2c", "unix", "tcp", "udp":
 	default:
 		return ErrInvalidInput
 	}

@@ -190,6 +190,7 @@ function Plan({
           <Row label="Previews & tunnels">{formatLimit(billing.limits.publications)}</Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
           <Row label="Public TCP tunnels">{formatLimit(billing.limits.public_tcp)}</Row>
+          <Row label="Public UDP tunnels">{formatLimit(billing.limits.public_udp)}</Row>
         </>
       )}
       {!ended && <PlanActions workspace={workspace} billing={billing} />}
@@ -372,6 +373,7 @@ function BillingSkeleton() {
           "Previews & tunnels",
           "Browser terminals",
           "Public TCP tunnels",
+          "Public UDP tunnels",
         ].map((label) => (
           <Row key={label} label={label}>
             {value("w-24")}
