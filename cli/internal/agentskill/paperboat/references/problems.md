@@ -10,6 +10,7 @@ Read the message first: pb says what failed and what to do. With `--json` use `e
 | The machine is not in `pb ls --json` | It may be in another workspace: `pb team list --json`, then add `--workspace acme`. |
 | The machine is offline | Say so. `pb wait homelab --timeout 10m` waits for it. It must be switched on and connected. |
 | Not allowed, forbidden, or exit status 125 | Find out what is missing (below), tell the person and stop. |
+| "SSH to homelab is not ready" from scp or rsync | Use `pb send` and `pb exec` instead: see Copying files in [Running commands](commands.md). |
 | Exit status 255 | No connection; the command did not run. Run `pb status homelab`, then try once more. |
 | Exit status 124 | Your `--timeout` ran out and the command was stopped. Check what it left behind. |
 | `service_not_running` | `pb daemon start`, then try again. |
