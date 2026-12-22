@@ -35,6 +35,7 @@ const (
 // homeView is what home knows about the account; homeRows draws it.
 type homeView struct {
 	loaded         bool
+	known          bool  // machines are the running service's, drawn until the first load ends
 	err            error // why machines or sessions could not be loaded
 	machines       []api.UserMachine
 	sessions       []machineSession // running, newest first
@@ -66,6 +67,9 @@ func newHomeData(command *cobra.Command, filters url.Values, machinesOnly bool) 
 	background := *command
 	data := &homeData{command: &background, filters: filters, machinesOnly: machinesOnly}
 	data.start(command.Context())
+	if !machinesOnly { // the other menus draw their rows once, so they wait for the server's
+		data.showKnown(command.Context())
+	}
 	return data
 }
 
@@ -92,6 +96,31 @@ func (h *homeData) start(ctx context.Context) <-chan struct{} {
 		}()
 	}
 	return h.running
+}
+
+// homeKnownWait bounds the running service's answer, which takes milliseconds: Home opens without it.
+const homeKnownWait = 300 * time.Millisecond
+
+var errServiceOffline = errors.New("this computer's Paperboat service cannot reach Paperboat")
+
+// showKnown draws the machines the running service holds while the first load asks the server.
+func (h *homeData) showKnown(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, homeKnownWait)
+	defer cancel()
+	machines, reachable, ok := knownMachines(ctx)
+	if !ok {
+		return
+	}
+	currentMachine, _ := configuredMachineID()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.view.loaded {
+		return // the server was faster
+	}
+	h.view.known, h.view.machines, h.view.currentMachine = true, machines, currentMachine
+	if !reachable {
+		h.view.err = errServiceOffline
+	}
 }
 
 func (h *homeData) load(ctx context.Context) {
@@ -194,6 +223,9 @@ func (h *homeData) age() time.Duration {
 // refresh brings the view up to date. It reports a failure only when older rows stay on screen;
 // without any, the rows themselves say what is wrong.
 func (h *homeData) refresh(ctx context.Context) error {
+	if view := h.snapshot(); !view.loaded && view.err != nil {
+		return view.err // the service already knows: say the rows are old now, not when the request gives up
+	}
 	limit := homeServerEvery
 	if h.statusFromDaemon(ctx) {
 		limit = homeServerEveryDaemon
@@ -205,10 +237,11 @@ func (h *homeData) refresh(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	if view := h.snapshot(); view.err != nil && len(view.machines) > 0 {
-		return view.err
+	view := h.snapshot()
+	if _, shown := homeProblemRow(view); shown {
+		return nil
 	}
-	return nil
+	return view.err
 }
 
 // wait returns the view once the first load is done.
@@ -390,7 +423,7 @@ func homeSessionItems(ctx context.Context, view homeView) []selector.Item {
 
 func homeMachineItems(ctx context.Context, view homeView) []selector.Item {
 	const group = "Machines"
-	if !view.loaded {
+	if !view.loaded && !view.known {
 		return []selector.Item{{ID: "loading", Group: group, Title: "Loading machines…"}}
 	}
 	items := machineItems(ctx, view)
