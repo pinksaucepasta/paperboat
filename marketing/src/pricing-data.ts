@@ -86,7 +86,7 @@ export const faq = [
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings, previews and tunnels work on Free, within its limits. Pro opens public links to everyone and adds public TCP addresses, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings, previews and tunnels work on Free, within its limits. Pro opens public links to everyone and adds public TCP and UDP addresses, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",
