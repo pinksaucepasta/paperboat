@@ -210,6 +210,31 @@ func TestDownStripeIsAProviderErrorNotNotConfigured(t *testing.T) {
 	}
 }
 
+// impatient is Stripe as a caller sees it whose request ended: a read with an ended context fails.
+type impatient struct{ fixture }
+
+func (g impatient) Get(ctx context.Context, path string, out any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return g.fixture.Get(ctx, path, out)
+}
+
+func TestAReadOutlivesTheRequestThatStartedIt(t *testing.T) {
+	s := newService(nil)
+	s.g = impatient{fixture{"/v1/subscriptions": lst(), "/v1/charges": lst(), "/v1/refunds": lst(), "/v1/events": lst(),
+		"/v1/balance": obj("available", []any{}, "pending", []any{}), "/v1/payouts": lst()}}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	r, err := s.Report(gone, 7)
+	if err != nil || len(r.Errors) != 0 {
+		t.Fatalf("the read ended with its request: %v %v", err, r.Errors)
+	}
+	if _, err := s.List(gone, "customers", "", 5); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOneSectionDownKeepsTheRest(t *testing.T) {
 	f := baseFixture()
 	f["/v1/balance"] = billing.StripeAPIError{StatusCode: 403}
