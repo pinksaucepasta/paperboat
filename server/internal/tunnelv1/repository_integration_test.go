@@ -44,6 +44,7 @@ func TestSQLRepositoryExpiryResetOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
+	database.SetEncryptionKey("test-encryption-key")
 	if err := db.Migrate(ctx, database); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +155,7 @@ INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, arch
 	}
 	reuseEndpointID := testutil.EndpointID("repository-public-tcp-reuse:" + suffix)
 	reuseHash := sha256.Sum256([]byte("reuse-public-tcp:" + suffix))
-	reused, err := repository.Create(ctx, CreateRecord{OperationID: "op_reuse_public_tcp_" + suffix, TunnelID: "tun_reuse_public_tcp_" + suffix, StableEndpointID: reuseEndpointID, StableEndpoint: "https://" + testutil.EndpointLabel(reuseEndpointID) + ".tunnels.example.test", AccountID: accountID, Name: "tcp-reuse-" + suffix, AccessMode: AccessPublic, Origin: OriginRequest{Scheme: "tcp", Address: "127.0.0.1:5432"}, IdempotencyKey: "reuse-public-tcp:" + suffix, RequestHash: reuseHash, ActorID: accountID, AuditActorID: hostID, ActorType: "host", HostID: hostID, RequestID: "req_reuse_tcp_" + suffix, CorrelationID: "corr_reuse_tcp_" + suffix, SourceMachineID: hostID, AuditEventID: "aud_reuse_tcp_" + suffix, PublicTCPPortMin: 24567, PublicTCPPortMax: 24567, NewID: func(prefix string) (string, error) { return "listener_reused_" + suffix, nil }})
+	reused, err := repository.Create(ctx, CreateRecord{OperationID: "op_reuse_public_tcp_" + suffix, TunnelID: "tun_reuse_public_tcp_" + suffix, StableEndpointID: reuseEndpointID, StableEndpoint: "https://" + testutil.EndpointLabel(reuseEndpointID) + ".tunnels.example.test", AccountID: accountID, Name: "udp-reuse-" + suffix, AccessMode: AccessPublic, Origin: OriginRequest{Scheme: "udp", Address: "127.0.0.1:19132"}, IdempotencyKey: "reuse-public-tcp:" + suffix, RequestHash: reuseHash, ActorID: accountID, AuditActorID: hostID, ActorType: "host", HostID: hostID, RequestID: "req_reuse_tcp_" + suffix, CorrelationID: "corr_reuse_tcp_" + suffix, SourceMachineID: hostID, AuditEventID: "aud_reuse_tcp_" + suffix, PublicTCPPortMin: 24567, PublicTCPPortMax: 24567, NewID: func(prefix string) (string, error) { return "listener_reused_" + suffix, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +165,21 @@ INSERT INTO paperboat.user_machines (id, user_id, environment_id, platform, arch
 	}
 	if publicPort != 24567 || reusedListener == listenerID {
 		t.Fatalf("reused reservation = %q/%d", reusedListener, publicPort)
+	}
+	// A tunnel of public ports only is shown at host:port, to its creator and in every later read; the others keep their link.
+	read, err := repository.Get(ctx, accountID, reused.Tunnel.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string][2]string{
+		"created public TCP": {publicTCP.Tunnel.StableEndpoint, testutil.EndpointLabel(publicTCPEndpointID) + ".tunnels.example.test:24567"},
+		"created public UDP": {reused.Tunnel.StableEndpoint, testutil.EndpointLabel(reuseEndpointID) + ".tunnels.example.test:24567"},
+		"read public UDP":    {read.StableEndpoint, testutil.EndpointLabel(reuseEndpointID) + ".tunnels.example.test:24567"},
+		"private TCP":        {tcpTunnel.Tunnel.StableEndpoint, "https://" + testutil.EndpointLabel(tcpEndpointID) + ".tunnels.example.test"},
+	} {
+		if got[0] != got[1] {
+			t.Errorf("%s: address %q, want %q", name, got[0], got[1])
+		}
 	}
 	var auditActorType, auditActorID string
 	var auditActorUserID sql.NullString
@@ -454,6 +470,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	database.SetEncryptionKey("test-encryption-key")
 	if err := db.Migrate(context.Background(), database); err != nil {
 		_ = database.Close()
 		t.Fatal(err)

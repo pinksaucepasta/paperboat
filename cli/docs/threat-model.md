@@ -18,7 +18,7 @@
   QUIC, WSS, relay HTTP/3, and relay HTTP/2 carry only authenticated ciphertext. WSS never
   carries file bytes. `paperboat-server` and `paperboat-edge` have no content-decryption
   key or support decryption path. Public-preview content is intentionally public and outside
-  this claim.
+  this claim, and so is an Inbox file downloaded in the web console, which both pass on in plaintext.
 - Endpoint certificates bind account, endpoint ID, role, generation, and QUIC key,
   serial, and expiry under an authenticated registered signing key. CLI enrollment registers
   an independent machine signing identity under its account session; it does not require an
@@ -67,8 +67,12 @@ abuse control, and accounting: account/environment/endpoint opaque identifiers, 
 intent identifiers, endpoint certificate public material and fingerprints, carrier and relay
 region, attempt/network/route generations, candidate addressing during authenticated signaling,
 timestamps and expiry, ciphertext lengths and counters, health states, and typed failure codes.
-They must not receive private-content plaintext, private keys, commands, paths, filenames,
-terminal output, preview bodies, SSH payloads, or file manifests/chunks in plaintext.
+They also receive, in plaintext: a terminal's name and launch folder; its title, current folder, foreground
+process and participants when a terminal list is read (live, not stored); the names, sizes and hashes of a live
+send; an Inbox listing, and the bytes of an Inbox file the console downloads (streamed, not stored); published
+ports, hosts, subnets and LAN scan results; and paths of skipped or conflicting config files.
+They must not receive private keys, `pb exec` commands in plaintext, terminal output, SSH payloads, or the file
+manifest and chunks of a stored send in plaintext.
 
 ## Threats and controls
 
@@ -77,13 +81,14 @@ terminal output, preview bodies, SSH payloads, or file manifests/chunks in plain
 | Machine-code phishing or brute force | Server-authoritative expiry/interval; user sees the complete URL and short code; no token in output | Server/dashboard rate limits and approval UX |
 | Token theft or refresh replay | OS credential store (owner-only files on macOS), issuer-namespaced profiles, refresh rotation, durable revoke queue | Server session-family revocation |
 | Malicious route or descriptor | Scheme, issuer, environment, endpoint, scope, generation, and expiry validation; no raw VM/public-TCP fallback | Server route authorization and `paperboat-edge` enforcement |
-| Compromised relay or control plane | Authenticated registered signing keys and endpoint certificates, endpoint-authenticated QUIC handshakes, encrypted stream headers and records, replay/generation fencing | Traffic timing, endpoint addressing, ciphertext length, and authorized routing metadata remain observable |
+| Compromised relay or control plane | Authenticated registered signing keys and endpoint certificates, endpoint-authenticated QUIC handshakes, encrypted stream headers and records, replay/generation fencing | Traffic timing, endpoint addressing, ciphertext length, and authorized routing metadata remain observable. A host accepts terminal and Inbox credentials the control plane signs, so a compromised control plane can open a session as the owner. Peer keys come from the network configuration it signs, and ENV and recording keys are sealed to the public keys it returns, so it can also substitute a key for a new connection or the next share |
 | Carrier downgrade | Authentication, authorization, certificate, protocol, revocation, and generation failures are terminal; only availability failures may select the next equally encrypted carrier | A network observer can block preferred carriers and force an allowed encrypted fallback |
 | Terminal injection | Non-file bytes pass through unchanged; rewriting is limited to a bracketed paste frame | `pb` host-runtime terminal authorization |
 | Compression side channel or decompression exhaustion | Each output event is an independent Zstandard frame with no dictionary or cross-session state; declared decoded size, frame content size, decoder memory, and concurrent codecs are bounded before delivery or ACK | A user controlling and observing the same authenticated terminal can still correlate its own input and output sizes |
 | File traversal or substitution | Absolute regular files only; symlinks/traversal rejected; one descriptor is hashed and streamed; signed size policy | `pb` host-runtime transfer verification and cleanup |
 | Static-serve traversal or source substitution | Loopback-only listener; pinned canonical source identity; root-scoped opens; dotfile, listing, traversal, and symlink-escape denial; identity revalidation before start and on every request | A user with local filesystem write access can make the source unavailable, but cannot silently replace the pinned source |
 | Static-serve path disclosure | Source paths and browsing activity stay in owner-only local state and are omitted from control-plane, dashboard, telemetry, and diagnostics | An authorized local user can inspect their own descriptor and served path |
+| Captured requests | Capture is off until the owner turns it on; captures stay in the machine's memory for at most 24 hours; inspecting and replaying are separate rights, checked again for every call | Captures are kept as sent: whoever may inspect and replay can act as the captured visitor on the service, cookies and tokens included |
 | Compromised machine endpoint | CLI receives only short-lived, scoped operation credentials; endpoint revocation and generation fencing stop future authorization | Content already decrypted or keys already exposed on that endpoint cannot be recovered cryptographically |
 
 ## Incident actions
@@ -95,11 +100,10 @@ Never bypass the common Paperboat transport. `pb ssh` and the managed OpenSSH Pr
 approved only because their SSH byte stream uses that transport and terminates at the machine's
 existing system `sshd`.
 
-Loss or suspected compromise of the account root requires the explicit account recovery/reset
-flow: revoke every endpoint certificate, advance the authorization generation, create a new
-root in the endpoint credential boundary, and re-pair every CLI and machine endpoint. The server
-must never fabricate a replacement root or silently trust an endpoint. Loss of one endpoint key
-revokes and re-enrolls only that endpoint when the account root remains available.
+Every CLI and machine signs its own endpoint certificate, and the server keeps the list of accepted keys;
+no key above them is held by the owner. Loss or suspected compromise of one endpoint key revokes and
+re-enrolls only that endpoint. Suspected compromise of the server's list requires revoking every endpoint
+certificate, advancing the authorization generation, and re-pairing every CLI and machine endpoint.
 
 The CLI intentionally cannot prove downstream revocation propagation;
 `paperboat-server`, `paperboat-edge`, and `paperboat` must provide that evidence

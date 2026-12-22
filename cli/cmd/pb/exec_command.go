@@ -113,7 +113,7 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 	if !machine.Online {
 		// A host that just restarted its runtime (pb update) is reported offline for a moment: wait like send and ssh
 		// do, bounded by the machine-blip grace, before saying so.
-		machine, err = waitForMachineOnline(c.Context, func() (api.UserMachine, error) { return resolveUserMachine(c.Context, client, requested) })
+		machine, err = waitForMachineOnline(sureOffline(c.Context, machine), func() (api.UserMachine, error) { return resolveUserMachine(c.Context, client, requested) })
 		if err != nil {
 			if machineOfflineError(err) {
 				return fail(255, "machine_offline", false, false, err)
@@ -586,7 +586,7 @@ func safeExecError(err error) string {
 	if execSessionRefusal(err) {
 		return "Your Paperboat session is no longer valid. " + dashboardEnrollmentGuidance + " Then retry."
 	}
-	if remote, ok := err.(*api.APIError); ok && remote.Code == "machine_offline" {
+	if remote, ok := err.(*api.APIError); ok && (remote.Code == "machine_offline" || remote.Code == api.PhoneRefused) {
 		return sentence(friendlyAPIError(remote))
 	}
 	if remote, ok := err.(*localapi.RemoteError); ok && remote.Code == "environment_unavailable" {

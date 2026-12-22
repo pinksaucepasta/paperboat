@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"golang.org/x/net/dns/dnsmessage"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
@@ -147,6 +148,34 @@ func TestExitNodeCarriesPublicNames(t *testing.T) {
 			t.Errorf("%s exit node: the connection was not refused", name)
 		} else if _, err := real(t.Context(), "www.example.org", 443); err == nil || errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s exit node: %v", name, err)
+		}
+	}
+	for deadline := time.Now().Add(5 * time.Second); x.refreshCount() == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := x.refreshCount(); got != 1 { // the second refusal came within inventoryRefresh
+		t.Errorf("the refused connections read the machines %d times, want once", got)
+	}
+}
+
+// With the app in the background only a failed connection tells that the exit node went away or came back; a site that
+// does not answer through a working exit node says nothing about it.
+func TestAFailingExitNodeReadsTheMachinesAgain(t *testing.T) {
+	x := newVPNTest(t, nil)
+	for i, step := range []struct {
+		err  error
+		wait time.Duration
+		want int
+	}{
+		{errors.Join(errors.New("dial"), lanroute.ErrPortClosed), 0, 0},
+		{&lanroute.Refusal{Err: lanroute.ErrOffline}, 0, 1},
+		{context.DeadlineExceeded, 0, 1},
+		{context.DeadlineExceeded, inventoryRefresh, 2},
+	} {
+		x.v.dns.lastRefresh = x.v.dns.lastRefresh.Add(-step.wait)
+		x.v.exitFailed(step.err)
+		if got := x.refreshCount(); got != step.want {
+			t.Errorf("step %d (%v): the machines were read %d times, want %d", i, step.err, got, step.want)
 		}
 	}
 }

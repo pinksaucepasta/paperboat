@@ -20,7 +20,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
@@ -155,7 +154,7 @@ func (r *actorRecorder) Create(ctx context.Context, request previewtunnelapi.Req
 
 func shareAs(t *testing.T, client *auth.ClientPrincipal, machines inboxAuthority) (*httptest.ResponseRecorder, *actorRecorder) {
 	t.Helper()
-	inbox := &fakeInboxAPI{listing: inboxdispatch.Listing{Total: 1, Items: []inboxdispatch.Item{{ID: validInboxFile, Name: "report.pdf", Size: 10}}}}
+	inbox := &fakeInboxAPI{size: 10}
 	previews := &actorRecorder{fakePreviewLeaseAPI: &fakePreviewLeaseAPI{create: previewv1.CreateResult{
 		Preview: previewv1.Preview{ID: "preview_1", Kind: "preview_lease"}, ETag: `"e"`, Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
 	}}}

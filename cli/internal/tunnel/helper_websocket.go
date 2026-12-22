@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -266,7 +267,7 @@ func newInitializedHelperTerminalConn(ctx context.Context, message helperMessage
 func (c *helperTerminalConn) TerminalRuntimeVersion() string { return c.runtimeVersion }
 
 func helperCapabilities() []string {
-	return []string{"terminal.v1", "health.v1", "exec.v1", "ssh.v1", "config.compare.v1", "recording.v1"}
+	return []string{"terminal.v1", "health.v1", "exec.v1", "ssh.v1", "config.compare.v1", "recording.v1", terminaldetails.Capability}
 }
 
 // initialize attaches the canonical terminal session with a create-or-get
@@ -277,7 +278,7 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 	if c.target.Resume {
 		return c.resume(ctx, c.target.ResumeSecret)
 	}
-	if c.target.Shared() {
+	if c.target.Shared() || agentReads(c.target) {
 		return c.initializeShared(ctx)
 	}
 	if c.target.SessionID == "" {

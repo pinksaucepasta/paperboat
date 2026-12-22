@@ -23,8 +23,15 @@ const (
 // process owns one bounded connection pool across command steps.
 var processHTTPTransport = newProcessHTTPTransport()
 
-func defaultHTTPClient() *http.Client {
-	return &http.Client{Timeout: defaultRequestTimeout, Transport: processHTTPTransport}
+func defaultHTTPClient() *http.Client { return HTTPClientOver(nil) }
+
+// HTTPClientOver is New's own HTTP client with its connections wrapped by over (nil: as they are).
+func HTTPClientOver(over func(http.RoundTripper) http.RoundTripper) *http.Client {
+	transport := http.RoundTripper(processHTTPTransport)
+	if over != nil {
+		transport = over(transport)
+	}
+	return &http.Client{Timeout: defaultRequestTimeout, Transport: transport}
 }
 
 func newProcessHTTPTransport() http.RoundTripper {

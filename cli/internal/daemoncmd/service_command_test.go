@@ -16,7 +16,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestServiceCommandRegistration(t *testing.T) {
+func TestDaemonCommandRegistration(t *testing.T) {
 	root := NewCommand()
 	for _, command := range root.Commands() {
 		if command.Name() == "service" {
@@ -29,28 +29,17 @@ func TestServiceCommandRegistration(t *testing.T) {
 		t.Fatalf("expected 'run' command to be registered: %v", err)
 	}
 
-	var buf bytes.Buffer
-	service := ServiceCommand()
 	for _, sub := range []string{"start", "stop", "restart", "status"} {
-		cmd, _, err := service.Find([]string{sub})
+		cmd, _, err := root.Find([]string{sub})
 		if err != nil || cmd == nil || cmd.Name() != sub {
-			t.Fatalf("expected 'service %s' command to be registered: %v", sub, err)
+			t.Fatalf("expected 'daemon %s' command to be registered: %v", sub, err)
 		}
-	}
-	service.SetArgs([]string{"--help"})
-	service.SetOut(&buf)
-	if err := service.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("unexpected error running 'service --help': %v", err)
-	}
-	if !strings.Contains(buf.String(), "take this machine online or offline") || !strings.Contains(buf.String(), "These are administrator commands") {
-		t.Fatalf("expected service help text, got: %s", buf.String())
 	}
 }
 
 func TestRPCCommandsRegistration(t *testing.T) {
 	commands := map[string]*cobra.Command{
 		"resolve": ResolveCommand(),
-		"approve": ApproveCommand(),
 	}
 	for name, cmd := range commands {
 		if cmd == nil || cmd.Name() != name && !strings.HasPrefix(cmd.Use, name) {
@@ -104,7 +93,7 @@ func TestRunCommandDelegatesToLocalDaemonAndPreservesStartupFailure(t *testing.T
 
 func TestServiceCommandsRejectCompetingOwnerFlags(t *testing.T) {
 	for _, action := range []string{"start", "stop", "restart", "status"} {
-		command := serviceCommand()
+		command := NewCommand()
 		command.SetArgs([]string{action, "--service-name", "other"})
 		if err := command.ExecuteContext(t.Context()); err == nil {
 			t.Fatalf("%s accepted arbitrary service owner", action)
@@ -112,7 +101,7 @@ func TestServiceCommandsRejectCompetingOwnerFlags(t *testing.T) {
 	}
 }
 
-// pb service status --json keeps a machine-readable state that install and smoke checks compare.
+// pb daemon status --json keeps a machine-readable state that install and smoke checks compare.
 func TestStatusStateIsTheMachineEnum(t *testing.T) {
 	for want, status := range map[string]adminapi.Status{
 		"stopped":  {Online: false, HostRunning: true, HostReady: true},
@@ -140,7 +129,7 @@ func TestServiceStatusSaysStoppedByOwner(t *testing.T) {
 	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
 		return adminapi.Response{OK: true, Result: statusJSON}, nil
 	}
-	command := serviceCommand()
+	command := NewCommand()
 	var stdout bytes.Buffer
 	command.SetOut(&stdout)
 	command.SetErr(new(bytes.Buffer))
@@ -162,21 +151,21 @@ func TestServiceStatusSaysStoppedByOwner(t *testing.T) {
 	}
 }
 
-// pb service status for a service that does not answer names the command that starts it: pb service start, or pb
+// pb daemon status for a service that does not answer names the command that starts it: pb daemon start, or pb
 // daemon start without systemd (6822acec7a). Before, it said only "not running".
 func TestServiceStatusNotRunningNamesTheStartCommand(t *testing.T) {
-	command := ServiceCommand()
+	command := NewCommand()
 	var stdout bytes.Buffer
 	command.SetOut(&stdout)
 	command.SetErr(new(bytes.Buffer))
 	command.SetArgs([]string{"status"})
 	if err := command.ExecuteContext(t.Context()); err != nil || !strings.Contains(stdout.String(), "not-running") ||
-		!strings.Contains(stdout.String(), "`"+adminclient.StartCommand()+"`") {
+		!strings.Contains(stdout.String(), "`"+adminclient.StartCommand+"`") {
 		t.Fatalf("err=%v stdout=%q", err, stdout.String())
 	}
 }
 
-// pb service start and restart wait for the host after paperboatd's ack: ready on the third poll completes.
+// pb daemon start and restart wait for the host after paperboatd's ack: ready on the third poll completes.
 func TestServiceStartWaitsForTheHost(t *testing.T) {
 	originalDo, originalCall, poll := adminDo, adminCall, readyPoll
 	t.Cleanup(func() { adminDo, adminCall, readyPoll = originalDo, originalCall, poll })
@@ -192,7 +181,7 @@ func TestServiceStartWaitsForTheHost(t *testing.T) {
 	}
 	for _, action := range []string{"start", "restart"} {
 		polls = 0
-		command := ServiceCommand()
+		command := NewCommand()
 		var stdout bytes.Buffer
 		command.SetOut(&stdout)
 		command.SetArgs([]string{action, "--json"})
@@ -222,7 +211,7 @@ func TestServiceStartNamesTheItemThatStayedFalse(t *testing.T) {
 			result, _ := json.Marshal(test.status)
 			return adminapi.Response{OK: true, Result: result}, nil
 		}
-		command := ServiceCommand()
+		command := NewCommand()
 		var stdout bytes.Buffer
 		command.SetOut(&stdout)
 		command.SilenceErrors, command.SilenceUsage = true, true

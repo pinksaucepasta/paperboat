@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/spf13/cobra"
 )
 
@@ -125,6 +125,10 @@ func uninstallRetryHint(err error, steps []string) string {
 	var unreadable *hostinstall.InstallRecordUnreadableError
 	if errors.As(err, &unreadable) {
 		return " Uninstall stopped: " + unreadable.Error() + "." // a plain retry fails the same way; it says the way out
+	}
+	var home *hostinstall.HomeCleanupError
+	if errors.As(err, &home) {
+		return " Paperboat could not clean up the login user's home, and another uninstall cannot either. By hand: " + home.ByHand + "."
 	}
 	if runtime.GOOS != "windows" && slices.Contains(steps, uninstallSystemRuntimeStep) {
 		return " Run `sudo pb uninstall` to finish removing Paperboat."
@@ -250,8 +254,8 @@ func commandArgs(args cobra.PositionalArgs) cobra.PositionalArgs {
 }
 
 var (
-	optionalOperand = regexp.MustCompile(`\[[^\[\]]*\]`)
-	requiredOperand = regexp.MustCompile(`(-\S+ )?(<[^>]+>)`)
+	optionalOperand = lazyre.New(`\[[^\[\]]*\]`)
+	requiredOperand = lazyre.New(`(-\S+ )?(<[^>]+>)`)
 )
 
 // missingOperand names the first argument the command's usage line requires and values leaves out, with an example
@@ -286,13 +290,13 @@ func commandExample(command *cobra.Command) string {
 }
 
 var (
-	cobraUnknownFlag      = regexp.MustCompile(`^unknown flag: --([a-z][a-z0-9-]{0,39})$`)
-	cobraUnknownShorthand = regexp.MustCompile(`^unknown shorthand flag: '([A-Za-z0-9])' in -`)
-	cobraNeedsValue       = regexp.MustCompile(`^flag needs an argument: (?:(--[A-Za-z0-9][A-Za-z0-9_-]*)|'([A-Za-z0-9])' in -)`)
-	cobraInvalidValue     = regexp.MustCompile(`^invalid argument ".*" for "(?:-[A-Za-z0-9], )?(--[A-Za-z0-9][A-Za-z0-9_-]*)" flag`)
+	cobraUnknownFlag      = lazyre.New(`^unknown flag: --([a-z][a-z0-9-]{0,39})$`)
+	cobraUnknownShorthand = lazyre.New(`^unknown shorthand flag: '([A-Za-z0-9])' in -`)
+	cobraNeedsValue       = lazyre.New(`^flag needs an argument: (?:(--[A-Za-z0-9][A-Za-z0-9_-]*)|'([A-Za-z0-9])' in -)`)
+	cobraInvalidValue     = lazyre.New(`^invalid argument ".*" for "(?:-[A-Za-z0-9], )?(--[A-Za-z0-9][A-Za-z0-9_-]*)" flag`)
 	// A subcommand or flag name is a short lowercase word: tokens (pbat_…, pbr_…), keys and mixed-case or long values
 	// never match.
-	cobraUnknownCommand = regexp.MustCompile(`^unknown command "([a-z][a-z0-9-]{0,23})" for "`)
+	cobraUnknownCommand = lazyre.New(`^unknown command "([a-z][a-z0-9-]{0,23})" for "`)
 )
 
 // subcommandLike reports whether word can be echoed as a mistyped subcommand or flag name: also at most 5 digits, so

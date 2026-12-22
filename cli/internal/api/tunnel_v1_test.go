@@ -34,6 +34,26 @@ func TestValidatePublicTCPRouteRequiresReservedEndpoint(t *testing.T) {
 	}
 }
 
+func TestValidatePublicUDPRoute(t *testing.T) {
+	route := TunnelRoute{Schema: TunnelV1Schema, Kind: "route", ID: "route_udp_1", TunnelID: "tun_1", Name: "game", Protocol: "udp", HostMatch: TunnelRouteHostMatch{Type: "managed_exact", Hostname: "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test"}, Origin: TunnelRouteOrigin{Scheme: "udp", Address: "127.0.0.1:19132"}, ConnectTimeoutMS: 10000, IdleTimeoutMS: 300000, MaxConcurrentStreams: 128, DesiredState: "active", Generation: 1, ETag: `"route:route_udp_1:1"`, PublicTCPListenerID: "listener_1", PublicUDPPort: 24567, ProxyProtocol: "every"}
+	if err := validateRoute(route); err != nil {
+		t.Fatalf("valid public UDP route rejected: %v", err)
+	}
+	for name, change := range map[string]func(*TunnelRoute){
+		"no port":           func(r *TunnelRoute) { r.PublicUDPPort = 0 },
+		"a TCP port":        func(r *TunnelRoute) { r.PublicTCPPort = 24567 },
+		"a TCP origin":      func(r *TunnelRoute) { r.Origin.Scheme = "tcp" },
+		"another protocol":  func(r *TunnelRoute) { r.Protocol = "tcp" },
+		"an unknown header": func(r *TunnelRoute) { r.ProxyProtocol = "always" },
+	} {
+		bad := route
+		change(&bad)
+		if err := validateRoute(bad); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // A TLS passthrough route is served by the edge's shared port 443 listener, as the server's resources schema says.
 func TestValidateTLSPassthroughRouteUsesTheSharedListener(t *testing.T) {
 	route := TunnelRoute{Schema: TunnelV1Schema, Kind: "route", ID: "route_tls_1", TunnelID: "tun_1", Name: "tls1", Protocol: "tls", HostMatch: TunnelRouteHostMatch{Type: "managed_exact", Hostname: "clever-peach-shore-1646.example.test"}, Origin: TunnelRouteOrigin{Scheme: "tcp", Address: "127.0.0.1:47812"}, ConnectTimeoutMS: 10000, IdleTimeoutMS: 300000, MaxConcurrentStreams: 128, DesiredState: "active", Generation: 1, ETag: `"route:route_tls_1:1"`, PublicTCPListenerID: "listener_tls_443", PublicTCPPort: 443}

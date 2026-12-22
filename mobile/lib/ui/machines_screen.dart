@@ -22,10 +22,10 @@ import 'private_dns_notice.dart';
 import 'vpn_card.dart';
 
 /// Home: the VPN switch, the terminals that are running, then the machines: pull to refresh, and its empty, loading and
-/// error states. The search text lives in the app bar ([search]), which is the search field. As Tailscale's (PeerHelper.kt nodeSort: by lower-case
-/// name, grouped by owner) the list is by name, your machines first and machines shared with you under their own
-/// heading; with more than [_filterAbove] machines a row of status filters and the count appear. This device is not a
-/// machine in the account's list, so there is no "this device" row to put first.
+/// error states. The search text lives in the app bar ([search]), which is the search field. The list is in the server's
+/// order (online first, then by name), your machines first and machines shared with you under their own heading; with
+/// more than [_filterAbove] machines a row of status filters and the count appear. Phones, the one in hand too, are
+/// machines like the rest.
 class MachinesScreen extends StatefulWidget {
   const MachinesScreen({
     super.key,
@@ -65,12 +65,13 @@ class _MachinesScreenState extends State<MachinesScreen> {
   void _changed() => setState(() {});
 
   /// The core says when one of the account's own machines moves, so those are not polled for. It cannot say it for a
-  /// team's machines or ones shared with you (cli/mobile/account_events.go), so only they are.
+  /// team's machines, ones shared with you (cli/mobile/account_events.go) or phones, so only they are.
   bool _polls(AppModels models) =>
       models.workspace.current?.kind == 'team' ||
-      models.machines.machines.any((m) => m.shared);
+      models.machines.machines.any((m) => m.shared) ||
+      models.machines.all.any((m) => m.phone != null && !m.phone!.own);
 
-  /// The machines to show: the status and search filters, then by name with the shared ones last, and a heading before
+  /// The machines to show, by status and search: in the server's order with the shared ones last, and a heading before
   /// each group when both groups have rows.
   List<Object> _rows(List<Machine> all) {
     final q = widget.search.text.trim().toLowerCase();
@@ -88,17 +89,8 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));
-    // Online machines first, always; then by name.
-    int byName(Machine a, Machine b) {
-      if (a.online != b.online) return a.online ? -1 : 1;
-      final c = a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
-      return c != 0 ? c : a.id.compareTo(b.id);
-    }
-
-    final mine = all.where((m) => matches(m) && !m.shared).toList()
-      ..sort(byName);
-    final shared = all.where((m) => matches(m) && m.shared).toList()
-      ..sort(byName);
+    final mine = all.where((m) => matches(m) && !m.shared).toList();
+    final shared = all.where((m) => matches(m) && m.shared).toList();
     final headed = mine.isNotEmpty && shared.isNotEmpty;
     return [
       if (headed) 'Your machines',
@@ -113,7 +105,11 @@ class _MachinesScreenState extends State<MachinesScreen> {
     final models = AppScope.of(context);
     final machines = models.machines;
     return ListenableBuilder(
-      listenable: Listenable.merge([machines, models.terminals]),
+      listenable: Listenable.merge([
+        machines,
+        models.terminals,
+        models.workspace,
+      ]),
       builder: (context, _) {
         final searching = widget.search.text.trim().isNotEmpty;
         return PollWhileShown(
@@ -123,6 +119,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
           child: RefreshIndicator(
             onRefresh: () {
               models.lists.refresh({'terminals'});
+              unawaited(models.loadDeviceName());
               return machines.load();
             },
             child: CustomScrollView(
@@ -183,8 +180,11 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ),
         ];
       case LoadState.ready:
+        final all = machines.all;
+        final rows = _rows(all);
         if (machines.machines.isEmpty) {
           return [
+            _list(models, rows),
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
@@ -211,14 +211,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
             ),
           ];
         }
-        final rows = _rows(machines.machines);
         final count = rows.whereType<Machine>().length;
-        final filters =
-            machines.machines.length > _filterAbove || _status != _Status.all;
+        final filters = all.length > _filterAbove || _status != _Status.all;
         if (count == 0) {
           final q = widget.search.text.trim();
           return [
-            if (filters) _filterBar(machines.machines.length, count),
+            if (filters) _filterBar(all.length, count),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(Space.x6),
@@ -238,22 +236,26 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ];
         }
         return [
-          if (filters) _filterBar(machines.machines.length, count),
-          AnimatedKeyedSliver<Object>(
-            items: rows,
-            idOf: (row) => row is Machine ? row.id : 'heading:$row',
-            itemBuilder: (context, row) => row is Machine
-                ? MachineRow(
-                    machine: row,
-                    openTerminals: models.terminals.tabsFor(row.id).length,
-                    onTap: () => openMachine(context, row),
-                    onAction: (a) => runMachineAction(context, row, a),
-                  )
-                : SectionHeader(row as String),
-          ),
+          if (filters) _filterBar(all.length, count),
+          _list(models, rows),
         ];
     }
   }
+
+  Widget _list(AppModels models, List<Object> rows) =>
+      AnimatedKeyedSliver<Object>(
+        items: rows,
+        idOf: (row) => row is Machine ? row.id : 'heading:$row',
+        itemBuilder: (context, row) => switch (row) {
+          Machine() => MachineRow(
+            machine: row,
+            openTerminals: models.terminals.tabsFor(row.id).length,
+            onTap: () => openMachine(context, row),
+            onAction: (a) => runMachineAction(context, row, a),
+          ),
+          _ => SectionHeader(row as String),
+        },
+      );
 
   /// The status filters and how many of the machines show (the console's list says the same under its filters).
   Widget _filterBar(int total, int shown) {

@@ -85,7 +85,7 @@ func (d *DB) underSessionLockOnce(ctx context.Context, key string, seed int64, i
 		if attempts > 1 {
 			counters.retries.Add(1)
 		}
-		return runInTxOn(ctx, conn, pgx.TxOptions{IsoLevel: iso}, fn)
+		return runInTxOn(ctx, d.sealer, conn, pgx.TxOptions{IsoLevel: iso}, fn)
 	})
 	if attempts >= serializableAttempts && isSerializationFailure(err) {
 		counters.exhausted.Add(1)

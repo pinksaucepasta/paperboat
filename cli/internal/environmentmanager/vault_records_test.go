@@ -125,7 +125,7 @@ func TestSingleRecordMutationSkipsSnapshotAndResumesExactCiphertext(t *testing.T
 	if err := v.Resume(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if c.recordSnapshots != 0 || c.recordGets != 1 || len(c.recordPuts) != 2 || !reflect.DeepEqual(c.recordPuts[0], c.recordPuts[1]) {
+	if c.recordSnapshots != 0 || c.recordGets != 0 || len(c.recordPuts) != 2 || !reflect.DeepEqual(c.recordPuts[0], c.recordPuts[1]) {
 		t.Fatal("single setter fetched snapshot or changed retry")
 	}
 	encoded, _ := json.Marshal(c.recordPuts[1])
@@ -233,7 +233,7 @@ func TestWindowsScopeRefusesNamesDifferingOnlyByCase(t *testing.T) {
 	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "Path", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
-	v.WindowsNames = true
+	v.WindowsNames = func(context.Context) (bool, error) { return true, nil }
 	puts := len(c.recordPuts)
 	err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "PATH", []byte("two"))
 	var conflict *NameCaseConflict
@@ -249,7 +249,7 @@ func TestWindowsScopeRefusesNamesDifferingOnlyByCase(t *testing.T) {
 	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "OTHER", []byte("x")); err != nil {
 		t.Fatalf("unrelated name refused: %v", err)
 	}
-	v.WindowsNames = false
+	v.WindowsNames = nil
 	if err := v.SetScopeVariable(ctx, "personal", v.AccountID, "", "PATH", []byte("unix")); err != nil {
 		t.Fatalf("Unix scopes stay case-sensitive: %v", err)
 	}

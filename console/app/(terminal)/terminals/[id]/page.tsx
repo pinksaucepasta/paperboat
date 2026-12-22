@@ -1,10 +1,13 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
+import { Session } from "@/components/with-session"
+import { queryKeys } from "@/lib/query-keys"
+import { readGeneration } from "@/lib/server/prefetch"
 import { TerminalTabs } from "@/components/terminal/terminal-tabs"
 
 export const metadata: Metadata = { title: "Terminal" }
 
-/** Terminals get the whole tab: no console sidebar, a strip of tabs, then each terminal's own bar and People (see TerminalTabs). */
+/** Terminals get the whole tab: no console sidebar, the shown terminal's bar, a strip of tabs, then the terminal and People (see TerminalTabs). */
 export default function Page({ params }: PageProps<"/terminals/[id]">) {
   return (
     // The id streams in after the static shell.
@@ -16,5 +19,14 @@ export default function Page({ params }: PageProps<"/terminals/[id]">) {
 
 async function Terminal({ params }: Pick<PageProps<"/terminals/[id]">, "params">) {
   const { id } = await params
-  return <TerminalTabs id={id} />
+  return (
+    <Session
+      reads={() => [
+        { key: queryKeys.terminal(id), path: `terminal-sessions/${encodeURIComponent(id)}/sharing` },
+        readGeneration,
+      ]}
+    >
+      <TerminalTabs id={id} />
+    </Session>
+  )
 }

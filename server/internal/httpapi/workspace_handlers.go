@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -17,6 +19,10 @@ func workspacesList(service *workspace.Service) http.HandlerFunc {
 		if err != nil {
 			writeWorkspaceError(w, r, err)
 			return
+		}
+		if auth.ScopedToken(r.Context()).Valid { // a scoped token does not see its creator's other workspaces
+			only, _ := workspace.FromContext(r.Context())
+			items = slices.DeleteFunc(items, func(i workspace.Item) bool { return i.ID != only.ID })
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items}})
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -67,7 +68,7 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			if ws.TeamID == "" {
 				w.Owner = actor
 			}
-			rows, errs, err := teams.TokenScopeRowsTx(ctx, tx, w, scope)
+			rows, errs, err := teams.TokenScopeRowsTx(ctx, tx, w, actor, scope)
 			if err != nil {
 				return err
 			}
@@ -170,11 +171,12 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, st
 		if err != nil {
 			return err
 		}
-		const visible = ` FROM api_tokens t JOIN users u ON u.id=t.account_id WHERE coalesce(t.team_id,'')=$1 AND ($2 OR t.account_id=$3) AND ($4='' OR position(lower($4) in lower(t.name))>0)`
+		self := auth.ScopedToken(ctx) // a scoped token sees only itself: another's scope names machines
+		const visible = ` FROM api_tokens t JOIN users u ON u.id=t.account_id WHERE coalesce(t.team_id,'')=$1 AND ($2 OR t.account_id=$3) AND ($4='' OR position(lower($4) in lower(t.name))>0) AND ($5::text IS NULL OR t.id=$5)`
 		now := s.now().UTC()
-		const live = `(t.revoked_at IS NULL AND t.expires_at>$5)`
+		const live = `(t.revoked_at IS NULL AND t.expires_at>$6)`
 		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE `+live+`), count(*) FILTER (WHERE NOT `+live+`)`+visible,
-			ws.TeamID, admin, actor, q, now).Scan(&page.Active, &page.Ended); err != nil {
+			ws.TeamID, admin, actor, q, self, now).Scan(&page.Active, &page.Ended); err != nil {
 			return err
 		}
 		page.Total = page.Active + page.Ended
@@ -184,9 +186,9 @@ func (s *Service) List(ctx context.Context, actor string, ws workspace.Scope, st
 			page.Total = page.Ended
 		}
 		rows, err := tx.Query(ctx, `SELECT `+tokenColumns+visible+`
-		 AND ($6='' OR ($6='active')=`+live+`)
-		 AND ($7::timestamptz IS NULL OR (t.created_at, t.id) < ($7, $8)) ORDER BY t.created_at DESC, t.id DESC LIMIT $9`,
-			ws.TeamID, admin, actor, q, now, state, after.at, after.id, limit+1)
+		 AND ($7='' OR ($7='active')=`+live+`)
+		 AND ($8::timestamptz IS NULL OR (t.created_at, t.id) < ($8, $9)) ORDER BY t.created_at DESC, t.id DESC LIMIT $10`,
+			ws.TeamID, admin, actor, q, self, now, state, after.at, after.id, limit+1)
 		if err != nil {
 			return err
 		}
@@ -287,11 +289,11 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (Principal, e
 	var scopeJSON []byte
 	var lastUsed sql.NullTime
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT t.id, coalesce(t.team_id,''), t.scope, t.last_used_at,
+		err := tx.QueryRow(ctx, `SELECT t.id, t.name, coalesce(t.team_id,''), t.scope, t.last_used_at,
 		 u.id, u.workos_subject, u.primary_email, u.email_verified, u.display_name, u.status, u.role, u.created_at
 		 FROM api_tokens t JOIN users u ON u.id=t.account_id
 		 WHERE t.secret_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND u.status='active'`, hashSecret(secret)).Scan(
-			&p.TokenID, &p.Workspace.TeamID, &scopeJSON, &lastUsed, &p.User.ID, &p.User.WorkOSSubject, &p.User.PrimaryEmail,
+			&p.TokenID, &p.Name, &p.Workspace.TeamID, &scopeJSON, &lastUsed, &p.User.ID, &p.User.WorkOSSubject, &p.User.PrimaryEmail,
 			&p.User.EmailVerified, &p.User.DisplayName, &p.User.Status, (*string)(&p.User.Role), &p.User.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalid

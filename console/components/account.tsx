@@ -9,6 +9,7 @@ import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/
 import { CliSessions } from "@/components/cli-sessions"
 import { Email } from "@/components/email"
 import { ErrorMessage } from "@/components/error-reference"
+import { LoadError } from "@/components/load-error"
 import { TransferModeSection } from "@/components/transfer-mode"
 import { DangerZone, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/ui/button"
@@ -18,22 +19,39 @@ import { Switch } from "@/components/ui/switch"
 
 export function Account() {
   const router = useRouter()
-  const { data: me } = useApiQuery(meQuery)
+  const profile = useApiQuery(meQuery)
+  const me = profile.data
   const hideEmail = useHideEmail()
   const analyticsOff = useAnalyticsOff()
   return (
     <>
       <Section title="Profile">
-        {me ? (
-          <ProfileName me={me} />
+        {!me && profile.isError ? (
+          <LoadError
+            what="your profile"
+            error={profile.error}
+            retry={() => profile.refetch()}
+            instead={
+              <>
+                <SettingRow label="Name"><Skeleton className="h-7 w-[17rem]" /></SettingRow>
+                <SettingRow label="Email"><Skeleton className="h-4 w-48" /></SettingRow>
+              </>
+            }
+          />
         ) : (
-          <SettingRow label="Name">
-            <Skeleton className="h-7 w-[17rem]" />
-          </SettingRow>
+          <>
+            {me ? (
+              <ProfileName me={me} />
+            ) : (
+              <SettingRow label="Name">
+                <Skeleton className="h-7 w-[17rem]" />
+              </SettingRow>
+            )}
+            <SettingRow label="Email">
+              {me ? <Email value={me.email} revealable /> : <Skeleton className="h-4 w-48" />}
+            </SettingRow>
+          </>
         )}
-        <SettingRow label="Email">
-          {me ? <Email value={me.email} revealable /> : <Skeleton className="h-4 w-48" />}
-        </SettingRow>
       </Section>
       <Section title="Privacy">
         <SettingRow

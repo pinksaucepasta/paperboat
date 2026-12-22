@@ -424,10 +424,10 @@ def run(t):
             t.wait_until(lambda: device.daemon_running(), 90, 'pb daemon --foreground running again', interval=3)
         else:
             def serving():
-                data = common.pb_json(t, device, 'service', 'status', '--json', timeout=150)
+                data = common.pb_json(t, device, 'daemon', 'status', '--json', timeout=150)
                 assert data.get('status') in ('running', 'active'), str(data)
                 return True
-            t.wait_until(serving, BACK_BOUND, 'pb service status says running again', interval=5)
+            t.wait_until(serving, BACK_BOUND, 'pb daemon status says running again', interval=5)
         lifecycle.host_up(t, device, 'host child running again after the update', timeout=BACK_BOUND)
         lifecycle.wait_online(t, account, name, timeout=BACK_BOUND)
 

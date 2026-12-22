@@ -31,7 +31,7 @@ import (
 
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
-	machine := api.UserMachine{ID: "machine_actions", Capabilities: api.MachineCapabilities{
+	machine := api.UserMachine{ID: "machine_actions", CanManage: true, Capabilities: api.MachineCapabilities{
 		FileReceive: api.MachineCapability{Configured: true}, PreviewLaunch: api.MachineCapability{Configured: true},
 	}}
 	actions := machineHomeActions(machine)
@@ -60,6 +60,11 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	}
 	if !slices.Equal(ids, []string{"environment-variables", "keep-awake", "rename"}) {
 		t.Fatalf("policy-denied actions=%v", ids)
+	}
+	// Only who manages a machine may rename it or keep it awake.
+	machine.CanManage = false
+	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables"}) {
+		t.Fatalf("actions without the right to manage=%v", actions)
 	}
 	if err := terminalHostError(machine); err == nil {
 		t.Fatal("a terminal the policy denies must not be offered")
@@ -299,10 +304,6 @@ func TestPrivateTransportLifecycleIsIntegratedIntoPublicWorkflows(t *testing.T) 
 	login, _, _ := root.Find([]string{"auth", "login"})
 	if login.Flags().Lookup("recovery-key") != nil {
 		t.Fatal("login must not expose a recovery workflow")
-	}
-	setup, _, _ := root.Find([]string{"setup"})
-	if setup.Flags().Lookup("recovery-output") == nil {
-		t.Fatal("setup does not own recovery backup")
 	}
 }
 
@@ -643,7 +644,7 @@ func TestRemovedPublicCommands(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range [][]string{{"machine", "list"}, {"team", "machine", "grant"}, {"service", "status"}} {
+	for _, path := range [][]string{{"machine", "list"}, {"team", "machine", "grant"}, {"daemon", "status"}} {
 		command, _, err := root.Find(path)
 		if err != nil || command == nil || command.Name() != path[len(path)-1] {
 			t.Fatalf("command %v unavailable: %v", path, err)
@@ -746,6 +747,11 @@ func quote(value string) string {
 
 func writeTestProfile(t *testing.T, dir, configPath, serverURL string) {
 	t.Helper()
+	writeTestProfileOf(t, dir, configPath, serverURL, config.Account{})
+}
+
+func writeTestProfileOf(t *testing.T, dir, configPath, serverURL string, account config.Account) {
+	t.Helper()
 	isolateCommandCredentialLocation(t, dir)
 	profileDir := filepath.Join(dir, "credentials")
 	configJSON := `{"server_url":` + quote(serverURL) + `,"auth":{"allow_file_fallback":true,"profile_dir":` + quote(profileDir) + `},"connect":{"ready_timeout_seconds":30,"poll_interval_seconds":1,"dial_retries":0}}`
@@ -754,7 +760,7 @@ func writeTestProfile(t *testing.T, dir, configPath, serverURL string) {
 	}
 	store := config.ProfileStore{Path: profileDir, Secrets: config.FileSecretStore{Dir: filepath.Join(profileDir, "secrets")}}
 	expires := time.Now().Add(time.Hour)
-	err := store.Save(config.Profile{Issuer: serverURL, CLIClientSessionID: "cls_test", AccessExpiresAt: expires}, config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires})
+	err := store.Save(config.Profile{Issuer: serverURL, Account: account, CLIClientSessionID: "cls_test", AccessExpiresAt: expires}, config.Credential{AccessToken: "token", RefreshToken: "refresh", ExpiresAt: expires})
 	if err != nil {
 		t.Fatal(err)
 	}

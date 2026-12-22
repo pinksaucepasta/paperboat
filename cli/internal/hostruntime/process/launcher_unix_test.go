@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 type realShellSessions struct {
@@ -87,6 +89,23 @@ func TestShellEnvironmentGetsUTF8OnlyWhenNoLocaleIsSet(t *testing.T) {
 		environment := platformShellEnvironment("/bin/sh", []string{kept})
 		if len(environment) != 1 {
 			t.Fatalf("%s: environment = %#v", kept, environment)
+		}
+	}
+}
+
+// Without root, terminals and commands get Paperboat's own certificate list, and the launcher accepts it.
+func TestBaseEnvironmentNamesTheUserModeCertificateList(t *testing.T) {
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	for _, name := range usermode.CABundleVariables {
+		t.Setenv(name, "/state/ca-certificates.crt")
+	}
+	environment, err := BaseEnvironment("/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range usermode.CABundleVariables {
+		if !slices.Contains(environment, name+"=/state/ca-certificates.crt") || !allowedEnvironment[name] {
+			t.Fatalf("%s is missing from %q or not allowed", name, environment)
 		}
 	}
 }

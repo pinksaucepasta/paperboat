@@ -23,6 +23,8 @@ type fakeSupervisor struct {
 	err   error
 	hold  chan struct{}   // SSHAuthorizedKeys waits for it when set
 	state json.RawMessage // UpdateState's result when set
+	warm  bool            // LANScan's last argument
+	file  *os.File        // LANOpen's socket
 }
 
 func (f *fakeSupervisor) record(op Op) error {
@@ -84,7 +86,15 @@ func (f *fakeSupervisor) UpdateFrom(context.Context, UpdateFromArgs) (json.RawMe
 	return nil, f.record(OpUpdateFrom)
 }
 func (f *fakeSupervisor) Trust(context.Context) error { return f.record(OpTrust) }
-func (f *fakeSupervisor) LoginUser() string           { return "alice" }
+func (f *fakeSupervisor) LANScan(_ context.Context, args LANScanArgs) (LANScan, error) {
+	f.warm = args.Warm
+	return LANScan{}, f.record(OpLANScan)
+}
+func (f *fakeSupervisor) LANOpen(LANOpenArgs) (*os.File, error) {
+	return f.file, f.record(OpLANOpen)
+}
+func (f *fakeSupervisor) HostWorker(pid int) bool { return pid == hostWorkerPID }
+func (f *fakeSupervisor) LoginUser() string       { return "alice" }
 
 func validArgs(op Op) json.RawMessage {
 	switch op {
@@ -96,6 +106,8 @@ func validArgs(op Op) json.RawMessage {
 		return json.RawMessage(`{"on":true,"reason":"ssh session"}`)
 	case OpSSHAuthorizedKeys:
 		return json.RawMessage(`{"signed":"header.claims.signature"}`)
+	case OpLANOpen:
+		return json.RawMessage(`{"tcp":"192.168.1.20:22"}`)
 	case OpUpdateSettings:
 		return json.RawMessage(`{"enabled":false,"local_time":"03:30"}`)
 	case OpSetRoute:
@@ -133,13 +145,18 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 }
 
 // as is a fixed peer: the login user's own process, elevated for RoleAdmin; RoleOther is another OS user.
-func as(role Role) peer { return func() (Role, bool) { return role, role != RoleOther } }
+func as(role Role) peer {
+	return func() caller { return caller{role: role, loginUser: role != RoleOther, pid: hostWorkerPID} }
+}
+
+// hostWorkerPID is the process fakeSupervisor takes for the host worker.
+const hostWorkerPID = 4242
 
 // Trust is per OS user (Tailscale's model): only the recorded login user's own processes (elevated or not) pin the
 // owner. Another OS user, or an administrator who is not the login user, is refused before the supervisor sees it.
 func TestOnlyTheLoginUserCanBindTheOwner(t *testing.T) {
 	bind := Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}
-	anotherAdministrator := func() (Role, bool) { return RoleAdmin, false }
+	anotherAdministrator := func() caller { return caller{role: RoleAdmin, pid: hostWorkerPID} }
 	for name, who := range map[string]peer{"another OS user": as(RoleOther), "another administrator": anotherAdministrator} {
 		sup := &fakeSupervisor{}
 		response := handle(context.Background(), who, bind, sup, make(chan struct{}, 1))
@@ -155,17 +172,50 @@ func TestOnlyTheLoginUserCanBindTheOwner(t *testing.T) {
 	}
 }
 
+// The scan runs as root and gets around macOS's own permission, so only the host worker may ask for it: another program of
+// the login user, or an administrator, is refused, and nothing but warm can be chosen.
+func TestOnlyTheHostWorkerMayScanAndOnlyChoosesWarm(t *testing.T) {
+	stranger := caller{role: RoleUser, loginUser: true, pid: hostWorkerPID + 1}
+	sup := &fakeSupervisor{}
+	if response := handle(context.Background(), func() caller { return stranger }, Request{Op: OpLANOpen, Args: validArgs(OpLANOpen)}, sup, make(chan struct{}, 1)); response.Code != CodeRoleRequired || len(sup.called()) != 0 {
+		t.Errorf("another program got a LAN socket: %+v calls %v", response, sup.called())
+	}
+	serve := func(who caller, args string) (Response, *fakeSupervisor) {
+		sup := &fakeSupervisor{}
+		return handle(context.Background(), func() caller { return who }, Request{Op: OpLANScan, Args: json.RawMessage(args)}, sup, make(chan struct{}, 1)), sup
+	}
+	for name, who := range map[string]caller{
+		"another program of the login user": {role: RoleUser, loginUser: true, pid: hostWorkerPID + 1},
+		"an unknown process":                {role: RoleUser, loginUser: true},
+		"another administrator":             {role: RoleAdmin, pid: hostWorkerPID},
+		"another OS user":                   {role: RoleOther, pid: hostWorkerPID},
+	} {
+		if response, sup := serve(who, `{"warm":true}`); response.OK || response.Code != CodeRoleRequired || len(sup.called()) != 0 {
+			t.Errorf("%s: %+v calls %v", name, response, sup.called())
+		}
+	}
+	worker := caller{role: RoleUser, loginUser: true, pid: hostWorkerPID}
+	if response, sup := serve(worker, `{"warm":true}`); !response.OK || !sup.warm {
+		t.Errorf("the host worker: %+v warm=%v", response, sup.warm)
+	}
+	for _, args := range []string{`{"warm":true,"target":"192.0.2.1"}`, `{"warm":"yes"}`} {
+		if response, sup := serve(worker, args); response.Code != CodeBadRequest || len(sup.called()) != 0 {
+			t.Errorf("%s: %+v calls %v", args, response, sup.called())
+		}
+	}
+}
+
 // A change that waited behind set-user is judged against the user set-user recorded, not the one at connect.
 func TestAQueuedChangeIsCheckedAgainstTheNewLoginUser(t *testing.T) {
 	for _, op := range []Op{OpBindOwner, OpReset} {
 		ops := make(chan struct{}, 1)
 		ops <- struct{}{} // set-user is running
 		var setUserDone atomic.Bool
-		who := func() (Role, bool) {
+		who := func() caller {
 			if setUserDone.Load() {
-				return RoleOther, false
+				return caller{role: RoleOther}
 			}
-			return RoleUser, true
+			return caller{role: RoleUser, loginUser: true}
 		}
 		go func() {
 			time.Sleep(20 * time.Millisecond)
@@ -211,6 +261,9 @@ func TestArgumentsAreBoundedBeforeTheSupervisor(t *testing.T) {
 		"bind long account": {Op: OpBindOwner, Args: json.RawMessage(`{"account_id":"` + strings.Repeat("a", 129) + `"}`)},
 		"bad time":          {Op: OpUpdateSettings, Args: json.RawMessage(`{"local_time":"3am"}`)},
 		"empty settings":    {Op: OpUpdateSettings, Args: json.RawMessage(`{}`)},
+		"LAN open nothing":  {Op: OpLANOpen, Args: json.RawMessage(`{}`)},
+		"LAN open a name":   {Op: OpLANOpen, Args: json.RawMessage(`{"tcp":"nas.example.test:22"}`)},
+		"LAN open both":     {Op: OpLANOpen, Args: json.RawMessage(`{"tcp":"192.168.1.20:22","wake":"192.168.1.20"}`)},
 		"bad route":         {Op: OpSetRoute, Args: json.RawMessage(`{"route":"Next!"}`)},
 		"update url":        {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"https://example.test/pb"}`)},
 		"relative bundle":   {Op: OpUpdateFrom, Args: json.RawMessage(`{"path":"pb.tar.gz"}`)},

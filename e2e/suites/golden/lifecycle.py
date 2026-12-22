@@ -11,7 +11,7 @@ HEALTHY_TIMEOUT = 90
 # The server marks a machine Offline 90 s after its last heartbeat (server config OfflineAfter); 30 s covers the
 # heartbeat in flight and the reader's own refresh.
 OFFLINE_BOUND = 120  # unplanned loss only (host killed, network cut), and waits that merely set up a sabotage
-# After a CLEAN stop (pb service stop, pb uninstall; on Windows also an OS stop of the services) every surface that
+# After a CLEAN stop (pb daemon stop, pb uninstall; on Windows also an OS stop of the services) every surface that
 # shows presence says Offline within this, measured from the return of the stop command. A miss is the product's FAIL.
 CLEAN_OFFLINE_BOUND = 10
 
@@ -59,7 +59,7 @@ def host_up(t, device, what='', timeout=HOST_BOUND):
     table) with one live host child, and the same one HOST_STAYS seconds later, so a child that keeps crashing and
     being restarted does not pass. Nothing pb reports is trusted for this (see Device.host_state).
     Only for states where the product says the host child runs: a paired machine that was not stopped. It is legitimately not
-    serving before pairing (install --no-setup, signed out), after `pb service stop` or any other stop, and in a
+    serving before pairing (install --no-setup, signed out), after `pb daemon stop` or any other stop, and in a
     container whose `pb daemon --foreground` is not running. Returns the state."""
     def stays():
         first = device.host_state()
@@ -73,9 +73,9 @@ def host_up(t, device, what='', timeout=HOST_BOUND):
 
 
 def service_running(t, device):
-    """`pb service status` says the daemon runs, and the host child runs (host_up)."""
-    data = common.pb_json(t, device, 'service', 'status', '--json', timeout=120)
-    t.check(data.get('status') in ('running', 'active'), f'pb service status on {device.label}: {data}')
+    """`pb daemon status` says the daemon runs, and the host child runs (host_up)."""
+    data = common.pb_json(t, device, 'daemon', 'status', '--json', timeout=120)
+    t.check(data.get('status') in ('running', 'active'), f'pb daemon status on {device.label}: {data}')
     host_up(t, device)
     return data
 

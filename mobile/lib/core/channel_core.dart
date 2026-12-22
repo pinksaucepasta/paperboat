@@ -8,6 +8,7 @@ import 'core.dart';
 import 'events.dart';
 import 'files_models.dart';
 import 'models.dart';
+import 'usage_models.dart';
 
 /// [Core] over the `paperboat/core` method channel and `paperboat/events` event channel.
 class ChannelCore implements Core {
@@ -89,16 +90,18 @@ class ChannelCore implements Core {
   final _prefs = SharedPreferencesAsync();
   var _forgets = 0;
 
-  /// Calls [method] and keeps the answer under [key] unless it is not a first page of an unsearched list.
+  /// Calls [method] and keeps the answer under [key] unless it is not a first page of an unsearched list, or [whole]
+  /// says part of it is missing.
   Future<Json> _callKept(
     String key,
     String method, [
     Json args = const {},
     bool keep = true,
+    bool Function(Json)? whole,
   ]) async {
     final forgotten = _forgets;
     final j = await _call(method, args);
-    if (keep && forgotten == _forgets) {
+    if (keep && (whole?.call(j) ?? true) && forgotten == _forgets) {
       unawaited(
         _prefs
             .setString('$_cachePrefix$key', jsonEncode(j))
@@ -120,6 +123,21 @@ class ChannelCore implements Core {
   }
 
   @override
+  Future<UsageSummary> usage() async => UsageSummary.fromJson(
+    await _callKept(
+      'usage',
+      'usage.get',
+      const {},
+      true,
+      (j) => UsageSummary.fromJson(j).error == null,
+    ),
+  );
+
+  @override
+  Future<UsageSummary?> keptUsage() =>
+      _readKept('usage', UsageSummary.fromJson);
+
+  @override
   Future<void> setForeground(bool foreground) =>
       _call('app.foreground', {'foreground': foreground});
 
@@ -132,6 +150,21 @@ class ChannelCore implements Core {
     'machine.setDeviceType',
     {'machineId': machineId, 'deviceType': deviceType},
   );
+
+  @override
+  Future<String> renameMachine(
+    String machineId,
+    String name, {
+    bool phone = false,
+  }) async =>
+      asText(
+        (await _call('machine.rename', {
+          'machineId': machineId,
+          'name': name,
+          if (phone) 'phone': true,
+        }))['name'],
+      ) ??
+      name;
 
   @override
   Future<void> wakeService(String serviceId) =>
@@ -152,6 +185,7 @@ class ChannelCore implements Core {
   @override
   Future<void> forgetCached() async {
     _forgets++;
+    _said.clear();
     for (final key in await _prefs.getKeys()) {
       if (key.startsWith(_cachePrefix)) await _prefs.remove(key);
     }
@@ -191,10 +225,55 @@ class ChannelCore implements Core {
   static String _terminalsKey(String? machineId, bool closed) =>
       'terminals.${machineId ?? '*'}.$closed';
 
-  static Paged<TerminalRow> _terminals(Json j) {
+  /// What each terminal's machine last said, by terminal, for the rows of a refresh.
+  final _said = <String, TerminalDetails>{};
+
+  static String _detailsKey(String? machineId) =>
+      'terminals.${machineId ?? '*'}.details';
+
+  static Map<String, TerminalDetails> _details(Json j) => {
+    for (final MapEntry(:key, :value) in asJson(j['sessions']).entries)
+      key: TerminalDetails.fromJson(asJson(value)),
+  };
+
+  TerminalRow _withSaid(TerminalRow t) => switch (_said[t.id]) {
+    final d? when t.state == 'running' => t.describe(d),
+    _ => t,
+  };
+
+  @override
+  Future<List<TerminalRow>> describeTerminals(
+    List<TerminalRow> rows, {
+    String? machineId,
+  }) async {
+    final open = [
+      for (final t in rows)
+        if (t.state != 'closed') t.id,
+    ];
+    if (open.isEmpty) return rows;
+    final said = _details(
+      await _callKept(_detailsKey(machineId), 'terminals.details', {
+        'ids': open,
+      }),
+    );
+    open.forEach(_said.remove);
+    _said.addAll(said);
+    while (_said.length > 1000) {
+      _said.remove(_said.keys.first);
+    }
+    return [
+      for (final t in rows)
+        if (said[t.id] case final d?) t.describe(d) else t,
+    ];
+  }
+
+  Paged<TerminalRow> _terminals(Json j) {
     final next = j['nextOffset'];
     return Paged(
-      [for (final s in asJsonList(j['sessions'])) TerminalRow.fromJson(s)],
+      [
+        for (final s in asJsonList(j['sessions']))
+          _withSaid(TerminalRow.fromJson(s)),
+      ],
       asInt(j['total']),
       next is num ? '${next.toInt()}' : null,
       workspace: asText(j['workspace']),
@@ -205,7 +284,11 @@ class ChannelCore implements Core {
   Future<Paged<TerminalRow>?> keptTerminals({
     String? machineId,
     bool closed = false,
-  }) => _readKept(_terminalsKey(machineId, closed), _terminals);
+  }) async {
+    final said = await _readKept(_detailsKey(machineId), _details);
+    said?.forEach((id, d) => _said.putIfAbsent(id, () => d));
+    return _readKept(_terminalsKey(machineId, closed), _terminals);
+  }
 
   @override
   Future<Paged<PreviewLink>> previewsList({
@@ -327,6 +410,25 @@ class ChannelCore implements Core {
       '';
 
   @override
+  Future<List<Phone>> phones() async => [
+    for (final p in asJsonList((await _call('phones.list'))['phones']))
+      Phone.fromJson(p),
+  ];
+
+  @override
+  Future<String> filesSendToPhone(
+    String phoneId,
+    List<LocalFile> files,
+  ) async =>
+      asText(
+        (await _call('files.sendToPhone', {
+          'appId': phoneId,
+          'files': [for (final f in files) f.toJson()],
+        }))['transferId'],
+      ) ??
+      '';
+
+  @override
   Future<void> filesCancel(String transferId) =>
       _call('files.cancel', {'transferId': transferId});
 
@@ -427,6 +529,17 @@ class ChannelCore implements Core {
     ))
       ServerTransfer.fromJson(t),
   ];
+
+  @override
+  Future<Map<String, FileNames>> teamFiles(List<String> ids) async => {
+    for (final MapEntry(:key, :value) in asJson(
+      (await _call('teamInbox.files', {'ids': ids}))['files'],
+    ).entries)
+      key: [
+        for (final f in asJsonList(value))
+          (name: asText(f['name']) ?? '', size: asInt(f['size'], -1)),
+      ],
+  };
 
   @override
   Future<TransferMode> transferMode() async =>

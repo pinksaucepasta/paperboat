@@ -8,14 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// withTimings is ctx with the production timings changed by shorten. Test-only: it lived in
-// production only for these tests, so it stays here against the live timingsOf/commandTimingsKey.
-func withTimings(ctx context.Context, shorten func(*commandTimings)) context.Context {
-	timings := timingsOf(ctx)
-	shorten(&timings)
-	return context.WithValue(ctx, commandTimingsKey{}, timings)
-}
-
 // withMachineBlip is ctx with this machine-blip grace and interval; a zero grace keeps the production one.
 func withMachineBlip(ctx context.Context, grace, interval time.Duration) context.Context {
 	return withTimings(ctx, func(timings *commandTimings) {

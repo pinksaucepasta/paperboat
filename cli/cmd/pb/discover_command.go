@@ -22,8 +22,8 @@ var errDiscoverStillBusy = errors.New("the scan is still running")
 func discoverCobraCommand() *cobra.Command {
 	command := &cobra.Command{Use: "discover <machine>", Short: "Find hosts on a machine's network to publish", Long: `Ask a machine to look at its local network and list what it sees: the neighbour
 table and devices that announce names over mDNS. It never sweeps ports. Each device is
-shown with a ready pb service publish command. --warm first pings the machine's /24 so quiet
-devices appear (opt-in; it makes some network noise). pb waits up to 30 seconds; results
+shown with a ready pb service publish command. When that shows no one, the machine greets the
+addresses near it and looks again; --warm does so from the start, for quiet devices. pb waits up to 30 seconds; results
 are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab --warm --json",
 		Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 			client, err := backendClient(actionContext(command, args))
@@ -50,7 +50,7 @@ are kept for 24 hours.`, Example: "  pb discover homelab\n  pb discover homelab 
 			}
 			return printDiscovered(command.OutOrStdout(), machine.Alias, found)
 		}}
-	command.Flags().Bool("warm", false, "ping the machine's /24 first so quiet hosts show up")
+	command.Flags().Bool("warm", false, "greet the addresses near the machine first so quiet hosts show up")
 	command.Flags().Bool("json", false, "print JSON")
 	return command
 }
@@ -71,7 +71,7 @@ func waitForDiscovery(ctx context.Context, client *api.Client, machineID string)
 		case found.State == wire.DiscoveryDone:
 			return found, nil
 		case found.State == wire.DiscoveryFailed:
-			return found, refusalError("the scan failed on the machine: " + cmp.Or(found.Error, "no reason given") + ". Check that it is online, then run pb discover again")
+			return found, refusalError("the scan failed on the machine: " + cmp.Or(found.Error, "no reason given") + ". Once that is fixed, run pb discover again")
 		}
 		timer := time.NewTimer(pause)
 		select {
@@ -86,7 +86,8 @@ func waitForDiscovery(ctx context.Context, client *api.Client, machineID string)
 
 func printDiscovered(w io.Writer, alias string, found api.Discovered) error {
 	if len(found.Items) == 0 {
-		_, err := fmt.Fprintf(w, "%s saw no hosts on its network. Try pb discover %s --warm.\n", alias, alias)
+		_, err := fmt.Fprintf(w, "%s found no hosts on its network. It greeted the addresses near it and listened for hosts that announce themselves.\n"+
+			"Check that the host is on and on the same network. If you know its address, publish it: pb service publish %s <address>\n", alias, alias)
 		return err
 	}
 	writer := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
@@ -111,7 +112,11 @@ func publishHint(alias string, n api.Neighbor) string {
 	hint := "pb service publish " + alias + " " + n.IP + " --name " + defaultServiceName(serviceTarget{kind: wire.KindHost, target: n.IP}, n.Names)
 	var ports []string
 	for _, s := range n.MDNSServices {
-		ports = append(ports, strconv.Itoa(s.Port))
+		port := strconv.Itoa(s.Port)
+		if strings.HasSuffix(s.Type, "._udp") {
+			port += "/udp"
+		}
+		ports = append(ports, port)
 	}
 	if canonical, err := canonicalPorts(strings.Join(ports, ",")); len(ports) > 0 && err == nil {
 		hint += " --ports " + canonical

@@ -41,7 +41,7 @@ export const waitingFilesQuery = (workspace: string, page: number) =>
       )
       return { rows: data.requests, total: data.pagination.total }
     },
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
 /** Team invitations sent to you that are still open. */
@@ -61,7 +61,7 @@ export const waitingInvitationsQuery = (page: number) =>
       )
       return { rows: data.items, total: data.pagination.total }
     },
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
 /** One team's summary with the machine requests its owners and admins can answer. */
@@ -69,7 +69,7 @@ export const teamRequestsQuery = (team: string) =>
   queryOptions({
     queryKey: ["team-summary", team],
     queryFn: ({ signal }) => api<TeamSummary>(`teams/${encodeURIComponent(team)}`, { signal }),
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
   })
 
 /** Teams where you can answer machine requests. */

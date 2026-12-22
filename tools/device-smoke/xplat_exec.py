@@ -155,8 +155,8 @@ def t_offline(devices):
     target = devices['L']
     plain = bool(os.environ.get('XPLAT_L_SSH'))  # a runner paired directly has no container to freeze: its service stops
     if plain:
-        stopped = target.pb('service', 'stop', timeout=90)
-        assert stopped.rc == 0, 'pb service stop on L failed: ' + stopped.errtext[-300:]
+        stopped = target.pb('daemon', 'stop', timeout=90)
+        assert stopped.rc == 0, 'pb daemon stop on L failed: ' + stopped.errtext[-300:]
     else:
         subprocess.run(['ssh', fleet.L_HOST, 'docker', 'pause', fleet.L_CT], check=True, capture_output=True, timeout=60)
     try:
@@ -177,7 +177,7 @@ def t_offline(devices):
             check('offline', '%s>L' % key, lambda: _offline_message(done) + ' (attempt %d)' % attempt)
     finally:
         if plain:
-            target.pb('service', 'start', timeout=90)
+            target.pb('daemon', 'start', timeout=90)
         else:
             subprocess.run(['ssh', fleet.L_HOST, 'docker', 'unpause', fleet.L_CT], capture_output=True, timeout=60)
         for _ in range(60):

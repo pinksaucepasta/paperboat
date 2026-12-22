@@ -135,7 +135,7 @@ func (t *flowTable) remove(e *flowEntry) {
 
 // openFlow starts the flow of a stream Wrap metered; nil when the stream is not logged (over the cap, or a consumer
 // that is never logged). Called once per stream, never on the I/O path.
-func (r *Recorder) openFlow(binding Binding) *flowEntry {
+func (r *Recorder) openFlow(binding Binding, path Path) *flowEntry {
 	consumer := flowConsumer(binding.Consumer)
 	if consumer == "" {
 		return nil
@@ -148,7 +148,7 @@ func (r *Recorder) openFlow(binding Binding) *flowEntry {
 		r.flows.dropped++
 		return nil
 	}
-	e := &flowEntry{account: binding.SessionAccountID, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: "unknown", StartedAt: now, LastSeen: now, Count: 1}}
+	e := &flowEntry{account: binding.SessionAccountID, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "allowed", Consumer: consumer, Target: flowTarget(binding.Target), PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, Count: 1}}
 	// A stream the host admitted from its own rules names its peer account and has no access session (usage does the same).
 	if binding.PeerAccountID == "" {
 		e.flow.AccessSessionID = binding.AccessSessionID
@@ -157,7 +157,7 @@ func (r *Recorder) openFlow(binding Binding) *flowEntry {
 	return e
 }
 
-// observeFlowLocked records the last observed path and time of an open flow (mode unknown until its first I/O); add
+// observeFlowLocked records the last observed path and time of an open flow; hold
 // calls it under r.mu.
 func observeFlowLocked(e *flowEntry, path Path, now time.Time) {
 	if e == nil || e.gone || e.flow.EndedAt != nil {
@@ -211,10 +211,12 @@ func (r *Recorder) endFlowLocked(e *flowEntry, reason string, now time.Time) {
 
 // Denied logs a stream the host refused. Refusals of one peer, consumer and reason in one UTC minute share a row.
 // reason is one of nativeflow's denied reasons.
-func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reason string) {
+// carriage is what carried the refused request.
+func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reason string, carriage Carriage) {
 	if r == nil {
 		return
 	}
+	path := pathNow(carriage)
 	consumer = flowConsumer(consumer)
 	if consumer == "" {
 		return
@@ -238,7 +240,7 @@ func (r *Recorder) Denied(peerAccountID, peerEndpointID, consumer, target, reaso
 		r.flows.dropped++
 		return
 	}
-	e := &flowEntry{bucket: key, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "denied", Reason: reason, Consumer: consumer, Target: target, PeerAccountID: peerAccountID, PeerEndpointID: peerEndpointID, Mode: "unknown", StartedAt: now, LastSeen: now, EndedAt: &now, CloseReason: "closed", Count: 1}}
+	e := &flowEntry{bucket: key, flow: nativeflow.Flow{ID: newFlowID(), Outcome: "denied", Reason: reason, Consumer: consumer, Target: target, PeerAccountID: peerAccountID, PeerEndpointID: peerEndpointID, Mode: path.Mode, NodeID: path.NodeID, StartedAt: now, LastSeen: now, EndedAt: &now, CloseReason: "closed", Count: 1}}
 	r.flows.add(e)
 	r.flows.buckets[key] = e
 }
@@ -289,7 +291,7 @@ func MarkDenied(conn net.Conn, reason string) bool {
 	f := e.flow
 	r.mu.Unlock()
 	if !already {
-		r.Denied(account, f.PeerEndpointID, f.Consumer, f.Target, reason)
+		r.Denied(account, f.PeerEndpointID, f.Consumer, f.Target, reason, c.carriage)
 	}
 	return true
 }

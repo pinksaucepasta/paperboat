@@ -19,7 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
-// ErrPortProbeInvalid reports a probe request outside what the probe may do: a public TCP port without a
+// ErrPortProbeInvalid reports a probe request outside what the probe may do: a public tunnel port without a
 // 16-64 URL-safe character nonce, a node port with one, or any other transport and port.
 var ErrPortProbeInvalid = errors.New("port probe request is invalid")
 
@@ -38,9 +38,9 @@ type PortProbe struct {
 
 // ProbePort connects from the control plane to the authenticated node's verified public ingress address. On
 // transport "tcp" with a port in the public range it expects the node's test listener to write nonce
-// back; on a node port (edgeports.NodeMin-NodeMax, held by the edge or relay, so pbh cannot listen
-// there) an accepted connection counts, with no nonce. On transport "udp" only the relay's STUN port
-// (edgeports.RelayWSS) is asked one STUN binding request. Only the credential's own node is ever
+// back, on "udp" to send nonce back; on a node port (edgeports.NodeMin-NodeMax, held by the edge or relay, so pbh cannot listen
+// there) an accepted connection counts, with no nonce. Of the node ports on "udp" only
+// the relay's STUN port (edgeports.RelayWSS) is asked one STUN binding request. Only the credential's own node is ever
 // dialed, only a public address (a private one when the deployment allows it), and only these ports,
 // so the probe cannot scan anything else.
 func (s *Service) ProbePort(ctx context.Context, credential, transport string, port int, nonce string) (PortProbe, error) {
@@ -49,6 +49,8 @@ func (s *Service) ProbePort(ctx context.Context, credential, transport string, p
 	switch {
 	case transport == "tcp" && edgeports.PublicTCP(port) && validNonce:
 		check = func(ctx context.Context, c net.Conn) PortProbe { return echoesNonce(ctx, c, nonce) }
+	case transport == "udp" && edgeports.PublicTCP(port) && validNonce:
+		check = func(ctx context.Context, c net.Conn) PortProbe { return returnsNonce(ctx, c, nonce) }
 	case transport == "tcp" && port >= edgeports.NodeMin && port <= edgeports.NodeMax && nonce == "":
 		check = func(context.Context, net.Conn) PortProbe { return PortProbe{Reachable: true, Detail: "connected"} }
 	case transport == "udp" && port == edgeports.RelayWSS && nonce == "":
@@ -130,6 +132,29 @@ func echoesNonce(ctx context.Context, connection net.Conn, nonce string) PortPro
 		return PortProbe{Reachable: true, Detail: "connected"}
 	}
 	return PortProbe{Detail: "nonce_mismatch"}
+}
+
+// returnsNonce sends nonce in a packet, at most three times with a second each, and wants it back.
+func returnsNonce(ctx context.Context, connection net.Conn, nonce string) PortProbe {
+	got, detail := make([]byte, len(nonce)+1), "timeout"
+	for try := 0; try < 3 && ctx.Err() == nil; try++ {
+		_ = connection.SetDeadline(stepDeadline(ctx, time.Second))
+		if _, err := connection.Write([]byte(nonce)); err != nil {
+			return PortProbe{Detail: classifyDialError(err)}
+		}
+		n, err := connection.Read(got)
+		if err != nil {
+			if detail = classifyDialError(err); detail != "timeout" {
+				return PortProbe{Detail: detail}
+			}
+			continue
+		}
+		if string(got[:n]) == nonce {
+			return PortProbe{Reachable: true, Detail: "connected"}
+		}
+		return PortProbe{Detail: "nonce_mismatch"}
+	}
+	return PortProbe{Detail: detail}
 }
 
 // stunResponseMax bounds the one datagram read per try; a datagram that fills the buffer is refused as

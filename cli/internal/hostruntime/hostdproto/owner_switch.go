@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 )
 
-// Owner presence operations (`pb service stop` / `pb service start`), the tailscale-down model: the owner's
+// Owner presence operations (`pb daemon stop` / `pb daemon start`), the tailscale-down model: the owner's
 // request parks hostd, which then serves nothing remote (no presence, no worker, no exec/terminal/ssh) and
 // keeps that state across reboots until the owner starts it again. They ride the lifecycle socket, so the
 // same peer check (enrolled UID or root on Unix; enrolled SID or SYSTEM pipe DACL on Windows) and the

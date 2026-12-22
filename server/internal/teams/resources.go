@@ -19,7 +19,9 @@ func (s *Service) Grant(ctx context.Context, account, team string, r GrantReques
 			return ErrForbidden
 		}
 		var binding bool
-		err := tx.QueryRow(ctx, `SELECT active FROM team_resource_bindings WHERE team_id=$1 AND resource_kind=$2 AND resource_id=$3`, team, r.ResourceKind, r.ResourceID).Scan(&binding)
+		// A preview made permanent takes no grants of its own: its tunnel does.
+		err := tx.QueryRow(ctx, `SELECT active FROM team_resource_bindings WHERE team_id=$1 AND resource_kind=$2 AND resource_id=$3
+AND NOT (resource_kind='preview' AND EXISTS(SELECT 1 FROM preview_handovers WHERE preview_id=$3))`, team, r.ResourceKind, r.ResourceID).Scan(&binding)
 		if err == pgx.ErrNoRows || err == nil && !binding {
 			return ErrForbidden
 		}
@@ -58,7 +60,7 @@ func (s *Service) Attach(ctx context.Context, account, team string, r AttachRequ
 		}
 		query := `SELECT account_id FROM tunnels WHERE id=$1 AND (owner_team_id IS NULL OR owner_team_id=$2) AND deleted_at IS NULL FOR UPDATE`
 		if r.ResourceKind == "preview" {
-			query = `SELECT account_id FROM preview_leases WHERE id=$1 AND (owner_team_id IS NULL OR owner_team_id=$2) AND terminal_state='active' AND lease_deadline>now() FOR UPDATE`
+			query = `SELECT account_id FROM preview_leases WHERE id=$1 AND (owner_team_id IS NULL OR owner_team_id=$2) AND terminal_state='active' AND lease_deadline>now() AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=preview_leases.id) FOR UPDATE`
 		}
 		if r.ResourceKind == "lazy_policy" {
 			query = `SELECT account_id FROM lazy_access_policies WHERE id=$1 AND $2::text IS NOT NULL AND deleted_at IS NULL AND expires_at>now() FOR UPDATE`

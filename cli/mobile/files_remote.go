@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -358,7 +359,7 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	t.mu.Unlock()
 	dir := c.inboxDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return failure("inbox", "Paperboat could not prepare this device's Inbox. Restart the app.", err)
+		return failure("inbox", "Paperboat could not prepare this phone's Inbox. Restart the app.", err)
 	}
 	remaining := size - offset
 	c.mu.Lock()
@@ -371,11 +372,11 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 		c.mu.Unlock()
 	}()
 	if free, err := availableSpace(dir); err != nil || free < uint64(others+remaining)+freeReserve {
-		return failure("refused", "This device has no room for "+t.name+". Free some space, then tap Retry.", err)
+		return failure("refused", "This phone has no room for "+t.name+". Free some space, then tap Retry.", err)
 	}
 	temp, err := t.openStage(dir, offset)
 	if err != nil {
-		return failure("inbox", "Paperboat could not write to this device's Inbox. Restart the app.", err)
+		return failure("inbox", "Paperboat could not write to this phone's Inbox. Restart the app.", err)
 	}
 	c.transferEvent(t, "sending", offset, "")
 	reader := &progressBody{ReadCloser: &idleBody{ReadCloser: body, timer: idle}, report: func(n int64) { c.transferProgress(t, n) }, sent: offset}
@@ -392,12 +393,12 @@ func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	case written != remaining:
 		return failure("server", fmt.Sprintf("The machine sent %d bytes of %s instead of %d. Tap Retry.", offset+written, t.name, size), nil)
 	case closeErr != nil:
-		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Free some space, then tap Retry.", closeErr)
+		return failure("inbox", "Paperboat could not save "+t.name+" on this phone. Free some space, then tap Retry.", closeErr)
 	}
 	defer t.dropStage() // published or not, a complete file is not resumed
 	saved, err := inbox.Publish(dir, temp.Name(), t.name)
 	if err != nil {
-		return failure("inbox", "Paperboat could not save "+t.name+" on this device. Tap Retry.", err)
+		return failure("inbox", "Paperboat could not save "+t.name+" on this phone. Tap Retry.", err)
 	}
 	t.mu.Lock()
 	t.saved = filepath.Base(saved)
@@ -607,34 +608,51 @@ func (c *Core) teamInboxRequests(arguments) (any, error) {
 }
 
 func validRequest(r api.TeamInboxRequest) error {
-	if r.RequestID == "" || len(r.RequestID) > 256 || r.FileCount < 0 || r.TotalBytes < 0 || r.CommittedBytes < 0 || r.ExpiresAt.IsZero() || len(r.Files) > maxSendFiles {
+	if r.RequestID == "" || len(r.RequestID) > 256 || r.FileCount < 0 || r.TotalBytes < 0 || r.CommittedBytes < 0 || r.ExpiresAt.IsZero() {
 		return failure("server", "Paperboat could not list the files waiting for you. The server's answer was not valid; update the app if it repeats.", nil)
-	}
-	for _, f := range r.Files {
-		if f.Size < 0 {
-			return failure("server", "Paperboat could not list the files waiting for you. The server's answer was not valid; update the app if it repeats.", nil)
-		}
 	}
 	return nil
 }
 
 func requestRow(r api.TeamInboxRequest) map[string]any {
-	files := make([]map[string]any, 0, len(r.Files))
-	var total int64
-	for _, f := range r.Files {
-		files = append(files, map[string]any{"name": f.Basename, "size": f.Size})
-		total += f.Size
-	}
-	count := r.FileCount
-	if !r.Stored {
-		count = len(r.Files)
-	}
-	if r.TotalBytes > 0 {
-		total = r.TotalBytes
-	}
 	return map[string]any{"requestId": r.RequestID, "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
-		"destinationMachineId": r.DestinationMachineID, "destinationMachineName": machineLabel(r.DestinationMachineName), "files": files,
-		"fileCount": count, "totalBytes": total, "stored": r.Stored, "expiresAt": r.ExpiresAt.UTC().Format(time.RFC3339), "decisionGeneration": r.DecisionGeneration}
+		"destinationMachineId": r.DestinationMachineID, "destinationMachineName": machineLabel(r.DestinationMachineName), "files": []any{}, // teamInbox.files fills them in
+		"fileCount": r.FileCount, "totalBytes": r.TotalBytes, "stored": r.Stored, "expiresAt": r.ExpiresAt.UTC().Format(time.RFC3339), "decisionGeneration": r.DecisionGeneration}
+}
+
+// teamInboxFiles is the file names of listed requests, opened by the user's own machines and read over the app's encrypted
+// stream; Paperboat's servers only sign the question. The lists show their rows first and ask this for the rest.
+func (c *Core) teamInboxFiles(a arguments) (any, error) {
+	ids, err := idList(a)
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	client, ctx, cancel, done, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	grants, err := client.FileListGrants(ctx, ids)
+	if err != nil {
+		return nil, apiFailure("Paperboat could not ask your machines for the file names", err)
+	}
+	lists := tunnel.ReadFileLists(ctx, s.tunnel, grants)
+	if err := done(); err != nil {
+		return nil, err
+	}
+	out := make(map[string]any, len(lists))
+	for id, files := range lists {
+		rows := make([]map[string]any, 0, len(files))
+		for _, f := range files {
+			rows = append(rows, map[string]any{"name": f.Basename, "size": f.Size})
+		}
+		out[id] = rows
+	}
+	return map[string]any{"files": out}, nil
 }
 
 func machineLabel(name string) string {
@@ -707,14 +725,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 			return nil, err
 		}
 		row := requestRow(r)
-		name := fmt.Sprintf("%d files", row["fileCount"])
-		if len(r.Files) > 0 {
-			name = r.Files[0].Basename
-			if len(r.Files) > 1 {
-				name = fmt.Sprintf("%s and %d more", name, len(r.Files)-1)
-			}
-		}
-		out := map[string]any{"requestId": r.RequestID, "name": name, "fileCount": row["fileCount"], "sourceMachineName": row["sourceMachineName"],
+		out := map[string]any{"requestId": r.RequestID, "fileCount": row["fileCount"], "sourceMachineName": row["sourceMachineName"],
 			"destinationMachineName": row["destinationMachineName"], "committedBytes": r.CommittedBytes, "totalBytes": row["totalBytes"],
 			"state": r.TransferState, "outgoing": r.SenderAccount == me}
 		if r.PauseReason != "" {
@@ -765,7 +776,7 @@ func shareFailure(step string, err error) error {
 		case "file_too_large":
 			return failure("file_too_large", step+": only small files can be shared as a link. Download this one instead.", err)
 		case "insufficient_scope":
-			return failure("forbidden", step+": sign out and sign in again on this device to share files.", err)
+			return failure("forbidden", step+": sign out and sign in again on this phone to share files.", err)
 		}
 	}
 	return remoteFailure(step, err)

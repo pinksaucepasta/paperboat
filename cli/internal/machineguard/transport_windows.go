@@ -326,15 +326,24 @@ func (b *acceptBroker) serve() {
 			p.Close()
 			return
 		}
-		select {
-		case proxySlots <- struct{}{}:
-		default:
-			c.Close()
-			goto acceptTCP
+		// A UDP socket is one connection for as long as its lease, so the leases bound them; slots are for TCP connections.
+		_, packets := b.tcp.(*udpSocket)
+		if !packets {
+			select {
+			case proxySlots <- struct{}{}:
+			default:
+				c.Close()
+				goto acceptTCP
+			}
+		}
+		freeSlot := func() {
+			if !packets {
+				<-proxySlots
+			}
 		}
 		_ = p.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if err = writeFrame(p, response{Socket: []byte{1}}); err != nil {
-			<-proxySlots
+			freeSlot()
 			c.Close()
 			p.Close()
 			b.mu.Lock()
@@ -348,18 +357,18 @@ func (b *acceptBroker) serve() {
 		b.active[c] = p
 		b.wg.Add(1)
 		b.mu.Unlock()
-		go b.proxyAcceptedConnection(c, p)
+		go b.proxyAcceptedConnection(c, p, freeSlot)
 	}
 }
 
-func (b *acceptBroker) proxyAcceptedConnection(tcp net.Conn, pipe net.Conn) {
+func (b *acceptBroker) proxyAcceptedConnection(tcp net.Conn, pipe net.Conn, freeSlot func()) {
 	defer safego.Report()
 	defer func() {
 		b.mu.Lock()
 		delete(b.active, tcp)
 		b.mu.Unlock()
 		b.wg.Done()
-		<-proxySlots
+		freeSlot()
 	}()
 	defer tcp.Close()
 	defer pipe.Close()

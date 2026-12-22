@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 var ErrInvalid = errors.New("peer client authority is invalid")
@@ -123,6 +124,19 @@ func resolve(ctx context.Context, request Request, localOnly bool) (Authority, e
 	if !ok {
 		return fail(ErrInvalid)
 	}
+	// The two answers do not need each other, and each checks the other below: asked together.
+	type certificateAnswer struct {
+		document api.EndpointCertificateDocument
+		err      error
+	}
+	certificate := make(chan certificateAnswer, 1)
+	certificateCtx, stopCertificate := context.WithCancel(ctx)
+	defer stopCertificate()
+	go func() {
+		defer safego.Report()
+		document, err := request.Client.EndpointCertificate(certificateCtx, request.CLIClientSessionID, 1)
+		certificate <- certificateAnswer{document, err}
+	}()
 	root, rootErr := reader.PeerTransportKeys(ctx)
 	if rootErr != nil {
 		return fail(rootErr)
@@ -142,7 +156,8 @@ func resolve(ctx context.Context, request Request, localOnly bool) (Authority, e
 	if err != nil {
 		return fail(err)
 	}
-	localDocument, err := request.Client.EndpointCertificate(ctx, request.CLIClientSessionID, 1)
+	answer := <-certificate
+	localDocument, err := answer.document, answer.err
 	if err != nil {
 		clear(localState.Raw)
 		return fail(err)

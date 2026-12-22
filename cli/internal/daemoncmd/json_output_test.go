@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pb service start/stop/restart send exactly their admin operation and report its failure unmasked; status asks
+// pb daemon start/stop/restart send exactly their admin operation and report its failure unmasked; status asks
 // paperboatd and reports what it answered.
 func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
 	originalDo, originalCall := adminDo, adminCall
@@ -32,7 +32,7 @@ func TestServiceJSONReportsActualOperationAndPropagatesFailure(t *testing.T) {
 				return adminapi.Response{OK: failure == nil, Result: result}, failure
 			}
 			adminDo, adminCall = fake, fake
-			command := ServiceCommand()
+			command := NewCommand()
 			var stdout, stderr bytes.Buffer
 			command.SetOut(&stdout)
 			command.SetErr(&stderr)
@@ -70,7 +70,7 @@ func TestServiceStatusWithoutTheServiceSaysNotRunning(t *testing.T) {
 	adminCall = func(context.Context, adminapi.Request) (adminapi.Response, error) {
 		return adminapi.Response{}, adminapi.ErrUnavailable
 	}
-	command := ServiceCommand()
+	command := NewCommand()
 	var stdout bytes.Buffer
 	command.SetOut(&stdout)
 	command.SetArgs([]string{"status"})

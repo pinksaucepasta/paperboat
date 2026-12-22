@@ -29,7 +29,7 @@ def run(t):
     name = t.unique('tun')
 
     with t.step('pb tunnel create'):
-        created = common.pb_json(t, machine, 'tunnel', 'create', name, '--port', str(port), '--duration', '30m',
+        created = common.pb_json(t, machine, 'tunnel', 'create', name, '--port', str(port), '--ttl', '30m',
                                  '--wait', '--timeout', '90s', '--json', timeout=150)
         identity = created['tunnel']['id']
         url = created['tunnel']['stable_endpoint'].rstrip('/')

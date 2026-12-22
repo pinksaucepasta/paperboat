@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 type Runner interface {
@@ -105,8 +105,8 @@ func (e *CommandError) FailureDetail() string {
 const commandExcerptBytes = 512
 
 var (
-	commandAssignment = regexp.MustCompile(`([A-Za-z0-9_.-]+)=\S*`)
-	terminalEscape    = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|.)`)
+	commandAssignment = lazyre.New(`([A-Za-z0-9_.-]+)=\S*`)
+	terminalEscape    = lazyre.New(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|.)`)
 )
 
 func commandOutputExcerpt(output string) string {
@@ -305,7 +305,7 @@ func (c LaunchdController) label() string {
 	if c.Label != "" {
 		return c.Label
 	}
-	return Label
+	return DaemonLabel
 }
 
 func (c LaunchdController) domain() string { return "system" }

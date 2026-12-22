@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -62,7 +63,7 @@ type Target struct {
 
 // Request asks for one grant. ResourceKind is machine_service (a port of the machine), machine_lan_service (ServiceID,
 // a published host or subnet service, at TargetAddress) or machine_exit (TargetAddress through the machine as an exit
-// node). ResourceID is the machine; RouteID is tcp:<target port>.
+// node). ResourceID is the machine; RouteID is tcp:<target port> or udp:<target port>.
 type Request struct {
 	AccountID, UserID, CLIClientSessionID, OperationID, ResourceKind, ResourceID, RouteID, Protocol string
 	ServiceID, TargetAddress                                                                        string
@@ -80,6 +81,12 @@ func validRequest(r Request) bool {
 		return r.ServiceID == "" && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
 	}
 	return false
+}
+
+// routeOf reports whether route is a port of protocol.
+func routeOf(route, protocol string) bool {
+	named, _, err := wire.ParseRoute(route)
+	return err == nil && named == protocol
 }
 
 type Resolver interface {
@@ -126,7 +133,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		}
 	}()
 
-	if ctx == nil || s.Resolver == nil || s.Signer == nil || s.Issuer == "" || !mint.ValidOperationID(request.OperationID) || !validRequest(request) || request.Protocol != "tcp" {
+	if ctx == nil || s.Resolver == nil || s.Signer == nil || s.Issuer == "" || !mint.ValidOperationID(request.OperationID) || !validRequest(request) || !routeOf(request.RouteID, request.Protocol) {
 		return Grant{}, ErrInvalid
 	}
 	target, err := s.Resolver.ResolveNativePrivate(ctx, request)
@@ -219,6 +226,6 @@ func matchesRequest(t Target, r Request) bool {
 // validTarget: a machine service is the machine's own loopback port, a LAN or exit target never is (mint).
 func validTarget(t Target) bool {
 	_, port, err := net.SplitHostPort(t.TargetAddress)
-	scheme := t.Protocol == "tcp" && t.TargetScheme == "tcp"
-	return t.AccountID != "" && t.UserID != "" && t.EnvironmentID != "" && t.MachineID != "" && t.AccessSessionID != "" && t.ResourceID == t.MachineID && t.RouteID == "tcp:"+port && t.InstallationGeneration > 0 && t.BootID != "" && t.PolicyGeneration > 0 && t.AnnouncementGeneration > 0 && t.ResourceID != "" && t.ResourceGeneration > 0 && t.RouteGeneration > 0 && t.TargetGeneration > 0 && scheme && err == nil && mint.ValidNativeTarget(t.ResourceKind, t.TargetAddress)
+	scheme := (t.Protocol == wire.TCP || t.Protocol == wire.UDP) && t.TargetScheme == t.Protocol
+	return t.AccountID != "" && t.UserID != "" && t.EnvironmentID != "" && t.MachineID != "" && t.AccessSessionID != "" && t.ResourceID == t.MachineID && t.RouteID == t.Protocol+":"+port && t.InstallationGeneration > 0 && t.BootID != "" && t.PolicyGeneration > 0 && t.AnnouncementGeneration > 0 && t.ResourceID != "" && t.ResourceGeneration > 0 && t.RouteGeneration > 0 && t.TargetGeneration > 0 && scheme && err == nil && mint.ValidNativeTarget(t.ResourceKind, t.TargetAddress)
 }

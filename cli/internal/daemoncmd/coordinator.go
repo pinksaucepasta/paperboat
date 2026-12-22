@@ -57,6 +57,8 @@ type Coordinator struct {
 	inventoryRevision uint64
 	inventoryMachines []api.UserMachine
 	inventoryNames    daemonrpc.MachineNames
+	inventoryServices []api.MachineServicesMachine
+	servicesListedAt  time.Time // when inventoryServices was handed over: a lease is judged then, not on every use
 	// claimMachines is every machine of the last complete inventory read, online or not (guarded by mu);
 	// the guard releases claims only against it. Nil until the first complete read.
 	claimMachines []string
@@ -144,7 +146,6 @@ func NewCoordinator(cfg CoordinatorConfig) (*Coordinator, error) {
 		servicesNudge: make(chan struct{}, 1),
 		accessChanged: make(chan struct{}, 1),
 	}
-	coordinator.rpcBackend.SetApprovalHandler(cfg.ApprovePeer)
 	coordinator.rpcBackend.SetAccount(cfg.AccountID, cfg.AccountLabel)
 	return coordinator, nil
 }
@@ -235,13 +236,24 @@ func (c *Coordinator) ApplyServices(ctx context.Context, services []api.MachineS
 	if c == nil {
 		return errors.New("local access coordinator is unavailable")
 	}
+	// Held to the end: with the lock dropped before the apply, a pb switch in between got the old names back.
 	c.inventoryMu.Lock()
-	machines, names := slices.Clone(c.inventoryMachines), c.inventoryNames
-	c.inventoryMu.Unlock()
-	if machines == nil {
+	defer c.inventoryMu.Unlock()
+	if c.inventoryMachines == nil {
 		return nil
 	}
-	return c.ApplyNamedMachines(ctx, machines, services, names)
+	return c.applyInventoryLocked(ctx, c.inventoryMachines, services, c.inventoryNames, serverclock.Now())
+}
+
+// ApplyHeldServices projects machines under names with the services last listed, whoever listed them; false before the
+// first inventory.
+func (c *Coordinator) ApplyHeldServices(ctx context.Context, machines []api.UserMachine, names daemonrpc.MachineNames) (bool, error) {
+	c.inventoryMu.Lock()
+	defer c.inventoryMu.Unlock()
+	if c.inventoryMachines == nil {
+		return false, nil
+	}
+	return true, c.applyInventoryLocked(ctx, machines, c.inventoryServices, names, c.servicesListedAt)
 }
 
 // ApplyMachines projects machines that are all named in one group (see ApplyNamedMachines).
@@ -257,6 +269,11 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 	}
 	c.inventoryMu.Lock()
 	defer c.inventoryMu.Unlock()
+	return c.applyInventoryLocked(ctx, machines, services, names, serverclock.Now())
+}
+
+// applyInventoryLocked projects one inventory whose services were listed at listedAt; c.inventoryMu held.
+func (c *Coordinator) applyInventoryLocked(ctx context.Context, machines []api.UserMachine, services []api.MachineServicesMachine, names daemonrpc.MachineNames, listedAt time.Time) error {
 	c.mu.Lock()
 	parent := c.ctx
 	c.mu.Unlock()
@@ -270,14 +287,15 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		return err
 	}
 	c.inventoryMachines, c.inventoryNames = slices.Clone(machines), names
+	c.inventoryServices, c.servicesListedAt = services, listedAt
 	serviceMachines := lanroute.ServiceMachines(machines, services)
 	ambiguous := make(map[string]bool, len(names.Shared))
 	for alias := range names.Shared {
 		ambiguous[alias] = true
 	}
 	names.Owner = lanroute.NameServiceMachines(names.Owner, ambiguous, lanroute.ServiceMachines(machines, lanroute.InWorkspace(services, names.Workspace)))
-	if c.cfg.ObserveServices != nil {
-		c.cfg.ObserveServices(machines, services, names, c.localDomain())
+	if c.cfg.ObserveServices != nil && c.cfg.ObserveServices(machines, services, names, c.localDomain()) {
+		c.wakeInventory()
 	}
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
@@ -289,7 +307,7 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 	// A listed service stays forwarded until the next list (topic, nudge or idle refresh) or until
 	// its machine leaves the inventory; the server's snapshot lease is the host's to renew.
 	for _, service := range services {
-		if service.ExpiresAt.After(serverclock.Now()) {
+		if service.ExpiresAt.After(listedAt) {
 			byID[service.MachineID] = service
 		}
 	}
@@ -314,16 +332,12 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 			continue
 		}
 		service, found := byID[m.ID]
-		var ports []int32
+		var ports, udpPorts []int32
 		if found && service.InstallationGeneration == int64(m.InstallationGeneration) {
-			for _, port := range service.Services {
-				if port.Port > 0 && port.Port <= 65535 {
-					ports = append(ports, int32(port.Port))
-				}
-			}
+			ports, udpPorts = portNumbers(service.Services), portNumbers(service.UDPServices)
 		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: servedLANHosts(service.LANServices)})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, UDPPorts: udpPorts, Services: servedLANHosts(service.LANServices)})
 	}
 	for _, m := range serviceMachines { // no address and no ports: only its services are served here
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias, Approved: true, Online: true, Services: servedLANHosts(byID[m.ID].LANServices)})
@@ -331,6 +345,16 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 	c.inventoryRevision++
 	revision := c.inventoryRevision
 	return c.reconcileSnapshot(ctx, peers, revision)
+}
+
+func portNumbers(services []api.MachineServicePort) []int32 {
+	var ports []int32
+	for _, service := range services {
+		if port := int32(service.Port); port > 0 && port <= 65535 && !slices.Contains(ports, port) {
+			ports = append(ports, port)
+		}
+	}
+	return ports
 }
 
 func (c *Coordinator) reportReconcileError(err error) {
@@ -469,10 +493,7 @@ func (c *Coordinator) reconcileSnapshotLocked(ctx context.Context, peers []*daem
 	err := c.applySnapshotLocked(ctx, peers, revision)
 	c.reconcileErr = err
 	if c.PendingLocalAccessStep() != before { // pb doctor reads the inventory snapshot: refresh it now
-		select {
-		case c.accessChanged <- struct{}{}:
-		default:
-		}
+		c.wakeInventory()
 	}
 	if err == nil {
 		c.reportMu.Lock()
@@ -575,7 +596,7 @@ func (c *Coordinator) deferToPendingRetry(peers []*daemonrpc.PeerUpdate, revisio
 func samePeer(a, b *daemonrpc.PeerUpdate) bool {
 	return (a == nil) == (b == nil) && (a == nil || a.PeerId == b.PeerId && a.Alias == b.Alias &&
 		a.AssignedIp == b.AssignedIp && a.Online == b.Online && a.Approved == b.Approved &&
-		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.Services, b.Services))
+		slices.Equal(a.ExportedPorts, b.ExportedPorts) && slices.Equal(a.UDPPorts, b.UDPPorts) && slices.Equal(a.Services, b.Services))
 }
 
 // PendingLocalAccessStep names the local access step still being retried after the last reconciliation
@@ -672,16 +693,13 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 		// The address is the one the guard bound them on: its per-uid claim differs from the server's preferred
 		// address when another OS user holds that one (a test VM, 2026-11-05: pb resolve said .3, the port was on .18).
 		c.mu.Lock()
-		active := make(map[string]map[int]bool)
+		active := make(map[string]bool)
 		bound := make(map[string]string)
 		for _, route := range c.routes {
 			if route.serviceID != "" { // a published service's address and ports are not its machine's
 				continue
 			}
-			if active[route.machineID] == nil {
-				active[route.machineID] = make(map[int]bool)
-			}
-			active[route.machineID][route.port] = true
+			active[route.authorization()] = true
 			bound[route.machineID] = route.address.String()
 		}
 		for _, peer := range localPeers {
@@ -691,13 +709,8 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 			if address := bound[peer.PeerId]; address != "" {
 				peer.AssignedIp = address
 			}
-			forwarded := make([]int32, 0, len(peer.ExportedPorts))
-			for _, port := range peer.ExportedPorts {
-				if active[peer.PeerId][int(port)] {
-					forwarded = append(forwarded, port)
-				}
-			}
-			peer.ExportedPorts = forwarded
+			peer.ExportedPorts = slices.DeleteFunc(peer.ExportedPorts, func(port int32) bool { return !active[machineAuthorization(peer.PeerId, int(port), false)] })
+			peer.UDPPorts = slices.DeleteFunc(peer.UDPPorts, func(port int32) bool { return !active[machineAuthorization(peer.PeerId, int(port), true)] })
 		}
 		c.mu.Unlock()
 	}
@@ -788,8 +801,15 @@ func (c *Coordinator) Stop() error {
 func (c *Coordinator) Errors() <-chan error { return c.errors }
 
 // LocalAccessChanged wakes the machine inventory when the pending local access step changes (a retry bound the
-// browser gateway again), so pb doctor stops naming a step that has cleared.
+// browser gateway again), so pb doctor stops naming a step that has cleared, or the usable exit nodes do.
 func (c *Coordinator) LocalAccessChanged() <-chan struct{} { return c.accessChanged }
+
+func (c *Coordinator) wakeInventory() {
+	select {
+	case c.accessChanged <- struct{}{}:
+	default:
+	}
+}
 
 // ServicesNudge wakes the machine-services refresh early (a browser request for a just-started service).
 func (c *Coordinator) ServicesNudge() <-chan struct{} { return c.servicesNudge }

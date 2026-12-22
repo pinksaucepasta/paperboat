@@ -35,7 +35,7 @@ const iso = (ms) => new Date(Date.now() + ms).toISOString()
 const product = (code, type, interval, amount) => ({ code, name: code.includes("team") ? "Team" : "Pro", catalog_type: type, unit_amount: amount, currency: "usd", interval, price_verified: true, version: 1 })
 const personalProducts = [product("pro-month", "personal_subscription", "month", 900), product("sso-year", "team_addon", "year", 100000), product("pro-year", "personal_subscription", "year", 9000), { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 }]
 const teamProducts = [product("team-month", "team_subscription", "month", 1500), product("scim-year", "team_addon", "year", 100000), product("team-year", "team_subscription", "year", 15000), { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 }]
-const limits = { machines: { used: 2, limit: 100 }, publications: { used: 1, limit: 10 }, browser_terminals: { used: 0, limit: 10 }, public_tcp: { used: 0, limit: 10 } }
+const limits = { machines: { used: 2, limit: 100 }, publications: { used: 1, limit: 10 }, browser_terminals: { used: 0, limit: 10 }, public_tcp: { used: 0, limit: 10 }, public_udp: { used: 0, limit: 10 } }
 const base = { usage_bytes: 5e9, allowance_bytes: 1e12, allowance_period_start: iso(-5 * day), allowance_period_end: iso(25 * day), topup_bytes_remaining: 0, topup_bytes_purchased: 0, topups: [], limits, can_manage: true, cancel_at_period_end: false, granted: false, throttled: false, throttle_lifted: false, throttle_mbit: 10, relay_mbit: 100, sso_addon: false, scim_addon: false }
 const states = {
   granted: (kind) => ({ ...base, id: kind === "team" ? "team:tg" : "personal:u", state: "active", product_code: kind === "team" ? "team-month" : "pro-month", product: (kind === "team" ? teamProducts : personalProducts)[0], seats_bought: kind === "team" ? 10 : 0, seats_used: kind === "team" ? 12 : 0, members: kind === "team" ? 12 : 1, period_start: iso(-day), period_end: iso(9 * day), cancel_at_period_end: true, granted: true, granted_until: iso(9 * day) }),
@@ -52,7 +52,7 @@ const seen = []
 function route(url) {
   const p = url.pathname
   if (p === "/v1/me") return { id: "u", email: "owner@example.test", display_name: "Owner", status: "active", role: "user", workos_subject: "wo_u" }
-  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, { id: "tg", name: "Team G", kind: "team", role: "owner" }] }
+  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, { id: "tg", name: "Team G", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }
   if (p === "/v1/client-configuration") return { purchase_consent: { version: "2026-11-19", text: "Start the service now." } }
   if (p === "/v1/billing/workspaces/personal") return states[world.mode]("personal")
   if (p === "/v1/billing/workspaces/teams/tg") return states[world.mode]("team")
@@ -233,7 +233,11 @@ try {
     await page.getByText("Traffic included").first().waitFor({ timeout: 30000 })
     await prefetched // the static shell of the Activity page is in the router cache
     let release
-    world.hold = new Promise((resolve) => (release = resolve)) // the server's Activity render waits for this: no sleeping
+    world.hold = new Promise((resolve) => (release = resolve)) // the Activity page waits for this: no sleeping
+    await page.route("**/logs?*_rsc=*", async (route) => {
+      await world.hold
+      await route.continue()
+    })
     await page.getByRole("link", { name: "Logs", exact: true }).first().click()
     // The static shell shows the filters at once; the server render is held, so this choice is made on it.
     await page.getByRole("button", { name: "Filter", exact: true }).click({ timeout: 30000 })

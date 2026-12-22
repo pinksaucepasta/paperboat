@@ -25,7 +25,7 @@ const sources = {
 export const ngrok: Product = {
   slug: "ngrok",
   label: "ngrok",
-  tagline: "Public links like ngrok, plus terminals, SSH and files on the same machines.",
+  tagline: "Terminals, SSH and files on the machines behind your public links.",
   description: "Paperboat vs ngrok: previews, tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
   verdict:
     "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus previews and tunnels, and the two run side by side.",
@@ -56,7 +56,7 @@ export const ngrok: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, TCP and TLS; TLS endpoints from Hobbyist", source: sources.pricing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP",
     },
     {
       label: "Links just for you or your team",
@@ -197,7 +197,7 @@ export const ngrok: Product = {
     },
     {
       q: "Does Paperboat have raw TCP endpoints?",
-      a: "Yes. A tunnel can have a tcp route with its own public port, and a tls route that passes your app's own TLS through.",
+      a: "Yes. A tunnel can have a tcp or udp route with its own public port, and a tls route that passes your app's own TLS through.",
     },
     {
       q: "Can I keep my domain when I move?",

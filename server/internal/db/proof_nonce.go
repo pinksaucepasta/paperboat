@@ -6,7 +6,10 @@ import (
 	"encoding/hex"
 	"net/http"
 	"regexp"
+	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // PLAN F21-13 (#16): a signed machine or helper proof with a nonce is used once. The nonce is
@@ -40,31 +43,27 @@ func (d *DB) ReserveProofNonce(ctx context.Context, signer, nonce, method string
 		return false, nil
 	}
 	key, _ := ctx.Value(idempotencyKeyCtx{}).(string)
-	// The key binding row is written before the nonce row, so a same-key re-send that finds the nonce
-	// taken also finds its binding. '#' never appears in a valid nonce, so a binding row can't be
-	// claimed as a nonce. Only this proof's rows are touched: concurrent requests of one signer that
-	// each deleted its expired nonces deadlocked (support_fb7b442e). PruneProofNonces bounds the table.
-	insert := func(value string) (bool, error) {
-		result, err := d.SQL().ExecContext(ctx, `INSERT INTO paperboat.proof_nonces(signer,nonce,expires_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, signer, value, expires)
-		if err != nil {
-			return false, err
-		}
-		n, err := result.RowsAffected()
-		return n == 1, err
-	}
-	keySeenBefore := false
+	// '#' never appears in a valid nonce, so a binding row can't be claimed as a nonce. Only this proof's rows are
+	// touched: concurrent requests of one signer that each deleted its expired nonces deadlocked (support_fb7b442e).
+	// PruneProofNonces bounds the table.
+	values := []string{nonce}
 	if key != "" {
 		sum := sha256.Sum256([]byte(key))
-		fresh, err := insert(nonce + "#" + hex.EncodeToString(sum[:]))
-		if err != nil {
-			return false, err
-		}
-		keySeenBefore = !fresh
+		// The key binding row comes first, so a same-key re-send that finds the nonce taken also finds its binding. Both
+		// rows are one statement: every signed request of every machine waited for two commits.
+		values = []string{nonce + "#" + hex.EncodeToString(sum[:]), nonce}
 	}
-	firstUse, err := insert(nonce)
+	rows, err := d.pool.Query(ctx, `INSERT INTO paperboat.proof_nonces(signer,nonce,expires_at) SELECT $1,v,$3 FROM unnest($2::text[]) WITH ORDINALITY AS u(v,n) ORDER BY n
+ ON CONFLICT DO NOTHING RETURNING nonce`, signer, values, expires)
 	if err != nil {
 		return false, err
 	}
+	inserted, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	firstUse := slices.Contains(inserted, nonce)
+	keySeenBefore := key != "" && !slices.Contains(inserted, values[0])
 	return firstUse || keySeenBefore, nil
 }
 

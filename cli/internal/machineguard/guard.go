@@ -22,6 +22,16 @@ var ErrListenerRefused = errors.New("protected listener refused")
 // only that item, never the whole reconcile (multi-account hosts, PLAN 3b).
 var ErrNamesRefused = errors.New("protected machine names refused")
 
+// LowPortsRefused is why a container run without root has no local https names and no local ports below 1024 where its
+// runtime keeps the kernel's default. Docker and Podman open them to every user; some Kubernetes runtimes do not.
+const LowPortsRefused = "the kernel lets only root open ports below 1024 in this container, so https names and those ports do not work here; start it with the sysctl net.ipv4.ip_unprivileged_port_start=0 (docker run --sysctl, or securityContext.sysctls in Kubernetes)"
+
+// IsLowPortsRefused reports a listener refused for LowPortsRefused, also through the guard's socket.
+func IsLowPortsRefused(err error) bool {
+	var refusal listenerRefusal
+	return errors.As(err, &refusal) && refusal.reason == LowPortsRefused
+}
+
 type namesRefusal struct{ reason string }
 
 func (e namesRefusal) Error() string      { return e.reason }
@@ -46,6 +56,9 @@ func (guardDeadline) Is(target error) bool { return target == context.DeadlineEx
 func responseError(out response) error {
 	if out.ErrorCode == "port_in_use" {
 		return ErrPortInUse
+	}
+	if out.ErrorCode == "low_ports_refused" {
+		return listenerRefusal{reason: LowPortsRefused}
 	}
 	if out.ErrorCode == "listener_refused" {
 		return listenerRefusal{reason: out.Error}
@@ -86,17 +99,19 @@ type Config struct {
 	ControlURL string
 }
 type request struct {
-	Operation string            `json:"operation"`
-	Hostname  string            `json:"hostname,omitempty"`
-	IP        string            `json:"ip,omitempty"`
-	Port      int               `json:"port,omitempty"`
-	Names     map[string]string `json:"names,omitempty"`
+	Operation string `json:"operation"`
+	Hostname  string `json:"hostname,omitempty"`
+	IP        string `json:"ip,omitempty"`
+	Port      int    `json:"port,omitempty"`
+	// Protocol is "udp" for a UDP address, else empty: TCP.
+	Protocol string            `json:"protocol,omitempty"`
+	Names    map[string]string `json:"names,omitempty"`
 	// Account and Machine name the claim a machine listener belongs to (PLAN 3b multi-account hosts); the guard
 	// answers with the address it assigned. Machines is the complete set of an account for the "claims" operation.
 	Account  string   `json:"account,omitempty"`
 	Machine  string   `json:"machine,omitempty"`
 	Machines []string `json:"machines,omitempty"`
-	// Listeners are the "ip:port" listeners a "release_all" withdraws in one policy change.
+	// Listeners are the listeners (ListenerKey) a "release_all" withdraws in one policy change.
 	Listeners []string `json:"listeners,omitempty"`
 	// Handoff asks for a gateway route instead of a listener: the daemon receives one end of a socket pair carrying
 	// each gateway connection attributed to its OS user (FeatureGatewayRouting).
@@ -111,8 +126,10 @@ type response struct {
 	Status       *RuntimeStatus     `json:"status,omitempty"`
 	Socket       []byte             `json:"socket,omitempty"`
 	IP           string             `json:"ip,omitempty"`
-	ErrorCode    string             `json:"error_code,omitempty"`
-	Error        string             `json:"error,omitempty"`
+	// Handoff: the descriptor is a socket pair of checked connections (handoffListener), not a listening socket.
+	Handoff   bool   `json:"handoff,omitempty"`
+	ErrorCode string `json:"error_code,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // RuntimeStatus is reported by the privileged guard itself, so callers can
@@ -134,6 +151,11 @@ type RuntimeStatus struct {
 	ActiveLeases int    `json:"active_leases"`
 	// GatewayRefusals counts gateway connections not handed to a daemon, by reason (a fixed set).
 	GatewayRefusals map[string]uint64 `json:"gateway_refusals,omitempty"`
+	// CABundle is the certificate list of a guard without root: the system's plus its local CA (CABundleEnvironment).
+	CABundle string `json:"ca_bundle,omitempty"`
+	// Refused is the last program the guard kept from this user's private addresses within refusedShownFor, in words
+	// (user mode, where the guard checks every caller itself).
+	Refused string `json:"refused,omitempty"`
 	// Features names the protocol additions this guard understands; a client sends a request field only when
 	// its guard lists the feature, since an older guard decodes requests strictly.
 	Features []string `json:"features,omitempty"`

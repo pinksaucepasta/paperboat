@@ -408,7 +408,7 @@ func carrierRouteIdentityKey(identity datacarrier.Identity) string {
 // entriesFor lists the route's eligible carriers best first; a draining carrier (its host sent
 // goaway, e.g. the worker a handover replaced) sorts after every live one.
 func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID string) ([]*dataCarrierRouteEntry, error) {
-	if r == nil || rule.Kind != route.TunnelHTTPSWSS && rule.Kind != route.TunnelTCP && rule.Kind != route.TunnelTLS && rule.Kind != route.TunnelPrivateTCP || rule.AccountID == "" || rule.HostID == "" || rule.TunnelID == "" || rule.ConnectorID == "" || rule.ConnectorSessionID == "" || rule.ConnectorProcessGeneration == 0 || rule.ConfigGeneration == 0 {
+	if r == nil || rule.Kind != route.TunnelHTTPSWSS && rule.Kind != route.TunnelTCP && rule.Kind != route.TunnelUDP && rule.Kind != route.TunnelTLS && rule.Kind != route.TunnelPrivateTCP || rule.AccountID == "" || rule.HostID == "" || rule.TunnelID == "" || rule.ConnectorID == "" || rule.ConnectorSessionID == "" || rule.ConnectorProcessGeneration == 0 || rule.ConfigGeneration == 0 {
 		return nil, ErrDataCarrierRouteInvalid
 	}
 	r.mu.RLock()
@@ -676,7 +676,7 @@ func routeStreamKind(ctx context.Context, entry *dataCarrierRouteEntry, rule rou
 
 func durableStreamKind(protocol string) string {
 	switch strings.ToLower(strings.TrimSpace(protocol)) {
-	case "private_tcp", "tcp", "tls":
+	case "private_tcp", "tcp", "tls", "udp":
 		return "tcp_private"
 	case "http":
 		return "http"

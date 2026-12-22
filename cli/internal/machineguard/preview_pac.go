@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Private-preview PAC (macOS system proxy). The guard, not a user's daemon, owns the system-wide auto-proxy
@@ -78,7 +78,7 @@ func (g *guardServer) keepPreviewPAC(uid, body string) error {
 }
 
 // proxyAddress is a user's proxy in their PAC.
-var proxyAddress = regexp.MustCompile(`PROXY 127\.0\.0\.1:[0-9]+`)
+var proxyAddress = lazyre.New(`PROXY 127\.0\.0\.1:[0-9]+`)
 
 // previewPACFor is the PAC of uid's daemon connection, else the one kept for uid, or directPAC. While that daemon is away
 // its proxy's port is free for any user of the computer to take: the kept PAC names the guard's own port instead, which

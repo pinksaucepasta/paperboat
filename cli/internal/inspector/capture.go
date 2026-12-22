@@ -3,11 +3,17 @@ package inspector
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/andybalholm/brotli"
+	"github.com/klauspost/compress/zstd"
 )
 
 // BodyTap copies at most BodyMaxBytes from a stream without blocking or
@@ -19,18 +25,9 @@ type BodyTap struct {
 	truncated bool
 	limit     int64
 	disabled  bool
-}
-
-func newBodyTap(limit int64, enabled bool) *BodyTap {
-	return &BodyTap{limit: limit, disabled: !enabled}
-}
-
-func newPrefixedBodyTap(limit int64, enabled bool, prefix []byte) *BodyTap {
-	tap := newBodyTap(limit, enabled)
-	if enabled {
-		_, _ = tap.Write(prefix)
-	}
-	return tap
+	total     int64         // every byte that passed, kept or not
+	budget    *atomic.Int64 // the store's in-flight bytes; nil when unaccounted
+	charged   int64
 }
 
 func (t *BodyTap) Write(payload []byte) (int, error) {
@@ -39,37 +36,50 @@ func (t *BodyTap) Write(payload []byte) (int, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.disabled {
+	t.total += int64(len(payload))
+	if t.disabled || t.truncated {
 		return len(payload), nil
 	}
-	limit := t.limit
-	if limit == 0 {
-		limit = BodyMaxBytes
+	kept := payload
+	if remaining := t.limit - int64(len(t.buffer)); int64(len(kept)) > remaining {
+		kept, t.truncated = kept[:remaining], true
 	}
-	remaining := limit - int64(len(t.buffer))
-	if remaining <= 0 {
-		t.truncated = true
-		return len(payload), nil
-	}
-	if int64(len(payload)) > remaining {
-		t.appendBounded(payload[:remaining])
-		t.truncated = true
-		return len(payload), nil
-	}
-	t.appendBounded(payload)
+	t.appendBounded(kept)
 	return len(payload), nil
 }
 
+// appendBounded grows the buffer by doubling, up to the tap's limit. When the
+// in-flight budget is full the tap keeps what it has and reports truncated.
 func (t *BodyTap) appendBounded(payload []byte) {
 	needed := len(t.buffer) + len(payload)
-	if needed <= cap(t.buffer) {
-		t.buffer = append(t.buffer, payload...)
-		return
+	if needed > cap(t.buffer) {
+		size := min(max(needed, 2*cap(t.buffer)), int(t.limit))
+		grow := int64(size) - t.charged
+		if t.budget != nil && t.budget.Add(grow) > InflightMaxBytes {
+			t.budget.Add(-grow)
+			t.truncated = true
+			return
+		}
+		t.charged += grow
+		t.buffer = append(make([]byte, 0, size), t.buffer...)
 	}
-	bounded := make([]byte, needed)
-	copy(bounded, t.buffer)
-	copy(bounded[len(t.buffer):], payload)
-	t.buffer = bounded
+	t.buffer = append(t.buffer, payload...)
+}
+
+func (t *BodyTap) dropLocked() {
+	if t.budget != nil {
+		t.budget.Add(-t.charged)
+	}
+	t.charged = 0
+	t.buffer = nil
+	t.disabled = true
+}
+
+// Total is how many bytes passed through the tap, kept or not.
+func (t *BodyTap) Total() int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.total
 }
 
 // TapReader returns a reader that forwards every byte while tapping a bounded
@@ -90,15 +100,6 @@ func (t *BodyTap) Bytes() []byte {
 	return append([]byte(nil), t.buffer...)
 }
 
-func (t *BodyTap) Truncated() bool {
-	if t == nil {
-		return false
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.truncated
-}
-
 // Take transfers the retained prefix and releases the tap buffer.
 func (t *BodyTap) Take() ([]byte, bool) {
 	if t == nil {
@@ -107,8 +108,7 @@ func (t *BodyTap) Take() ([]byte, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	buffer, truncated := t.buffer, t.truncated
-	t.buffer = nil
-	t.disabled = true
+	t.dropLocked()
 	return buffer, truncated
 }
 
@@ -117,8 +117,7 @@ func (t *BodyTap) release() {
 		return
 	}
 	t.mu.Lock()
-	t.buffer = nil
-	t.disabled = true
+	t.dropLocked()
 	t.mu.Unlock()
 }
 
@@ -127,15 +126,25 @@ func (t *BodyTap) release() {
 // limit is the whole raw-request ceiling; callers must still include serialized
 // request headers in that same ceiling when assembling RawRequest.
 func (p *Pending) RequestBodyTap() *BodyTap {
-	return p.registerTap(newBodyTap(BodyMaxBytes, p != nil && p.policy.CaptureRequestBody), false)
+	return p.registerTap(p.newTap(BodyMaxBytes, p != nil && p.policy.CaptureRequestBody))
 }
 
 func (p *Pending) ResponseBodyTap() *BodyTap {
-	return p.registerTap(newBodyTap(BodyMaxBytes, p != nil && p.policy.CaptureResponseBody), false)
+	return p.registerTap(p.newTap(BodyMaxBytes, p != nil && p.policy.CaptureResponseBody))
 }
 
 func (p *Pending) RawRequestTap(prefix []byte) *BodyTap {
-	return p.registerTap(newPrefixedBodyTap(RawMaxBytes, p != nil && p.policy.CaptureRaw, prefix), true)
+	tap := p.newTap(RawMaxBytes, p != nil && p.policy.CaptureRaw)
+	_, _ = tap.Write(prefix)
+	return p.registerTap(tap)
+}
+
+func (p *Pending) newTap(limit int64, enabled bool) *BodyTap {
+	tap := &BodyTap{limit: limit, disabled: !enabled}
+	if p != nil {
+		tap.budget = p.inflight
+	}
+	return tap
 }
 
 func (p *Pending) RawEnabled() bool { return p != nil && p.policy.CaptureRaw }
@@ -235,8 +244,6 @@ func buildRecord(pending *Pending, policy ResourcePolicy, completed CompletedCap
 		replayIneligible = "raw_missing"
 	case int64(len(completed.RawRequest)) > RawMaxBytes:
 		replayIneligible = "raw_too_large"
-	case !now.Before(started.Add(RawRetention)):
-		replayIneligible = "raw_expired"
 	}
 
 	estimated := metadataSize + int64(len(requestBody)) + int64(len(responseBody))
@@ -264,7 +271,11 @@ func buildRecord(pending *Pending, policy ResourcePolicy, completed CompletedCap
 		State:              state,
 		ReplayIneligible:   replayIneligible,
 		StartedAt:          started,
+		RespondedAt:        completed.RespondedAt.UTC(),
 		FinishedAt:         finished,
+		Cut:                completed.Cut,
+		RequestBytes:       completed.RequestBytes,
+		ResponseBytes:      completed.ResponseBytes,
 		EstimatedBytes:     estimated,
 		ReplayOf:           completed.ReplayOf,
 	}
@@ -290,7 +301,7 @@ func dropOneHeader(header http.Header) {
 // sanitizeBody applies the opt-in policy: disabled modes report dropped
 // without storing bytes and unsupported streams report unsupported. Every
 // other body is stored as sent (binary and non-UTF-8 bytes included; the wire
-// layer labels the encoding), gzip bodies decoded as ngrok's inspector does,
+// layer labels the encoding), compressed bodies decoded (gzip, deflate, zstd, br),
 // and a body over BodyMaxBytes keeps its prefix and reports truncated.
 func sanitizeBody(body []byte, header http.Header, truncated, unsupported, enabled bool) ([]byte, CaptureState) {
 	if unsupported {
@@ -299,11 +310,8 @@ func sanitizeBody(body []byte, header http.Header, truncated, unsupported, enabl
 	if !enabled {
 		return nil, StateDropped
 	}
-	if strings.EqualFold(strings.TrimSpace(header.Get("Content-Encoding")), "gzip") {
-		decoded, more := gunzipBounded(body)
-		if decoded != nil {
-			body, truncated = decoded, truncated || more
-		}
+	if decoded, more := decodeBounded(body, header.Get("Content-Encoding")); decoded != nil {
+		body, truncated = decoded, truncated || more
 	}
 	if int64(len(body)) > BodyMaxBytes {
 		body, truncated = body[:BodyMaxBytes], true
@@ -320,18 +328,38 @@ func sanitizeBody(body []byte, header http.Header, truncated, unsupported, enabl
 	return append([]byte(nil), body...), StateComplete
 }
 
-// gunzipBounded returns the first BodyMaxBytes of the decompressed body and
-// whether more followed. A body that is not valid gzip (a replayed record
-// already holds decoded bytes) returns nil so the caller keeps the original;
-// a truncated gzip stream returns what it decoded with more=true.
-func gunzipBounded(body []byte) (decoded []byte, more bool) {
-	reader, err := gzip.NewReader(bytes.NewReader(body))
+// decodeBounded returns the first BodyMaxBytes of the decompressed body and
+// whether more followed. An encoding it does not know, or a body that is not
+// in it (a replayed record already holds decoded bytes), returns nil so the
+// caller keeps the original; a truncated stream returns what it decoded with
+// more=true.
+func decodeBounded(body []byte, encoding string) (decoded []byte, more bool) {
+	var reader io.Reader
+	var err error
+	encoding = strings.ToLower(strings.TrimSpace(encoding))
+	switch encoding {
+	case "gzip":
+		reader, err = gzip.NewReader(bytes.NewReader(body))
+	case "deflate":
+		reader, err = zlib.NewReader(bytes.NewReader(body))
+	case "zstd":
+		var decoder *zstd.Decoder
+		decoder, err = zstd.NewReader(bytes.NewReader(body), zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(8<<20))
+		if err == nil {
+			defer decoder.Close()
+			reader = decoder
+		}
+	case "br":
+		reader = brotli.NewReader(bytes.NewReader(body))
+	default:
+		return nil, false
+	}
 	if err != nil {
 		return nil, false
 	}
-	defer reader.Close()
 	decoded, err = io.ReadAll(io.LimitReader(reader, BodyMaxBytes+1))
-	if err != nil && len(decoded) == 0 {
+	// Brotli has no signature: bytes that are not in it may decode to a little nonsense before the error.
+	if err != nil && (len(decoded) == 0 || encoding == "br" && !errors.Is(err, io.ErrUnexpectedEOF)) {
 		return nil, false
 	}
 	return decoded, err != nil || int64(len(decoded)) > BodyMaxBytes

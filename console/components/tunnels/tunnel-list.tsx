@@ -10,9 +10,10 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
-import { NewTunnelButton } from "@/components/tunnels/new-tunnel"
+import { NewTunnelButton, NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
+import { TunnelTabs } from "@/components/tunnels/tunnel-tabs"
 import { TunnelStatus } from "@/components/tunnels/tunnel-status"
 import { ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
@@ -34,6 +35,20 @@ export function MachineTunnels() {
  * in the list; they keep everything and only stop taking traffic.
  */
 export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
+  const { machine } = useListScope(tabMachine)
+  const [creating, setCreating] = useShellState("tunnels/tunnel-list.tsx:creating", false)
+  // Beside the page, not inside it: the first tunnel turns the empty state into the list, which would otherwise
+  // unmount the dialog that is following that tunnel (as in PreviewList).
+  return (
+    <div className="flex flex-col gap-6">
+      <TunnelTabs value="tunnels" machine={tabMachine} />
+      <TunnelListBody machine={tabMachine} onNew={() => setCreating(true)} />
+      {creating && <NewTunnelDialog machine={machine} onClose={() => setCreating(false)} />}
+    </div>
+  )
+}
+
+function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onNew: () => void }) {
   const workspace = useWorkspace()
   const { scope, machine } = useListScope(tabMachine)
   const aliasOf = useMachineAlias()
@@ -66,7 +81,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <NewTunnelButton machine={machine} />
+        <NewTunnelButton onOpen={onNew} />
       </EmptyContent>
     </Empty>
   )
@@ -76,7 +91,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   const list = (
     <section className="flex flex-col gap-3">
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search tunnels" }}>
-        <NewTunnelButton machine={machine} />
+        <NewTunnelButton onOpen={onNew} />
       </ListToolbar>
 
       <div>
@@ -85,7 +100,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
             <col className="lg:w-[24%]" />
             <col className="hidden lg:table-column" />
             {!scope && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[20%] sm:table-column" />
+            <col className="hidden w-48 sm:table-column" />
             <col className="w-12" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
@@ -168,7 +183,7 @@ function Row({ tunnel, machineName }: { tunnel: Tunnel; machineName?: React.Reac
               {machineName && <span className="truncate">· {machineName}</span>}
             </div>
           </td>
-          <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+          <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell" title={hostOf(tunnel.stable_endpoint)}>
             {hostOf(tunnel.stable_endpoint)}
           </td>
           {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}

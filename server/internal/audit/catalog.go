@@ -13,7 +13,7 @@ type Kind struct {
 }
 
 // Areas is the closed set of activity areas. "other" holds every event type the catalog does not name.
-var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "billing", "support", "other"}
+var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "agents", "billing", "support", "other"}
 
 // catalog names every event type the server writes, by its full name (families written as "team." + action are
 // expanded to every action the code can produce). audit.Writer refuses an unknown type under test, and
@@ -30,9 +30,9 @@ func init() {
 			"auth.client.api_token":     "signed in with an API token",
 			"auth.client.recipe":        "started a recipe session",
 			"auth.device.requested":     "asked to add a computer",
-			"auth.device.completed":     "signed in on a device",
-			"auth.device.approved":      "approved a device sign-in",
-			"auth.device.denied":        "denied a device sign-in",
+			"auth.device.completed":     "signed in on a machine",
+			"auth.device.approved":      "approved a machine sign-in",
+			"auth.device.denied":        "denied a machine sign-in",
 			"api_token.created":         "created an API token",
 			"api_token.revoked":         "revoked an API token",
 			"recipe.created":            "created the recipe",
@@ -41,6 +41,20 @@ func init() {
 			"recipe.revoked":            "revoked the recipe",
 			"account_e2ee.root_created": "set up end-to-end encryption keys",
 			"github.oauth.connected":    "connected GitHub",
+		},
+		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
+		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.
+		"agents": {
+			"mcp.authorization.connected":        "connected an AI agent",
+			"mcp.authorization.expired":          "an AI agent's sign-in expired",
+			"mcp.authorization.disconnected":     "disconnected an AI agent",
+			"mcp.authorization.toolsets_changed": "changed what an AI agent may change",
+			"mcp.approval.requested":             "an AI agent asked for approval of a call",
+			"mcp.approval.approved":              "approved an AI agent's call",
+			"mcp.approval.denied":                "denied an AI agent's call",
+			"mcp.approval.used":                  "an AI agent ran an approved call",
+			"mcp.approval.expired":               "an approval for an AI agent's call expired",
+			"mcp.tool.called":                    "an AI agent called a tool",
 		},
 		"machines": {
 			"machine.setup":                               "set up the machine",
@@ -55,7 +69,7 @@ func init() {
 			"user_machine.installation_failed":            "couldn't finish installing",
 			"user_machine.installation_retried":           "retried installing",
 			"user_machine.renamed":                        "renamed the machine",
-			"user_machine.device_type_set":                "set the device type of the machine",
+			"user_machine.device_type_set":                "set the type of the machine",
 			"user_machine.deleted":                        "removed the machine",
 			"user_machine.disconnected":                   "disconnected",
 			"user_machine.denied":                         "denied the machine",
@@ -72,12 +86,12 @@ func init() {
 			"managed_ssh.machine_target_reenrolled":       "registered SSH again on",
 			"managed_ssh.machine_target_port_updated":     "changed the SSH port on",
 			"managed_ssh.user_ca_rotation":                "rotated the SSH user certificate authority for",
-			"peer_endpoint.enrollment_requested":          "asked to enroll a device",
-			"peer_endpoint.enrollment_renewed":            "renewed a device enrollment",
+			"peer_endpoint.enrollment_requested":          "asked to enroll a machine",
+			"peer_endpoint.enrollment_renewed":            "renewed a machine enrollment",
 			"peer_endpoint.cli_enrollment_requested":      "asked to enroll a CLI",
 			"peer_endpoint.cli_enrollment_renewed":        "renewed a CLI enrollment",
-			"peer_endpoint.certificate_registered":        "registered a device certificate",
-			"peer_endpoint.certificate_revoked":           "revoked a device certificate",
+			"peer_endpoint.certificate_registered":        "registered a machine certificate",
+			"peer_endpoint.certificate_revoked":           "revoked a machine certificate",
 			"peer_network.key_registered":                 "registered network keys",
 			"peer_network.key_rotated":                    "rotated network keys",
 			"peer_network.certificate_rebound":            "renewed the network certificate",
@@ -116,7 +130,7 @@ func init() {
 			"personal.recording_key_created":          "set up the recording key",
 			"personal.recording_key_rotated":          "rotated the recording key",
 			"personal.recording_key_reset":            "reset the recording key",
-			"personal.recording_key_granted":          "gave devices access to recordings",
+			"personal.recording_key_granted":          "gave machines access to recordings",
 			"personal.recording_settings_changed":     "changed the recording settings",
 			"personal.recording_replayed":             "replayed a recording",
 			"personal.recording_commands_listed":      "looked up the command lines of recordings",
@@ -125,6 +139,7 @@ func init() {
 			"preview.created":                     "started the preview",
 			"preview.ready":                       "published the preview",
 			"preview.stopped":                     "stopped the preview",
+			"preview.access_changed":              "changed who can open the preview",
 			"preview.expired":                     "let the preview expire:",
 			"preview.failed":                      "couldn't start the preview",
 			"preview.owner_lost":                  "lost the session that owns the preview",
@@ -150,8 +165,6 @@ func init() {
 			"route.created":                       "added the route",
 			"route.updated":                       "changed the route",
 			"route.deleted":                       "removed the route",
-			"route.intent_created":                "asked to change the route",
-			"route.intent_transitioned":           "moved on a change of the route",
 			"domain.created":                      "added the domain",
 			"domain.deleted":                      "removed the domain",
 			"operation.cancelled":                 "cancelled an operation on",

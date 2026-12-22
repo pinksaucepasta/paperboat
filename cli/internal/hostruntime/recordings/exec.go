@@ -2,12 +2,12 @@ package recordings
 
 import (
 	"bytes"
-	"os/user"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
@@ -114,7 +114,7 @@ func (s *Service) Active(meta Meta) bool {
 
 // runAs is the OS user this process runs commands as, bounded for the report.
 var runAs = sync.OnceValue(func() string {
-	current, err := user.Current()
+	current, err := usermode.CurrentAccount()
 	if err != nil {
 		return ""
 	}

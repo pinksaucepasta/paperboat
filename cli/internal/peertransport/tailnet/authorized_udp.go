@@ -210,7 +210,7 @@ func (a *Authority) PeerPaths() map[string]string {
 
 func (a *Authority) replaceLocked() error {
 	a.relay.mu.Lock()
-	a.relay.updateUsagePeersLocked(a.current.Peers)
+	a.relay.updateUsagePeersLocked(a.installedPeersLocked())
 	a.relay.mu.Unlock()
 	type admittedPeer struct {
 		binding NetworkBinding

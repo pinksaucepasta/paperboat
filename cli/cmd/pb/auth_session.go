@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
-	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
 
 func requireAuthConfig(c *command.Context) (*config.Config, config.ProfileStore, error) {
@@ -87,16 +85,6 @@ func authStatus(c *command.Context) error {
 	}
 	if c.Bool("json") {
 		document := map[string]any{"signed_in": true, "issuer": p.Issuer, "cli_client_session_id": p.CLIClientSessionID, "access_expires_at": p.AccessExpiresAt, "account": p.Account}
-		if root, rootErr := store.LoadPeerAccountRootPublic(p.Issuer, p.Account.ID); rootErr == nil {
-			fingerprint, fingerprintErr := endpointidentity.RootFingerprint(root)
-			if fingerprintErr != nil {
-				return fingerprintErr
-			}
-			document["trusted_root_public_key"] = base64.RawURLEncoding.EncodeToString(root)
-			document["trusted_root_fingerprint"] = fingerprint
-		} else if !onlyEnvironmentFailureLeaves(rootErr, func(leaf error) bool { return leaf == config.ErrSecretNotFound }) {
-			return fmt.Errorf("load locally trusted identity: %w", rootErr)
-		}
 		return json.NewEncoder(c.Writer).Encode(document)
 	}
 	fmt.Fprintf(c.Writer, "Signed in as %s\nServer: %s\nSession: %s\nAccess expires: %s\n", firstNonEmpty(p.Account.Email, p.Account.DisplayName, p.Account.ID), p.Issuer, p.CLIClientSessionID, p.AccessExpiresAt.Format(time.RFC3339))

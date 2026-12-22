@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 // accountServer answers the team lookup: the workspaces, each one's machines and each one's Team Inbox requests (two
@@ -57,17 +58,17 @@ func TestTeamLookupGivesTheMenuBarAppItsAccount(t *testing.T) {
 		return client, client.SetWorkspace(workspace)
 	}
 	lookup := &teamSharedMachines{}
-	if account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", scoped); account != nil || err != nil || inboxReads() != 0 {
+	if account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", true, scoped); account != nil || err != nil || inboxReads() != 0 {
 		t.Fatalf("before any lookup answered: %+v %v (%d inbox reads)", account, err, inboxReads())
 	}
 	own := []api.UserMachine{{ID: "machine_own", Alias: "laptop"}}
-	if _, err := lookup.join(context.Background(), own, scoped); err != nil {
+	if _, err := lookup.join(context.Background(), own, scoped, true); err != nil {
 		t.Fatal(err)
 	}
 	if inboxReads() != 0 {
 		t.Fatalf("the team lookup read the Team Inbox %d times", inboxReads())
 	}
-	account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", scoped)
+	account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", true, scoped)
 	if err != nil || account == nil || account.Email != "dev@example.test" || account.ConsoleURL != "https://console.example.test" || len(account.Workspaces) != 3 {
 		t.Fatalf("account %+v: %v", account, err)
 	}
@@ -80,5 +81,49 @@ func TestTeamLookupGivesTheMenuBarAppItsAccount(t *testing.T) {
 	}
 	if teamB.ID != "team-b" || len(teamB.Machines) != 0 || teamB.Inbox != 0 {
 		t.Errorf("team-b %+v", teamB)
+	}
+}
+
+// Signed in with a scoped API token the server refuses the Team Inbox: the menu bar app still gets its workspaces and machines.
+func TestAccountWithoutAnInboxForAScopedToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"outside_token_scope","message":"This API token's scope does not cover this request."}}`))
+	}))
+	t.Cleanup(server.Close)
+	lookup := &teamSharedMachines{own: []api.UserMachine{{ID: "machine_own", Alias: "laptop"}}, workspaces: []clientapi.Workspace{{ID: "personal", Name: "Personal", Kind: "personal"}}}
+	account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	})
+	if err != nil || account == nil || account.Workspaces[0].Machines["machine_own"] != "laptop" || account.Workspaces[0].Inbox != 0 {
+		t.Fatalf("account %+v: %v", account, err)
+	}
+}
+
+// A pass no Team Inbox topic asked for keeps the counts, and asks only for a workspace never counted.
+func TestInboxCountsAreReadOnlyWhenTheyCanHaveChanged(t *testing.T) {
+	server, inboxReads := accountServer(t)
+	scoped := func(workspace string) (*api.Client, error) {
+		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
+		return client, client.SetWorkspace(workspace)
+	}
+	lookup := &teamSharedMachines{}
+	if _, err := lookup.join(t.Context(), nil, scoped, true); err != nil {
+		t.Fatal(err)
+	}
+	for step, want := range []struct {
+		readInbox bool
+		reads     int
+	}{{false, 3}, {false, 3}, {true, 6}} {
+		account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", want.readInbox, scoped)
+		if err != nil || account.Workspaces[1].Inbox != 2 || inboxReads() != want.reads {
+			t.Fatalf("step %d: account %+v err=%v reads=%d, want %d", step, account, err, inboxReads(), want.reads)
+		}
+	}
+	delete(lookup.inbox, "team-b") // a team joined since
+	if _, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || inboxReads() != 7 {
+		t.Fatalf("err=%v reads=%d, want one for the new team", err, inboxReads())
 	}
 }

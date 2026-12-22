@@ -21,13 +21,13 @@ import { closeTerminal, startShell } from "@/lib/terminal/queries"
 
 export type TerminalRole = "owner" | "viewer" | "interactive"
 
-/** The server's answer to `POST terminal-sessions/{id}/browser-ticket`. */
-export type Ticket = {
+/** The server's answer to `POST terminal-sessions/{id}/browser-ticket`, or for a machine's own channel `POST machines/{id}/browser-ticket`. */
+export type Ticket<Role extends string = TerminalRole> = {
   stream_url: string
   edge_node_id: string
   subprotocols: string[]
   expires_at: string
-  role: TerminalRole
+  role: Role
   machine_id: string
   owner_account_id: string
   root_key_id: string
@@ -37,11 +37,14 @@ export type Ticket = {
 
 export type ConnectionSession = { id: string; machineId: string }
 
-/** Checks a ticket against the terminal it was asked for and the machine's pinned key; builds the worker's connect config. */
+/**
+ * Checks a ticket against what it was asked for and the machine's pinned key; builds the worker's connect config. A
+ * session without an id is the machine's own channel (role "machine"), which has no terminal.
+ */
 async function ticketConnectConfig(
   browser: BrowserTerminalAPI,
-  ticket: Ticket,
-  session: ConnectionSession,
+  ticket: Ticket<string>,
+  session: Partial<ConnectionSession> & Pick<ConnectionSession, "machineId">,
   fromSequence: string,
 ): Promise<{ config: Record<string, unknown>; pin: RootPin }> {
   // owner_account_id is the machine's account, whose root signs its certificate; on a team-owned machine it
@@ -56,7 +59,7 @@ async function ticketConnectConfig(
     ticket.root_fingerprint,
     ticket.root_key_id,
   )
-  if (ticket.role !== "owner" && ticket.role !== "viewer" && ticket.role !== "interactive")
+  if (!(session.id ? ["owner", "viewer", "interactive"] : ["machine"]).includes(ticket.role))
     throw new Error("The ticket has an invalid access role.")
   if (!validTicketSubprotocols(ticket.subprotocols)) throw new Error("The encrypted terminal ticket is invalid.")
   const expiresAt = Date.parse(ticket.expires_at)
@@ -75,11 +78,15 @@ async function ticketConnectConfig(
       root_key_id: pin.rootKeyID,
       root_public_key: pin.publicKey,
       root_fingerprint: pin.fingerprint,
-      terminal_session_id: session.id,
-      role: ticket.role,
-      from_sequence: fromSequence,
-      // A first attach joins at the live boundary; a reattach from the page's sequence asks the host to resume.
-      at_live_boundary: fromSequence === "0",
+      ...(session.id
+        ? {
+            terminal_session_id: session.id,
+            role: ticket.role,
+            from_sequence: fromSequence,
+            // A first attach joins at the live boundary; a reattach from the page's sequence asks the host to resume.
+            at_live_boundary: fromSequence === "0",
+          }
+        : { mode: "machine" }),
     },
   }
 }
@@ -89,18 +96,18 @@ async function ticketConnectConfig(
  * the checks above, then the worker's connect. Events go to `onEvent` with the connection's id. Resolves
  * null, with the key discarded and any connection left, when `canceled` turns true along the way.
  */
-export async function openBrowserConnection(
+export async function openBrowserConnection<Role extends string = TerminalRole>(
   browser: BrowserTerminalAPI,
   options: {
-    session: ConnectionSession
-    fetchTicket: (browserKeySha256: string) => Promise<Ticket>
+    session: Partial<ConnectionSession> & Pick<ConnectionSession, "machineId">
+    fetchTicket: (browserKeySha256: string) => Promise<Ticket<Role>>
     onEvent: (connectionID: string, pin: RootPin, event: BrowserTerminalEvent) => void
     /** Called with the verified ticket just before connecting. */
-    onTicket?: (ticket: Ticket) => void
+    onTicket?: (ticket: Ticket<Role>) => void
     fromSequence?: string
     canceled?: () => boolean
   },
-): Promise<{ id: string; ticket: Ticket } | null> {
+): Promise<{ id: string; ticket: Ticket<Role> } | null> {
   const canceled = options.canceled ?? (() => false)
   const identity = await browser.createIdentity()
   if ("error" in identity) throw new Error(identity.message)
@@ -125,6 +132,14 @@ export async function openBrowserConnection(
     if (identityID) browser.discardIdentity(identityID)
   }
 }
+
+export const fetchBrowserTicket = <Role extends string = TerminalRole>(path: string, browserKeySha256: string) =>
+  api<Ticket<Role>>(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ browser_public_key_sha256: browserKeySha256 }),
+    cache: "no-store",
+  })
 
 /** A failure in words: the terminal's own messages for its limits and closes, and for file errors. */
 export function describeUploadFailure(reason: unknown): string {
@@ -166,6 +181,62 @@ export async function retryTransient<T>(
       await wait(delays[tried])
     }
   }
+}
+
+const endStates = ["reconnecting", "denied", "closed", "transport-error"]
+
+/**
+ * Opens a connection and resolves with its id once the machine has answered on it (`ready`), trying again after a close
+ * that heals on its own. `onClosed` hears of the end of a connection that was ready. Resolves null when canceled.
+ */
+export function connectWhenReady<Role extends string = TerminalRole>(
+  browser: BrowserTerminalAPI,
+  options: {
+    session: Partial<ConnectionSession> & Pick<ConnectionSession, "machineId">
+    fetchTicket: (browserKeySha256: string) => Promise<Ticket<Role>>
+    ready: (event: BrowserTerminalEvent) => boolean
+    onClosed?: (connectionID: string) => void
+    canceled?: () => boolean
+  },
+): Promise<string | null> {
+  return retryTransient(
+    async () => {
+      let settle!: { resolve: () => void; reject: (error: Error) => void }
+      const attached = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
+      attached.catch(() => undefined)
+      const timer = setTimeout(() => settle.reject(new Error("The machine did not answer in time.")), 30_000)
+      let id = ""
+      let isReady = false
+      try {
+        const opened = await openBrowserConnection(browser, {
+          session: options.session,
+          canceled: options.canceled,
+          fetchTicket: options.fetchTicket,
+          onEvent: (connectionID, pin, event) => {
+            if (event.type === "identity-verified" && !identityMatchesPin(event, options.session.machineId, pin))
+              settle.reject(new Error("The machine's identity did not match."))
+            else if (options.ready(event)) settle.resolve()
+            else if (event.type === "state" && endStates.includes(event.state ?? "")) {
+              const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]
+              settle.reject(new ConnectionClosed(outcome.message || "The connection to the machine was interrupted.", outcome.phase === "reconnect"))
+              if (isReady) options.onClosed?.(connectionID)
+            }
+          },
+        })
+        if (!opened) return null
+        id = opened.id
+        await attached
+        isReady = true
+        return id
+      } catch (reason) {
+        if (id) browser.leave(id)
+        throw reason
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+    { canceled: options.canceled },
+  )
 }
 
 /** Bytes and files counted over the whole upload, however many batches it takes. */
@@ -228,28 +299,6 @@ export function uploadToInbox(
   let canceled = false
   let cancelUpload: () => unknown = () => undefined
   let filesDone = 0
-  const connect = async (browser: BrowserTerminalAPI, sessionID: string, attached: { resolve: () => void; reject: (error: Error) => void }) => {
-    return openBrowserConnection(browser, {
-      session: { id: sessionID, machineId: machine.id },
-      canceled: () => canceled,
-      fetchTicket: (key) =>
-        api<Ticket>(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ browser_public_key_sha256: key }),
-          cache: "no-store",
-        }),
-      onEvent: (_, pin, event) => {
-        if (event.type === "identity-verified" && !identityMatchesPin(event, machine.id, pin))
-          attached.reject(new Error("The machine's identity did not match."))
-        else if (event.type === "attached") attached.resolve()
-        else if (event.type === "state" && ["reconnecting", "denied", "closed", "transport-error"].includes(event.state ?? "")) {
-          const outcome = terminalCloseCodes[workerCloseCode(event) ?? "edge_unavailable"]
-          attached.reject(new ConnectionClosed(outcome.message || "The connection to the machine was interrupted.", outcome.phase === "reconnect"))
-        }
-      },
-    })
-  }
   const done = (async () => {
     let sessionID = ""
     let connectionID = ""
@@ -258,28 +307,14 @@ export function uploadToInbox(
       browser = await loadBrowserTerminal()
       sessionID = (await startShell(machine.id, workspace)).id
       if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
-      await retryTransient(
-        async () => {
-          let ready!: { resolve: () => void; reject: (error: Error) => void }
-          const attached = new Promise<void>((resolve, reject) => (ready = { resolve, reject }))
-          const timer = setTimeout(() => ready.reject(new Error("The machine did not answer in time.")), 30_000)
-          try {
-            const opened = await connect(browser!, sessionID, ready)
-            if (!opened) throw new FilePasteError("canceled")
-            connectionID = opened.id
-            await attached
-          } catch (reason) {
-            if (connectionID) browser!.leave(connectionID)
-            connectionID = ""
-            throw reason
-          } finally {
-            clearTimeout(timer)
-            attached.catch(() => undefined)
-          }
-        },
-        { canceled: () => canceled },
-      )
-      if (canceled) throw new FilePasteError("canceled")
+      connectionID =
+        (await connectWhenReady(browser, {
+          session: { id: sessionID, machineId: machine.id },
+          canceled: () => canceled,
+          fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
+          ready: (event) => event.type === "attached",
+        })) ?? ""
+      if (canceled || !connectionID) throw new FilePasteError("canceled")
       const runtime = browser
       let doneBytes = 0
       const receipts: string[] = []

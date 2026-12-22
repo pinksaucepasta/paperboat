@@ -104,6 +104,9 @@ func TestExistingSharedPreviewManagementOnPostgres(t *testing.T) {
 	if _, err := store.ResolvePreviewManagementAccountV1(ctx, owner, created.Lease.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("team owner without use grant: %v", err)
 	}
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
+	checkPreviewAccessChange(t, ctx, store, database, owner, member, created.Lease.ID, now)
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$1 WHERE id=$2`, team, machine)
 	stopped, err := store.StopPreviewLeaseV1(ctx, stop)
 	if err != nil || stopped.Lease.TerminalState != "stopped" || stopped.Lease.AccountID != owner {
 		t.Fatalf("shared stop state=%q err=%v", stopped.Lease.TerminalState, err)
@@ -115,5 +118,61 @@ func TestExistingSharedPreviewManagementOnPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
 	if _, err := store.StopPreviewLeaseV1(ctx, stop); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("removed member stop replay: %v", err)
+	}
+}
+
+// Changing who can open a running preview ends every browser sign-in and machine credential of that preview, keeps the
+// lease generation the owner machine renews with, moves the endpoint the edge reads, and is audited once.
+func checkPreviewAccessChange(t *testing.T, ctx context.Context, store *Store, database *db.DB, owner, member, preview string, now time.Time) {
+	t.Helper()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.Pool().Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES('ts_'||$1::text,$2,'hash_'||$1::text,'csrf_'||$1::text,now()+interval '1 hour')`, "grant_"+preview, owner)
+	exec(`INSERT INTO paperboat.browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,preview_owner_session_id,owner_account_id,access_mode,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,route_id,viewer_policy_generation)
+VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test','preview',$3,1,'session',$2,'private','ts_'||$1::text,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour',$3,1)`, "grant_"+preview, owner, preview)
+	exec(`INSERT INTO paperboat.browser_machine_credentials(credential_id,token_hash,account_id,hostname,resource_kind,resource_id,route_id,action,resource_generation,owner_account_id,access_mode,issued_at,expires_at)
+VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test','preview',$3,$3,'use',1,$2,'private',now(),now()+interval '1 minute')`, "cred_"+preview, owner, preview)
+	set := func(asker, mode, event string) (PreviewLeaseRecord, error) {
+		return store.SetPreviewAccessV1(ctx, SetPreviewAccessV1Input{ManagementAccountID: asker, AccountID: owner, PreviewID: preview, AccessMode: mode,
+			AuditEventID: event + preview, ActorID: asker, ActorType: "user", CorrelationID: "cor_" + preview, RequestID: "req_" + preview, Now: now})
+	}
+	open := func() (sessions, audits int, endpoint string) {
+		t.Helper()
+		if err := database.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM paperboat.browser_access_sessions WHERE resource_id=$1 AND revoked_at IS NULL)+(SELECT count(*) FROM paperboat.browser_machine_credentials WHERE resource_id=$1 AND revoked_at IS NULL),
+(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='preview.access_changed'),
+(SELECT access_mode FROM paperboat.endpoints WHERE preview_lease_id=$1)`, preview).Scan(&sessions, &audits, &endpoint); err != nil {
+			t.Fatal(err)
+		}
+		return sessions, audits, endpoint
+	}
+	before, err := store.GetPreviewLeaseV1(ctx, owner, preview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := set(owner, before.AccessMode, "same_"); err != nil {
+		t.Fatal(err)
+	}
+	if sessions, audits, _ := open(); sessions != 2 || audits != 0 {
+		t.Fatalf("setting the same mode ended %d sessions and wrote %d audit events", 2-sessions, audits)
+	}
+	changed, err := set(owner, "team", "team_")
+	if err != nil || changed.AccessMode != "team" || changed.Generation != before.Generation {
+		t.Fatalf("change to team: mode=%q generation=%d (was %d) err=%v", changed.AccessMode, changed.Generation, before.Generation, err)
+	}
+	if sessions, audits, endpoint := open(); sessions != 0 || audits != 1 || endpoint != "team" {
+		t.Fatalf("after the change: open sessions=%d audits=%d endpoint=%q", sessions, audits, endpoint)
+	}
+	if _, err := set("nobody_"+preview, "public", "nobody_"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a stranger changed the preview: %v", err)
+	}
+	if _, err := set(member, "public", "manager_"); !errors.Is(err, ErrPreviewAccessOwnerOnly) {
+		t.Fatalf("a manager opened someone else's preview: %v", err)
+	}
+	if closed, err := set(member, "private", "private_"); err != nil || closed.AccessMode != "private" {
+		t.Fatalf("manager closes: mode=%q err=%v", closed.AccessMode, err)
 	}
 }

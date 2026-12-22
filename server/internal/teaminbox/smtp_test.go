@@ -27,7 +27,7 @@ func TestSMTPReceiptSenderRequiresEncryptedPublicHostConfiguration(t *testing.T)
 }
 
 func TestPublicSMTPAddressRejectsPrivateResolution(t *testing.T) {
-	for _, raw := range []string{"127.0.0.1", "10.0.0.2", "169.254.1.2", "::1", "fd00::1"} {
+	for _, raw := range []string{"127.0.0.1", "10.0.0.2", "169.254.1.2", "::1", "fd00::1", "100.64.0.1", "64:ff9b::10.0.0.2", "2002:a00:2::1"} {
 		if _, err := firstPublicSMTPAddress([]netip.Addr{netip.MustParseAddr(raw)}, 587); err == nil {
 			t.Fatalf("private SMTP address accepted: %s", raw)
 		}

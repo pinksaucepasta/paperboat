@@ -733,23 +733,29 @@ func TestFileTransferCredentialApprovalBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "member", JTI: "file-approval-credential", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "file_transfer", TransferMode: TransferModeAutomatic, MaxBytes: 1, Scopes: []string{"file:transfer"}, EnvironmentID: "environment", MachineID: "destination", SourceMachineID: "source", UserID: "member", CLIClientSessionID: "member-client", RequestID: "inbox_request", IdempotencyKey: "approved_batch", RequestHash: strings.Repeat("a", 64)}
+	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "member", JTI: "file-approval-credential", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "file_transfer", TransferMode: TransferModeAutomatic, MaxBytes: 1, Scopes: []string{"file:transfer"}, EnvironmentID: "environment", MachineID: "destination", SourceMachineID: "source", UserID: "member", CLIClientSessionID: "member-client", RequestID: "inbox_request", IdempotencyKey: "approved_batch", RequestHash: strings.Repeat("a", 64), ApprovedFiles: 2, ApprovedBytes: 3}
 	t.Run("roundtrip", func(t *testing.T) {
 		for _, binding := range []struct{ request, batch, digest string }{{input.RequestID, input.IdempotencyKey, input.RequestHash}, {"r", "b", input.RequestHash}, {strings.Repeat("r", 256), strings.Repeat("b", 128), input.RequestHash}, {"", "", ""}} {
 			current := input
 			current.RequestID, current.IdempotencyKey, current.RequestHash = binding.request, binding.batch, binding.digest
+			if binding.request == "" {
+				current.ApprovedFiles, current.ApprovedBytes = 0, 0
+			}
 			token, err := provider.SignCredential(current)
 			if err != nil {
 				t.Fatal(err)
 			}
 			claims, err := provider.VerifyCredential(token, input.Issuer, "file_transfer", now)
-			if err != nil || claims.RequestID != binding.request || claims.IdempotencyKey != binding.batch || claims.RequestHash != binding.digest {
+			if err != nil || claims.RequestID != binding.request || claims.IdempotencyKey != binding.batch || claims.RequestHash != binding.digest || claims.ApprovedFiles != current.ApprovedFiles || claims.ApprovedBytes != current.ApprovedBytes {
 				t.Fatal("signed file credential lost or changed its exact approval binding")
 			}
 		}
 	})
 	invalid := map[string]func(*CredentialInput){
 		"missing request":  func(in *CredentialInput) { in.RequestID = "" },
+		"no files":         func(in *CredentialInput) { in.ApprovedFiles = 0 },
+		"negative size":    func(in *CredentialInput) { in.ApprovedBytes = -1 },
+		"files alone":      func(in *CredentialInput) { in.RequestID, in.IdempotencyKey, in.RequestHash = "", "", "" },
 		"missing batch":    func(in *CredentialInput) { in.IdempotencyKey = "" },
 		"missing digest":   func(in *CredentialInput) { in.RequestHash = "" },
 		"request alone":    func(in *CredentialInput) { in.IdempotencyKey = ""; in.RequestHash = "" },
@@ -777,6 +783,7 @@ func TestFileTransferCredentialApprovalBinding(t *testing.T) {
 			var claims map[string]any
 			decodeJSONPart(t, strings.Split(baseToken, ".")[1], &claims)
 			claims["request_id"], claims["idempotency_key"], claims["request_hash"] = current.RequestID, current.IdempotencyKey, current.RequestHash
+			claims["approved_files"], claims["approved_bytes"] = current.ApprovedFiles, current.ApprovedBytes
 			token, err := provider.signClaims("paperboat-credential+jwt", claims)
 			if err != nil {
 				t.Fatal(err)
@@ -1228,5 +1235,45 @@ func TestRetiredConnectorAdmissionClassIsNotSigned(t *testing.T) {
 	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-edge", Subject: "machine_1", JTI: "jti_retired_1", IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "connector_admission", Scopes: []string{"connector:admit"}, MachineID: "machine_1", InstallationGeneration: 1, ConnectorID: "runtime", EdgeNodeID: "edge_1"}
 	if _, err := provider.SignCredential(input); err == nil {
 		t.Fatal("signed a retired connector_admission credential")
+	}
+}
+
+// A tunnel_create credential names one machine, the person it belongs to and one request body, for at most two minutes.
+func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	provider, err := NewEphemeral(time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := CredentialInput{
+		Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "user_1", JTI: "jti_tunnel_1",
+		IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "tunnel_create", Scopes: []string{"tunnel:create"},
+		EnvironmentID: "env_1", AccountID: "user_1", MachineID: "machine_1", UserID: "user_1", ActorID: "user_1",
+		OperationID: "operation_1", IdempotencyKey: "key_1", RequestHash: strings.Repeat("a", 64), RequestID: "request_1", CorrelationID: "correlation_1",
+	}
+	token, err := provider.SignCredential(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_create", now); err != nil || claims.MachineID != "machine_1" || claims.RequestHash != valid.RequestHash || claims.IdempotencyKey != "key_1" {
+		t.Fatalf("claims=%+v err=%v", claims, err)
+	}
+	if _, err := provider.VerifyCredential(token, valid.Issuer, "preview_launch", now); err == nil {
+		t.Error("tunnel_create verified as preview_launch")
+	}
+	for name, change := range map[string]func(*CredentialInput){
+		"no machine":       func(in *CredentialInput) { in.MachineID = "" },
+		"someone else":     func(in *CredentialInput) { in.ActorID = "user_2" },
+		"no body":          func(in *CredentialInput) { in.RequestHash = "" },
+		"no request key":   func(in *CredentialInput) { in.IdempotencyKey = "" },
+		"no operation":     func(in *CredentialInput) { in.OperationID = "" },
+		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"preview:launch"} },
+		"valid for longer": func(in *CredentialInput) { in.ExpiresAt = now.Add(10 * time.Minute) },
+	} {
+		invalid := valid
+		change(&invalid)
+		if _, err := provider.SignCredential(invalid); err == nil {
+			t.Errorf("%s accepted", name)
+		}
 	}
 }

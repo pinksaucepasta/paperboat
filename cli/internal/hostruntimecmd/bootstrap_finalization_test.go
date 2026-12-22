@@ -18,7 +18,6 @@ func TestBootstrapFinalizationRetainsExpiredMaterialWithoutRenewingAuthority(t *
 	record := bootstrap.NewResumeRecord(material.ControlURL, "public-key", "token", "Laptop", strings.Repeat("v", 40), now.Add(-time.Minute))
 	record.Material, record.PairingStarted = &material, true
 	record.ClientInstalled, record.RuntimeEnrolled, record.RuntimeReady = true, true, true
-	record.RuntimeListenAddress = "127.0.0.1:12345"
 	if err := bootstrap.SaveResume(root, record); err != nil {
 		t.Fatal(err)
 	}
@@ -27,14 +26,14 @@ func TestBootstrapFinalizationRetainsExpiredMaterialWithoutRenewingAuthority(t *
 		t.Fatalf("finalization checkpoint lost: ready=%t err=%v", reloaded.RuntimeReady, err)
 	}
 	working := *reloaded.Material
-	if err := prepareBootstrapListener(root, &working, &reloaded, "test-user"); err != nil {
+	if err := checkpointBootstrapMaterial(root, working, &reloaded); err != nil {
 		t.Fatalf("local finalization must survive expired pairing material: %v", err)
 	}
 	working.ReuseIdentity, working.EnrollmentCredential = true, ""
 	if reloaded.Material.EnrollmentCredential == "" || reloaded.Material.ReuseIdentity {
 		t.Fatal("working recovery mutation changed the protected original binding")
 	}
-	for _, missing := range []string{"ready", "enrolled", "client", "listener"} {
+	for _, missing := range []string{"ready", "enrolled", "client"} {
 		invalid := record
 		switch missing {
 		case "ready":
@@ -43,8 +42,6 @@ func TestBootstrapFinalizationRetainsExpiredMaterialWithoutRenewingAuthority(t *
 			invalid.RuntimeEnrolled = false
 		case "client":
 			invalid.ClientInstalled = false
-		case "listener":
-			invalid.RuntimeListenAddress = ""
 		}
 		if err := bootstrap.SaveResume(root, invalid); err == nil {
 			t.Fatalf("expired material accepted without %s checkpoint", missing)

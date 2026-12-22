@@ -11,17 +11,17 @@ import (
 	"image"
 	"io"
 	"os"
-	"regexp"
 
 	"github.com/tc-hib/winres"
 	"github.com/tc-hib/winres/version"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const product = "Paperboat"
 
-var numericVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+){0,3}$`)
+var numericVersion = lazyre.New(`^[0-9]+(\.[0-9]+){0,3}$`)
 
 // executable names one resource object's program.
 type executable struct {

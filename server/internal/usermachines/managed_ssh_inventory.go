@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 )
 
 // MachineSSH is a listed machine's managed SSH target, present only when the caller may use
@@ -76,6 +79,14 @@ func (s *Service) describeManagedSSH(ctx context.Context, account string, machin
 		}
 		if conflict {
 			ssh.HostKeyConflict = &HostKeyConflict{MachineName: otherName.String}
+		}
+		if auth.ScopedToken(ctx).Valid {
+			if !slices.Contains(byID[id].Permissions, "managed_ssh") {
+				continue
+			}
+			if conflict { // the other machine may be outside the scope
+				ssh.HostKeyConflict = &HostKeyConflict{}
+			}
 		}
 		if machine := byID[id]; machine != nil {
 			machine.SSH = &ssh

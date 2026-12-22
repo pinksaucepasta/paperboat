@@ -149,6 +149,9 @@ type ServerConfig struct {
 	MachineEvents func(context.Context, MachineEventPush) error
 	// Identity answers GET /v1/local/identity (the enrolled machine ID and sign-in state) for paperboatd. Optional.
 	Identity func(context.Context) (LocalIdentity, error)
+	// ServerRelay sends this user's pb commands' server requests over the daemon's open connection (NewServerRelay).
+	// Optional.
+	ServerRelay http.Handler
 	// LAN answers GET /v1/lan-routes and POST /v1/lan-streams: the one PAC + proxy and ssh reach published LAN
 	// services, subnets and the exit node through it. Optional: without it there are no LAN routes.
 	LAN LANBroker
@@ -381,6 +384,10 @@ func (s *Server) handler() http.Handler {
 		}
 		if request.URL.Path == "/v1/relay-inventory" {
 			s.relayInventory(writer, request, requestID)
+			return
+		}
+		if strings.HasPrefix(request.URL.Path, serverRelayPath+"/") && s.config.ServerRelay != nil {
+			s.config.ServerRelay.ServeHTTP(writer, request)
 			return
 		}
 		if request.URL.Path == "/v1/file-transfers" {

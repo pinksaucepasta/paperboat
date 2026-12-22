@@ -3,15 +3,15 @@
 // renders; React then replaces the shell's tree (it never reconciles a fallback with its content), so plain
 // `useState` would be lost (lib/use-shell-state.tsx keeps it). Only pages with a `WithSession` leaf show such
 // a shell (tunnels, terminals, config, activity, files, recipes list, [name], [name]/edit,
-// settings/api-tokens, and every page under /machines/[machineId]/ via the machine layout's own leaf); the
+// and every page under /machines/[machineId]/ via the machine layout's own leaf); the
 // Files shell has no machine picked (its Inbox filename filter needs one), so it has no case. For each case:
-// hold the server's render (every control-plane read waits on a promise: no sleeping), push the target on the
+// hold the page and every control-plane read (they wait on a promise: no sleeping), push the target on the
 // client, enter state on the SHELL (the live tree stays interactive throughout), release, and assert the server
 // page has the same state. The server releases a held render by itself after ~3 s, so everything between the
 // push and the release stays event-driven and scoped to the shell's own tree (whole-page quiescence can outlast
 // the hold on a cold profile). Case routes stay unprefetched: a fresh prefetch entry would render at once
-// instead of suspending, so every push shows a shell. The machine route is never prefetched, so its push always
-// renders the live fallback.
+// instead of suspending, so every push shows a shell. A machine's page has no case: its shell comes with the page itself, and on a
+// click the server reads nothing that would keep it on screen.
 // The run starts with failing reads, so only static shells cache and every push suspends.
 // It runs the BUILT console (`NEXT_DIST_DIR=<dir> bun run build`, then this) against a fixture control plane, so no
 // WorkOS sign-in and no live account is needed.
@@ -35,13 +35,13 @@ const empty = { items: [], pagination: { limit: 10, offset: 0, total: 0, next_of
 // Validated with checkResponse("GET", "machines/m1" | "machines?…" | "workspaces/personal/tags", …).
 const machineFixture = {"ownership": "x", "id": "m1", "environment_id": "x", "alias": "web-1", "platform": "x", "architecture": "x", "workspace_root": "x", "state": "x", "seat_state": "x", "public_identity_key": "x", "can_manage": true, "shared": true, "online": true, "network_approved": true, "permissions": ["x"], "installation_generation": 1, "runtime_versions": {}, "capabilities": {"file_receive": {"configured": true, "observed": true}, "preview_launch": {"configured": true, "observed": true}, "terminal_host": {"configured": true, "observed": true}, "session_host": {"configured": true, "observed": true}, "keep_awake": {"configured": true, "observed": true}, "environment_injection": {"configured": true, "observed": true}}, "availability": {"schema": "x", "desired_mode": "x", "desired_version": 1, "observed_version": 1, "status": "x", "update_rollbacks": 1, "update_health": "x"}, "runtime_diagnostics": {"worker_generation": 1, "worker_service_scope": "x", "connector_state": "x", "connector_generation": 1}, "machine_capabilities": {"schema": "x", "desired": {"terminal": true, "managed_ssh": true, "file_receive": true, "preview_tunnel": true}, "desired_version": 1, "applied": {"terminal": true, "managed_ssh": true, "file_receive": true, "preview_tunnel": true}, "applied_version": 1, "status": "x"}, "owner_account": "u"}
 // A live preview on the fixture machine, so the previews tab renders its list (with search and
-// the Live/Ended toggle) instead of its empty state. Validated with checkResponse("GET", "previews?…""
+// its Filter) instead of its empty state. Validated with checkResponse("GET", "previews?…""
 // for the counts and page reads; the deadline is an hour out so the lease reads as live.
 const previewFixture = {"access_mode": "x", "account_id": "x", "actor_id": "x", "allocation_state": "x", "domains": [{"schema": "x", "kind": "x", "id": "x", "account_id": "x", "hostname": "x", "match_type": "x", "state": "x", "dns": {"target": "x"}, "certificate": {"state": "x"}, "generation": 1, "etag": "x", "target_kind": "x", "preview_id": "x"}], "edge_state": "up", "endpoint": "https://demo-1.example.test", "endpoint_state": "ready", "id": "pv1", "kind": "x", "lease_deadline": "2026-11-20T03:30:00.000Z", "origin_state": "x", "owner_machine_id": "m1", "owner_session_id": "x", "owner_session_kind": "x", "persistent": "x", "schema": "x", "state": "ready", "target": {"scheme": "x", "address": "x"}, "user_deadline": null}
 function route(url) {
   const p = url.pathname
   if (p === "/v1/me") return { id: "u", email: "owner@example.test", display_name: "Owner", status: "active", role: "user", workos_subject: "wo_u" }
-  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, { id: "team", name: "Team", kind: "team", role: "owner" }] }
+  if (p === "/v1/workspaces") return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, { id: "team", name: "Team", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }] }
   // ---- a page that needs more fixture data: the Network search only shows past one page of servers --
   const installations = Array.from({ length: 51 }, (_, i) => ({
     installation_id: `i${i + 1}`,
@@ -103,7 +103,7 @@ async function appUp() {
 
 // ---- the cases: [name, path, what to enter on the shell, what the server page must still show, workspace, what the shell must show once entered] ---------
 // Views are tabs (components/page-tabs.tsx); a loaded
-// count joins the name ("Ended 0"), so match the label at the start.
+// count joins the name ("Closed 0"), so match the label at the start.
 const checked = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).first()
 const pressed = async (page, name) => (await checked(page, name).getAttribute("aria-selected")) === "true"
 const menu = (p) => p.getByRole("menu")
@@ -178,17 +178,6 @@ const cases = [
     undefined,
     async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
   ],
-  [
-    "Machine page: the Ended view and search text on its previews tab",
-    "/machines/m1/previews",
-    async (p) => {
-      await checked(p, "Ended").click()
-      await p.getByPlaceholder("Search previews").fill("demo")
-    },
-    async (p) => (await pressed(p, "Ended")) && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
-    undefined,
-    async (p) => (await pressed(p, "Ended")) && (await p.getByPlaceholder("Search previews").count()) > 0 && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
-  ],
 ]
 
 const results = []
@@ -198,6 +187,11 @@ try {
   browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } })
   await context.addCookies([{ name: "pb-dev-session", value: "fixture-session", url: ORIGIN }])
+  // On a click the server reads nothing, so the page itself is held as well as the reads.
+  await context.route("**/*", async (route) => {
+    if (route.request().headers().rsc) await world.hold
+    await route.continue().catch(() => {})
+  })
   const page = await context.newPage()
   const errors = []
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 80)))
@@ -239,8 +233,7 @@ try {
   // can hold a render, so the first held shell would swap before it is interactive.
   await page.goto(`${ORIGIN}/account`, { waitUntil: "commit" })
   await settled(60000)
-  failing = false // reads work from here on. The machine route is never prefetched (no link points at
-  // a machine id), so its push always renders the live fallback instead of a cached page.
+  failing = false // reads work from here on
   // Prime the team workspace the /logs case's Streaming view needs in the cache.
   await page.evaluate(() => window.next.router.push("/team"))
   await settled(60000)

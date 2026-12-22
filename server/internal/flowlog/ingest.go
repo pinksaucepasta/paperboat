@@ -97,7 +97,7 @@ func validFlow(f nativeflow.Flow, now time.Time) bool {
 		return false
 	}
 	switch f.Mode {
-	case "direct", "unknown":
+	case "direct":
 		if f.NodeID != "" {
 			return false
 		}

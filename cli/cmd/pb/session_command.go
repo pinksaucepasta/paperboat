@@ -60,11 +60,15 @@ func sessionCobraCommand() *cobra.Command {
 			if listErr != nil {
 				return friendlyCommandError(listErr)
 			}
-			selected, selectErr := selectSession(ctx.Context, client, target, sessions, "Choose a terminal session")
-			if selectErr != nil {
-				return selectErr
+			if len(sessions) == 1 {
+				sessionRef = sessions[0].ID
+			} else {
+				selected, selectErr := selectSession(ctx.Context, client, target, sessions, "Choose a terminal session")
+				if selectErr != nil {
+					return selectErr
+				}
+				sessionRef = selected.ID
 			}
-			sessionRef = selected.ID
 		}
 		if err := cobraCommand.Flags().Set("session", sessionRef); err != nil {
 			return err
@@ -127,6 +131,7 @@ func sessionList(c *command.Context) error {
 	if err != nil {
 		return friendlyCommandError(api.ForMachine(err, target.name))
 	}
+	describeSessions(c.Context, client, sessions)
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "environment": map[string]string{"id": target.id, "kind": target.kind, "alias": target.name}, "sessions": sessions, "total": total})
 	}
@@ -159,6 +164,7 @@ func sessionListAll(c *command.Context, client *api.Client, maxItems int) error 
 	if err != nil {
 		return friendlyCommandError(err)
 	}
+	describeSharedSessions(c.Context, client, sessions)
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"version": "1", "sessions": sessions, "total": total})
 	}

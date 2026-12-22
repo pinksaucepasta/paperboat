@@ -70,7 +70,16 @@ func (s *Service) SetTeamSMTP(ctx context.Context, account, team string, config 
 			return err
 		}
 		var encrypted []byte
-		if config.Password != "" {
+		if config.Password == "" {
+			// The stored password belongs to the server and user it was entered for.
+			err := tx.QueryRow(ctx, `SELECT password_ciphertext FROM team_receipt_smtp WHERE team_id=$1 AND host=$2 AND port=$3 AND username=$4`, team, config.Host, config.Port, config.Username).Scan(&encrypted)
+			if noRows(err) {
+				return secrets.ErrAddressChanged
+			}
+			if err != nil {
+				return err
+			}
+		} else {
 			var err error
 			encrypted, err = secrets.Encrypt(s.encryptionKey, config.Password)
 			if err != nil {
@@ -79,8 +88,8 @@ func (s *Service) SetTeamSMTP(ctx context.Context, account, team string, config 
 		}
 		err := tx.QueryRow(ctx, `INSERT INTO team_receipt_smtp(team_id,host,port,username,password_ciphertext,from_address,tls_mode,generation,updated_at)
 			VALUES($1,$2,$3,$4,$5,$6,$7,1,now())
-			ON CONFLICT(team_id) DO UPDATE SET host=EXCLUDED.host,port=EXCLUDED.port,username=EXCLUDED.username,password_ciphertext=coalesce(EXCLUDED.password_ciphertext,team_receipt_smtp.password_ciphertext),from_address=EXCLUDED.from_address,tls_mode=EXCLUDED.tls_mode,generation=team_receipt_smtp.generation+1,updated_at=now()
-			WHERE team_receipt_smtp.generation=$8 AND (EXCLUDED.password_ciphertext IS NOT NULL OR team_receipt_smtp.password_ciphertext IS NOT NULL)
+			ON CONFLICT(team_id) DO UPDATE SET host=EXCLUDED.host,port=EXCLUDED.port,username=EXCLUDED.username,password_ciphertext=EXCLUDED.password_ciphertext,from_address=EXCLUDED.from_address,tls_mode=EXCLUDED.tls_mode,generation=team_receipt_smtp.generation+1,updated_at=now()
+			WHERE team_receipt_smtp.generation=$8
 			RETURNING host,port,username,from_address,tls_mode,generation,password_ciphertext IS NOT NULL`, team, config.Host, config.Port, config.Username, encrypted, config.FromAddress, config.TLSMode, expected).Scan(&out.Host, &out.Port, &out.Username, &out.FromAddress, &out.TLSMode, &out.Generation, &out.PasswordStored)
 		if noRows(err) {
 			return ErrConflict

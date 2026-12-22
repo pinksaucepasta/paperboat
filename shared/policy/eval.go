@@ -20,15 +20,13 @@ type Decision struct {
 
 var allPorts = []PortRange{{From: 1, To: 65535}}
 
-// Enforced is the grant list the server stores and checks: Grants without private_access
-// when the team switch is off.
+// Enforced is the access to show: Grants without private_access when the team switch is off, and without a preview made
+// permanent, whose grants are its tunnel's too.
 func (c Compiled) Enforced() []Grant {
-	if c.AllowPrivateAccess {
-		return c.Grants
-	}
 	out := make([]Grant, 0, len(c.Grants))
 	for _, g := range c.Grants {
-		if g.Action != ActionPrivateAccess {
+		_, permanent := c.x.permanent[g.Target]
+		if !permanent && (c.AllowPrivateAccess || g.Action != ActionPrivateAccess) {
 			out = append(out, g)
 		}
 	}

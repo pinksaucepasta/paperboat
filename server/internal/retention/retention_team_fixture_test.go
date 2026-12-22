@@ -37,7 +37,7 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, aux)
 	// Prerequisite machine, terminal session, tunnel route and config repo.
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,$4,'linux','amd64','/workspace','offline','released')`, machine, user, env, alias)
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'shared','/workspace')`, session, machine, user)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'shared')`, session, machine, user)
 	exec(`WITH e AS (SELECT gen_random_uuid() AS id) INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,$4,'endpoint_'||e.id::text,'https://'||replace(e.id::text,'-','')||'.example.test',$3,$2 FROM e`, tunnel, user, machine, "tfx-"+safe)
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'web','http','catch_all','http','127.0.0.1:3000',$3,$3)`, route, tunnel, user)
 	exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,display_name) VALUES($1,$2,'github',$3,'repo display')`, repo, user, "ext-"+safe)

@@ -1,4 +1,5 @@
-// Package storedfiles defines encrypted, accept-first team bucket deliveries.
+// Package storedfiles defines encrypted, accept-first team bucket deliveries, and the sealed file list that every send
+// to a teammate, stored or live, gives the server.
 package storedfiles
 
 import (
@@ -12,19 +13,32 @@ const (
 	MaxParts         = 65536
 	MaxRecipients    = 128
 	MaxMetadataBytes = 16 << 20
-	// MaxSealedManifestBytes bounds the sealed file list: the old plaintext bound plus nonce and tag.
-	MaxSealedManifestBytes = 16384 + 12 + 16
+	// MaxSealedManifestBytes bounds the sealed file list: the plaintext bound plus key commitment, nonce and tag.
+	MaxSealedManifestBytes = 16384 + SealedManifestOverhead
+	SealedManifestOverhead = 32 + 12 + 16
 	MaxFiles               = 10
 	MachinePath            = "/v1/machine/stored-transfers"
 )
 
-// File is one entry of the sealed manifest. Only the sender and the recipient
-// machines see it; the server stores SealedManifest, never a File.
+// File is one entry of the sealed manifest. Only the sender, the recipient and
+// their machines see it; the server stores SealedManifest, never a File.
 type File struct {
 	Basename string `json:"basename"`
 	Size     int64  `json:"size"`
 	SHA256   string `json:"sha256"`
 }
+
+// Declared reports whether files are the number of files and the total size the sender told the server.
+func Declared(files []File, count int, total int64) bool {
+	for _, file := range files {
+		if file.Size < 0 || file.Size > total {
+			return false
+		}
+		total -= file.Size
+	}
+	return len(files) == count && total == 0
+}
+
 type Part struct {
 	Index  int    `json:"index"`
 	File   int    `json:"file"`

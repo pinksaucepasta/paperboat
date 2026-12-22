@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
@@ -149,6 +150,15 @@ func (s *sharedGateway) route(uid uint32) (*gatewayRoute, bool) {
 // handoff attributes one accepted connection and passes it to its uid's daemon; anything else is refused.
 func (s *sharedGateway) handoff(accepted net.Conn) {
 	defer accepted.Close()
+	if usermode.Enabled() {
+		uid, route, err := checkCaller(accepted, s.lookup, socketHeldHere, s.route)
+		if err != nil {
+			refuseCaller(accepted.LocalAddr(), uid, err)
+			return
+		}
+		s.pass(route, accepted)
+		return
+	}
 	_, route, err := attributeConnection(accepted, uint16(s.port), s.lookup, s.route)
 	if err != nil {
 		countGatewayRefusal(attributionRefusalReason(err), s.port, err)
@@ -157,6 +167,11 @@ func (s *sharedGateway) handoff(accepted net.Conn) {
 		}
 		return
 	}
+	s.pass(route, accepted)
+}
+
+// pass gives an accepted connection to the route's daemon.
+func (s *sharedGateway) pass(route *gatewayRoute, accepted net.Conn) {
 	file, err := accepted.(*net.TCPConn).File()
 	if err != nil {
 		countGatewayRefusal(refusalHandoffFailed, s.port, err)
@@ -224,6 +239,7 @@ func (r *gatewayRoute) Accept() (net.Conn, error) {
 func (r *gatewayRoute) Addr() net.Addr {
 	return &net.TCPAddr{IP: net.ParseIP(splitdns.BrowserGatewayIP), Port: r.gateway.port}
 }
+func (*gatewayRoute) handedOver() {}
 
 // leaseListenPort is the port the lease's socket really listens on: the free high port its redirect sends the
 // lease's own port to (portRedirects).
@@ -234,7 +250,10 @@ func leaseListenPort(l *guardedLease) int {
 	if l.listener == nil {
 		return l.port
 	}
-	if addr, ok := l.listener.Addr().(*net.TCPAddr); ok {
+	switch addr := l.listener.Addr().(type) {
+	case *net.TCPAddr:
+		return addr.Port
+	case *net.UDPAddr:
 		return addr.Port
 	}
 	return l.port

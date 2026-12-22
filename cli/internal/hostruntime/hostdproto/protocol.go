@@ -15,9 +15,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"io"
 	"net"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +48,7 @@ type causedFailure struct {
 func (e causedFailure) Error() string { return e.message }
 func (e causedFailure) Unwrap() error { return e.cause }
 
-var workerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var workerIDPattern = lazyre.New(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 
 type Type string
 

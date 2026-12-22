@@ -43,6 +43,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
+	store.SetEncryptionKey("test-encryption-key")
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	t.Cleanup(cancel)
 	if err = db.Migrate(context.Background(), store); err != nil {
@@ -123,6 +124,38 @@ func TestRecipeLifecycle(t *testing.T) {
 	if created.Revision != 1 || created.Recipe.MaxMachines != 1 || !strings.Contains(created.Source, "// CI") || created.ExpiresAt.Sub(created.CreatedAt) != 90*24*time.Hour { // the recipe default expiry ("90d", shared/recipe validate.go)
 		t.Fatalf("created %+v", created)
 	}
+	// People type keys into recipes: the database holds the file encrypted only, also one written before it was sealed.
+	stored := func() (row, repository string) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT r::text, config_repository FROM recipes r WHERE id=$1`, created.ID).Scan(&row, &repository); err != nil {
+			t.Fatal(err)
+		}
+		return row, repository
+	}
+	if row, _ := stored(); strings.Contains(row, "// CI") || strings.Contains(row, "machine:web") {
+		t.Fatalf("the row holds the recipe's file: %s", row)
+	}
+	sealedNow := func() (sealed []byte) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT sealed FROM recipes WHERE id=$1`, created.ID).Scan(&sealed); err != nil {
+			t.Fatal(err)
+		}
+		return sealed
+	}
+	asCreated := sealedNow()
+	f.exec(`UPDATE recipes SET sealed=NULL, source=$2, canonical='{"tags":["old-row"],"config":{"repository":"dotfiles"}}' WHERE id=$1`, created.ID, "// old row")
+	for range 2 { // a repeat changes nothing
+		if err := db.SealPlainRows(f.ctx, f.store); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if row, repository := stored(); strings.Contains(row, "old row") || strings.Contains(row, "old-row") || repository != "dotfiles" {
+		t.Fatalf("the old row kept its file (repository %q): %s", repository, row)
+	}
+	if source, canonical, err := f.store.UnsealRecipe(sealedNow(), "", nil); err != nil || source != "// old row" || !strings.Contains(string(canonical), "old-row") {
+		t.Fatalf("the old row opens as %q %s (%v)", source, canonical, err)
+	}
+	f.exec(`UPDATE recipes SET sealed=$2, config_repository='' WHERE id=$1`, created.ID, asCreated)
 	// A lost response retried with the same token returns the same recipe; another token is a name clash.
 	if again, err := f.service.Create(f.ctx, f.account, f.personal, Input{Name: "ci", Source: ci, TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil || again.ID != created.ID {
 		t.Fatalf("retry: %v", err)
@@ -362,5 +395,34 @@ func TestRecipeReadsOnlyItsConfigRepository(t *testing.T) {
 	f.exec(`UPDATE paperboat.recipes SET revoked_at=now(), revoked_by=account_id WHERE id=$1`, created.ID)
 	if got, err := f.service.ReadsRepository(f.ctx, created.ID, "cfgrepo_a_"+f.account); err != nil || got {
 		t.Fatalf("revoked recipe reads=%v err=%v", got, err)
+	}
+}
+
+// A recipe names machines, tags and access: a plain team member gets only the ones they created.
+func TestTeamRecipesAreForWhoReadsThePolicy(t *testing.T) {
+	f := newFixture(t)
+	team, plain := "rct-"+f.account[3:], "rcp_"+f.account[3:]
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, plain)
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.account)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, f.account, plain)
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM paperboat.recipes WHERE team_id=$1`, `DELETE FROM paperboat.team_members WHERE team_id=$1`, `DELETE FROM paperboat.teams WHERE team_id=$1`} {
+			_, _ = f.store.SQL().Exec(q, team)
+		}
+		_, _ = f.store.SQL().Exec(`DELETE FROM paperboat.users WHERE id=$1`, plain)
+	})
+	ws := workspace.Scope{ID: team, TeamID: team}
+	tok := f.token()
+	if _, err := f.service.Create(f.ctx, f.account, ws, Input{Name: "ci", Source: "{}", TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := f.service.List(f.ctx, f.account, ws); err != nil || len(all) != 1 {
+		t.Fatalf("the owner lists %d %v", len(all), err)
+	}
+	if own, err := f.service.List(f.ctx, plain, ws); err != nil || len(own) != 0 {
+		t.Fatalf("a member lists %d recipes %v", len(own), err)
+	}
+	if _, _, err := f.service.Get(f.ctx, plain, ws, "ci"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a member reads another's recipe: %v", err)
 	}
 }

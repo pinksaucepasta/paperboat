@@ -22,7 +22,7 @@ if grep -E '^CMD' "$dockerfile" >/dev/null; then
 fi
 
 grep -F 'read_only: true' "$compose" >/dev/null
-grep -F 'paperboat-state:/var/lib/paperboat' "$compose" >/dev/null
+grep -F 'paperboat-state:/state' "$compose" >/dev/null
 grep -F 'paperboat-workspace:/workspace' "$compose" >/dev/null
 grep -F '/run:mode=755,nosuid,nodev' "$compose" >/dev/null
 if grep -E '^    ports:' "$compose" >/dev/null; then

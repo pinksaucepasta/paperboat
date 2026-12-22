@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -383,9 +384,18 @@ func TestServiceListShowsAMemberOnlyWhatConcernsThemOnPostgres(t *testing.T) {
 	if got := names(f.member); !reflect.DeepEqual(got, []string{"nas"}) {
 		t.Fatalf("a member allowed one service lists %v", got)
 	}
+	// Another use of the machine tells nothing of the services they cannot reach, nor does a workspace name whose port
+	// they reach nowhere.
 	allow(1, "machine", f.machine, "exec")
-	if got := names(f.member); !reflect.DeepEqual(got, []string{"app", "nas", "print"}) {
-		t.Fatalf("a member who may use the machine lists %v", got)
+	if _, e := f.publish(f.owner, f.teamScope, wire.ServicePublish{Kind: wire.KindPort, Name: "every", Port: 9090, Scope: wire.ScopeAllMachines}); e != nil {
+		t.Fatal(e)
+	}
+	if got := names(f.member); !reflect.DeepEqual(got, []string{"nas"}) {
+		t.Fatalf("a member who may run commands on the machine lists %v", got)
+	}
+	allow(2, "machine", f.machine, "private_access")
+	if got := names(f.member); !slices.Contains(got, "app") || !slices.Contains(got, "every") || slices.Contains(got, "print") {
+		t.Fatalf("a member with private access to every port lists %v", got)
 	}
 }
 
@@ -439,7 +449,7 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	if got, ok := f.item(f.member); !ok || len(got.LANServices) != 1 || got.LANServices[0].Name != "mine" {
 		t.Fatalf("member item %+v %v", got, ok)
 	}
-	// A service a rule denies is named as blocked, so the viewer's computer can say why it does not open.
+	// A service a rule denies is named as blocked to its publisher, so their computer can say why it does not open.
 	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target)
  SELECT id,0,true,'account',$2,'service',$3,'private_access',int4range(1,65536),$4,'host','192.168.1.10' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID, f.machine)
@@ -448,8 +458,12 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	}
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,1,false,'account',$2,'service',$3,'private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID)
+	if got, _ := f.item(f.member); got.BlockedServices != nil || len(got.LANServices) != 1 {
+		t.Fatalf("a deny named a service to a member who neither published it nor manages its machine: %+v", got)
+	}
+	f.exec(`UPDATE paperboat.machine_port_names SET created_by=$2 WHERE id=$1`, nas.ID, f.member)
 	if got, _ := f.item(f.member); !reflect.DeepEqual(got.BlockedServices, []string{"nas"}) || len(got.LANServices) != 1 {
-		t.Fatalf("blocked for the member: %+v", got)
+		t.Fatalf("blocked for its publisher: %+v", got)
 	}
 	if got, _ := f.item(f.owner); got.BlockedServices != nil {
 		t.Fatalf("blocked for the owner: %v", got.BlockedServices)
@@ -535,7 +549,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 	now := time.Now().UTC()
 	report := wire.DiscoveryReport{RequestedAt: requests.Discovery.RequestedAt, Items: []wire.Neighbor{
 		{IP: "192.168.1.10", MAC: "aa:bb:cc:dd:ee:01", Names: []string{"nas"}, Sources: []string{"arp"}, MDNSServices: []wire.MDNSService{}, LastSeen: now},
-		{IP: "192.168.1.20", MAC: "aa:bb:cc:dd:ee:02", Names: []string{"Camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}}, LastSeen: now},
+		{IP: "192.168.1.20", MAC: "aa:bb:cc:dd:ee:02", Names: []string{"Camera"}, Sources: []string{"arp", "mdns"}, MDNSServices: []wire.MDNSService{{Type: "_http._tcp", Port: 8081}, {Type: "_sip._udp", Port: 5060}}, LastSeen: now},
 	}}
 	stale := report
 	stale.RequestedAt = stale.RequestedAt.Add(-time.Minute)
@@ -553,7 +567,7 @@ func TestDiscoveryAndWakeOnPostgres(t *testing.T) {
 		t.Fatalf("discovered %+v %v", d, e)
 	}
 	cam := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "camera", Target: "192.168.1.20", MachineID: f.machine})
-	if cam.MAC != "aa:bb:cc:dd:ee:02" || cam.Ports != "8081" {
+	if cam.MAC != "aa:bb:cc:dd:ee:02" || cam.Ports != "8081,5060/udp" {
 		t.Fatalf("camera %+v", cam)
 	}
 	if e = f.s.WakeService(f.ctx, f.member, f.personal, cam.ID); !errors.Is(e, machineservices.ErrServiceNotFound) {
@@ -633,7 +647,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if e != nil || len(requests.Probes) != 2 || requests.Probes[0].Target != "10.0.0.5" || requests.Probes[1].Target != "10.0.0.20" || requests.Probes[1].ServiceID != lab.ID {
 		t.Fatalf("probes %+v %v", requests, e)
 	}
-	probe := wire.ProbeReport{ServiceID: lab.ID, Target: "10.0.0.21", RequestedAt: requests.Probes[1].RequestedAt, OpenPorts: []int{22}}
+	probe := wire.ProbeReport{ServiceID: lab.ID, Target: "10.0.0.21", RequestedAt: requests.Probes[1].RequestedAt, OpenPorts: []int{22}, OpenUDPPorts: []int{53}}
 	if e = f.s.RecordProbe(f.ctx, f.machine, probe); !errors.Is(e, machineservices.ErrNotRequested) {
 		t.Fatalf("probe of a host nobody asked about: %v", e)
 	}
@@ -641,7 +655,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	if e = f.s.RecordProbe(f.ctx, f.machine, probe); e != nil {
 		t.Fatal(e)
 	}
-	if h := hosts()["10.0.0.20"]; h.Ports != "22,8081" || h.PortsChecking {
+	if h := hosts()["10.0.0.20"]; h.Ports != "22,8081,53/udp" || h.PortsChecking {
 		t.Fatalf("after the check %+v", h)
 	}
 	added, e := f.s.AddSubnetHost(f.ctx, f.owner, f.personal, lab.ID, "10.0.0.30")
@@ -668,7 +682,7 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	}
 	defer tx.Rollback()
 	for range 2 { // the second use of a host changes nothing
-		if e = machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), 2222); e != nil {
+		if e = machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), wire.TCP, 2222); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -701,10 +715,16 @@ func TestSubnetHostsOnPostgres(t *testing.T) {
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
 	var moved, distinct int
 	if e = f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*),count(DISTINCT a) FROM (SELECT address AS a FROM paperboat.machine_port_names WHERE machine_id=$1 AND kind='host'
- UNION ALL SELECT address FROM paperboat.machine_subnet_hosts) x WHERE a>=inet '127.100.192.0'`, f.machine).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
+ UNION ALL SELECT address FROM paperboat.machine_subnet_hosts WHERE service_id=$2) x WHERE a>=inet '127.100.192.0'`, f.machine, lab.ID).Scan(&moved, &distinct); e != nil || moved != 4 || distinct != 4 {
 		t.Fatalf("after the move %d addresses, %d distinct: %v", moved, distinct, e)
 	}
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, f.machine)
+	if tx, e = f.store.SQL().BeginTx(f.ctx, nil); e == nil {
+		e = errors.Join(machineservices.UseSubnetHostTx(f.ctx, tx, f.machine, lab.ID, netip.MustParseAddr("10.0.0.41"), wire.UDP, 27015), tx.Commit())
+	}
+	if h := hosts()["10.0.0.41"]; e != nil || h.Ports != "27015/udp" {
+		t.Fatalf("first use over udp %+v %v", h, e)
+	}
 	if e = f.s.UnpublishService(f.ctx, f.owner, f.personal, lab.ID); e != nil {
 		t.Fatal(e)
 	}
@@ -735,7 +755,7 @@ func TestConcurrentPublishesTakeDifferentAddressesOnPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer first.Rollback()
-	if e = machineservices.UseSubnetHostTx(f.ctx, first, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), 22); e != nil {
+	if e = machineservices.UseSubnetHostTx(f.ctx, first, f.machine, lab.ID, netip.MustParseAddr("10.0.0.40"), wire.TCP, 22); e != nil {
 		t.Fatal(e)
 	}
 	published := make(chan wire.Service, 1)

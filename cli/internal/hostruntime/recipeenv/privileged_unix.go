@@ -2,6 +2,10 @@
 
 package recipeenv
 
-import "os"
+import (
+	"os"
 
-func privileged() bool { return os.Geteuid() == 0 }
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
+)
+
+func privileged() bool { return os.Geteuid() == 0 || usermode.Enabled() }

@@ -2,7 +2,7 @@
 .TH "PB-PREVIEW-REPLAY" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview-replay - Deliberately replay one retained HTTP request to the same origin
+pb-preview-replay - Send one captured HTTP request again, as it was or edited
 
 
 .SH SYNOPSIS
@@ -16,10 +16,22 @@ pb preview inspect). This repeats whatever the request did, including side effec
 unlike pb tunnel replay there is no --route.
 
 .PP
+--request, --path, --header and --data change the request first; the rest is sent as captured.
+It always goes to the same service.
+
+.PP
 JSON output is supported with --json.
 
 
 .SH OPTIONS
+\fB-d\fP, \fB--data\fP=""
+	send another body, or the content of a file with @file
+
+.PP
+\fB-H\fP, \fB--header\fP=[]
+	set a header as "Name: value", or remove it with "Name:" (repeatable)
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for replay
 
@@ -30,6 +42,14 @@ JSON output is supported with --json.
 .PP
 \fB--json\fP[=false]
 	print canonical JSON
+
+.PP
+\fB--path\fP=""
+	send it to another path of the same service, with its query
+
+.PP
+\fB-X\fP, \fB--request\fP=""
+	send it with another method
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
@@ -52,6 +72,7 @@ JSON output is supported with --json.
 .SH EXAMPLE
 .EX
   pb preview replay preview_abc123 cap_456
+  pb preview replay preview_abc123 cap_456 --path '/hooks?try=2'
   pb preview replay preview_abc123 cap_456 --idempotency-key order-42
 .EE
 

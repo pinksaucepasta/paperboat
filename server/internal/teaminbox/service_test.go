@@ -1,67 +1,61 @@
 package teaminbox
 
 import (
+	"bytes"
 	"errors"
 	serverconfig "github.com/pinksaucepasta/paperboat/server/internal/config"
-	"strings"
+	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"testing"
 	"time"
 )
 
-// manifestDigest is the test-side statement of the deleted ManifestDigest wrapper: the digest canonicalFiles
-// computes under the default transfer policy.
-func manifestDigest(files []File) (string, error) {
-	_, digest, err := canonicalFiles(files, serverconfig.Default().Access.FileTransfer)
-	return digest, err
-}
+// sealedList stands in for a sender's sealed file list: the server reads only its length and digest.
+func sealedList() []byte { return bytes.Repeat([]byte{7}, 1052) }
 
-func TestManifestDigestBindsImmutableMetadata(t *testing.T) {
-	digest := strings.Repeat("a", 64)
-	files := []File{{Basename: "report.txt", Size: 7, SHA256: digest}}
-	first, err := manifestDigest(files)
+func TestListDigestBindsTheSealedList(t *testing.T) {
+	policy := serverconfig.Default().Access.FileTransfer
+	in := RequestInput{SealedManifest: sealedList(), FileCount: 1, TotalBytes: policy.AutomaticMaxBatchBytes}
+	first, err := listDigest(in, policy)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a send at the automatic bound denied: %v", err)
 	}
-	second, err := manifestDigest([]File{{Basename: "other.txt", Size: 7, SHA256: digest}})
-	if err != nil {
-		t.Fatal(err)
+	in.SealedManifest = bytes.Repeat([]byte{8}, 1052)
+	if second, err := listDigest(in, policy); err != nil || first == second {
+		t.Fatal("a substituted list retained the approval digest", err)
 	}
-	if first == second {
-		t.Fatal("substituted filename retained the approval digest")
-	}
-	third, err := manifestDigest([]File{{Basename: "report.txt", Size: 8, SHA256: digest}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first == third {
-		t.Fatal("substituted size retained the approval digest")
-	}
-	if _, err := manifestDigest([]File{{Basename: "boundary", Size: serverconfig.Default().Access.FileTransfer.AutomaticMaxBatchBytes, SHA256: digest}}); err != nil {
-		t.Fatalf("a file at the automatic bound denied: %v", err)
+	if own, err := listDigest(RequestInput{FileCount: 1, TotalBytes: 7}, policy); err != nil || own != "" {
+		t.Fatalf("own machine digest = %q, %v", own, err)
 	}
 }
 
-func TestManifestRejectsUnsafeOrUnboundedMetadata(t *testing.T) {
-	validDigest := strings.Repeat("0", 64)
-	for _, files := range [][]File{
-		nil,
-		{{Basename: "../secret", Size: 1, SHA256: validDigest}},
-		{{Basename: "secret\nname", Size: 1, SHA256: validDigest}},
-		{{Basename: "secret", Size: -1, SHA256: validDigest}},
-		{{Basename: "oversized", Size: MaximumFileBytes + 1, SHA256: validDigest}},
-		{{Basename: "overflow", Size: 1<<63 - 1, SHA256: validDigest}},
-		{{Basename: "secret", Size: 1, SHA256: "not-a-digest"}},
+func TestListDigestRejectsUnboundedOrForeignMetadata(t *testing.T) {
+	policy := serverconfig.Default().Access.FileTransfer
+	valid := func() RequestInput {
+		return RequestInput{SourceMachineID: "machine_1", DestinationMachineID: "machine_2", SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5,
+			SealedKeys: map[string][]byte{"machine_2": {1}}, WriterPublic: make([]byte, 32)}
+	}
+	if _, err := listDigest(valid(), policy); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*RequestInput){
+		"no files":            func(in *RequestInput) { in.FileCount = 0 },
+		"too many files":      func(in *RequestInput) { in.FileCount = policy.MaxBatchFiles + 1 },
+		"negative total":      func(in *RequestInput) { in.TotalBytes = -1 },
+		"oversized total":     func(in *RequestInput) { in.TotalBytes = MaximumTotalBytes + 1 },
+		"short list":          func(in *RequestInput) { in.SealedManifest = make([]byte, storedfiles.SealedManifestOverhead) },
+		"oversized list":      func(in *RequestInput) { in.SealedManifest = make([]byte, storedfiles.MaxSealedManifestBytes+1) },
+		"keys without list":   func(in *RequestInput) { in.SealedManifest = nil },
+		"keys without writer": func(in *RequestInput) { in.WriterPublic = nil },
+		"short writer":        func(in *RequestInput) { in.WriterPublic = make([]byte, 31) },
+		"third machine":       func(in *RequestInput) { in.SealedKeys["machine_3"] = []byte{1} },
+		"empty key":           func(in *RequestInput) { in.SealedKeys["machine_2"] = nil },
+		"oversized key":       func(in *RequestInput) { in.SealedKeys["machine_2"] = make([]byte, maximumSealedKeyBytes+1) },
 	} {
-		if _, err := manifestDigest(files); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("manifestDigest(%+v) error = %v", files, err)
+		in := valid()
+		edit(&in)
+		if _, err := listDigest(in, policy); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
 		}
-	}
-	tooMany := make([]File, serverconfig.Default().Access.FileTransfer.MaxBatchFiles+1)
-	for i := range tooMany {
-		tooMany[i] = File{Basename: "file", SHA256: validDigest}
-	}
-	if _, err := manifestDigest(tooMany); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("too many files error = %v", err)
 	}
 }
 

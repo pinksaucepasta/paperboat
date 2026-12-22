@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	serverconfig "github.com/pinksaucepasta/paperboat/server/internal/config"
-	"strings"
 	"testing"
 	"time"
 )
@@ -40,9 +39,9 @@ func TestPostgresSameMachineInboxDeliveryRequiresCurrentOwnerAndFileCapability(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := RequestInput{RequestID: "self_request_" + suffix, OperationID: "self_operation_" + suffix, SenderAccount: owner, SourceMachineID: machine, DestinationMachineID: machine, BatchID: "self_batch_" + suffix, Files: []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("a", 64)}}, ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	input := RequestInput{RequestID: "self_request_" + suffix, OperationID: "self_operation_" + suffix, SenderAccount: owner, SourceMachineID: machine, DestinationMachineID: machine, BatchID: "self_batch_" + suffix, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)}
 	request, err := service.Create(ctx, input)
-	if err != nil || request.Status != "not_required" || request.SenderAccount != owner || request.RecipientAccount != owner || request.SourceMachineID != machine || request.DestinationMachineID != machine || request.BatchID != input.BatchID || request.RequestID != input.RequestID || request.ManifestDigest == "" {
+	if err != nil || request.Status != "not_required" || request.SenderAccount != owner || request.RecipientAccount != owner || request.SourceMachineID != machine || request.DestinationMachineID != machine || request.BatchID != input.BatchID || request.RequestID != input.RequestID || request.ManifestDigest != "" || request.FileCount != 1 || request.TotalBytes != 5 {
 		t.Fatalf("authorized self delivery rejected or binding changed: %v", err)
 	}
 	limits := serverconfig.Default().Access.FileTransfer
@@ -54,14 +53,11 @@ func TestPostgresSameMachineInboxDeliveryRequiresCurrentOwnerAndFileCapability(t
 	// Sizes are bounded at the descriptor by transfer mode, so the Inbox admits any size and
 	// bounds only the file count.
 	limitInput := input
-	limitInput.Files = []File{{Basename: "first", Size: 1 << 40, SHA256: strings.Repeat("a", 64)}, {Basename: "second", Size: 5_000_000_000, SHA256: strings.Repeat("b", 64)}}
+	limitInput.FileCount, limitInput.TotalBytes = 2, 1<<40+5_000_000_000
 	if _, err := limited.Create(ctx, limitInput); err != nil {
 		t.Fatalf("large files within the file count denied: %v", err)
 	}
-	limitInput.Files = nil
-	for i := 0; i < 3; i++ {
-		limitInput.Files = append(limitInput.Files, File{Basename: fmt.Sprintf("bounded-%d", i), Size: 1, SHA256: strings.Repeat("a", 64)})
-	}
+	limitInput.FileCount = 3
 	_, err = limited.Create(ctx, limitInput)
 	var bound *ManifestLimitError
 	if !errors.As(err, &bound) || bound.MaxBatchFiles != limits.MaxBatchFiles {
@@ -78,9 +74,9 @@ func TestPostgresSameMachineInboxDeliveryRequiresCurrentOwnerAndFileCapability(t
 		t.Fatal("self delivery bypassed expiry bound")
 	}
 	invalid = input
-	invalid.Files = []File{{Basename: "../proof.txt", Size: 5, SHA256: strings.Repeat("a", 64)}}
+	invalid.FileCount = 0
 	if _, err := service.Create(ctx, invalid); !errors.Is(err, ErrInvalid) {
-		t.Fatal("self delivery bypassed manifest validation")
+		t.Fatal("self delivery of no files accepted")
 	}
 	for _, column := range []string{"configured_capabilities", "observed_capabilities"} {
 		if _, err := store.SQL().ExecContext(ctx, "UPDATE paperboat.user_machines SET "+column+"='{}' WHERE id=$1", machine); err != nil {

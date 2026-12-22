@@ -9,7 +9,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 )
 
-// doctorHostdProbes checks that the native host supervisor answers, with the probe pb service status uses.
+// doctorHostdProbes checks that the native host supervisor answers, with the probe pb daemon status uses.
 func doctorHostdProbes() []doctorpkg.Probe {
 	return []doctorpkg.Probe{{Code: "hostd", Run: func(ctx context.Context) doctorpkg.Check {
 		return doctorHostdCheck(daemoncmd.ProbeHostd(ctx))

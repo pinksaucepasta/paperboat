@@ -22,10 +22,11 @@ type homeDependencies struct {
 	promptText func(prompt.TextOptions) (string, error)
 	copy       func(io.Writer, string) bool // clip.Copy: the clipboard of the person at the terminal
 	loading    func(*cobra.Command, string, string, func(context.Context) error) error
+	loadFailed func(command *cobra.Command, title string, err error) error // nil: try again
 }
 
 func defaultHomeDependencies() homeDependencies {
-	return homeDependencies{newRoot: newRootCommand, showText: renderHomeText, choose: defaultChooseHomeAction, menu: selector.ChooseWithAction, backend: backendForCommand, confirm: prompt.Confirm, promptText: prompt.Text, copy: clip.Copy, loading: defaultHomeLoading}
+	return homeDependencies{newRoot: newRootCommand, showText: renderHomeText, choose: defaultChooseHomeAction, menu: selector.ChooseWithAction, backend: backendForCommand, confirm: prompt.Confirm, promptText: prompt.Text, copy: clip.Copy, loading: defaultHomeLoading, loadFailed: defaultLoadFailed}
 }
 
 func homeDependenciesOf(ctx context.Context) homeDependencies {

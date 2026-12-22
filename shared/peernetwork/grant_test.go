@@ -27,6 +27,7 @@ func TestGrantCheckRefusesEachBrokenRule(t *testing.T) {
 	if err := validTestGrant(now).Check(now); err != nil {
 		t.Fatalf("valid grant refused: %v", err)
 	}
+	lowOrder := base64.RawURLEncoding.EncodeToString(append([]byte{1}, make([]byte, 31)...))
 	for name, breakIt := range map[string]func(*RelayGrant){
 		"version":              func(g *RelayGrant) { g.Version = 2 },
 		"audience":             func(g *RelayGrant) { g.Audience = "paperboat-network" },
@@ -42,6 +43,8 @@ func TestGrantCheckRefusesEachBrokenRule(t *testing.T) {
 		"fingerprint":          func(g *RelayGrant) { g.CertificateFingerprint = strings.Repeat("AB", 32) },
 		"quic key":             func(g *RelayGrant) { g.QUICPublicKey = "short" },
 		"zero key":             func(g *RelayGrant) { g.WireGuardPublicKey = base64.RawURLEncoding.EncodeToString(make([]byte, 32)) },
+		"low-order key":        func(g *RelayGrant) { g.WireGuardPublicKey = lowOrder },
+		"low-order disco key":  func(g *RelayGrant) { g.DiscoPublicKey = lowOrder },
 		"disco key":            func(g *RelayGrant) { g.DiscoPublicKey = "x" },
 		"scope port":           func(g *RelayGrant) { g.Memberships[0].Port = 22 },
 		"scope without expiry": func(g *RelayGrant) { g.Memberships[0].ExpiresAt = 0 },

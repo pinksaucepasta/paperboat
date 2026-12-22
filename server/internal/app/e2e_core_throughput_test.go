@@ -29,12 +29,12 @@ func (e *e2eCore) assertTunnelThroughput() {
 	})
 	e.step("throughput: tunnel published", func() error {
 		return waitFor(2*time.Minute, func() error {
-			out, err := e.pb(origin, "tunnel", "8082", "--ephemeral", "--background", "--json")
+			out, err := e.pb(origin, "preview", "8082", "--background", "--json")
 			if err != nil {
 				return err
 			}
 			if hostname = publicHostname(out); hostname == "" {
-				return fmt.Errorf("pb tunnel printed no public URL: %s", lastBytes(out, 400))
+				return fmt.Errorf("pb preview printed no public URL: %s", lastBytes(out, 400))
 			}
 			return nil
 		})

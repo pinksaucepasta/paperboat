@@ -89,13 +89,13 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	if err != nil {
 		return serviceConfig{}, err
 	}
-	account, err := user.Current()
+	account, err := usermode.CurrentAccount()
 	if err != nil {
 		return serviceConfig{}, err
 	}
-	group, err := user.LookupGroupId(account.Gid)
-	if err != nil {
-		return serviceConfig{}, err
+	groupName := account.Gid // a container's gid need not be in the group database
+	if group, err := user.LookupGroupId(account.Gid); err == nil {
+		groupName = group.Name
 	}
 	uid, err := strconv.Atoi(account.Uid)
 	if err != nil {
@@ -126,7 +126,7 @@ func currentUserServiceConfig(executable string) (serviceConfig, error) {
 	}
 	return serviceConfig{
 		Platform: runtime.GOOS, Home: home, Executable: resolvedExecutable,
-		Username: account.Username, Group: group.Name, UID: uid,
+		Username: account.Username, Group: groupName, UID: uid,
 		Environment: environment, Runner: hostservice.ExecRunner{},
 	}, nil
 }
@@ -141,12 +141,12 @@ func serviceDefinition(config serviceConfig) (hostservice.Config, error) {
 	case "darwin":
 		controller = hostservice.LaunchdController{Runner: config.Runner, UID: config.UID, Label: hostservice.DaemonLabel}
 	case "linux":
-		controller = daemonController(config.Runner, "paperboatd.service", daemonDeclarationPath(config.Platform, config.Home, "paperboatd.service"))
+		controller = daemonController(config.Runner, hostservice.PaperboatdSystemdUnit, daemonDeclarationPath(config.Platform, config.Home, hostservice.PaperboatdSystemdUnit))
 	default:
 		return hostservice.Config{}, hostservice.ErrUnsupportedPlatform
 	}
 	return hostservice.Config{
-		Platform: config.Platform, Kind: hostservice.DaemonKind, ConfigRoot: serviceRoot(config),
+		Platform: config.Platform, ConfigRoot: serviceRoot(config),
 		Executable: config.Executable, User: config.Username, Group: config.Group,
 		Arguments: arguments, Environment: config.Environment, Controller: controller,
 	}, nil

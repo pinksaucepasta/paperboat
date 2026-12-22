@@ -69,7 +69,7 @@ func (s *Service) SetMachineTags(ctx context.Context, account, ws, machineID str
 		return MachineTagsView{}, err
 	}
 	var name string
-	view, err := s.writePolicy(ctx, account, ws, func(ctx context.Context, tx *db.Tx, w Workspace, cur storedPolicy) (policySave, error) {
+	view, err := s.writePolicy(ctx, account, ws, machineID, func(ctx context.Context, tx *db.Tx, w Workspace, cur storedPolicy) (policySave, error) {
 		inv, err := policyInventoryTx(ctx, tx, w)
 		if err != nil {
 			return policySave{}, err
@@ -91,8 +91,8 @@ func (s *Service) SetMachineTags(ctx context.Context, account, ws, machineID str
 	return MachineTagsView{Tags: policy.MachineTags(d, name), PolicyVersion: view.Version}, nil
 }
 
-// WorkspaceTagList lists the workspace's tags with their machines (IDs); anyone who may read the
-// policy may read it.
+// WorkspaceTagList lists the workspace's tags with their machines (IDs). A member who may not read the policy gets only
+// the machines they reach and the tags those carry.
 func (s *Service) WorkspaceTagList(ctx context.Context, account, ws string) (WorkspaceTags, error) {
 	var out WorkspaceTags
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -108,19 +108,13 @@ func (s *Service) WorkspaceTagList(ctx context.Context, account, ws string) (Wor
 		if err != nil {
 			return err
 		}
-		ids := map[string]string{}
-		for id, n := range inv.MachineNames() {
-			ids["machine:"+n] = id
+		c := compileStored(p.source, inv)
+		if !sc.readsPolicy() {
+			c = c.SeenBy(account)
 		}
-		d, _ := policy.Parse(external(p.source, inv))
 		out = WorkspaceTags{Tags: []WorkspaceTag{}, CanEdit: sc.canEdit, PolicyVersion: p.version}
-		for name, entries := range d.Tags {
-			t := WorkspaceTag{Name: name, Machines: []string{}}
-			for _, e := range entries {
-				if id := ids[e]; id != "" {
-					t.Machines = append(t.Machines, id)
-				}
-			}
+		for name, machines := range c.Tags() {
+			t := WorkspaceTag{Name: name, Machines: append([]string{}, machines...)}
 			slices.Sort(t.Machines)
 			out.Tags = append(out.Tags, t)
 		}

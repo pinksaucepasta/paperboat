@@ -98,3 +98,10 @@ func timingsOf(ctx context.Context) commandTimings {
 	}
 	return defaultCommandTimings()
 }
+
+// withTimings is ctx with its timings changed by change.
+func withTimings(ctx context.Context, change func(*commandTimings)) context.Context {
+	timings := timingsOf(ctx)
+	change(&timings)
+	return context.WithValue(ctx, commandTimingsKey{}, timings)
+}

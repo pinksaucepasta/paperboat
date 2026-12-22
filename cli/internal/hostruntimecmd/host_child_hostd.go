@@ -43,7 +43,7 @@ var hostdTakeoverLimit = 2 * time.Minute
 var successorPoll = 2 * time.Second
 
 // announceHostdReady is the last step of hostd's start on every platform, once the worker is active and a handover
-// committed: the "pb daemon hostd ready" line, then the host child's Ready hook (its "ready", which pb service restart
+// committed: the "pb daemon hostd ready" line, then the host child's Ready hook (its "ready", which pb daemon restart
 // waits for).
 func announceHostdReady(output io.Writer, ready func()) error {
 	if _, err := fmt.Fprintln(output, "pb daemon hostd ready"); err != nil {

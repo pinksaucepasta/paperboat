@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -109,6 +110,20 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if err != nil || !smtpConfig.PasswordStored || smtpConfig.Password != "" {
 		t.Fatalf("set team SMTP=%+v err=%v", smtpConfig, err)
 	}
+	// Without the password again, only what is not the server or its user can change.
+	kept := SMTPConfig{Host: "smtp.example.test", Port: 587, Username: "team-user", FromAddress: "mail@example.test", TLSMode: "starttls"}
+	for name, change := range map[string]func(*SMTPConfig){
+		"host": func(c *SMTPConfig) { c.Host = "smtp.elsewhere.test" }, "port": func(c *SMTPConfig) { c.Port = 465 }, "username": func(c *SMTPConfig) { c.Username = "other" },
+	} {
+		moved := kept
+		change(&moved)
+		if _, err = service.SetTeamSMTP(ctx, recipient, team, moved, smtpConfig.Generation); !errors.Is(err, secrets.ErrAddressChanged) {
+			t.Errorf("the stored password followed a new %s: %v", name, err)
+		}
+	}
+	if smtpConfig, err = service.SetTeamSMTP(ctx, recipient, team, kept, smtpConfig.Generation); err != nil || smtpConfig.FromAddress != kept.FromAddress {
+		t.Fatalf("a new sender address with the stored password=%+v err=%v", smtpConfig, err)
+	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, recipient); err != nil {
 		t.Fatal(err)
 	}
@@ -131,17 +146,16 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, `SELECT password_ciphertext FROM paperboat.team_receipt_smtp WHERE team_id=$1`, team).Scan(&encrypted); err != nil || strings.Contains(string(encrypted), "team-password-secret") {
 		t.Fatalf("SMTP password storage err=%v", err)
 	}
-	files := []File{{Basename: "proof.txt", Size: 5, SHA256: strings.Repeat("a", 64)}}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='offline',online=false WHERE id=$1`, destination); err != nil {
 		t.Fatal(err)
 	}
-	if offline, createErr := service.Create(ctx, RequestInput{RequestID: "tir_offline_" + suffix, OperationID: "op_offline_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_offline_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)}); !errors.Is(createErr, ErrOffline) || offline.RequestID != "" {
+	if offline, createErr := service.Create(ctx, RequestInput{RequestID: "tir_offline_" + suffix, OperationID: "op_offline_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_offline_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)}); !errors.Is(createErr, ErrOffline) || offline.RequestID != "" {
 		t.Fatalf("offline request=%+v err=%v", offline, createErr)
 	}
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, destination); err != nil {
 		t.Fatal(err)
 	}
-	request, err := service.Create(ctx, RequestInput{RequestID: "tir_" + suffix, OperationID: "op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	request, err := service.Create(ctx, RequestInput{RequestID: "tir_" + suffix, OperationID: "op_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil || request.Status != "pending" {
 		t.Fatalf("create=%+v err=%v", request, err)
 	}
@@ -193,6 +207,9 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 		t.Fatalf("pre-completion status=%q error=%v", consumed.Status, err)
 	}
 	completed, err := service.Complete(ctx, recipient, request.RequestID, request.ManifestDigest)
+	if err == nil && (completed.TransferState != "done" || completed.CommittedBytes != completed.TotalBytes) { // the receipt is the last progress report
+		t.Fatalf("completed request shows progress %q, %d of %d bytes", completed.TransferState, completed.CommittedBytes, completed.TotalBytes)
+	}
 	if err != nil || completed.Status != "completed" || completed.DecisionGeneration != consumed.DecisionGeneration+1 {
 		t.Fatalf("completion response status=%q generation=%d want=%d error=%v", completed.Status, completed.DecisionGeneration, consumed.DecisionGeneration+1, err)
 	}
@@ -224,7 +241,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	sink.mu.Lock()
 	calls := append([]ReceiptMessage(nil), sink.calls...)
 	sink.mu.Unlock()
-	if len(calls) != 2 || calls[0].IdempotencyKey != request.RequestID || calls[0].Text != calls[1].Text || strings.Contains(calls[0].Text, "proof.txt") || strings.Contains(calls[0].Text, files[0].SHA256) {
+	if len(calls) != 2 || calls[0].IdempotencyKey != request.RequestID || calls[0].Text != calls[1].Text || strings.Contains(calls[0].Text, request.ManifestDigest) {
 		t.Fatalf("unsafe or non-idempotent receipts: %+v", calls)
 	}
 	status, err := service.Get(ctx, recipient, request.RequestID)
@@ -238,7 +255,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 		t.Fatalf("team SMTP removal did not restore fallback: sender=%T err=%v", senderAfterDelete, senderErr)
 	}
 
-	declined, err := service.Create(ctx, RequestInput{RequestID: "tir_decline_" + suffix, OperationID: "op_decline_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_decline_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	declined, err := service.Create(ctx, RequestInput{RequestID: "tir_decline_" + suffix, OperationID: "op_decline_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_decline_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +268,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 
 	base := time.Now().UTC()
 	service.now = func() time.Time { return base }
-	expired, err := service.Create(ctx, RequestInput{RequestID: "tir_expire_" + suffix, OperationID: "op_expire_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_expire_" + suffix, Files: files, ExpiresAt: base.Add(time.Minute)})
+	expired, err := service.Create(ctx, RequestInput{RequestID: "tir_expire_" + suffix, OperationID: "op_expire_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_expire_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: base.Add(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +279,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	service.now = func() time.Time { return time.Now().UTC() }
 
 	// Reading a pending request past its expiry reports it expired and writes nothing.
-	stale, err := service.Create(ctx, RequestInput{RequestID: "tir_stale_" + suffix, OperationID: "op_stale_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_stale_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	stale, err := service.Create(ctx, RequestInput{RequestID: "tir_stale_" + suffix, OperationID: "op_stale_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_stale_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +304,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	automatic, err := service.Create(ctx, RequestInput{RequestID: "tir_auto_" + suffix, OperationID: "op_auto_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_auto_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	automatic, err := service.Create(ctx, RequestInput{RequestID: "tir_auto_" + suffix, OperationID: "op_auto_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_auto_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil || automatic.Status != "approved" {
 		t.Fatalf("automatic=%+v err=%v", automatic, err)
 	}
@@ -313,7 +330,7 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 		t.Fatalf("opt-out receipts=%d err=%v", optedOutReceipts, err)
 	}
 
-	second, err := service.Create(ctx, RequestInput{RequestID: "tir_revoked_" + suffix, OperationID: "op_revoked_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_revoked_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	second, err := service.Create(ctx, RequestInput{RequestID: "tir_revoked_" + suffix, OperationID: "op_revoked_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_revoked_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,12 +348,12 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if _, err = service.Consume(ctx, sender, second.RequestID, second.ManifestDigest); !errors.Is(err, ErrRevoked) {
 		t.Fatalf("revoked retry error=%v", err)
 	}
-	third, err := service.Create(ctx, RequestInput{RequestID: "tir_denied_" + suffix, OperationID: "op_denied_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_denied_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	third, err := service.Create(ctx, RequestInput{RequestID: "tir_denied_" + suffix, OperationID: "op_denied_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_denied_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if !errors.Is(err, ErrForbidden) || third.RequestID != "" {
 		t.Fatalf("revoked create=%+v err=%v", third, err)
 	}
 
-	same, err := service.Create(ctx, RequestInput{RequestID: "tir_same_" + suffix, OperationID: "op_same_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: ownDestination, BatchID: "fb_same_" + suffix, Files: files, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+	same, err := service.Create(ctx, RequestInput{RequestID: "tir_same_" + suffix, OperationID: "op_same_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: ownDestination, BatchID: "fb_same_" + suffix, FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil || same.Status != "not_required" {
 		t.Fatalf("same-account request=%+v err=%v", same, err)
 	}

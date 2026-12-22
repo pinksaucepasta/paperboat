@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
@@ -73,7 +74,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin usage-key provision [flags] | admin mint-key withdraw [flags]"
+const adminUsage = "usage: paperboat-server admin usage-key provision [flags] | admin mint-key withdraw [flags] | admin operator-setup-token [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -109,6 +110,9 @@ func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runAdmin(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "operator-setup-token" {
+		return runAdminOperatorSetupToken(args[1:], stdout, stderr)
+	}
 	if len(args) < 2 {
 		return errors.New(adminUsage)
 	}
@@ -120,6 +124,29 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 	default:
 		return errors.New(adminUsage)
 	}
+}
+
+// runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.
+func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin operator-setup-token", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "", "path to JSON config file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load(context.Background(), config.LoadOptions{Environment: os.Getenv("PAPERBOAT_ENV"), FilePath: *configPath, LookupEnv: os.LookupEnv, ReadFile: os.ReadFile})
+	if err != nil {
+		return err
+	}
+	if cfg.OperatorBootstrapEmail == "" || cfg.Secrets.EncryptionKey == "" {
+		return errors.New("PAPERBOAT_OPERATOR_EMAIL and PAPERBOAT_ENCRYPTION_KEY must be set as they are for the running server")
+	}
+	token, err := (&operatorauth.Service{BootstrapEmail: cfg.OperatorBootstrapEmail, SecretKey: cfg.Secrets.EncryptionKey}).SetupToken()
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, token)
+	return err
 }
 
 func runAdminProvisionUsageKey(args []string, stdout, stderr io.Writer) error {
@@ -173,7 +200,12 @@ func runAdminProvisionUsageKey(args []string, stdout, stderr io.Writer) error {
 }
 
 func runMigrate(args []string, stdout, stderr io.Writer) error {
-	run := db.Migrate
+	run := func(ctx context.Context, store *db.DB) error {
+		if err := db.Migrate(ctx, store); err != nil {
+			return err
+		}
+		return db.SealPlainRows(ctx, store)
+	}
 	if len(args) > 0 && args[0] == "--pre-deploy" { // the canary and rollout phase: post-deployment migrations wait for the promote
 		run, args = db.MigratePreDeploy, args[1:]
 	}
@@ -186,6 +218,7 @@ func runMigrate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer store.Close()
+	store.SetEncryptionKey(cfg.Secrets.EncryptionKey)
 	if err := run(context.Background(), store); err != nil {
 		return err
 	}
@@ -334,6 +367,7 @@ Usage:
   paperboat-server db-role-defaults [-config path]
   paperboat-server schema [-config path]
   paperboat-server admin usage-key provision [flags]
+  paperboat-server admin operator-setup-token [-config path]
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }

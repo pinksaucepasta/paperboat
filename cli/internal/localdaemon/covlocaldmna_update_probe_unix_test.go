@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
@@ -94,14 +93,10 @@ type covLocalDmnAFixture struct {
 	snapshotClientNil bool
 	snapshotDeadline  bool
 
-	euid          int
-	containerRoot string
-	pids          []int
-	pidCalls      int
-	killCalls     int
-	killPID       int
-	killSig       syscall.Signal
-	killErr       error
+	euid           int
+	containerRoot  string
+	hostRestarts   int
+	hostRestartErr error
 }
 
 func covLocalDmnANewFixture(t *testing.T) *covLocalDmnAFixture {
@@ -114,14 +109,13 @@ func covLocalDmnANewFixture(t *testing.T) *covLocalDmnAFixture {
 		root:       root,
 		env:        map[string]string{"HOME": home, "PAPERBOAT_RUNTIME_STATE_ROOT": root},
 		euid:       os.Geteuid(),
-		pids:       []int{41, 52},
 	}
 }
 
 func (f *covLocalDmnAFixture) covLocalDmnAInstall(t *testing.T) {
 	t.Helper()
 	oldController, oldHome, oldEnv := updateController, updateHomeDir, updateServiceEnv
-	oldSnapshot, oldPID, oldKill := updateDaemonSnapshot, updateDaemonPID, updateKillDaemon
+	oldSnapshot, oldRestart := updateDaemonSnapshot, updateRestartHost
 	oldEUID, oldContainerRoot := updateEUID, updateContainerRoot
 	updateController = func() service.NativeLifecycleController { return f.controller }
 	updateHomeDir = func() (string, error) { return f.home, f.homeErr }
@@ -139,24 +133,12 @@ func (f *covLocalDmnAFixture) covLocalDmnAInstall(t *testing.T) {
 		_, f.snapshotDeadline = ctx.Deadline()
 		return f.snapshot, f.snapshotErr
 	}
-	updateDaemonPID = func(context.Context) (int, error) {
-		f.pidCalls++
-		pid := f.pids[0]
-		if len(f.pids) > 1 {
-			f.pids = f.pids[1:]
-		}
-		return pid, nil
-	}
-	updateKillDaemon = func(pid int, sig syscall.Signal) error {
-		f.killCalls++
-		f.killPID, f.killSig = pid, sig
-		return f.killErr
-	}
+	updateRestartHost = func(context.Context) error { f.hostRestarts++; return f.hostRestartErr }
 	updateEUID = func() int { return f.euid }
 	updateContainerRoot = func(string) string { return f.containerRoot }
 	t.Cleanup(func() {
 		updateController, updateHomeDir, updateServiceEnv = oldController, oldHome, oldEnv
-		updateDaemonSnapshot, updateDaemonPID, updateKillDaemon = oldSnapshot, oldPID, oldKill
+		updateDaemonSnapshot, updateRestartHost = oldSnapshot, oldRestart
 		updateEUID, updateContainerRoot = oldEUID, oldContainerRoot
 	})
 }
@@ -428,8 +410,8 @@ func TestCovLocalDmnARestartCurrentUserForUpdate(t *testing.T) {
 				if f.envCalls != 1 || f.envHome != f.home {
 					t.Fatalf("env calls=%d home=%q, want the single gate read of the fake home", f.envCalls, f.envHome)
 				}
-				if len(f.controller.calls) != 0 || f.killCalls != 0 || f.pidCalls != 0 {
-					t.Fatalf("restart side effects happened: controller=%v kill=%d pid=%d", f.controller.calls, f.killCalls, f.pidCalls)
+				if len(f.controller.calls) != 0 || f.hostRestarts != 0 {
+					t.Fatalf("restart side effects happened: controller=%v host=%d", f.controller.calls, f.hostRestarts)
 				}
 			},
 		},
@@ -441,29 +423,36 @@ func TestCovLocalDmnARestartCurrentUserForUpdate(t *testing.T) {
 			wantErr: envSentinel,
 			check: func(t *testing.T, f *covLocalDmnAFixture) {
 				t.Helper()
-				if len(f.controller.calls) != 0 || f.killCalls != 0 || f.pidCalls != 0 {
-					t.Fatalf("restart side effects happened: controller=%v kill=%d pid=%d", f.controller.calls, f.killCalls, f.pidCalls)
+				if len(f.controller.calls) != 0 || f.hostRestarts != 0 {
+					t.Fatalf("restart side effects happened: controller=%v host=%d", f.controller.calls, f.hostRestarts)
 				}
 			},
 		},
 		{
-			name: "non-root own daemon gets SIGTERM only",
+			name: "a login user asks the root service to restart the host child",
 			setup: func(f *covLocalDmnAFixture) {
 				f.euid, f.containerRoot = 1000, ""
 				f.controller.status = notRunning
 			},
 			check: func(t *testing.T, f *covLocalDmnAFixture) {
 				t.Helper()
-				if f.killCalls != 1 || f.killPID != 41 || f.killSig != syscall.SIGTERM {
-					t.Fatalf("kill calls=%d pid=%d sig=%v, want one SIGTERM to 41", f.killCalls, f.killPID, f.killSig)
-				}
-				if f.pidCalls != 2 {
-					t.Fatalf("pid calls = %d, want previous + restarted", f.pidCalls)
+				if f.hostRestarts != 1 {
+					t.Fatalf("%d host restarts, want 1", f.hostRestarts)
 				}
 				if !slices.Equal(f.controller.calls, []string{"inspect:"}) {
 					t.Fatalf("controller calls = %v, want only the vault inspect before restart", f.controller.calls)
 				}
 			},
+		},
+		{
+			name: "a refused host restart is returned",
+			setup: func(f *covLocalDmnAFixture) {
+				f.euid, f.containerRoot = 1000, ""
+				f.controller.status = notRunning
+				f.hostRestartErr = stopSentinel
+			},
+			wantErr: stopSentinel,
+			check:   func(*testing.T, *covLocalDmnAFixture) {},
 		},
 		{
 			name: "non-root container uses controller stop then start",
@@ -477,8 +466,8 @@ func TestCovLocalDmnARestartCurrentUserForUpdate(t *testing.T) {
 				if !slices.Equal(f.controller.calls, want) {
 					t.Fatalf("controller calls = %v, want %v", f.controller.calls, want)
 				}
-				if f.killCalls != 0 || f.pidCalls != 0 {
-					t.Fatalf("own-daemon kill path taken: kill=%d pid=%d", f.killCalls, f.pidCalls)
+				if f.hostRestarts != 0 {
+					t.Fatalf("%d host restarts, want none", f.hostRestarts)
 				}
 			},
 		},
@@ -495,8 +484,8 @@ func TestCovLocalDmnARestartCurrentUserForUpdate(t *testing.T) {
 				if !slices.Equal(f.controller.calls, []string{"inspect:", "stop:"}) {
 					t.Fatalf("controller calls = %v, want inspect+stop with no start", f.controller.calls)
 				}
-				if f.killCalls != 0 {
-					t.Fatalf("kill calls = %d, want 0 on controller path", f.killCalls)
+				if f.hostRestarts != 0 {
+					t.Fatalf("%d host restarts, want none", f.hostRestarts)
 				}
 			},
 		},
@@ -528,8 +517,8 @@ func TestCovLocalDmnARestartCurrentUserForUpdate(t *testing.T) {
 				if !slices.Equal(f.controller.calls, want) {
 					t.Fatalf("controller calls = %v, want %v", f.controller.calls, want)
 				}
-				if f.killCalls != 0 || f.pidCalls != 0 {
-					t.Fatalf("own-daemon kill path taken: kill=%d pid=%d", f.killCalls, f.pidCalls)
+				if f.hostRestarts != 0 {
+					t.Fatalf("%d host restarts, want none", f.hostRestarts)
 				}
 			},
 		},

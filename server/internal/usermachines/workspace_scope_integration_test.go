@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 	"testing"
@@ -122,6 +123,8 @@ func newWorkspaceDescriptorFixture(t *testing.T) (workspaceMachineFixture, strin
 func newWorkspaceMachineFixture(t *testing.T) workspaceMachineFixture {
 	t.Helper()
 	store := testStore(t)
+	service := New(store, audit.NewWriter(store), Policy{}, nil)
+	service.ConfigureInstallationEncryption("test-encryption-key")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -178,7 +181,7 @@ VALUES($1,$2,'active','team-pro',2,$3,$4)`, "bw_"+team, team, time.Now().Add(-ti
 		}
 	})
 	return workspaceMachineFixture{
-		ctx: ctx, store: store, service: New(store, audit.NewWriter(store), Policy{}, nil),
+		ctx: ctx, store: store, service: service,
 		account: account, machine: machine, teamOne: teamOne, teamTwo: teamTwo, suffix: suffix,
 	}
 }
@@ -386,7 +389,7 @@ func TestFilesOnlyTeamInventoryRequiresPaidEntitlement(t *testing.T) {
 		}
 	}
 	check(1)
-	if _, err := getMachineForCapability(team, f.store.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: f.machine, UserID: member, Capability: "terminal"}); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := machineaccess.ForCapability(team, f.store.Queries(), dbsqlc.GetUserMachineForCapabilityParams{ID: f.machine, UserID: member, Capability: "terminal"}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("files-only grant authorized terminal: %v", err)
 	}
 	if _, total, _, err := f.service.ListInventory(workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"}), member, InventoryOptions{Limit: 50}); err != nil || total != 0 {

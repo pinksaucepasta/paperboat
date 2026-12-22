@@ -2,6 +2,7 @@
 
 import { infiniteQueryOptions } from "@tanstack/react-query"
 import { api, type Data, type Schemas } from "@/lib/api"
+import { mcpPhrase } from "@/lib/mcp-agents"
 import { queryKeys } from "@/lib/query-keys"
 import {
   activityAreas,
@@ -151,7 +152,10 @@ export function actorName(event: ActivityEvent, meId?: string, memberNames?: Rea
 }
 
 /** The event's own words, starting with a capital. */
-export const eventPhrase = (event: ActivityEvent) => event.phrase.charAt(0).toUpperCase() + event.phrase.slice(1)
+export const eventPhrase = (event: ActivityEvent) => {
+  const phrase = mcpPhrase(event) ?? event.phrase
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1)
+}
 
 /** Where a target opens in the console, when it has a page. */
 export function targetHref(target: ActivityEvent["target"] | undefined): string | undefined {
@@ -205,16 +209,15 @@ export function reasonText(code: string | undefined) {
 
 export const protocolText = (protocol: string) => protocols[oneOf<Protocol>(protocols, protocol, "unknown")]
 
-/** How a connection travelled; "" when not known. */
+/** How a connection travelled. */
 export function pathText(path: Flow["path"]) {
-  const modes: Record<string, string | undefined> = {
+  const modes: Record<Flow["path"]["mode"], string> = {
     direct: "Direct",
     relay: "Relay",
     edge: "Edge",
     server: "Refused by the server",
   }
   const mode = modes[path.mode]
-  if (!mode) return ""
   return path.node_id && (path.mode === "relay" || path.mode === "edge") ? `${mode} via ${path.node_id}` : mode
 }
 

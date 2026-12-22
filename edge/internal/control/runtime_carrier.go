@@ -76,35 +76,43 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 }
 
 type RuntimeCarrierSource interface {
-	RuntimeCarrierAdmissions(context.Context, string, string) ([]runtimewire.Admission, error)
+	// RuntimeCarrierAdmissions is the same for the runtime carriers.
+	RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (EndpointUpdate, error)
 	// EndpointAdmissions returns the full endpoint set when since is empty, otherwise what changed
 	// since that cursor.
 	EndpointAdmissions(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (EndpointUpdate, error)
 	ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) error
 }
 
-func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch string) ([]runtimewire.Admission, error) {
-	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil {
-		return nil, ErrControlInvalid
+func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (EndpointUpdate, error) {
+	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil || len(since) > 64 {
+		return EndpointUpdate{}, ErrControlInvalid
 	}
 	var result runtimewire.Snapshot
-	if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgePullPath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Capabilities: edgeRuntimeCapabilities}, &result, connectorprotocol.MaximumSnapshotBytes); err != nil {
-		return nil, err
-	}
-	if result.Schema != runtimewire.Schema || !result.Complete || result.Admissions == nil {
-		return nil, ErrControlUnavailable
+	if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgePullPath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Capabilities: edgeRuntimeCapabilities, Since: since}, &result, connectorprotocol.MaximumSnapshotBytes); err != nil {
+		return EndpointUpdate{}, err
 	}
 	now := time.Now().UTC()
+	if result.Schema != runtimewire.Schema || result.Admissions == nil || len(result.Cursor) > 64 {
+		return EndpointUpdate{}, ErrControlUnavailable
+	}
+	update := EndpointUpdate{Complete: result.Complete, Admissions: *result.Admissions, Removed: result.RemovedRouteIDs, Cursor: result.Cursor}
+	if result.Complete && len(result.RemovedRouteIDs) != 0 || !result.Complete && (since == "" || result.ExpiresAt == nil || !result.ExpiresAt.After(now)) {
+		return EndpointUpdate{}, ErrControlUnavailable
+	}
+	if !result.Complete {
+		update.ExpiresAt = result.ExpiresAt.UTC()
+	}
 	for _, a := range *result.Admissions {
 		if _, err := ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, c.tunnelHost, now); err != nil {
-			return nil, documentFailure{sentinel: ErrControlUnavailable, cause: err}
+			return EndpointUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: err}
 		}
 	}
-	return *result.Admissions, nil
+	return update, nil
 }
 
-// EndpointUpdate is one endpoint pull: the full set (Complete) or the changes since the cursor sent.
-// Every endpoint admission kept after it expires at ExpiresAt; Cursor is sent as since next time.
+// EndpointUpdate is one endpoint or runtime carrier pull: the full set (Complete) or the changes since the cursor sent.
+// Every admission kept after it expires at ExpiresAt; Cursor is sent as since next time.
 type EndpointUpdate struct {
 	Complete   bool
 	Admissions []runtimewire.Admission

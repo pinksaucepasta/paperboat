@@ -9,7 +9,7 @@ services:
       PAPERBOAT_ENROLLMENT_CREDENTIAL: ${PAPERBOAT_ENROLLMENT_CREDENTIAL:-}
       PAPERBOAT_WORKSPACE_ROOT: /workspace
     volumes:
-      - paperboat-state:/var/lib/paperboat
+      - paperboat-state:/state
       - paperboat-workspace:/workspace
     tmpfs:
       - /run:mode=755,nosuid,nodev

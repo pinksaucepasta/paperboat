@@ -4,7 +4,7 @@ set -eu
 require_module() {
   path=$1
   version=$2
-  actual=$(GOTOOLCHAIN=local go list -m -f '{{.Version}}' "$path")
+  actual=$(GOWORK=off GOTOOLCHAIN=local go list -m -f '{{.Version}}' "$path")
   [ "$actual" = "$version" ] || {
     echo "dependency mismatch: $path is $actual, want $version" >&2
     exit 1

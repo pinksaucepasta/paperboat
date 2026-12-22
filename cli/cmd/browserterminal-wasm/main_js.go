@@ -19,7 +19,8 @@ import (
 const (
 	websocketQueueDepth = 32
 	// recordingQueueDepth holds one replay segment (recording.MaxSegmentFile) in TLS records of up to
-	// 16 KiB, sent with no output window: a recording-mode connection reads one segment per request.
+	// 16 KiB, sent with no output window: a recording-mode connection reads one segment per request. It also holds
+	// callMaxInFlight Inbox ranges of a machine-mode connection.
 	recordingQueueDepth = 512
 	websocketWriteLimit = 1 << 20
 	websocketWriteWait  = 10 * time.Second
@@ -66,7 +67,9 @@ type browserTerminal struct {
 	calls           map[string]pendingCall
 	inspectorReady  bool
 	recordingReady  bool
-	replay          *replayRange // recording mode: the paced replay in progress
+	machineReady    bool
+	machineRanges   map[uint32]*machineRange // machine mode: the Inbox ranges in flight, by stream
+	replay          *replayRange             // recording mode: the paced replay in progress
 	fileDone        chan struct{}
 	fileCloseOnce   sync.Once
 	filesAvailable  bool
@@ -132,6 +135,8 @@ func main() {
 	api.Set("inspectorRequest", js.FuncOf(apiInspectorRequest))
 	api.Set("recordingControl", js.FuncOf(apiRecordingControl))
 	api.Set("recordingRead", js.FuncOf(apiRecordingRead))
+	api.Set("machineRequest", js.FuncOf(apiMachineRequest))
+	api.Set("machineRead", js.FuncOf(apiMachineRead))
 	api.Set("leave", js.FuncOf(apiLeave))
 	js.Global().Set("paperboatBrowserTerminal", api)
 	select {}

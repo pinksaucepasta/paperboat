@@ -46,7 +46,7 @@ func (l *acceptSignalListener) Accept() (net.Conn, error) {
 // After a restart in a control-plane outage the first exec waited 35 s: the stable daemon starts its components in
 // order, and the observation and preview-recovery components wait out 10-20 s request timeouts before the
 // control_plane listener opened. The listener must open while they still wait, and Start must return: hostd reports
-// ready after it, and `pb service restart` waits for that ready (30 s) while the machine serves from its cached state.
+// ready after it, and `pb daemon restart` waits for that ready (30 s) while the machine serves from its cached state.
 func TestControlPlaneServesWhileAControlPlaneComponentStillStarts(t *testing.T) {
 	blocked := blockedStart{release: make(chan struct{})}
 	managedSSH := make(startedSignal)

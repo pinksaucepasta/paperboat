@@ -135,27 +135,19 @@ func privateReferenceAvailable(path string) bool {
 }
 
 func tunnelStatusCommand() *cobra.Command {
-	command := tunnelCommand("status <tunnel>", "Show tunnel health", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
-		if ephemeral, _ := command.Flags().GetBool("ephemeral"); ephemeral {
-			return runPreviewStatusCobra(command, args)
-		}
-		return runTunnelStatus(command, args)
-	})
+	command := tunnelCommand("status <tunnel>", "Show tunnel health", cobra.ExactArgs(1), runTunnelStatus)
 	command.Flags().Bool("watch", false, "watch for health changes")
 	command.Flags().Duration("interval", time.Second, "watch polling interval (250ms-1m)")
 	tunnelJSONFlag(command)
 	return command
 }
 
-// tunnelStatusText is the human status: the unchanged "id code summary" line, then, when the tunnel is
-// not ready, what to do about it and whether Paperboat keeps retrying by itself.
+// tunnelStatusText is the human status: the unchanged "id code summary" line, then what to do about
+// it, if anything, and whether Paperboat keeps retrying by itself.
 func tunnelStatusText(health api.TunnelHealth) string {
 	text := fmt.Sprintf("%s\t%s\t%s", health.ResourceID, health.OverallCode, health.Summary)
 	if health.FloodProtection != nil {
 		text += "\n  " + health.FloodProtection.Summary
-	}
-	if health.OverallCode == "ready" {
-		return text
 	}
 	if health.RepairAction != "" && health.RepairAction != "No action required." {
 		text += "\n  What to do: " + health.RepairAction

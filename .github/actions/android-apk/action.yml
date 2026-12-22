@@ -1,0 +1,83 @@
+name: Build the Android APK
+description: Installs the pinned toolchain and builds the native libraries, the Go core and the universal APK, signed with the debug key. Used by mobile.yml (branch builds) and release.yml (which signs the result with the release key in a job of its own).
+
+inputs:
+  server-url: {description: 'the control plane address built into the app', required: true}
+  dsn: {description: 'GlitchTip DSN of project mobile; empty turns error reporting off', required: false, default: ''}
+  release: {description: 'release tag YYYY.MM.DD.X; empty = a branch build named dev-<sha>, version code 1', required: false, default: ''}
+outputs:
+  proguard-uuid:
+    description: 'the id the R8 map is uploaded under'
+    value: ${{ steps.debugmeta.outputs.uuid }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with: {distribution: temurin, java-version: '17'}
+    - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      with: {packages: 'ndk;28.2.13676358 cmake;3.22.1 platform-tools'}
+    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      with: {version: '0.17.0'}
+    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      with: {channel: stable, flutter-version: 3.50.3}
+    - name: Point ANDROID_NDK_HOME at the pinned NDK
+      shell: bash
+      run: echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/28.2.13676358" >> "$GITHUB_ENV"
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.gradle/caches
+        key: gradle-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+    - id: ghostty-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          mobile/android/app/src/main/jniLibs
+          mobile/native/libghostty-vt/host
+        key: libghostty-vt-${{ hashFiles('mobile/tool/build-libghostty-android.sh', 'mobile/tool/libghostty-android-patches/*', 'mobile/native/libghostty-vt/VERSION') }}
+    - name: Terminal library
+      if: steps.ghostty-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: mobile/tool/build-libghostty-android.sh
+    - name: Go core
+      shell: bash
+      env:
+        PAPERBOAT_RELEASE: ${{ inputs.release }}
+      run: mobile/tool/build-core.sh
+    - name: Packages, and Gradle at the Maven Central mirror
+      shell: bash
+      working-directory: mobile
+      run: |
+        flutter pub get
+        mkdir -p ~/.gradle/init.d && cp tool/maven-mirror.init.gradle ~/.gradle/init.d/
+    - id: debugmeta
+      name: Id of the R8 map
+      shell: bash
+      # sentry-android reads this to match a crash to the ProGuard map uploaded under the same id.
+      run: |
+        uuid=$(cat /proc/sys/kernel/random/uuid)
+        mkdir -p mobile/android/app/src/main/assets
+        echo "io.sentry.ProguardUuids=$uuid" > mobile/android/app/src/main/assets/sentry-debug-meta.properties
+        echo "uuid=$uuid" >> "$GITHUB_OUTPUT"
+    - name: Universal APK
+      shell: bash
+      working-directory: mobile
+      env:
+        SERVER_URL: ${{ inputs.server-url }}
+        DSN: ${{ inputs.dsn }}
+        RELEASE: ${{ inputs.release }}
+      run: |
+        ARGS=(--dart-define=PAPERBOAT_SERVER_URL="$SERVER_URL" --dart-define=PAPERBOAT_MOBILE_DSN="$DSN" --dart-define=PAPERBOAT_RELEASE="${RELEASE:-dev-${GITHUB_SHA::10}}")
+        if [ -n "$RELEASE" ]; then
+          code=$(tool/version-code.sh "$RELEASE")
+          ARGS+=(--build-name="$RELEASE" --build-number="$code")
+        fi
+        # Not --obfuscate: GlitchTip cannot read Dart obfuscation maps (sentry-cli dart-symbol-map upload is refused),
+        # so names stay readable; the split debug info still makes the Dart stack frames symbolicated.
+        for attempt in 1 2 3; do
+          flutter build apk --release --target-platform android-arm64,android-x64 "${ARGS[@]}" --split-debug-info=build/symbols && exit 0
+          sleep 60
+        done
+        exit 1

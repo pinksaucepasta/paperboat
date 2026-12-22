@@ -26,7 +26,7 @@ type doctorDependencies struct {
 	sshSources func() []doctorpkg.Probe
 	// privilegedRepair is what --repair does before the checks: start paperboatd's stopped unit, then its repair.
 	privilegedRepair func(context.Context) error
-	// ownerStopped reports whether the owner stopped this machine with pb service stop.
+	// ownerStopped reports whether the owner stopped this machine with pb daemon stop.
 	ownerStopped func(context.Context) bool
 	// serviceInstalled asks the service manager, without starting anything, whether the local service is registered.
 	serviceInstalled func(context.Context) (bool, error)

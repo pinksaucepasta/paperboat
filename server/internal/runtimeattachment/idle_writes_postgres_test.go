@@ -1,6 +1,7 @@
 package runtimeattachment
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -100,15 +101,16 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 	}
 }
 
-// Readiness accepts a carrier observation up to 2 minutes old (edges refresh an unchanged one every minute), but
-// never on observed_at alone: a stale edge heartbeat or an observation past 2 minutes is not ready (migration 188).
-func TestCarrierReadinessNeedsAFreshHeartbeatNextToAnOldObservationOnPostgres(t *testing.T) {
+// A ready carrier counts while its edge reports its carriers (within 2 minutes) and sends heartbeats; its own row is
+// written only when it changes.
+func TestCarrierReadinessNeedsAReportingEdgeOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "readiness")
 	a, err := f.service.Attach(f.ctx, f.proof, f.request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.Observe(f.ctx, f.edge, []runtimewire.Observation{{RouteID: f.route, SessionID: carrierOn(t, a, f.node).Binding.SessionID, AttachmentGeneration: carrierOn(t, a, f.node).AttachmentGeneration, Ready: true}}); err != nil {
+	report := []runtimewire.Observation{{RouteID: f.route, SessionID: carrierOn(t, a, f.node).Binding.SessionID, AttachmentGeneration: carrierOn(t, a, f.node).AttachmentGeneration, Ready: true}}
+	if err := f.service.Observe(f.ctx, f.edge, report); err != nil {
 		t.Fatal(err)
 	}
 	valid := func() bool {
@@ -119,17 +121,45 @@ func TestCarrierReadinessNeedsAFreshHeartbeatNextToAnOldObservationOnPostgres(t 
 		}
 		return ok
 	}
-	f.exec(t, `UPDATE runtime_carrier_attachments SET observed_at=now()-interval '90 seconds' WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node)
+	reported := func(age string) {
+		t.Helper()
+		f.exec(t, `UPDATE control_tunnel_nodes SET carriers_reported_at=now()-$2::interval WHERE id=$1`, f.node, age)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET observed_at=now()-interval '1 hour' WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node)
+	reported("90 seconds")
 	if !valid() {
-		t.Fatal("a 90 s old ready observation with a live edge heartbeat is not valid")
+		t.Fatal("a carrier ready for an hour on an edge that reported 90 s ago is not valid")
 	}
 	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now()-interval '45 seconds' WHERE id=$1`, f.node)
 	if valid() {
-		t.Fatal("an old observation with a stale edge heartbeat is still valid")
+		t.Fatal("a carrier of an edge with a stale heartbeat is still valid")
 	}
 	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now() WHERE id=$1`, f.node)
-	f.exec(t, `UPDATE runtime_carrier_attachments SET observed_at=now()-interval '130 seconds' WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node)
+	reported("130 seconds")
 	if valid() {
-		t.Fatal("an observation older than 2 minutes is still valid")
+		t.Fatal("a carrier is still valid 130 s after its edge's last report")
+	}
+	var before, after string
+	version := func(out *string) {
+		t.Helper()
+		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT xmin::text FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node).Scan(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version(&before)
+	other := f.edge
+	other.ProcessEpoch = "epoch_of_an_earlier_process"
+	if err := f.service.Observe(f.ctx, other, report); !errors.Is(err, ErrStale) || valid() {
+		t.Fatalf("a report of an earlier edge process renewed the carriers: %v", err)
+	}
+	if err := f.service.Observe(f.ctx, f.edge, report); err != nil || !valid() {
+		t.Fatalf("the edge's next report did not make its carrier count again: %v", err)
+	}
+	if version(&after); after != before {
+		t.Fatal("an unchanged carrier was written again")
+	}
+	f.exec(t, `UPDATE user_machines SET revoked_at=now() WHERE id=$1`, f.machine)
+	if err := f.service.Observe(f.ctx, f.edge, report); err != nil || valid() {
+		t.Fatalf("the carrier of a revoked machine still counts: %v", err)
 	}
 }

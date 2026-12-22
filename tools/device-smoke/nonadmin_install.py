@@ -15,6 +15,7 @@ import secrets
 import socket
 import tempfile
 
+import mac_names
 import winhost
 
 # Runs `pb install --json` as a new standard user (a scheduled task with that user's password: the only logon a
@@ -111,7 +112,7 @@ def daemon_active(platform):
     if platform == 'Linux':
         return subprocess.run(['systemctl', 'is-active', 'paperboatd'], capture_output=True, text=True,
                               timeout=30).stdout.strip() == 'active'
-    return subprocess.run(['launchctl', 'print', 'system/com.pinksaucepasta.paperboatd'],
+    return subprocess.run(['launchctl', 'print', 'system/' + mac_names.DAEMON],
                           capture_output=True, timeout=30).returncode == 0
 
 

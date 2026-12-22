@@ -71,7 +71,6 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-          <key>CFBundleIdentifier</key><string>com.pinksaucepasta.paperboat-menu</string>
           <key>CFBundleName</key><string>Paperboat</string>
           <key>CFBundleExecutable</key><string>Paperboat</string>
           <key>CFBundleShortVersionString</key><string>1.0</string>
@@ -80,6 +79,8 @@ jobs:
           <key>LSUIElement</key><true/>
           </dict></plist>
           EOF
+          id=$(cd ../tools/device-smoke && python3 -c 'import mac_names; print(mac_names.MENU)')
+          plutil -insert CFBundleIdentifier -string "$id" "$RUNNER_TEMP/Paperboat.app/Contents/Info.plist"
           codesign --force --sign - "$RUNNER_TEMP/Paperboat.app"
       - name: Screenshots
         run: |
@@ -100,8 +101,8 @@ jobs:
               kill $pid; wait $pid 2>/dev/null || true
             done
             # Each submenu of the connected menu: Down moves over the enabled rows (the Paperboat switch, account, Workspace, This
-            # Machine, Machines, Settings), Right opens the submenu (twice: a machine's own submenu).
-            for sub in account:2 workspace:3 machines:5 machine:5:right settings:6; do
+            # Machine, Machines, Exit Node, Settings), Right opens the submenu (twice: a machine's own submenu).
+            for sub in account:2 workspace:3 machines:5 machine:5:right exit-node:6 settings:7; do
               IFS=: read -r name downs extra <<<"$sub"
               "$app" -demo connected -open 2>>"$out/app.log" & pid=$!
               sleep 3
@@ -330,7 +331,7 @@ jobs:
               Close $p
             }
             # Each submenu of the connected menu: Down from the top over every row (disabled ones too), Right opens it.
-            foreach ($sub in @(@('account', 2, ''), @('workspace', 3, ''), @('machines', 5, ''), @('machine', 5, '{RIGHT}'), @('settings', 6, ''))) {
+            foreach ($sub in @(@('account', 2, ''), @('workspace', 3, ''), @('machines', 5, ''), @('machine', 5, '{RIGHT}'), @('exit-node', 6, ''), @('settings', 7, ''))) {
               $p = Start-Process $app -ArgumentList '-demo', 'connected' -PassThru
               Start-Sleep 3
               OpenMenu
@@ -412,7 +413,7 @@ jobs:
             done
             # Each submenu of the connected menu, opened by hovering its row (rows are 25.5 px from y=45 (the first is the switch row); a machine's
             # submenu: hover the first machine in the Machines submenu).
-            for sub in account:71: workspace:96: machines:147: machine:147:300 settings:173:; do
+            for sub in account:71: workspace:96: machines:147: machine:147:300 exit-node:173: settings:198:; do
               IFS=: read -r name y x2 <<<"$sub"
               "$app" -demo connected 2>>"$out/app.log" & pid=$!
               sleep 3

@@ -86,7 +86,8 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 			if scenario != "tunnel_on_a_node_without_one" {
 				client.tunnelHost = "eu-alpha.runtime.example.test" // this node's carrier tunnel name
 			}
-			values, err := client.RuntimeCarrierAdmissions(context.Background(), "edge_1", "edge_epoch_1")
+			update, err := client.RuntimeCarrierAdmissions(context.Background(), "edge_1", "edge_epoch_1", "")
+			values := update.Admissions
 			if scenario == "valid" || scenario == "valid_with_tunnel" {
 				if err != nil || len(values) != 1 {
 					t.Fatalf("valid snapshot: %v", err)
