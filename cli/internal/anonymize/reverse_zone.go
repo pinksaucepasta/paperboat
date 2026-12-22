@@ -8,9 +8,10 @@ package anonymize
 import (
 	"encoding/hex"
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const (
@@ -25,9 +26,9 @@ const (
 // They are applied before the address passes of AnonymizeString, whose IPv4
 // pattern would otherwise consume the digit labels of a zone and replace parts
 // of it with unrelated addresses.
-var reverseZoneRegexes = []*regexp.Regexp{
-	regexp.MustCompile(`(?:[0-9]{1,3}\.){1,4}in-addr\.arpa\b`),
-	regexp.MustCompile(`(?:[0-9a-fA-F]\.){1,32}ip6\.arpa\b`),
+var reverseZoneRegexes = []*lazyre.Regexp{
+	lazyre.New(`(?:[0-9]{1,3}\.){1,4}in-addr\.arpa\b`),
+	lazyre.New(`(?:[0-9a-fA-F]\.){1,32}ip6\.arpa\b`),
 }
 
 // anonymizeReverseZone maps a reverse zone to the zone of the anonymized form

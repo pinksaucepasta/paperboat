@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Service kinds: one of the machine's own ports, a LAN host (+ ports) reached through the machine, or a LAN range.
@@ -521,7 +521,7 @@ func DefaultWebPort(set string) int {
 	return 80
 }
 
-var mdnsType = regexp.MustCompile(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
+var mdnsType = lazyre.New(`^_[a-z0-9-]{1,15}\._(tcp|udp)$`)
 
 // ValidateDiscoveryReport checks a machine's discovery report and returns it canonical (addresses and MACs in
 // their canonical text, published_service_id cleared: the server sets it).

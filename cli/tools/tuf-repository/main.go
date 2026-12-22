@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/cli/tools/releaseplan"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
@@ -26,7 +27,7 @@ import (
 
 const windowsNativeQualificationSchema = "paperboat.windows-native-qualification/v1"
 
-var releaseVersionPattern = regexp.MustCompile(`^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$`)
+var releaseVersionPattern = lazyre.New(`^20[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$`)
 
 func windowsNativeQualificationTarget(architecture string) string {
 	return "windows-" + architecture + "-native-qualification.json"

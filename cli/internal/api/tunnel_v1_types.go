@@ -3,17 +3,17 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"regexp"
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const TunnelV1Schema = "paperboat.preview-tunnel/v1"
 
-var tunnelEndpointUUIDPattern = regexp.MustCompile(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var tunnelEndpointUUIDPattern = lazyre.New(`^endpoint_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 var (
 	ErrUnsafeTunnelResponse = errors.New("paperboat-server returned an unsafe tunnel response")

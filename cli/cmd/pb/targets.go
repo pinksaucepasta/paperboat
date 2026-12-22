@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/term"
@@ -502,7 +502,7 @@ func resolveTerminalSession(ctx context.Context, client *api.Client, target envi
 	return api.TerminalSession{}, localArgumentError(message)
 }
 
-var automaticSessionNamePattern = regexp.MustCompile(`^shell-[0-9]+$`)
+var automaticSessionNamePattern = lazyre.New(`^shell-[0-9]+$`)
 
 func validateSessionNameOptional(name string) error {
 	if name == "" {

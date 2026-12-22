@@ -13,11 +13,11 @@
 package devicedetect
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // Detect returns a devicetype id, or "" when the type is not known. Phone is never detected.
@@ -73,7 +73,7 @@ func appleKind(name string) string {
 	return ""
 }
 
-var ioregProductNameRE = regexp.MustCompile(`"product-name"\s*=\s*<"([^"]+)">`)
+var ioregProductNameRE = lazyre.New(`"product-name"\s*=\s*<"([^"]+)">`)
 
 // ioregProductName extracts the marketing name Apple silicon exposes in `ioreg -rd1 -n product`.
 func ioregProductName(out string) string {

@@ -12,7 +12,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +34,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/statusbar"
 	"github.com/pinksaucepasta/paperboat/cli/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -1011,7 +1011,7 @@ func parseAuthExpiry(value string) time.Time {
 
 // terminalEnvKeyPattern mirrors the terminal RPC environment schema; an invalid
 // key or oversized value would reject the whole attach, so filter locally.
-var terminalEnvKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var terminalEnvKeyPattern = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const maxTerminalEnvValueChars = 8_192
 

@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 type productionConfigSyncConfig struct {
@@ -331,7 +331,7 @@ func protectConfigSyncRuntimeState(
 }
 
 // assignmentStateName matches a per-assignment state directory (16 bytes of the assignment id's hash).
-var assignmentStateName = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var assignmentStateName = lazyre.New(`^[0-9a-f]{32}$`)
 
 // pruneOrphanedAssignmentState removes the sync state of assignments this machine no longer has: an
 // assignment keeps its id across configuration changes, so any other directory is left over from a

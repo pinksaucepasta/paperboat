@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/tailscale/hujson"
 )
@@ -103,7 +103,7 @@ func (r Recipe) Vaults() []string {
 	return r.Env.Vaults
 }
 
-var nameExpression = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var nameExpression = lazyre.New(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // ValidName reports whether s is a recipe or vault name: lowercase letters, digits and '-', up to 63.
 func ValidName(s string) bool { return nameExpression.MatchString(s) }
@@ -124,7 +124,7 @@ func NameFromFile(path string) (string, error) {
 	return name, nil
 }
 
-var durationExpression = regexp.MustCompile(`^([1-9][0-9]{0,5})([mhd])$`)
+var durationExpression = lazyre.New(`^([1-9][0-9]{0,5})([mhd])$`)
 
 // ParseDuration reads "30m", "12h" or "7d".
 func ParseDuration(s string) (time.Duration, bool) {
@@ -189,7 +189,7 @@ func Parse(file string, src []byte) (Recipe, error) {
 	return validate(file, raw, loc)
 }
 
-var syntaxPosition = regexp.MustCompile(`^hujson: line (\d+), column (\d+): `)
+var syntaxPosition = lazyre.New(`^hujson: line (\d+), column (\d+): `)
 
 func syntaxError(file string, err error) error {
 	e := &Error{File: file, Message: strings.TrimPrefix(err.Error(), "hujson: ")}

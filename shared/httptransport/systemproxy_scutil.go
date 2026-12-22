@@ -5,13 +5,13 @@ import (
 	"hash/fnv"
 	"net"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const scutilWarnInterval = time.Minute
@@ -112,7 +112,7 @@ const (
 )
 
 // hostdPACPath is the revisioned PAC path of a user's own proxy (Linux, Windows): "/proxy-" and a SHA-256, on any port.
-var hostdPACPath = regexp.MustCompile(`^/proxy-[0-9a-f]{64}\.pac$`)
+var hostdPACPath = lazyre.New(`^/proxy-[0-9a-f]{64}\.pac$`)
 
 // IsOwnPAC reports the guard's exact PAC URL or a user's own proxy's. Userinfo, a query or a fragment make it someone
 // else's PAC, even on the guard's port. privateproxyconfig uses it to leave every other enabled PAC in place.
