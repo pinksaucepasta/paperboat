@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
@@ -59,7 +60,7 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 	if err := validateOwnedDirectory(sshDirectory, ownerUID, true); err != nil {
 		return AuthorizedKeysResult{}, err
 	}
-	directoryFD, err := unix.Open(sshDirectory, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	directoryFD, err := openOwnSSHDirectory(sshDirectory, ownerUID)
 	if err != nil {
 		return AuthorizedKeysResult{}, fmt.Errorf("open .ssh directory: %w", err)
 	}
@@ -109,6 +110,35 @@ func ReconcileAuthorizedKeys(home string, ownerUID uint32, caKeys []string, prin
 		return AuthorizedKeysResult{}, errors.Join(ErrAuthorizedKeysConflict, err)
 	}
 	return result, nil
+}
+
+// openOwnSSHDirectory opens owner's ~/.ssh and checks what it opened: where others can write the home
+// (ownerpath.ContainerVolume), another directory can take its place after any check by name.
+func openOwnSSHDirectory(directory string, ownerUID uint32) (int, error) {
+	fd, err := unix.Open(directory, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return -1, err
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return -1, errors.Join(err, unix.Close(fd))
+	}
+	if stat.Uid != ownerUID || stat.Mode&0o777 != 0o700 {
+		return -1, errors.Join(ErrAuthorizedKeysConflict, unix.Close(fd))
+	}
+	return fd, nil
+}
+
+// OwnAuthorizedKeys is owner's ~/.ssh/authorized_keys, read without following links and only while .ssh is owner's and
+// closed to others: whoever can write the home itself cannot put keys of their own there.
+func OwnAuthorizedKeys(home string, ownerUID uint32) ([]byte, error) {
+	directory := filepath.Join(home, ".ssh")
+	fd, err := openOwnSSHDirectory(directory, ownerUID)
+	if err != nil {
+		return nil, fmt.Errorf("open .ssh directory: %w", err)
+	}
+	defer unix.Close(fd)
+	return readAuthorizedKeysAt(fd, ownerUID)
 }
 
 func openAuthorizedKeysLock(directoryFD int) (int, bool, error) {
@@ -223,6 +253,9 @@ func loopbackFrom(option string) bool {
 }
 
 func validateOwnedDirectory(path string, ownerUID uint32, strictMode bool) error {
+	if !strictMode && ownerpath.ContainerVolume(path) {
+		return nil // the home of a runAsNonRoot pod; .ssh in it is checked like any other
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err

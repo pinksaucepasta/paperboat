@@ -12,7 +12,8 @@ import { WorkspacePage } from "@/components/workspace-page"
 
 export default function ConsoleLayout({ children }: LayoutProps<"/">) {
   return (
-    <StatusUrl value={statusUrl(process.env.PAPERBOAT_SITE_URL, process.env.PAPERBOAT_STATUS_URL)}>
+    // null, not undefined: a server component's undefined props never reach the browser, and React then reports a provider without a value.
+    <StatusUrl value={statusUrl(process.env.PAPERBOAT_SITE_URL, process.env.PAPERBOAT_STATUS_URL) ?? null}>
     <SidebarProvider>
       <AppSidebar
         navigation={

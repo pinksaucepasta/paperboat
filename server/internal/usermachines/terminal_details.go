@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -67,6 +69,11 @@ func (s *Service) TerminalDetailGrants(ctx context.Context, viewer TerminalViewe
 		}
 	}
 	for _, one := range asks {
+		if held, err := s.heldToCredential(ctx, one.machine.MachineID, "terminal"); err != nil {
+			return nil, err
+		} else if !held {
+			continue
+		}
 		access := newID("session")
 		if one.shared != nil {
 			if access, err = s.sharedTerminalAccess(ctx, viewer, *one.shared); errors.Is(err, ErrTerminalSessionNotFound) {
@@ -83,6 +90,16 @@ func (s *Service) TerminalDetailGrants(ctx context.Context, viewer TerminalViewe
 		grants = append(grants, grant)
 	}
 	return grants, nil
+}
+
+// heldToCredential reports whether the request's own credential, an API token's scope or a recipe's reach, covers a
+// machine action, as doing it asks (machineaccess.HeldToCredential).
+func (s *Service) heldToCredential(ctx context.Context, machine, capability string) (bool, error) {
+	err := machineaccess.HeldToCredential(ctx, s.db.Queries(), machine, capability)
+	if errors.Is(err, auth.ErrOutsideTokenScope) || errors.Is(err, auth.ErrOutsideReach) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (s *Service) signDetails(account string, grant terminaldetails.Grant, scopes []string, hash string) (terminaldetails.Grant, error) {
@@ -132,13 +149,20 @@ func (s *Service) FileListGrants(ctx context.Context, account string, requests [
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for i := range grants {
-		grants[i].AccessSessionID = newID("session")
-		if grants[i], err = s.signDetails(account, grants[i], []string{terminaldetails.ScopeFiles}, terminaldetails.ListsHash(grants[i].Lists)); err != nil {
+	signed := []terminaldetails.Grant{}
+	for _, grant := range grants {
+		if held, err := s.heldToCredential(ctx, grant.MachineID, "files"); err != nil {
+			return nil, err
+		} else if !held {
+			continue
+		}
+		grant.AccessSessionID = newID("session")
+		if grant, err = s.signDetails(account, grant, []string{terminaldetails.ScopeFiles}, terminaldetails.ListsHash(grant.Lists)); err != nil {
 			return nil, err
 		}
+		signed = append(signed, grant)
 	}
-	return grants, nil
+	return signed, nil
 }
 
 // sharedTerminalAccess is the access session that lets a teammate's own client reach the machine of a session shared

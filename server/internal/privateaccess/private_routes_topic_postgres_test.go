@@ -109,6 +109,44 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 			t.Fatalf("%s: waiter was not woken", name)
 		}
 	}
+	// Nobody opens a public preview through a machine: its changes wake the app's wait, never the account's machines.
+	exec(`UPDATE paperboat.preview_leases SET access_mode='public' WHERE id=$1`, f.previewID)
+	before := generation(f.accountID)
+	app, err := hub.WaitAccount(ctx, f.accountID, map[string]int64{machineevents.TopicPreviewRoutes: 0}, time.Second)
+	if err != nil || app[machineevents.TopicPreviewRoutes] == 0 {
+		t.Fatalf("app baseline = %v, %v", app, err)
+	}
+	for _, change := range []string{
+		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1`,
+		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE endpoint_id=$1`,
+		`UPDATE paperboat.runtime_carrier_attachments SET edge_process_epoch=edge_process_epoch||'x' WHERE machine_id=(SELECT agent_machine_id FROM paperboat.endpoints WHERE id=$1)`,
+		`UPDATE paperboat.endpoints SET desired_state='removed' WHERE id=$1`,
+	} {
+		changed := make(chan map[string]int64, 1)
+		go func() {
+			got, _ := hub.WaitAccount(ctx, f.accountID, app, 10*time.Second)
+			changed <- got
+		}()
+		time.Sleep(200 * time.Millisecond)
+		exec(change, f.previewID)
+		select {
+		case got := <-changed:
+			if got[machineevents.TopicPreviewRoutes] <= app[machineevents.TopicPreviewRoutes] {
+				t.Fatalf("%s: the app's wait answered %v", change, got)
+			}
+			app = got
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the app's wait was not woken", change)
+		}
+	}
+	if got := generation(f.accountID); got != before {
+		t.Fatalf("changes of a public preview moved private_routes %d -> %d", before, got)
+	}
+	// It becomes private again: every machine must hear of it.
+	exec(`UPDATE paperboat.endpoints SET access_mode='private' WHERE id=$1`, f.previewID)
+	if got := generation(f.accountID); got <= before {
+		t.Fatal("a preview made private did not move private_routes")
+	}
 	if got := generation(f.otherAccountID); got != 0 {
 		t.Fatalf("another account's private_routes moved to %d", got)
 	}

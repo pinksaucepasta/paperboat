@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
@@ -99,6 +100,9 @@ type loginIdentity struct {
 }
 
 func lookupLoginAccount(record statedir.Install) (loginIdentity, error) {
+	if usermode.Enabled() && record.UID == os.Geteuid() { // the caller itself, who may have no account in this container
+		return loginIdentity{uid: uint32(record.UID), gid: uint32(record.GID), name: record.LoginUser, home: record.Home}, nil
+	}
 	account, err := user.LookupId(strconv.Itoa(record.UID))
 	if err != nil {
 		return loginIdentity{}, fmt.Errorf("%w (%s, uid %d)", ErrLoginUserGone, record.LoginUser, record.UID)

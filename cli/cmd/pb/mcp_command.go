@@ -211,6 +211,7 @@ func (s *mcpServer) build(options mcpOptions) (*mcp.Server, error) {
 func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 	return func(ctx context.Context, request *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
 		started := time.Now()
+		call := &api.MCPToolCall{Tool: tool.Name, ClientName: mcpClientName(request)}
 		outcome := "error" // "" for a call that only asks the person a question: the retry is the call
 		defer func() {
 			// The SDK starts handlers on its own goroutines: a panic here would end the whole server.
@@ -218,7 +219,8 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 				result, err = mcpcatalog.ErrorResult(fmt.Sprintf("pb failed inside %s: %v", tool.Name, failure)), nil
 			}
 			if outcome != "" {
-				s.reportCall(tool.Name, mcpClientName(request), outcome, time.Since(started))
+				call.Outcome, call.DurationMS = outcome, time.Since(started).Milliseconds()
+				s.reportCall(*call)
 			}
 		}()
 		arguments, err := tool.Arguments(request.Params.Arguments)
@@ -234,7 +236,7 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 				return answer, nil
 			}
 		}
-		ctx, cancel := context.WithTimeout(ctx, tool.Timeout)
+		ctx, cancel := context.WithTimeout(context.WithValue(ctx, mcpCallKey{}, call), tool.Timeout)
 		defer cancel()
 		select {
 		case s.calls <- struct{}{}:
@@ -257,9 +259,18 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 	}
 }
 
+type mcpCallKey struct{}
+
+// mcpCallTouches notes which terminal the running call is about, for its record in the activity log.
+func mcpCallTouches(ctx context.Context, machineID, sessionID string) {
+	if call, ok := ctx.Value(mcpCallKey{}).(*api.MCPToolCall); ok {
+		call.MachineID, call.TerminalSessionID = machineID, sessionID
+	}
+}
+
 // reportCall records a finished call without ever delaying or failing it: bounded in number, in time, and dropped when
 // there is no sign-in or no room.
-func (s *mcpServer) reportCall(tool, client, outcome string, took time.Duration) {
+func (s *mcpServer) reportCall(call api.MCPToolCall) {
 	if s.report == nil {
 		return
 	}
@@ -272,7 +283,7 @@ func (s *mcpServer) reportCall(tool, client, outcome string, took time.Duration)
 		defer func() { <-s.reports; _ = recover() }()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		s.report(ctx, api.MCPToolCall{Tool: tool, ClientName: client, Outcome: outcome, DurationMS: took.Milliseconds()})
+		s.report(ctx, call)
 	}()
 }
 

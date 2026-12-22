@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 )
 
 // CheckAncestors reports an error unless every ancestor of dir is a directory owned by uid or root that no other
@@ -43,7 +45,7 @@ func checkChain(path string, uid int, followLinks bool) error {
 			if err := checkChain(resolved, uid, false); err != nil {
 				return err
 			}
-		} else if !trusted(info, stat, uid) {
+		} else if !trusted(info, stat, uid) && !(uid == os.Geteuid() && ContainerVolume(current)) {
 			return fmt.Errorf("%s can be changed by another account (owner %d, mode %s): %w", current, stat.Uid, info.Mode(), ErrChangeableByOthers)
 		}
 		if filepath.Dir(current) == current {
@@ -61,6 +63,26 @@ func trusted(info os.FileInfo, stat *syscall.Stat_t, uid int) bool {
 	}
 	perm := info.Mode().Perm()
 	return perm&0o002 == 0 && (perm&0o020 == 0 || stat.Uid == 0 && RootOnlyGroup(stat.Gid) || privateGroup(stat))
+}
+
+// userMode is usermode.Enabled; a variable for tests.
+var userMode = usermode.Enabled
+
+// ContainerVolume reports a volume the container runtime mounted for a container without root: a mount point root owns.
+// Kubernetes makes them so for a runAsNonRoot pod (emptyDir and fsGroup: root, group or world writable, not sticky),
+// and no process in the pod can change that. Whoever can write it can rename Paperboat's directory in it away or put
+// an old one back, but not read or replace what is inside: that must be its user's and closed to others
+// (statedir.Ensure).
+func ContainerVolume(path string) bool {
+	if !userMode() {
+		return false
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == 0 && containerMount(path)
 }
 
 // privateGroup reports a directory whose group is its owner's own user-private group (named after the owner,

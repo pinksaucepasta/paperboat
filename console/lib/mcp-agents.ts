@@ -342,7 +342,7 @@ export const setups = (url: string): Setup[] => [
       { text: "Add an MCP server of the type HTTP (also called remote or streamable HTTP) with this address.", copy: { label: "Address", code: url } },
       { text: "Sign in when the agent asks." },
       {
-        text: "No browser, as in CI? Send an API token from Access → API tokens with every request instead. Calls that need your approval are then refused.",
+        text: "No browser, as in CI? Send an API token from Access → API tokens with every request instead. Calls that need your approval are then refused here. But an agent that holds the token can also call the Paperboat API directly, where nothing asks you, so give the token only the machines and permissions the agent needs.",
         copy: { label: "Header", code: "Authorization: Bearer <API token>" },
       },
     ],

@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
+	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/spf13/cobra"
 )
 
@@ -19,7 +22,7 @@ const maxMachineProofRequest = 64 << 10
 // paperboatd needs, run as the login user, because paperboatd as root never opens a path inside user/.
 func userDirCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:           "__userdir ensure|wipe|machine-proof|home-cleanup|agent-skill",
+		Use:           "__userdir ensure|wipe|machine-proof|home-cleanup|agent-skill|authorized-keys",
 		Hidden:        true,
 		Args:          commandArgs(cobra.ExactArgs(1)),
 		SilenceUsage:  true,
@@ -40,6 +43,17 @@ func userDirCommand() *cobra.Command {
 				for _, folder := range folders {
 					fmt.Fprintln(command.OutOrStdout(), folder)
 				}
+				return err
+			case "authorized-keys": // sshd's AuthorizedKeysCommand (hostruntimecmd.prepareUserSSHD)
+				account, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+				if err != nil {
+					return err
+				}
+				keys, err := managedssh.OwnAuthorizedKeys(account.HomeDir, uint32(os.Geteuid()))
+				if err != nil {
+					return err
+				}
+				_, err = command.OutOrStdout().Write(keys)
 				return err
 			case "machine-proof":
 				request, err := io.ReadAll(io.LimitReader(command.InOrStdin(), maxMachineProofRequest))

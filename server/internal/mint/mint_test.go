@@ -733,23 +733,29 @@ func TestFileTransferCredentialApprovalBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "member", JTI: "file-approval-credential", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "file_transfer", TransferMode: TransferModeAutomatic, MaxBytes: 1, Scopes: []string{"file:transfer"}, EnvironmentID: "environment", MachineID: "destination", SourceMachineID: "source", UserID: "member", CLIClientSessionID: "member-client", RequestID: "inbox_request", IdempotencyKey: "approved_batch", RequestHash: strings.Repeat("a", 64)}
+	input := CredentialInput{Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "member", JTI: "file-approval-credential", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "file_transfer", TransferMode: TransferModeAutomatic, MaxBytes: 1, Scopes: []string{"file:transfer"}, EnvironmentID: "environment", MachineID: "destination", SourceMachineID: "source", UserID: "member", CLIClientSessionID: "member-client", RequestID: "inbox_request", IdempotencyKey: "approved_batch", RequestHash: strings.Repeat("a", 64), ApprovedFiles: 2, ApprovedBytes: 3}
 	t.Run("roundtrip", func(t *testing.T) {
 		for _, binding := range []struct{ request, batch, digest string }{{input.RequestID, input.IdempotencyKey, input.RequestHash}, {"r", "b", input.RequestHash}, {strings.Repeat("r", 256), strings.Repeat("b", 128), input.RequestHash}, {"", "", ""}} {
 			current := input
 			current.RequestID, current.IdempotencyKey, current.RequestHash = binding.request, binding.batch, binding.digest
+			if binding.request == "" {
+				current.ApprovedFiles, current.ApprovedBytes = 0, 0
+			}
 			token, err := provider.SignCredential(current)
 			if err != nil {
 				t.Fatal(err)
 			}
 			claims, err := provider.VerifyCredential(token, input.Issuer, "file_transfer", now)
-			if err != nil || claims.RequestID != binding.request || claims.IdempotencyKey != binding.batch || claims.RequestHash != binding.digest {
+			if err != nil || claims.RequestID != binding.request || claims.IdempotencyKey != binding.batch || claims.RequestHash != binding.digest || claims.ApprovedFiles != current.ApprovedFiles || claims.ApprovedBytes != current.ApprovedBytes {
 				t.Fatal("signed file credential lost or changed its exact approval binding")
 			}
 		}
 	})
 	invalid := map[string]func(*CredentialInput){
 		"missing request":  func(in *CredentialInput) { in.RequestID = "" },
+		"no files":         func(in *CredentialInput) { in.ApprovedFiles = 0 },
+		"negative size":    func(in *CredentialInput) { in.ApprovedBytes = -1 },
+		"files alone":      func(in *CredentialInput) { in.RequestID, in.IdempotencyKey, in.RequestHash = "", "", "" },
 		"missing batch":    func(in *CredentialInput) { in.IdempotencyKey = "" },
 		"missing digest":   func(in *CredentialInput) { in.RequestHash = "" },
 		"request alone":    func(in *CredentialInput) { in.IdempotencyKey = ""; in.RequestHash = "" },
@@ -777,6 +783,7 @@ func TestFileTransferCredentialApprovalBinding(t *testing.T) {
 			var claims map[string]any
 			decodeJSONPart(t, strings.Split(baseToken, ".")[1], &claims)
 			claims["request_id"], claims["idempotency_key"], claims["request_hash"] = current.RequestID, current.IdempotencyKey, current.RequestHash
+			claims["approved_files"], claims["approved_bytes"] = current.ApprovedFiles, current.ApprovedBytes
 			token, err := provider.signClaims("paperboat-credential+jwt", claims)
 			if err != nil {
 				t.Fatal(err)

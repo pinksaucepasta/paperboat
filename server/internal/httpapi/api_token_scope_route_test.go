@@ -79,6 +79,10 @@ func TestScopedTokenRoute(t *testing.T) {
 		{"PUT", "/v1/ssh/client-keys/abc", false},
 		{"POST", "/v1/workspaces/acme/policy/explain", false},
 		{"POST", "/v1/auth/api-token-sessions", true},
+		{"POST", "/v1/mcp-tool-calls", true}, // pb mcp adds its calls to the person's activity
+		{"GET", "/v1/mcp-tool-calls", false},
+		{"POST", "/v1/mcp-tool-calls/x", false},
+		{"DELETE", "/v1/mcp-clients/x", false},
 		{"PUT", "/v1/workspaces/acme/policy", false},
 		{"PUT", "/v1/favorites", false},
 		{"POST", "/v1/teams/acme/machine-grants", false},

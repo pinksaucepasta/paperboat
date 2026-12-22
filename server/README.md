@@ -359,7 +359,8 @@ The token is what it is on the API. Each request a tool makes goes through the A
 (`mcpTokenRoutes`), so its workspace, scope, expiry and revocation decide, per request, and never more is allowed than
 with the same token on `/v1`. Routes that take only a browser session stay closed. The toolset switches below belong to a
 sign-in and do not apply. A call that needs the person's approval is refused (`approval_needs_sign_in`), because a token
-has nobody to ask. Activity names the token, and revoking it ends the agent's access with the next request.
+has nobody to ask. That refusal holds on `/v1/mcp` only: whoever holds the token can call `/v1` directly, where nothing asks
+for approval, so give it only the machines and permissions the agent needs. Activity names the token, and revoking it ends the agent's access with the next request.
 
 ### What an agent may do
 

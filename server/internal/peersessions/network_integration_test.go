@@ -358,7 +358,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id=$1`, runtimeEdgeID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.runtime_carrier_attachments SET observed_at=now() WHERE route_id=$1`, runtimeRouteID); err != nil {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE route_id=$1)`, runtimeRouteID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -812,6 +812,10 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	fileDescriptor, err := machineService.FileTransferDescriptorForRequest(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "", fileRequest.RequestID, fileRequest.ManifestDigest, usermachines.TransferIntent{Mode: "automatic", DeclaredBytes: fileRequest.TotalBytes})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The receiving machine compares the sender's list with the number of files and the size that were approved.
+	if claims, err := provider.VerifyCredential(fileDescriptor.Auth.Token, "https://api.example.test", "file_transfer", time.Now().UTC()); err != nil || claims.ApprovedFiles != 1 || claims.ApprovedBytes != fileRequest.TotalBytes {
+		t.Fatalf("file credential approves %d files, %d bytes (%v)", claims.ApprovedFiles, claims.ApprovedBytes, err)
 	}
 	sharedConfig, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_shared_config_" + suffix, UserID: sharedUser, EndpointID: sharedCLI})
 	if err != nil {

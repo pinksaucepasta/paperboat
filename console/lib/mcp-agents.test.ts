@@ -138,6 +138,9 @@ test("every setup says how to connect, cites its docs, and ChatGPT has no local 
     expect(setup.steps.some((step) => step.copy?.code.includes(url))).toBe(true)
     expect(setup.docs.startsWith("https://")).toBe(true)
   }
+  const token = all.find((setup) => setup.id === "other")!.steps.find((step) => step.copy?.label === "Header")!
+  expect(token.text).toContain("call the Paperboat API directly, where nothing asks you")
+  expect(token.text).toContain("only the machines and permissions the agent needs")
   expect(all.find((setup) => setup.id === "chatgpt")?.local).toBeUndefined()
   expect(all.find((setup) => setup.id === "claude-code")?.steps[0].copy?.code).toBe(
     `claude mcp add --transport http paperboat ${url}`,

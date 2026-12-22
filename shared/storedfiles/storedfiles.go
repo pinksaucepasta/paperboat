@@ -27,6 +27,18 @@ type File struct {
 	Size     int64  `json:"size"`
 	SHA256   string `json:"sha256"`
 }
+
+// Declared reports whether files are the number of files and the total size the sender told the server.
+func Declared(files []File, count int, total int64) bool {
+	for _, file := range files {
+		if file.Size < 0 || file.Size > total {
+			return false
+		}
+		total -= file.Size
+	}
+	return len(files) == count && total == 0
+}
+
 type Part struct {
 	Index  int    `json:"index"`
 	File   int    `json:"file"`

@@ -425,7 +425,11 @@ func publishTypedRows(value string) []selector.Item {
 	return []selector.Item{{ID: target.target, Title: "Publish " + target.target, Description: about, Action: true}}
 }
 
-const exitOff = "off"
+const (
+	exitOff   = "off"
+	exitOffer = "offer"
+	exitStop  = "stop"
+)
 
 // actionHomeExit picks the machine this computer's browser traffic goes through.
 func actionHomeExit(command *cobra.Command) error {
@@ -433,6 +437,7 @@ func actionHomeExit(command *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	self := ownMachineID()
 	return listScreen[exitRows]{
 		id: "exit", title: "Exit node", detail: "Loading exit nodes",
 		load: func(ctx context.Context) (rows exitRows, err error) {
@@ -451,12 +456,15 @@ func actionHomeExit(command *cobra.Command) error {
 			return rows, cmp.Or(statusErr, err)
 		},
 		menu: func(rows exitRows) selector.Options {
-			return selector.Options{Title: "Exit node", Subtitle: rows.status.Line, Items: exitItems(rows.machines, rows.status), Selected: cmp.Or(rows.status.MachineID, exitOff), Select: "use",
+			return selector.Options{Title: "Exit node", Subtitle: rows.status.Line, Items: exitItems(rows.machines, rows.status, self), Selected: cmp.Or(rows.status.MachineID, exitOff), Select: "use",
 				Empty: "None of your machines is offered as an exit node. Offer one with pb exit offer MACHINE."}
 		},
 		act: func(_ exitRows, selection selector.Result) error {
-			if selection.Item.ID == exitOff {
+			switch id := selection.Item.ID; id {
+			case exitOff:
 				return runHomeResult(command, []string{"exit", "off"})
+			case exitOffer, exitStop:
+				return runHomeResult(command, []string{"exit", id, self})
 			}
 			return runHomeResult(command, []string{"exit", "use", selection.Item.ID})
 		},
@@ -469,12 +477,15 @@ type exitRows struct {
 }
 
 // exitItems lists the machines offered as an exit node and the way back to none. The machine in use stays listed when
-// it is not offered any more, and there is nothing to list when none is offered or in use.
-func exitItems(machines []api.MachineServicesMachine, status exitnode.Status) []selector.Item {
+// it is not offered any more. self is this computer, which the last row offers or stops offering; without it (not
+// added yet) there is nothing to list when none is offered or in use.
+func exitItems(machines []api.MachineServicesMachine, status exitnode.Status, self string) []selector.Item {
+	offered := slices.ContainsFunc(machines, func(m api.MachineServicesMachine) bool { return m.MachineID == self })
+	machines = slices.DeleteFunc(slices.Clone(machines), func(m api.MachineServicesMachine) bool { return m.MachineID == self && m.MachineID != status.MachineID })
 	if status.MachineID != "" && !slices.ContainsFunc(machines, func(m api.MachineServicesMachine) bool { return m.MachineID == status.MachineID }) {
-		machines = append(slices.Clone(machines), api.MachineServicesMachine{MachineID: status.MachineID, Alias: cmp.Or(status.Machine, status.MachineID)})
+		machines = append(machines, api.MachineServicesMachine{MachineID: status.MachineID, Alias: cmp.Or(status.Machine, status.MachineID)})
 	}
-	if len(machines) == 0 {
+	if len(machines) == 0 && self == "" {
 		return nil
 	}
 	off := selector.Item{ID: exitOff, Title: "No exit node", Description: "Use this computer's own network"}
@@ -488,6 +499,13 @@ func exitItems(machines []api.MachineServicesMachine, status exitnode.Status) []
 			about = map[exitnode.State]string{exitnode.Active: "In use", exitnode.Offline: "In use, but offline: browsing is blocked", exitnode.NotAllowed: "In use, but not offered to you any more: browsing is blocked"}[status.State]
 		}
 		items = append(items, selector.Item{ID: m.MachineID, Title: m.Alias, Description: about})
+	}
+	switch {
+	case self == "":
+	case offered:
+		items = append(items, selector.Item{ID: exitStop, Group: "This computer", Title: "Stop offering this computer", Description: "Offered now; whoever browses through it is blocked at once", Action: true})
+	default:
+		items = append(items, selector.Item{ID: exitOffer, Group: "This computer", Title: "Offer this computer as an exit node", Description: "Your other devices can browse through it", Action: true})
 	}
 	return items
 }

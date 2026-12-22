@@ -567,10 +567,19 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 	if status := post(`{"tool":"exec","client_name":"Claude Desktop","outcome":"denied","duration_ms":12}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
+	// pb signed in with a token for one machine reports too, and says which terminal the call was about.
+	_, scoped := f.apiToken("one-machine", workspace.Scope{ID: "personal"}, `[{"dst":["machine:mcp-host"],"allow":["terminal"]}]`)
+	if status := post(`{"tool":"session_type","outcome":"ok","duration_ms":1,"machine_id":"`+f.machine+`","terminal_session_id":"terminal_1"}`, scoped); status != http.StatusNoContent {
+		t.Fatalf("report with a scoped token = %d, want 204", status)
+	}
+	if typed := f.events("mcp.tool.called")[0]; typed.Details["machine_id"] != f.machine || typed.Details["terminal_session_id"] != "terminal_1" {
+		t.Fatalf("the report lacks the terminal: %+v", typed)
+	}
 	if status := post(`{"tool":"machine_list","outcome":"ok","duration_ms":0}`, f.cliToken); status != http.StatusNoContent {
 		t.Fatalf("report = %d, want 204", status)
 	}
 	for name, body := range map[string]string{"not a tool name": `{"tool":"rm -rf /","outcome":"ok","duration_ms":1}`, "bad outcome": `{"tool":"exec","outcome":"fine","duration_ms":1}`,
+		"text as an ID":     `{"tool":"exec","outcome":"ok","duration_ms":1,"terminal_session_id":"rm -rf /"}`,
 		"negative duration": `{"tool":"exec","outcome":"ok","duration_ms":-1}`, "no duration": `{"tool":"exec","outcome":"ok"}`,
 		"extra field": `{"tool":"exec","outcome":"ok","duration_ms":1,"arguments":{"command":"secret"}}`, "long name": `{"tool":"exec","outcome":"ok","duration_ms":1,"client_name":"` + strings.Repeat("a", 129) + `"}`} {
 		if status := post(body, f.cliToken); status != http.StatusBadRequest {
@@ -584,10 +593,10 @@ func TestLocalMCPToolCallsAreReported(t *testing.T) {
 		t.Errorf("report without sign-in = %d, want 401", status)
 	}
 	events := f.events("mcp.tool.called")
-	if len(events) != 2 {
+	if len(events) != 3 {
 		t.Fatalf("events = %+v", events)
 	}
-	denied := events[1]
+	denied := events[2]
 	if denied.Details["tool"] != "exec" || denied.Details["source"] != "local" || denied.Details["client_name"] != "Claude Desktop" || denied.Result != "denied" || denied.Details["duration_ms"] == nil {
 		t.Fatalf("local call event = %+v", denied)
 	}

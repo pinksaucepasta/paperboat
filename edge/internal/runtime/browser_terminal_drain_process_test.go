@@ -126,17 +126,17 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 // drainSource is the control plane's runtime carrier admissions for this edge: whatever the machine wrote last.
 type drainSource struct{ path string }
 
-func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string) ([]runtimewire.Admission, error) {
+func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string, string) (control.EndpointUpdate, error) {
 	raw, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return control.EndpointUpdate{Complete: true}, nil
 	}
 	if err != nil {
-		return nil, err
+		return control.EndpointUpdate{}, err
 	}
 	var admissions []runtimewire.Admission
 	if err := json.Unmarshal(raw, &admissions); err != nil {
-		return nil, err
+		return control.EndpointUpdate{}, err
 	}
 	// The machine waits for this file instead of sleeping for the pull interval: it names the generation read last.
 	if len(admissions) != 0 {
@@ -145,7 +145,7 @@ func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string) (
 			_ = os.Rename(s.path+".pulled.tmp", s.path+".pulled")
 		}
 	}
-	return admissions, nil
+	return control.EndpointUpdate{Complete: true, Admissions: admissions}, nil
 }
 func (drainSource) EndpointAdmissions(context.Context, string, string, string, time.Duration) (control.EndpointUpdate, error) {
 	return control.EndpointUpdate{Complete: true}, nil

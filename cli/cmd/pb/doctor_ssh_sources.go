@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"os"
+	"os/user"
 	"runtime"
+	"strconv"
 	"time"
 
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -45,6 +49,16 @@ func doctorSSHPortCheck(ctx context.Context) doctorpkg.Check {
 	if _, err := managedssh.ProbeLoopbackSSH(ctx, port, 3*time.Second); err != nil {
 		check.Status = doctorpkg.StatusWarning
 		check.Summary = fmt.Sprintf("No SSH server answers on port %d of this computer, the port Paperboat is set to use for pb ssh.", port)
+		if usermode.Enabled() { // Paperboat runs its own sshd there, when the image has one
+			check.Summary = "pb ssh cannot reach this container: it has no SSH server, and only root can install one."
+			if _, err := user.LookupId(strconv.Itoa(os.Geteuid())); err != nil {
+				check.Summary = fmt.Sprintf("pb ssh cannot reach this container: OpenSSH serves only user ids with an account, and %d has none in /etc/passwd.", os.Geteuid())
+				check.Recovery = "Add the account to the image (as root: useradd -u <id> ...), then restart the container. `pb connect` and `pb exec` work without it."
+				return check
+			}
+			check.Recovery = "Add openssh-server to the image (as root: apt-get install openssh-server), then restart the container. `pb connect` and `pb exec` work without it."
+			return check
+		}
 		check.Recovery = "Start the SSH server on that port, or set the right one with `pb config set ssh-target-port <port>`."
 		check.Fix = "pb config set ssh-target-port <port>"
 	}

@@ -1170,10 +1170,11 @@ func transferCreateAllowed(machineID string, authorization server.Authorization,
 }
 
 // approvedFiles reports whether the batch is exactly the sealed list the recipient approved: the credential names the
-// list by its digest, and the sender hands over the key that opens it.
+// list by its digest and says how many files of which total size were approved, and the sender hands over the key that
+// opens it.
 func approvedFiles(authorization server.Authorization, request server.CreateFileTransferRequest) bool {
 	approved, err := storedmanifest.OpenManifestWithKey(authorization.RequestID, authorization.RequestHash, request.SealedManifest, request.ManifestKey)
-	return err == nil && slices.EqualFunc(approved, request.Files, func(one storedfiles.File, file filetransfer.File) bool {
+	return err == nil && storedfiles.Declared(approved, authorization.ApprovedFiles, authorization.ApprovedBytes) && slices.EqualFunc(approved, request.Files, func(one storedfiles.File, file filetransfer.File) bool {
 		return one.Basename == file.Basename && one.Size == file.Size && one.SHA256 == file.SHA256
 	})
 }

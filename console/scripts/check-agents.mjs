@@ -168,6 +168,10 @@ try {
   check("cursor: what the docs leave open links to them", (await dialog.getByRole("link", { name: "See Cursor’s docs" }).getAttribute("href")) === "https://cursor.com/docs/mcp")
   await both("connect-cursor", false)
   await dialog.getByRole("button", { name: "All agents" }).click()
+  await dialog.getByText("Another agent").click()
+  check("another agent: an API token's step warns about the API behind it", (await text(dialog)).includes("where nothing asks you"))
+  await both("setup-another-agent", false)
+  await dialog.getByRole("button", { name: "All agents" }).click()
   check("the dialog's back button returns to the client list", (await dialog.locator("[data-connect]").count()) === 7)
   await page.keyboard.press("Escape")
 

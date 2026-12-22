@@ -31,16 +31,20 @@ export type RequestFiles = { title: string; more: number; encrypted: boolean }
 /** A request's files, as the machine or vault that holds the key to their sealed list names them. */
 export type NamedFile = { basename: string; size: number; sha256: string }
 
-/** The single place a request's files become words. Paperboat has only their number and size; `opened` is the list. */
-export function displayRequestFiles(request: InboxRequest, opened: NamedFile[] = []): RequestFiles {
-  const [first, ...rest] = opened
+/**
+ * The single place a request's files become words. Paperboat has only the number and size the sender declared; `opened`
+ * is the list, and one that says something else is not shown as if it were that.
+ */
+export function displayRequestFiles(request: InboxRequest, opened?: NamedFile[]): RequestFiles {
   const count = request.file_count
-  if (first) return { title: first.basename, more: rest.length, encrypted: false }
-  const title = request.stored ? (count > 1 ? `${count} encrypted files` : "Encrypted file") : `${count} ${count === 1 ? "file" : "files"}`
+  const counted = `${count} ${count === 1 ? "file" : "files"}`
+  if (opened && !matches(request, opened)) return { title: `${counted} declared, but the file list differs`, more: 0, encrypted: false }
+  if (opened?.[0]) return { title: opened[0].basename, more: opened.length - 1, encrypted: false }
+  const title = request.stored ? (count > 1 ? `${count} encrypted files` : "Encrypted file") : counted
   return { title, more: 0, encrypted: request.stored }
 }
 
-/** Whether an opened list is the one the server was told of. */
+/** Whether an opened list is the number of files and the size the sender declared. */
 const matches = (request: InboxRequest, files: NamedFile[]) =>
   files.length === request.file_count && files.reduce((sum, file) => sum + file.size, 0) === request.total_bytes
 
@@ -81,8 +85,7 @@ export async function liveNames(
   )
   const named: Record<string, NamedFile[]> = {}
   for (const { request_id, files } of answers.flatMap((lists) => lists ?? [])) {
-    const request = requests.find((one) => one.request_id === request_id)
-    if (request && matches(request, files)) named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
+    if (requests.some((one) => one.request_id === request_id)) named[request_id] = files.map((file) => ({ ...file, basename: clean(file.basename, 255) }))
   }
   return named
 }
@@ -117,7 +120,7 @@ const storedNameSteps = {
 /**
  * The file names of stored requests, read in the unlocked ENV vault worker: it opens this account's grant (the
  * manifest key, never the content key), checks the source machine's signature and the digest, and decrypts the list.
- * A request without a grant, or whose list does not match the server's count and size, is left out and stays encrypted.
+ * A request without a grant is left out and stays encrypted.
  */
 export async function storedNames(requests: InboxRequest[], steps = storedNameSteps): Promise<Record<string, NamedFile[]>> {
   const sealed = new Map(requests.filter((r) => r.stored && r.sealed_manifest).map((r) => [r.request_id, r]))
@@ -130,12 +133,7 @@ export async function storedNames(requests: InboxRequest[], steps = storedNameSt
   })
   if (manifests.length === 0) return {}
   const names = await steps.open(manifests)
-  return Object.fromEntries(
-    Object.entries(names).filter(([id, files]) => {
-      const request = sealed.get(id)
-      return request && matches(request, files)
-    }),
-  )
+  return Object.fromEntries(Object.entries(names).filter(([id]) => sealed.has(id)))
 }
 
 const filePath = (machineId: string, fileId: string) => `machines/${encodeURIComponent(machineId)}/inbox/${encodeURIComponent(fileId)}`

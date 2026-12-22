@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
 /** Where the status page is; the server knows it (lib/status-url.ts). */
-export const StatusUrl = createContext<string | undefined>(undefined)
+export const StatusUrl = createContext<string | null>(null)
 
 /** Docs, support and status, in the help menu and ⌘K; one whose address is not configured is left out. The NEXT_PUBLIC_ names are read literally so the build inlines them. */
 export function useHelp() {
