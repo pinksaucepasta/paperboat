@@ -210,7 +210,7 @@ func requireBrowserSession(service *auth.Service, next http.Handler) http.Handle
 	session := requireAuth(service, next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := apiTokenPrincipal(r); ok {
-			writeError(w, r, http.StatusForbidden, "browser_session_required", "Use the console for this; API tokens cannot manage regions.")
+			writeError(w, r, http.StatusForbidden, "browser_session_required", "Use the console for this; API tokens cannot do it.")
 			return
 		}
 		session.ServeHTTP(w, r)

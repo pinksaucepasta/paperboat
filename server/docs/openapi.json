@@ -4419,9 +4419,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "expires_at": {
             "oneOf": [
@@ -4793,9 +4794,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "origin": {
             "$ref": "#/components/schemas/TunnelOriginRequest"
@@ -10699,6 +10701,72 @@
             ],
             "minimum": 1,
             "description": "Configured integer purchase limit; default 100. Null for subscriptions."
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list.",
+            "required": [
+              "allowance_bytes",
+              "relay_mbit",
+              "throttle_mbit",
+              "limits"
+            ],
+            "properties": {
+              "allowance_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Traffic included each month, per seat for a team. Null when the catalog names none."
+              },
+              "relay_mbit": {
+                "type": "number",
+                "description": "Relay speed in Mbit/s."
+              },
+              "throttle_mbit": {
+                "type": "number",
+                "description": "Speed in Mbit/s once the included traffic is used up."
+              },
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "machines",
+                  "publications",
+                  "browser_terminals",
+                  "public_tcp"
+                ],
+                "description": "Count limits; null is unlimited. public_tcp is per seat for a team.",
+                "properties": {
+                  "machines": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "publications": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "browser_terminals": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_tcp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -14229,7 +14297,8 @@
           "id",
           "name",
           "kind",
-          "role"
+          "role",
+          "default_access"
         ],
         "properties": {
           "id": {
@@ -14267,6 +14336,33 @@
           "sso_signed_in": {
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
+          },
+          "default_access": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none.",
+            "required": [
+              "previews",
+              "tunnels"
+            ],
+            "properties": {
+              "previews": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              },
+              "tunnels": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              }
+            }
           }
         }
       },
@@ -14372,8 +14468,7 @@
                         "enum": [
                           "direct",
                           "relay",
-                          "edge",
-                          "unknown"
+                          "edge"
                         ]
                       },
                       "hosting": {
@@ -14530,8 +14625,7 @@
                   "enum": [
                     "direct",
                     "relay",
-                    "edge",
-                    "unknown"
+                    "edge"
                   ]
                 },
                 "node_id": {
@@ -16235,8 +16329,7 @@
             "enum": [
               "direct",
               "relay",
-              "edge",
-              "unknown"
+              "edge"
             ]
           },
           "hosting": {
@@ -22524,7 +22617,6 @@
                   "direct",
                   "relay",
                   "edge",
-                  "unknown",
                   "server"
                 ]
               },
@@ -27617,6 +27709,91 @@
           }
         ]
       },
+      "patch": {
+        "summary": "Change who can open a running preview",
+        "description": "Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "access_mode"
+                ],
+                "properties": {
+                  "access_mode": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "private",
+                      "team"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preview with its new access mode.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewLeaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "patch_v1_previews_preview_id"
+      },
       "delete": {
         "summary": "Stop a preview lease",
         "description": "Stops the temporary preview, releases its random endpoint, and is idempotent. The strong ETag prevents stopping a stale lease generation.",
@@ -28783,6 +28960,74 @@
           }
         },
         "operationId": "post_v1_tunnels"
+      }
+    },
+    "/v1/machines/{machine_id}/tunnels": {
+      "post": {
+        "summary": "Create a tunnel through one of your online machines",
+        "description": "For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunnelCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The tunnel the machine created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_machines_machine_id_tunnels"
       }
     },
     "/v1/tunnels/{tunnel_id}": {
@@ -54981,8 +55226,7 @@
               "enum": [
                 "direct",
                 "relay",
-                "edge",
-                "unknown"
+                "edge"
               ]
             }
           },

@@ -89,7 +89,7 @@ const save = async () => {
 
 let before
 try {
-  await page.goto(`${ORIGIN}/network`)
+  await page.goto(`${ORIGIN}/?tab=services`)
   before = await policy()
   const saved = JSON.parse(before.policy) // the fixture's policy has no comments
   await refused("before any rule the other member cannot reach it", 2)
@@ -106,7 +106,10 @@ try {
   log((await policy()).version === before.version, "nothing is saved yet", `version ${before.version}`)
   await refused("and the other member still cannot reach it", 3)
 
-  const back = () => page.locator("a[href='/network']:visible").first().click()
+  const back = async () => {
+    await page.locator("a[href='/']:visible").first().click()
+    await page.getByRole("tab", { name: /^Services/ }).click()
+  }
   await back()
   await allowOthers(SECOND)
   const second = JSON.parse(await holds((text) => text.includes(`/${SECOND}"`)))

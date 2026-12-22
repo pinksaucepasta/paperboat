@@ -9,7 +9,7 @@ import {
   usageSinceParams,
   usageSinceQuery,
   useApiQuery,
-  type PathMode,
+  type TrafficPart,
   type TrafficSource,
   type Usage,
   type Workspace,
@@ -24,15 +24,15 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 /* What the Machines page's Bandwidth card and the Usage page share: the period they count, the paths' names and colours, and the chart. */
 
-export const paths: { mode: PathMode; label: string; fill: string }[] = [
+export const paths: { mode: TrafficPart; label: string; fill: string }[] = [
   { mode: "direct", label: "Direct", fill: "bg-path-direct" },
   { mode: "relay", label: "Relay", fill: "bg-path-relay" },
   { mode: "edge", label: "Edge", fill: "bg-path-edge" },
-  { mode: "unknown", label: "Unknown", fill: "bg-muted-foreground/50" },
+  { mode: "other", label: "Other", fill: "bg-muted-foreground/50" },
 ]
-/** The paths to name: "Unknown" only when there is some. */
-export const namedPaths = (byPath?: Record<PathMode, number>) =>
-  paths.filter((path) => path.mode !== "unknown" || (byPath?.unknown ?? 0) > 0)
+/** The paths to name: "Other" only when there is some. */
+export const namedPaths = (byPath?: Record<TrafficPart, number>) =>
+  paths.filter((path) => path.mode !== "other" || (byPath?.other ?? 0) > 0)
 
 export type TrafficPeriod = UsagePeriod | "billing"
 
@@ -79,7 +79,7 @@ export function useTraffic(workspace: Workspace | undefined, wanted: string, mac
   return { period, periods, usage, waiting: period === "billing" && !billing.data ? billing : usage }
 }
 
-type Bucket = { start: string; by: Record<PathMode, number>; total: number }
+type Bucket = { start: string; by: Record<TrafficPart, number>; total: number }
 export const bucketsOf = (usage: Usage, source: TrafficSource): Bucket[] =>
   usage.series.map((point) => {
     const { upload, download, byPath } = trafficBreakdown(point, source)

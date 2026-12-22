@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -148,7 +149,7 @@ func sessionTestLease(request LeaseRequest) Lease {
 	return Lease{
 		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "prv_session_1", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: request.OwnerMachineID, OwnerSessionID: request.OwnerSessionID, OwnerSessionKind: request.OwnerSessionKind, Target: request.Target,
-		AccessMode: request.AccessMode, Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", ETag: formatLeaseETag("prv_session_1", 1),
+		AccessMode: cmp.Or(request.AccessMode, "public"), Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", ETag: formatLeaseETag("prv_session_1", 1),
 		LeaseDeadline: deadline, UserDeadline: userDeadline, State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
 		CreatedAt: now, LastRenewedAt: now,
 	}
@@ -208,7 +209,7 @@ func TestSessionPublishesOnlyAfterFullReadiness(t *testing.T) {
 	}
 	client.mu.Lock()
 	defer client.mu.Unlock()
-	if len(client.created) != 1 || client.created[0].AccessMode != "public" {
+	if len(client.created) != 1 || client.created[0].AccessMode != "" {
 		t.Fatalf("create requests = %#v", client.created)
 	}
 	if len(carrier.runLease) != 1 || carrier.runLease[0].Endpoint != ready.Endpoint {

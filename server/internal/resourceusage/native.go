@@ -45,10 +45,6 @@ func validateNativeReport(r NativeReport, now time.Time) error {
 		}
 	case "relay":
 	case "edge":
-	case "unknown":
-		if r.NodeID != "" {
-			return ErrInvalid
-		}
 	default:
 		return ErrInvalid
 	}
@@ -127,9 +123,6 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 				r.NodeID = admittedNode
 			}
 			hosting, nodeName := "none", ""
-			if r.Mode == "unknown" {
-				hosting = "unknown"
-			}
 			if r.Mode == "relay" && r.NodeID == "" {
 				hosting = "unknown"
 			}

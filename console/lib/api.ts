@@ -336,7 +336,14 @@ export type Workspace = Schemas["Workspace"]
 /** Whether a team waits for an SSO sign-in before it can be opened. */
 export const needsSso = (workspace: Workspace) => workspace.sso_required === true && workspace.sso_signed_in === false
 
-const personal: Workspace = { id: "personal", name: "Personal", kind: "personal", role: "owner" }
+const personal: Workspace = {
+  id: "personal",
+  name: "Personal",
+  kind: "personal",
+  role: "owner",
+  // Its real default access is unknown here, so new links start closed.
+  default_access: { previews: "private", tunnels: "private" },
+}
 
 export const workspacesQuery = queryOptions({
   queryKey: queryKeys.workspaces,
@@ -438,16 +445,18 @@ export const usageSinceQuery = (workspace: string, start: string) =>
     staleTime: 5 * minute,
   })
 
-/** "unknown": bytes a machine sent while it could not tell which path they took. */
-export type PathMode = "direct" | "relay" | "edge" | "unknown"
+export type PathMode = "direct" | "relay" | "edge"
 
 /** Whose infrastructure carried traffic: any, Paperboat's relays and edges, or self-hosted ones. */
 export type TrafficSource = "all" | "managed" | "self_hosted"
 
+/** A path, or what the paths leave of the total: nothing, unless the server's sums disagree. */
+export type TrafficPart = PathMode | "other"
+
 export type TrafficBreakdown = {
   upload: number
   download: number
-  byPath: Record<PathMode, number>
+  byPath: Record<TrafficPart, number>
 }
 
 type Measured = Pick<Usage["totals"], "upload_bytes" | "download_bytes" | "by_path">
@@ -455,10 +464,10 @@ type Measured = Pick<Usage["totals"], "upload_bytes" | "download_bytes" | "by_pa
 /**
  * Traffic for one source, split by path, from the server's aggregates (the whole period or one bucket). Direct
  * (peer-to-peer) traffic crosses no relay or edge, so it counts only for "all". What the paths leave of the total is
- * "unknown", so the parts always add up to it.
+ * "other", so the parts always add up to it.
  */
 export function trafficBreakdown(measured: Measured, source: TrafficSource): TrafficBreakdown {
-  const result: TrafficBreakdown = { upload: 0, download: 0, byPath: { direct: 0, relay: 0, edge: 0, unknown: 0 } }
+  const result: TrafficBreakdown = { upload: 0, download: 0, byPath: { direct: 0, relay: 0, edge: 0, other: 0 } }
   for (const path of measured.by_path) {
     if (source !== "all" && path.hosting !== source) continue
     result.upload += path.upload_bytes
@@ -468,7 +477,7 @@ export function trafficBreakdown(measured: Measured, source: TrafficSource): Tra
   if (source !== "all") return result
   const { upload_bytes: upload, download_bytes: download } = measured
   const { direct, relay, edge } = result.byPath
-  return { upload, download, byPath: { direct, relay, edge, unknown: Math.max(0, upload + download - direct - relay - edge) } }
+  return { upload, download, byPath: { direct, relay, edge, other: Math.max(0, upload + download - direct - relay - edge) } }
 }
 
 export type UpdateObservation = Schemas["UpdateObservation"]

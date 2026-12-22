@@ -43,14 +43,14 @@ function sample(schema, depth = 0) {
       return null
   }
 }
-const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
+export const named = (name, fields) => ({ ...sample({ $ref: `#/components/schemas/${name}` }), ...fields })
 const templates = Object.entries(spec.paths).map(([path, item]) => ({
   re: new RegExp(`^${path.replace(/\{[^}]+\}/g, "[^/]+")}$`),
   schema: (method) => ["200", "201"].map((code) => item[method]?.responses?.[code]?.content?.["application/json"]?.schema).find(Boolean),
 }))
-const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
+export const schemaOf = (path, method = "get") => templates.find((t) => t.re.test(`/v1/${path}`) && t.schema(method))?.schema(method)
 /** Adds the required fields a fixture leaves out: the console refuses an answer without them. */
-function complete(schema, value) {
+export function complete(schema, value) {
   schema = deref(schema)
   if (!schema || value === null || typeof value !== "object") return value
   if (Array.isArray(value)) return value.map((item) => complete(schema.items, item))
@@ -306,14 +306,17 @@ const syncs = [
 const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-thinkpad", state: "disabled", mode: "disabled", automatic_updates: false, managed_path_count: 0, conflicts: [], review: [], skipped: [], recovery_actions: [] }
 
 const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
+const plan = (allowance_bytes, limits) => ({ plan: { allowance_bytes, relay_mbit: 100, throttle_mbit: 1, limits } })
+const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10 })
+const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10 })
 const personalProducts = [
-  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month"),
-  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year"),
+  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
+  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year", proPlan),
   product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const teamProducts = [
-  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month"),
-  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year"),
+  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month", teamPlan),
+  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year", teamPlan),
   product("sso-month", "SSO", "team_addon", 10000, "month"),
   product("scim-month", "SCIM", "team_addon", 10000, "month"),
   product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),
@@ -353,8 +356,8 @@ const teamBilling = billing({
 })
 
 const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })
-/** Usage for the window asked for: hour buckets up to 48 hours, whole days after, as the server's. `unknown` adds traffic without a path. */
-function usageOf(url, { empty, unknown }) {
+/** Usage for the window asked for: hour buckets up to 48 hours, whole days after, as the server's. `rest` makes the total more than its paths. */
+function usageOf(url, { empty, rest }) {
   const end = Date.parse(url.searchParams.get("end") ?? "") || now
   const start = Date.parse(url.searchParams.get("start") ?? "") || end - 7 * day
   const size = end - start > 48 * hour ? day : hour
@@ -368,10 +371,9 @@ function usageOf(url, { empty, unknown }) {
           pathBytes("relay", 2e6 * wave * (1 + Math.sin(i))),
           { ...pathBytes("relay", 0.6e6 * wave), hosting: "self_hosted" },
           pathBytes("edge", 3e6 * wave * (1 + Math.cos(i * 0.8))),
-          ...(unknown ? [{ ...pathBytes("unknown", 1.5e6 * wave), hosting: "unknown" }] : []),
         ]
     const sum = (field) => by_path.reduce((total, path) => total + path[field], 0)
-    return { start: new Date(Math.max(first + i * size, start)).toISOString(), upload_bytes: sum("upload_bytes"), download_bytes: sum("download_bytes"), by_path }
+    return { start: new Date(Math.max(first + i * size, start)).toISOString(), upload_bytes: sum("upload_bytes") + (rest ? Math.round(1.5e6 * wave) : 0), download_bytes: sum("download_bytes"), by_path }
   })
   const totals = { upload_bytes: 0, download_bytes: 0, by_path: [] }
   for (const point of series) {
@@ -441,7 +443,7 @@ function answer(path, url, scenario, wrote) {
     case "me/preferences":
       return { ...answerFor(path), file_transfer_mode: "automatic", display_name: me.display_name }
     case "workspaces":
-      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner" }, ...(empty || scenario === "noteam" ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner" }]), ...(scenario === "teams" ? otherTeams : [])] }
+      return { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }, ...(empty || scenario === "noteam" ? [] : [{ id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } }]), ...(scenario === "teams" ? otherTeams.map((team) => ({ ...team, default_access: { previews: "public", tunnels: "public" } })) : [])] }
     case "announcements":
       return { banner: null, notices: [], unread: 0 }
     case "client-configuration":
@@ -490,7 +492,7 @@ function answer(path, url, scenario, wrote) {
     case "team-invitations":
       return { items: [] }
     case "usage":
-      return usageOf(url, { empty, unknown: many })
+      return usageOf(url, { empty, rest: many })
     case "domains":
       return { items: empty ? [] : [named("WorkspaceDomain", { id: "domain_1", hostname: "example.test", workspace: "personal", state: "verified", certificate: { state: "ready" }, records: [], observed_records: [], used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }], created_at: ago(9 * day) })] }
     case "billing/workspaces/personal":
@@ -576,6 +578,15 @@ function change(method, path, body) {
     const created = preview(`new${state.previews.length}`, `fresh-breeze-${state.previews.length}`, { owner_machine_id: body.owner_machine_id, target: body.target, access_mode: body.access_mode, user_deadline: body.expires_at, created_at: new Date().toISOString() })
     state.previews = [created, ...state.previews]
     state.lastPreview = body
+    return created
+  }
+  if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
+    return Object.assign(state.previews.find((row) => row.id === m[1]), body)
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
+    if (tunnels.some((row) => row.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
+    tunnels.unshift(created)
+    setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }
   if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))

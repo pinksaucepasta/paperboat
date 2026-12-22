@@ -38,8 +38,9 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
   -h, --help                 help for tunnel
       --host-header string   send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
       --json                 print the canonical preview resource as JSON
-      --private              limit the preview to this account
-      --team                 require an explicit team grant for browser access
+      --private              only you can open it
+      --public               let anyone with the link open it (on Free, browser visitors sign in)
+      --team                 teammates you grant access can open it
       --ttl duration         preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)
 ```
 
@@ -55,6 +56,7 @@ pb tunnel [--ephemeral] [<port|url|path>] [flags]
 ### SEE ALSO
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
+* [pb tunnel access](pb_tunnel_access.md)	 - Show or change who can open this tunnel
 * [pb tunnel address](pb_tunnel_address.md)	 - Change a durable tunnel's public address
 * [pb tunnel create](pb_tunnel_create.md)	 - Create a durable tunnel
 * [pb tunnel delete](pb_tunnel_delete.md)	 - Delete endpoints and routes while preserving user DNS records

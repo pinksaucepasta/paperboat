@@ -17,8 +17,10 @@ https, h2c, tcp or unix). --port and --from say the same as flags. Without a nam
 up; without anything, a terminal opens the share screen.
 
 .PP
-Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
-a custom hostname after creation. By default the tunnel never expires; --duration sets a
+A tunnel is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+tunnel, --allow adds people by email, and pb tunnel access changes it later. --domain adds a custom hostname after creation. By default the tunnel never expires; --duration sets a
 lifetime, and pb tunnel extend moves it later.
 
 .PP
@@ -60,11 +62,15 @@ JSON output is supported with --json.
 
 .PP
 \fB--private\fP[=false]
-	require authenticated private access
+	only you can open it
+
+.PP
+\fB--public\fP[=false]
+	let anyone with the link open it (on Free, browser visitors sign in)
 
 .PP
 \fB--team\fP[=false]
-	require an explicit team grant for browser access
+	teammates you grant access can open it
 
 .PP
 \fB--timeout\fP=2m0s

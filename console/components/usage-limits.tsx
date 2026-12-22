@@ -3,8 +3,8 @@
 import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
-import { billingQuery, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
-import { formatBytes, formatCount } from "@/lib/format"
+import { billingQuery, fairUse, formatCount, formatSpeed, type BillingWorkspace } from "@/lib/billing"
+import { formatBytes } from "@/lib/format"
 import { parseQuery, withFilter } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
 import {

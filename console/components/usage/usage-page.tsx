@@ -238,11 +238,6 @@ function Loaded({
       )}
 
       {/* Footnotes below the table, so they don't push the page down when the data lands. */}
-      {byPath.unknown > 0 && (
-        <p className="text-sm text-muted-foreground">
-          Unknown is traffic a machine sent while it could not tell which path it took.
-        </p>
-      )}
       {!usage.coverage.native && (
         <p className="text-sm text-muted-foreground">
           Not every machine reports its direct traffic yet, so direct totals may be low.

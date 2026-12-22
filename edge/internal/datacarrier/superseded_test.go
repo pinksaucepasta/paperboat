@@ -38,7 +38,13 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 	if withdrawn := supersededBy(nil, held, map[string]ExpectedAdmission{}, now); len(withdrawn) != 0 {
 		t.Fatal("a withdrawn route kept its old carrier")
 	}
+	closed := admission("session_new", 8, "host_1")
+	closed.AccessMode = "private"
+	if got := supersededBy(nil, held, map[string]ExpectedAdmission{old.key(): closed}, now); len(got) != 0 {
+		t.Fatal("a link made private during a handover kept what the public one let in")
+	}
 	for name, next := range map[string]ExpectedAdmission{
+		"now private":   closed,
 		"other machine": admission("session_new", 8, "host_2"),
 		"older":         admission("session_new", 6, "host_1"),
 	} {

@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/spf13/cobra"
@@ -354,6 +355,21 @@ func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
 	child.Env = append(os.Environ(), "PAPERBOAT_TEST_RESET_COMMAND_LINK=1")
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Fatalf("reset through command link failed: %v\n%s", err, output)
+	}
+}
+
+// A new computer added with a one-time token: noting the replaced machine leaves nothing behind, so the cleanup that
+// follows still sees a computer Paperboat was never installed on (a real Windows 11 PC, 2026-12-22: "pb reset failed
+// with exit code 1" on every try).
+func TestRememberReplacedMachineLeavesANewComputerUntouched(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "state")
+	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(t.TempDir(), "run")))
+	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", "")
+	if id, err := rememberReplacedMachine(); id != "" || err != nil {
+		t.Fatalf("new computer: got %q, %v", id, err)
+	}
+	if !neverInstalled() {
+		t.Fatalf("%s was created on a computer Paperboat was never installed on", base)
 	}
 }
 

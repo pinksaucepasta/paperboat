@@ -32,7 +32,7 @@ type EndpointCarrier struct {
 	newRoute func(*DataCarrierPreviewHub) (*DataCarrierPreviewCarrier, error)
 	// attach, when set, runs while a route serves on a hub (owner-local private access); it
 	// returns the function that undoes it.
-	attach func(*DataCarrierPreviewHub, Lease) (func(), error)
+	attach func(*DataCarrierPreviewHub, func() Lease) (func(), error)
 
 	mu     sync.Mutex
 	closed bool
@@ -47,9 +47,16 @@ func NewEndpointCarrier(carriers AgentCarriers, newRoute func(*DataCarrierPrevie
 }
 
 func (c *EndpointCarrier) Run(ctx context.Context, lease Lease, ready func(Lease) error) error {
-	if c == nil || ctx == nil || ready == nil {
+	return c.RunWithLease(ctx, func() Lease { return lease }, nil, ready)
+}
+
+// RunWithLease serves the lease the session holds now; the route and its target do not change
+// over the lease's life, only its deadline and who can open it, which the session renews.
+func (c *EndpointCarrier) RunWithLease(ctx context.Context, currentLease func() Lease, _ LeaseMutation, ready func(Lease) error) error {
+	if c == nil || ctx == nil || currentLease == nil || ready == nil {
 		return ErrDataCarrierPreviewInvalid
 	}
+	lease := currentLease()
 	runCtx, cancel := context.WithCancel(ctx)
 	failures := make(chan error, 1)
 	// Only a success is final: a failed attempt (its hub closed, say) must be retried by the
@@ -79,12 +86,13 @@ func (c *EndpointCarrier) Run(ctx context.Context, lease Lease, ready func(Lease
 			if !start {
 				continue
 			}
+			route.currentLease = currentLease
 			wg.Add(1)
 			go func() {
 				defer safego.Report()
 				defer wg.Done()
 				if c.attach != nil {
-					detach, attachErr := c.attach(hub, lease)
+					detach, attachErr := c.attach(hub, currentLease)
 					if attachErr != nil {
 						select {
 						case failures <- attachErr:
@@ -119,15 +127,6 @@ func (c *EndpointCarrier) Run(ctx context.Context, lease Lease, ready func(Lease
 			return ErrDataCarrierPreviewClosed
 		}
 	}
-}
-
-// RunWithLease serves the lease the session holds now; the route and its target do not change
-// over the lease's life, only its deadline, which the session renews.
-func (c *EndpointCarrier) RunWithLease(ctx context.Context, currentLease func() Lease, _ LeaseMutation, ready func(Lease) error) error {
-	if currentLease == nil {
-		return ErrDataCarrierPreviewInvalid
-	}
-	return c.Run(ctx, currentLease(), ready)
 }
 
 // readyWhenServed reports readiness, retrying while no edge serves the route yet. When none does within

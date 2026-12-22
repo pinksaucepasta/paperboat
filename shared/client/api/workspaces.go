@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 // Workspace is one server-authorized resource namespace available to the
@@ -22,6 +24,8 @@ type Workspace struct {
 	// SSORequired: the team requires SSO; SSOSignedIn says whether this account's SSO sign-in for it is current.
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
+	// DefaultAccess is who can open a new preview or tunnel created here without a choice (the policy's default_access).
+	DefaultAccess policy.DefaultAccess `json:"default_access"`
 }
 
 // WorkspacePage is the authenticated workspace inventory returned by the

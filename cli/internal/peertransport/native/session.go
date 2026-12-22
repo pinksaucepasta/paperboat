@@ -68,7 +68,7 @@ type MeterBinding struct {
 	PeerEndpointID, Target string
 	Session                context.Context
 	Reverse                bool
-	Path                   func(string) (string, string)
+	Carriage               *tailnet.PeerCarriage // what carried the stream's bytes
 }
 
 // MeterIncoming measures authorized host application I/O. Reverse is used for
@@ -84,13 +84,7 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 	if header.Offline {
 		peerAccountID = s.binding.AccountID
 	}
-	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Path: func(direction string) (string, string) {
-		path, err := s.owner.authority.PeerUsagePathDirection(s.peerID, direction)
-		if err != nil {
-			return "unknown", ""
-		}
-		return path.Mode, path.NodeID
-	}})
+	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
 }
 
 // sessionContext ends when the native session's QUIC connection does.

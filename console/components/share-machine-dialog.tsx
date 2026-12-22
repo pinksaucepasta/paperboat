@@ -334,9 +334,7 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
         <ToggleGroup
           value={[mode]}
           onValueChange={(value) => value[0] && setMode(value[0] as "share" | "move")}
-          variant="outline"
-          spacing={0}
-          className="self-start"
+          variant="segmented"
         >
           <ToggleGroupItem value="share">Share</ToggleGroupItem>
           <ToggleGroupItem value="move">Move</ToggleGroupItem>

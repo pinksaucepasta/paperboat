@@ -214,7 +214,7 @@
   }
   const routes = [
     "/",
-    "/network",
+    "/?tab=services",
     "/tunnels",
     "/previews",
     "/network/domains",

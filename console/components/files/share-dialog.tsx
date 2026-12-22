@@ -10,6 +10,7 @@ import { opensInBrowser, type Preview } from "@/lib/tunnels"
 import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
 import { canUpload } from "@/components/files/destinations"
+import { AudienceChoice, audiences, useBrowserGated, type Mode } from "@/components/tunnels/free-browser-gate"
 import { canPreview } from "@/components/tunnels/machine-choice"
 import { Starting } from "@/components/tunnels/new-preview"
 import { Button } from "@/components/ui/button"
@@ -29,8 +30,6 @@ const lifetimes = [
   { hours: 8, label: "8 hours" },
   { hours: 24, label: "24 hours" },
 ]
-const audiences = { public: "Anyone with the link", private: "Only you" } as const
-type Access = "public" | "private"
 
 /**
  * Where a new file is hosted. Machines today; "Team storage" will be one more kind in this list, with its own
@@ -44,7 +43,7 @@ const destinationsOf = (machines: Machine[]): Destination[] =>
     .filter((machine) => canPreview(machine) && canUpload(machine))
     .map((machine) => ({ kind: "machine", id: machine.id, label: machine.alias }))
 
-type HostInput = { file: File; workspace: string; access: Access; hours: number }
+type HostInput = { file: File; workspace: string; access: Mode; hours: number }
 const host: Record<
   Destination["kind"],
   (
@@ -96,7 +95,10 @@ type Shared = { id: string; hostName: string; name: string; opens: boolean }
 /** The one share dialog: the same defaults line and the same going-live step for a new file and an Inbox file. */
 export function ShareDialog({ source, onClose }: { source: ShareSource; onClose: () => void }) {
   const queryClient = useQueryClient()
-  const [access, setAccess] = useShellState<Access>("files/share-dialog.tsx:access", "public")
+  const workspace = useWorkspace()
+  // The workspace's default for new previews, which a shared file is; it closes for a workspace not known yet.
+  const [chosenAccess, setAccess] = useShellState<Mode | undefined>("files/share-dialog.tsx:access", undefined)
+  const access = chosenAccess ?? workspace?.default_access.previews ?? "private"
   const [hours, setHours] = useShellState("files/share-dialog.tsx:hours", 24)
   const [shared, setShared] = useShellState<Shared>("files/share-dialog.tsx:shared")
   const cancel = useRef<() => void>(undefined)
@@ -141,19 +143,15 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
   )
 }
 
-type Settings = { access: Access; hours: number; setAccess: (value: Access) => void; setHours: (value: number) => void }
+type Settings = { access: Mode; hours: number; setAccess: (value: Mode) => void; setHours: (value: number) => void }
 
 /** Who can open it and for how long: the two defaults both kinds of share have. */
 function SettingsChoices({ settings }: { settings: Settings }) {
+  const gated = useBrowserGated()
+  const team = useWorkspace()?.default_access.previews === "team"
   return (
     <>
-      <Choice
-        name="share-audience"
-        label={audiences[settings.access]}
-        value={settings.access}
-        options={Object.entries(audiences).map(([value, label]) => ({ value, label }))}
-        onChange={(value) => settings.setAccess(value as Access)}
-      />
+      <AudienceChoice name="share-audience" value={settings.access} gated={gated} onChange={settings.setAccess} team={team} />
       <span aria-hidden>·</span>
       <Choice
         name="share-lifetime"
@@ -162,6 +160,7 @@ function SettingsChoices({ settings }: { settings: Settings }) {
         options={lifetimes.map((entry) => ({ value: String(entry.hours), label: entry.label }))}
         onChange={(value) => settings.setHours(Number(value))}
       />
+      <p className="w-full text-xs">{audiences(gated)[settings.access].detail}</p>
     </>
   )
 }

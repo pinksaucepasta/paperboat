@@ -84,6 +84,18 @@ await Promise.all([
     pass("the team's side is the same dialog", /^Share a machine with Acme/.test(await text(dialog)), await text(dialog))
     await page.context().close()
   }),
+  flow("a file's link", async () => {
+    const page = await open("rows", "/files?machine=m1")
+    await page.getByRole("button", { name: "Share a file" }).filter({ visible: true }).first().click()
+    const dialog = page.getByRole("dialog")
+    await dialog.getByText("Webhooks and APIs get through without signing in").waitFor()
+    pass("on Free a public file link says a browser signs in and APIs pass", !/Anyone with the link/.test(await text(dialog)), await text(dialog))
+    await dialog.getByRole("button", { name: /Who can open it/ }).click()
+    await page.getByRole("menuitemradio", { name: /Only people you choose/ }).click()
+    await dialog.getByText("APIs and webhooks have to as well").waitFor()
+    pass("a private one closes everything", true)
+    await page.context().close()
+  }),
   flow("cards", async () => {
     const page = await open("rows", "/")
     const card = page.locator("main section").first()
@@ -126,7 +138,7 @@ await Promise.all([
     await chart.waitFor()
     await chart.tap()
     const readout = page.locator("[data-traffic-readout]")
-    pass("a tap reads out a bar, unexplained traffic included", /Unknown/.test(await text(readout)), await text(readout))
+    pass("a tap reads out a bar, unexplained traffic included", /Other/.test(await text(readout)), await text(readout))
     const box = await readout.boundingBox()
     pass("the readout stays on a phone's screen", box.x >= 0 && box.x + box.width <= 390, `${box.x}+${box.width}`)
     await page.context().close()

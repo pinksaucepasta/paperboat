@@ -15,11 +15,11 @@ const totals = {
 
 test("the parts always add up to the total: what no path explains is shown, not dropped", () => {
   const { upload, download, byPath } = trafficBreakdown(totals, "all")
-  expect(byPath).toEqual({ direct: 60, relay: 60, edge: 50, unknown: 30 })
-  expect(byPath.direct + byPath.relay + byPath.edge + byPath.unknown).toBe(upload + download)
+  expect(byPath).toEqual({ direct: 60, relay: 60, edge: 50, other: 30 })
+  expect(byPath.direct + byPath.relay + byPath.edge + byPath.other).toBe(upload + download)
 })
 
 test("a source counts only its own relays and edges, never direct traffic", () => {
-  expect(trafficBreakdown(totals, "managed")).toEqual({ upload: 45, download: 45, byPath: { direct: 0, relay: 40, edge: 50, unknown: 0 } })
-  expect(trafficBreakdown(totals, "self_hosted").byPath).toEqual({ direct: 0, relay: 20, edge: 0, unknown: 0 })
+  expect(trafficBreakdown(totals, "managed")).toEqual({ upload: 45, download: 45, byPath: { direct: 0, relay: 40, edge: 50, other: 0 } })
+  expect(trafficBreakdown(totals, "self_hosted").byPath).toEqual({ direct: 0, relay: 20, edge: 0, other: 0 })
 })
