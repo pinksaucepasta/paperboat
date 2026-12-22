@@ -128,7 +128,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 <tbody className="divide-y divide-divider border-b border-divider">
                   {list.isPending && (
                     <TableRowsSkeleton
-                      rows={lastRows || 3}
+                      rows={lastRows || 5}
                       columns={[
                         { bar: "w-24", second: "w-28" },
                         { bar: "w-28", second: "w-40" },
@@ -288,11 +288,9 @@ function Row({
       <td className="hidden truncate md:table-cell">
         {service.kind === "port" ? (
           <span className="font-mono text-code">{service.port}</span>
-        ) : service.kind === "subnet" ? (
-          <span className="text-muted-foreground">Any</span>
         ) : (
           <span className={service.ports ? "font-mono text-code" : "text-muted-foreground"}>
-            {portsText(service.ports, service.ports_checking)}
+            {service.kind === "subnet" ? "Any" : portsText(service.ports, service.ports_checking)}
           </span>
         )}
       </td>
