@@ -493,7 +493,7 @@ func (s *Service) Pull(ctx context.Context, edge previewattachment.PreviewEdgeId
 			return nil, err
 		}
 	}
-	rows, err := s.DB.Pool().Query(ctx, `SELECT admission FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false) ORDER BY route_id`, edge.NodeID, edge.ProcessEpoch)
+	rows, err := s.DB.Pool().Query(ctx, `SELECT admission FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false)) ORDER BY route_id`, edge.NodeID, edge.ProcessEpoch)
 	if err != nil {
 		return nil, err
 	}

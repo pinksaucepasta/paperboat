@@ -3606,11 +3606,8 @@ func (q *Queries) ListStaleControlTunnelNodesForUpdate(ctx context.Context, arg 
 
 const listTunnelEdgeRouteAssignmentsForNodeV1 = `-- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
 WITH valid_carrier AS MATERIALIZED (
- -- runtime_carrier_valid and the account's edge eligibility run once per carrier and per account on this edge, not
- -- once per route (~1 ms per call each: 1,000 routes took 2 s).
- SELECT a.route_id FROM runtime_carrier_attachments a
- WHERE a.edge_node_id = $1 AND a.edge_process_epoch = $2
-   AND paperboat.runtime_carrier_valid(a.route_id, a.edge_node_id, a.edge_process_epoch, false)
+ -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
+ SELECT paperboat.runtime_carriers_valid($1, $2, false)::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
