@@ -156,6 +156,7 @@ try {
           const [health, label] = [await badge.getAttribute("data-dns-health"), squash(await badge.innerText())]
           check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
         }
+        if (s === "healthy" && kind === "tunnel") check(`${s}/${kind}: a ready hostname carries that one status`, (await page.locator("main").getByLabel("Ready").count()) === 0)
         const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
         check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/domains#domains", String(href))
       }
