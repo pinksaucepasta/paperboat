@@ -271,15 +271,24 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 		return err
 	}
 	lost := func(context.Context, preview.LeaseReader, string) error { return preview.ErrLeaseObserverTerminal }
+	var interrupt context.CancelFunc
+	ctrlC := func(ctx context.Context, _ preview.LeaseReader, _ string) error {
+		interrupt()
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	for name, test := range map[string]struct {
 		end       func(context.Context, preview.LeaseReader, string) error
 		permanent bool
 		json      bool
+		stopped   bool // by the user: no failure
 	}{
-		"the watch sees the tunnel": {watched, true, false},
-		"the session ended first":   {lost, true, false},
-		"json":                      {watched, true, true},
-		"really lost":               {lost, false, false},
+		"the watch sees the tunnel": {watched, true, false, false},
+		"the session ended first":   {lost, true, false, false},
+		"json":                      {watched, true, true, false},
+		"really lost":               {lost, false, false, false},
+		"Ctrl+C before the watch":   {ctrlC, true, false, true},
+		"Ctrl+C":                    {ctrlC, false, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := &permanentAPI{permanent: test.permanent}
@@ -322,7 +331,10 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				args = append(args, "--json")
 			}
 			command.SetArgs(args)
-			err = command.ExecuteContext(context.WithValue(t.Context(), previewDependenciesKey{}, deps))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			interrupt = cancel
+			err = command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps))
 			// Handed to this computer's service, which serves on until the tunnel does, instead of ended here.
 			if handed := owners.count(http.MethodPatch) == 1; handed != test.permanent {
 				t.Fatalf("owner lease calls %v", owners.methods())
@@ -330,7 +342,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			said := "the link stays up as tunnel web."
 			switch {
 			case !test.permanent:
-				if err == nil || strings.Contains(output.String(), said) {
+				if (err == nil) != test.stopped || strings.Contains(output.String(), said) {
 					t.Fatalf("a lost preview ended as %v: %q", err, output.String())
 				}
 			case err != nil:
