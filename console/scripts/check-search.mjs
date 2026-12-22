@@ -87,7 +87,7 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   await settled(page)
   await page.keyboard.press("Enter")
   pass("Enter opens the highlighted result", await page.waitForURL(`${origin}/recipes/flow-recipe`, { timeout: 8000 }).then(() => true, () => false), page.url())
-  await page.waitForLoadState("networkidle").catch(() => {})
+  await page.getByText("Revision", { exact: true }).filter({ visible: true }).first().waitFor()
 
   await page.keyboard.press("Control+k")
   pass("the recipe just opened leads the empty box", (await shows(group(page, "Recent"))) && /flow-recipe/.test(await page.getByRole("option").first().innerText()))

@@ -113,11 +113,15 @@ const placeholders: Record<Mode, string> = {
 }
 
 type Dialog = "machine" | "preview" | "tunnel" | "send"
+/** Kept outside the open palette, so its text survives the page's shell being replaced while it is typed. */
+type PaletteState = { open: boolean; mode: Mode; search: string }
+const closed: PaletteState = { open: false, mode: "all", search: "" }
 type Action = { id: string; title: string; words?: string; icon: Icon; mode?: Mode; run?: () => void }
 
 /** ⌘K / Ctrl+K: open anything by name, or do something, from any page. */
 export function CommandPalette() {
-  const [open, setOpen] = useShellState("command-palette.tsx:open", false)
+  const [state, setState] = useShellState("command-palette.tsx:state", closed)
+  const setOpen = (open: boolean) => setState({ ...closed, open })
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const { signOut, signOutForm } = useSignOut()
   const shortcut = useShortcut()
@@ -126,12 +130,12 @@ export function CommandPalette() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault()
-        setOpen((current) => !current)
+        setState((current) => ({ ...closed, open: !current.open }))
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [setOpen])
+  }, [setState])
 
   const close = () => setDialog(null)
   return (
@@ -147,13 +151,21 @@ export function CommandPalette() {
         <Kbd className="hidden md:inline-flex">{shortcut}</Kbd>
       </button>
       <CommandDialog
-        open={open}
+        open={state.open}
         onOpenChange={setOpen}
         title="Search"
         description="Open anything by name, or run a command"
         className="top-2 sm:top-[12vh] sm:max-w-xl"
       >
-        {open && <Palette onClose={() => setOpen(false)} onDialog={setDialog} onSignOut={signOut} />}
+        {state.open && (
+          <Palette
+            state={state}
+            onChange={(next) => setState((current) => ({ ...current, ...next }))}
+            onClose={() => setOpen(false)}
+            onDialog={setDialog}
+            onSignOut={signOut}
+          />
+        )}
       </CommandDialog>
       {dialog === "machine" && <AddMachineWindow open onOpenChange={close} />}
       {dialog === "preview" && <NewPreviewDialog onClose={close} />}
@@ -164,18 +176,20 @@ export function CommandPalette() {
   )
 }
 
-/** The open palette. It is mounted per opening, so each one starts empty and a closed one costs nothing. */
+/** The open palette: mounted per opening, so a closed one costs nothing. */
 function Palette({
+  state: { mode, search },
+  onChange,
   onClose,
   onDialog,
   onSignOut,
 }: {
+  state: PaletteState
+  onChange: (next: Partial<PaletteState>) => void
   onClose: () => void
   onDialog: (dialog: Dialog) => void
   onSignOut: () => void
 }) {
-  const [mode, setMode] = useState<Mode>("all")
-  const [search, setSearch] = useShellState("command-palette.tsx:search", "")
   // The type whose "More" was chosen: it alone is asked for, with as many as one search returns.
   const [wide, setWide] = useState<SearchType | null>(null)
   const typed = search.trim()
@@ -200,8 +214,7 @@ function Palette({
   const hosts = useQuery({ ...machineSearchQuery(ws, q), enabled: Boolean(ws) && mode === "terminal" })
 
   const enter = (next: Mode) => {
-    setMode(next)
-    setSearch("")
+    onChange({ mode: next, search: "" })
     setWide(null)
   }
   const go = (href: string) => {
@@ -355,7 +368,7 @@ function Palette({
         placeholder={placeholders[mode]}
         value={search}
         onValueChange={(next) => {
-          setSearch(next)
+          onChange({ search: next })
           setWide(null)
         }}
         onKeyDown={(event) => {

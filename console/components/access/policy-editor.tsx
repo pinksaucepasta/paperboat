@@ -133,9 +133,9 @@ export function ValidationResult({
     <div className="flex flex-col gap-2 text-sm" data-policy-validation={validation.valid ? "valid" : "invalid"}>
       <p className={validation.valid ? "text-muted-foreground" : "text-destructive"}>
         {checking ? "Checking… " : ""}
-        {validation.valid
-          ? "No errors."
-          : `${validation.errors.length} ${validation.errors.length === 1 ? "error" : "errors"}.`}
+        {validation.errors.length > 0
+          ? `${validation.errors.length} ${validation.errors.length === 1 ? "error" : "errors"}.`
+          : validation.valid && "No errors."}
         {passed + failed > 0 && ` Tests: ${passed} passed${failed ? `, ${failed} failed` : ""}.`}
       </p>
       {validation.errors.length > 0 && (

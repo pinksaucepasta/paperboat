@@ -81,7 +81,7 @@ export function MachinePicker({ value, onChange, allowAll = false }: Props) {
             <StatusDot online={selected.online} />
           </>
         ) : (
-          <span className="trim-cap">{allowAll ? "All machines" : "Choose machine"}</span>
+          <span className="truncate-x trim-cap">{allowAll ? "All machines" : "Choose machine"}</span>
         )}
       </CrumbPickerTrigger>
       <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">
