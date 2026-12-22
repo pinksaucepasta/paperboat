@@ -143,6 +143,9 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
 	ctx, cancel := context.WithCancel(config.RunContext)
+	if config.InspectorStore != nil {
+		config.InspectorStore.SaveWhile(func() bool { return config.RunContext.Err() == nil && ctx.Err() == nil })
+	}
 	runtimeDone := make(chan struct{})
 	owners, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{
 		MachineID: config.MachineID, RuntimeDone: runtimeDone,
