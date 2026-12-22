@@ -90,6 +90,7 @@ const WS = [
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
   Object.assign(synth({ $ref: "Machine" }), {
+    phone: undefined, // a computer: synth fills every optional field
     ownership: "personal", id, owner_account: "acct-flow", environment_id: "env-flow", alias, platform,
     architecture: "arm64", workspace_root: "/home/flow", state: "online", seat_state: "active",
     public_identity_key: "mock-key", can_manage: true, shared: false, online: true,
