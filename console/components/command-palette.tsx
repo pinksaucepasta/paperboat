@@ -65,11 +65,20 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { useSwitchWorkspace } from "@/components/workspace-switcher"
 
-// The windows the actions open are loaded with the first use of one, not with every page.
-const AddMachineWindow = dynamic(() => import("@/components/add-machine-dialog").then((m) => m.AddMachineWindow))
-const NewPreviewDialog = dynamic(() => import("@/components/tunnels/new-preview").then((m) => m.NewPreviewDialog))
-const NewTunnelDialog = dynamic(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog))
-const SendFilesDialog = dynamic(() => import("@/components/files/file-dialogs").then((m) => m.SendFilesDialog))
+// The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
+// loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).
+const AddMachineWindow = dynamic(() => import("@/components/add-machine-dialog").then((m) => m.AddMachineWindow), {
+  ssr: false,
+})
+const NewPreviewDialog = dynamic(() => import("@/components/tunnels/new-preview").then((m) => m.NewPreviewDialog), {
+  ssr: false,
+})
+const NewTunnelDialog = dynamic(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog), {
+  ssr: false,
+})
+const SendFilesDialog = dynamic(() => import("@/components/files/file-dialogs").then((m) => m.SendFilesDialog), {
+  ssr: false,
+})
 
 /** The shortcut as this computer's keyboard names it; the server cannot know, so ⌘K until hydrated. */
 const useShortcut = () =>
