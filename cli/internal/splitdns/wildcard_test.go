@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +78,50 @@ func TestMachineProxyPreservesHostAndExactRoutes(t *testing.T) {
 	p.ServeHTTP(w, httptest.NewRequest("GET", "http://"+base+"/", nil))
 	if w.Code != 200 {
 		t.Fatal("machine index removed")
+	}
+}
+
+// A name nobody published on a routed machine, such as a service just unpublished, opens a page that says so: with the
+// certificate the machine already has, none for the name, and nothing dialed. A denied name gets the same page.
+func TestUnpublishedServiceNameSaysSoInsteadOfATLSError(t *testing.T) {
+	ca, err := testcert.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "homelab." + testBrowserDomain
+	routed := "8080." + base
+	var issued []string
+	p, err := NewProxy(ProxyConfig{Domain: testBrowserDomain, Routes: map[string]BrowserRoute{routed: {Address: netip.MustParseAddr("127.100.1.2"), Port: 8080}},
+		DeniedHosts: map[string]bool{"secret." + base: true},
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			t.Error("dialed for a name nobody published")
+			return nil, io.EOF
+		}, IssueCertificate: func(_ context.Context, name string) (tls.Certificate, error) {
+			issued = append(issued, name)
+			return ca.TLS("*." + base)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"app." + base, "secret." + base} {
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: name}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		r := httptest.NewRequest("GET", "https://"+name+"/", nil)
+		r.TLS = &tls.ConnectionState{ServerName: name}
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "Nothing is published here") {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if !slices.Equal(issued, []string{routed, routed}) {
+		t.Fatalf("certificates asked for %v, want only the routed name's", issued)
+	}
+	// Still refused: a port nobody serves, a deeper name, and a machine this gateway does not route.
+	for _, name := range []string{"81." + base, "a.app." + base, "app.other." + testBrowserDomain} {
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: name}); err == nil {
+			t.Fatalf("certificate for %s", name)
+		}
 	}
 }
