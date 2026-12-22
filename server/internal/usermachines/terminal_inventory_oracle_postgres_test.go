@@ -232,13 +232,13 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}
 						for i, row := range got {
-							row = append(row[:19:19], row[21:]...) // host_confirmed and runtime_generation (19-20) are newer than the oracle
+							row = append(row[:18:18], row[20:]...) // host_confirmed and runtime_generation (18-19) are newer than the oracle
 							last := len(row) - 1
 							if row[last] != int64(total) || !reflect.DeepEqual(row[:last], want[i]) {
 								t.Fatalf("%v row %d:\n new %v\n old %v count %d", pageArgs, i, row, want[i], total)
 							}
 							if page[0] == 512 {
-								seen[strings.TrimSuffix(viewer, s)+":"+row[21].(string)]++
+								seen[strings.TrimSuffix(viewer, s)+":"+row[20].(string)]++
 							}
 						}
 						if only == nil && scope == "" && page[0] == 3 {

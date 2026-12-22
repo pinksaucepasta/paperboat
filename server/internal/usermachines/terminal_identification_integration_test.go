@@ -487,7 +487,7 @@ func TestPostgresTerminalDetailGrants(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=ANY($1::text[])`, []string{viewer, stranger})
 	})
-	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,device_type,state) VALUES($1,$2,'paperboat-app','app','active')`, app, f.account)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat-app','Phone','app','android',ARRAY['terminal'],'active',now(),now())`, app, f.account)
 	ask := func(who TerminalViewer, sessions ...string) []terminaldetails.Grant {
 		t.Helper()
 		grants, err := f.service.TerminalDetailGrants(f.ctx, who, sessions)
