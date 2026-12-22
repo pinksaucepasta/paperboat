@@ -1054,6 +1054,7 @@ type ControlTunnelNode struct {
 	PublicHttpsPort                  sql.NullInt32
 	OperatorRevision                 int64
 	CapabilityVersion                sql.NullInt32
+	CarriersReportedAt               time.Time
 }
 
 type ControlUsageCounter struct {

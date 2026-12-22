@@ -1497,6 +1497,7 @@ control_trust_failed
 control_tunnel_nodes
 control_unavailable
 control_url
+control_usage_counters
 control_usage_receipts
 control_usage_receipts_total
 controlbackoff
