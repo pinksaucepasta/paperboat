@@ -925,3 +925,24 @@ func startRenewalSession(t *testing.T, client *sessionLeaseClient) *Session {
 	}
 	return session
 }
+
+// A preview made permanent loses its time limit and keeps serving until its tunnel took over; no other lease may drop
+// the limit its command asked for.
+func TestSessionKeepsServingAPreviewMadePermanent(t *testing.T) {
+	session, _, _ := newSessionTest(t, nil)
+	defer session.Stop(context.Background())
+	session.mu.Lock()
+	limited := session.lease
+	session.mu.Unlock()
+	config, deadline := session.config, time.Now().Add(time.Hour)
+	config.UserDeadline, limited.UserDeadline = &deadline, &deadline
+	permanent := limited
+	permanent.UserDeadline = nil
+	if err := validateSessionLease(permanent, config, time.Now()); !errors.Is(err, ErrSessionInvalid) || sameLeaseIdentity(limited, permanent) {
+		t.Fatalf("a lease that lost its time limit for no reason: %v", err)
+	}
+	permanent.TunnelID = "tunnel_1"
+	if err := validateSessionLease(permanent, config, time.Now()); err != nil || !sameLeaseIdentity(limited, permanent) {
+		t.Fatalf("a preview made permanent was refused: %v", err)
+	}
+}

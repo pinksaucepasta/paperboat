@@ -102,6 +102,9 @@ type Lease struct {
 	// plan), from the create response. Transport-only like the fields above: never on the hostd wire.
 	EffectiveAccess string `json:"-"`
 	UpgradeURL      string `json:"-"`
+	// TunnelID is set once the preview was made permanent: it lost its time limit and serves until the edges serve that
+	// tunnel; the server then ends the lease.
+	TunnelID string `json:"-"`
 	// LazyLifecycle is daemon-local stream and idle accounting. It is never
 	// serialized or accepted from an untrusted lease response.
 	LazyLifecycle *LazyLifecycle `json:"-"`
@@ -535,7 +538,7 @@ func validateSessionLease(lease Lease, config SessionConfig, now time.Time) erro
 	if lease.UserDeadline != nil && !lease.UserDeadline.After(now.UTC()) {
 		return fmt.Errorf("%w: %w: user deadline has already passed", ErrSessionInvalid, ErrLeaseExpired)
 	}
-	if config.UserDeadline != nil {
+	if config.UserDeadline != nil && lease.TunnelID == "" {
 		if lease.UserDeadline == nil || lease.UserDeadline.After(config.UserDeadline.UTC()) || lease.LeaseDeadline.After(config.UserDeadline.UTC()) {
 			return fmt.Errorf("%w: lease exceeds the requested maximum duration", ErrSessionInvalid)
 		}
