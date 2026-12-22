@@ -1,12 +1,22 @@
 package session
 
-import "time"
+import (
+	"time"
 
-// registerWindowLocked enters a controller attachment (owner or interactive; a viewer never takes part) into the
+	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
+)
+
+// window reports whether a participant is a person's window that may set the size and count as typing: not a viewer, and
+// not an AI agent, which reads and types without a window of its own.
+func (p Participant) window() bool {
+	return p.Role != "viewer" && !terminalprotocol.AgentAttachment(p.AttachmentID)
+}
+
+// registerWindowLocked enters a controller attachment (owner or interactive; a viewer or an agent never takes part) into the
 // size rule and applies the size if it now controls. Attaching is not activity: the window that was last active
 // keeps control. opMu is held.
 func (m *Manager) registerWindowLocked(session *managedSession, participant Participant) {
-	if participant.Role == "viewer" {
+	if !participant.window() {
 		return
 	}
 	session.sizes.attach(participant.AttachmentID, participant.Dimensions, time.Now())

@@ -845,7 +845,9 @@ func browserTerminalActionAllowed(role TerminalRole, request terminalRequest) bo
 
 func sharedTerminalActionAllowed(role TerminalRole, request terminalRequest) bool {
 	switch request.Action {
-	case "list", "get", "snapshot", "attach", "replay", "detach":
+	case "attach": // at the live boundary it gets the screen, as a browser with the same role does
+		return true
+	case "list", "get", "snapshot", "replay", "detach":
 		return !request.AtLiveBoundary
 	case recording.ActionStart, recording.ActionStop:
 		return true

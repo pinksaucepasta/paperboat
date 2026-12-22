@@ -8,10 +8,15 @@ Serve Paperboat to an AI agent (Claude Code, Codex, Cursor, VS Code and others) 
 The agent uses this computer's pb sign-in, so it can do what you can do with pb and nothing more. Set it up with
 pb mcp install; you do not need to run pb mcp yourself.
 
-The agent gets tools to run commands on your machines, read and write files, and look at or change machines,
-tunnels, previews, services, access and teams. Calls that let more people in, or lose something for good,
-ask you first in the agent's own window. A client that cannot ask you gets those calls refused. Running
-commands and writing files follow your agent's own approval settings.
+The agent gets tools to run commands on your machines, read and write files, see and use your terminals, and
+look at or change machines, tunnels, previews, services, access and teams. Calls that let more people in, or
+lose something for good, ask you first in the agent's own window. A client that cannot ask you gets those calls
+refused. Running commands, writing files and typing into terminals follow your agent's own approval settings.
+
+In a terminal the agent sees the screen as you do and types only where you could. It never changes the
+terminal's size, and People in the console shows it as an AI agent. A terminal it opens stays open for you.
+Terminal contents go from the machine to this computer end-to-end encrypted. Values that look like secrets are
+hidden from the agent.
 
 --read-only serves only tools that change nothing. --toolsets and --tools serve fewer tools. --tool-search
 keeps the list short and lets the agent look tools up, which saves context in clients that load every tool.
