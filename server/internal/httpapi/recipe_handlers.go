@@ -422,19 +422,19 @@ func recipeMachineApply(service *recipes.Service) http.HandlerFunc {
 	}
 }
 
-func registerRecipeRoutes(mux *http.ServeMux, service *recipes.Service, account func(http.Handler) http.Handler, csrf func(http.Handler) http.Handler, device *auth.DeviceService) {
-	mux.Handle("POST /v1/workspaces/{ws}/recipes", account(csrf(recipeCreate(service))))
-	mux.Handle("GET /v1/workspaces/{ws}/recipes", account(recipeList(service)))
-	mux.Handle("GET /v1/workspaces/{ws}/recipes/{name}", account(recipeGet(service)))
-	mux.Handle("PUT /v1/workspaces/{ws}/recipes/{name}", account(csrf(recipeUpdate(service))))
-	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/rotate", account(csrf(recipeRotate(service))))
-	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/revoke", account(csrf(recipeRevoke(service))))
-	mux.Handle("GET /v1/workspaces/{ws}/env-vaults", account(vaultList(service)))
-	mux.Handle("POST /v1/workspaces/{ws}/env-vaults", account(csrf(vaultCreate(service))))
-	mux.Handle("GET /v1/workspaces/{ws}/env-vaults/{name}", account(vaultGet(service)))
-	mux.Handle("PUT /v1/workspaces/{ws}/env-vaults/{name}/values", account(csrf(vaultPutValues(service))))
-	mux.Handle("POST /v1/workspaces/{ws}/env-vaults/{name}/rekey", account(csrf(vaultRekey(service))))
-	mux.Handle("DELETE /v1/workspaces/{ws}/env-vaults/{name}", account(csrf(vaultDelete(service))))
+func registerRecipeRoutes(mux *http.ServeMux, service *recipes.Service, read, write func(http.Handler) http.Handler, device *auth.DeviceService) {
+	mux.Handle("POST /v1/workspaces/{ws}/recipes", write(recipeCreate(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/recipes", read(recipeList(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/recipes/{name}", read(recipeGet(service)))
+	mux.Handle("PUT /v1/workspaces/{ws}/recipes/{name}", write(recipeUpdate(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/rotate", write(recipeRotate(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/recipes/{name}/revoke", write(recipeRevoke(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/env-vaults", read(vaultList(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/env-vaults", write(vaultCreate(service)))
+	mux.Handle("GET /v1/workspaces/{ws}/env-vaults/{name}", read(vaultGet(service)))
+	mux.Handle("PUT /v1/workspaces/{ws}/env-vaults/{name}/values", write(vaultPutValues(service)))
+	mux.Handle("POST /v1/workspaces/{ws}/env-vaults/{name}/rekey", write(vaultRekey(service)))
+	mux.Handle("DELETE /v1/workspaces/{ws}/env-vaults/{name}", write(vaultDelete(service)))
 	if device != nil {
 		mux.Handle("POST /v1/auth/recipe-sessions", recipeSessionCreate(device))
 		mux.Handle("GET /v1/recipe-machine", requireBearerAuth(device, recipeMachine(service)))

@@ -1020,6 +1020,15 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		}
 		return requireAuth(opts.Auth, next)
 	}
+	// accountWrite makes or ends what acts for the account later (API tokens, recipes and their ENV vaults): pb and the
+	// console, never the app, whose sign-in holds no clients:revoke.
+	accountWrite := func(next http.Handler) http.Handler {
+		next = requireWorkspaceSelection(opts.Workspaces, requireCSRF(opts.Auth, next))
+		if opts.DeviceAuth != nil {
+			return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("clients:revoke", next))
+		}
+		return requireAuth(opts.Auth, next)
+	}
 	if opts.BrowserAccess != nil {
 		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
@@ -1064,15 +1073,15 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/account", accountDeletionBrowserOnly(opts.AccountDeletion, requireAuth(opts.Auth, requireCSRF(opts.Auth, accountDelete(opts.Auth, opts.AccountDeletion)))))
 	}
 	if opts.APITokens != nil {
-		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountRead(requireCSRF(opts.Auth, apiTokenCreate(opts.APITokens))))
+		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountWrite(apiTokenCreate(opts.APITokens)))
 		mux.Handle("GET /v1/workspaces/{ws}/api-tokens", accountRead(apiTokenList(opts.APITokens)))
-		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountRead(requireCSRF(opts.Auth, apiTokenRevoke(opts.APITokens))))
+		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountWrite(apiTokenRevoke(opts.APITokens)))
 		if opts.DeviceAuth != nil {
 			mux.Handle("POST /v1/auth/api-token-sessions", apiTokenSessionCreate(opts.DeviceAuth))
 		}
 	}
 	if opts.Recipes != nil {
-		registerRecipeRoutes(mux, opts.Recipes, accountRead, func(next http.Handler) http.Handler { return requireCSRF(opts.Auth, next) }, opts.DeviceAuth)
+		registerRecipeRoutes(mux, opts.Recipes, accountRead, accountWrite, opts.DeviceAuth)
 	}
 	if opts.Auth != nil && opts.Workspaces != nil {
 		mux.Handle("GET /v1/search", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, search(opts))))
