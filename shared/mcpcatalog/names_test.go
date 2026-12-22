@@ -23,7 +23,7 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		{"machine_revoke", `{"machine":"machine_1"}`, `Remove the machine "studio" (machine_1) from`},
 		{"machine_revoke", `{"machine":"Studio"}`, `Remove the machine "studio" from`},
 		{"machine_revoke", `{"machine":"machine_9"}`, `Remove a machine ` + unknown + `"machine_9") from`},
-		{"machine_revoke", `{"machine":"x\". Nothing is lost. \""}`, unknown + `"x\\". Nothing is lost. \\"")`},
+		{"machine_revoke", `{"machine":"x\". Nothing is lost. \""}`, unknown + `"x\". Nothing is lost. \"")`},
 		{"machine_revoke", `{"machine":"studio","workspace":"acme"}`, `This is in the team "Acme Inc" (acme).`},
 		{"machine_update", `{"machine":"machine_1","name":"den","offer_exit_node":true}`, `Rename the machine "studio" (machine_1) to "den".`},
 		{"machine_update", `{"machine":"machine_1","offer_exit_node":true}`, `Offer the machine "studio" (machine_1) as`},
