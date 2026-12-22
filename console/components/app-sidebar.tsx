@@ -57,7 +57,10 @@ export function Navigation({ pathname }: { pathname: string | null }) {
     pathname !== null &&
     (href === "/"
       ? pathname === "/" || pathname.startsWith("/machines/")
-      : pathname.startsWith(href) || (href === "/tunnels" && pathname.startsWith("/previews")))
+      : // Previews are a view of Tunnels, recordings of Terminals.
+        pathname.startsWith(href) ||
+        (href === "/tunnels" && pathname.startsWith("/previews")) ||
+        (href === "/terminals" && pathname.startsWith("/recordings/")))
 
   const item = ({ href, title, icon: Icon }: Section) => (
     <SidebarMenuItem key={href}>

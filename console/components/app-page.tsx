@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react"
+import { UploadSimpleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ApiError, useApiQuery } from "@/lib/api"
@@ -12,6 +12,7 @@ import { AppDot, SignOutApp, useRenameApp } from "@/components/app-rows"
 import { Detail } from "@/components/machine-overview"
 import { DeviceIcon, appIconType } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
+import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { InfoTip } from "@/components/info-tip"
 import { LoadError } from "@/components/load-error"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
@@ -148,12 +149,9 @@ function Loaded({ app }: { app: AppDevice }) {
   )
 }
 
-const inPlace =
-  "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
-
 /** The icon, the name (a pencil on hover renames it in place) and the status dot. */
 function AppTitle({ app }: { app: AppDevice }) {
-  const [editing, setEditing] = useShellState("app-page.tsx:editing", false)
+  const [editing, setEditing] = useShellState<boolean>("app-page.tsx:editing")
   const [name, setName] = useShellState("app-page.tsx:name", app.label)
   const final = name.trim()
   const save = useRenameApp(app, () => setEditing(false))
@@ -164,18 +162,14 @@ function AppTitle({ app }: { app: AppDevice }) {
         <DeviceIcon type={appIconType(app)} className="mr-1 size-6" />
         <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{app.label}</h1>
         <AppDot app={app} letters={/^[a-z]/.test(app.label) ? "small" : undefined} className="ml-1.5 text-2xl" />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Rename"
+        <EditPencil
+          label="Rename"
+          returned={editing === false}
           onClick={() => {
             setName(app.label)
             setEditing(true)
           }}
-          className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        >
-          <PencilSimpleIcon className="size-4" />
-        </Button>
+        />
       </div>
     )
   return (
@@ -197,23 +191,11 @@ function AppTitle({ app }: { app: AppDevice }) {
           onChange={(event) => setName(event.target.value)}
           aria-invalid={!final}
           size={Math.max(name.length, 4)}
-          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
           autoComplete="off"
           spellCheck={false}
         />
-        <Button type="submit" variant="ghost" size="icon-sm" aria-label="Save" disabled={!final || save.isPending}>
-          {save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Cancel"
-          onClick={() => setEditing(false)}
-          disabled={save.isPending}
-        >
-          <XIcon className="size-4" />
-        </Button>
+        <InPlaceButtons pending={save.isPending} invalid={!final} onCancel={() => setEditing(false)} />
       </div>
       {save.isError && (
         <p className="text-xs text-destructive">

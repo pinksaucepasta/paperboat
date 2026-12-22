@@ -81,8 +81,11 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
       <Trigger>
         {selected ? (
           <>
-            <span className={cn("min-w-0 truncate-x text-foreground trim-cap", !field && "max-w-48")}>{selected.alias}</span>
-            <StatusDot online={selected.online} letters="small" />
+            <span className={cn("truncate-x min-w-0 text-foreground trim-cap", !field && "max-w-48")}>
+              {selected.alias}
+            </span>
+            {/* On a phone the name needs the room, and the page says whether it is online. */}
+            <StatusDot online={selected.online} letters="small" className="max-sm:hidden" />
           </>
         ) : (
           // A phone's header has no room for the second word; the page's name beside it says the rest.
@@ -92,7 +95,10 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
           </span>
         )}
       </Trigger>
-      <PopoverContent align="start" className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}>
+      <PopoverContent
+        align="start"
+        className={cn("max-w-(--available-width) gap-0 p-0", field ? "w-(--anchor-width)" : "w-80")}
+      >
         <Command shouldFilter={false} defaultValue={value ?? (allowAll ? "all" : undefined)}>
           <CommandInput
             placeholder={total > suggestionLimit ? `Search ${total} machines` : "Search machines"}

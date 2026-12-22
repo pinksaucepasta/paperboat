@@ -57,7 +57,7 @@ const nextConfig: NextConfig = {
     // The Ghostty core's URL carries its version, so browsers may keep it for good.
     return [
       {
-        source: "/terminal/ghostty-vt-0.5.1.wasm",
+        source: "/terminal/ghostty-vt-0.6.1.wasm",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ]

@@ -2,7 +2,7 @@
   "name": "paperboat-status",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
@@ -10,13 +10,13 @@
     "check": "tsc --noEmit && tsc --noEmit -p src"
   },
   "dependencies": {
-    "astro": "^7.4.7",
+    "astro": "^7.5.2",
     "vite": "^8.3.5"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "*",
     "@types/node": "^26.6.6",
     "typescript": "^5.9.3",
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.176.0"
   }
 }
