@@ -134,6 +134,16 @@ class ChannelCore implements Core {
   );
 
   @override
+  Future<String> renameMachine(String machineId, String name) async =>
+      asText(
+        (await _call('machine.rename', {
+          'machineId': machineId,
+          'name': name,
+        }))['name'],
+      ) ??
+      name;
+
+  @override
   Future<void> wakeService(String serviceId) =>
       _call('service.wake', {'serviceId': serviceId});
 

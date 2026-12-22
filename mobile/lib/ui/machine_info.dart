@@ -9,32 +9,34 @@ import '../widgets/sheets.dart';
 import '../widgets/status_dot.dart';
 import 'format.dart';
 import 'machine_icon_sheet.dart';
+import 'rename_dialog.dart';
 
 /// Everything about [machine], from the ⋮ menu and its page: status, owner, addresses, OS, version, ids, as the console's
 /// Details. A field the core did not send is left out.
-Future<void> showMachineDetails(BuildContext context, Machine machine) =>
-    showListSheet<void>(
-      context,
-      title: machine.alias,
-      builder: (sheet, controller) {
-        final models = AppScope.of(context);
-        return ListenableBuilder(
-          listenable: Listenable.merge([models.machines, models.vpn]),
-          builder: (sheet, _) {
-            final m = models.machines.byId(machine.id) ?? machine;
-            return ListView(
-              controller: controller,
-              padding: Space.list(sheet),
-              children: _details(
-                sheet,
-                m,
-                vpnOn: models.vpn.state.phase == VpnPhase.on,
-              ),
-            );
-          },
+Future<void> showMachineDetails(
+  BuildContext context,
+  Machine machine,
+) => showListSheet<void>(
+  context,
+  builder: (sheet, controller) {
+    final models = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([models.machines, models.vpn]),
+      builder: (sheet, _) {
+        final m = models.machines.byId(machine.id) ?? machine;
+        return ListView(
+          controller: controller,
+          padding: Space.list(sheet),
+          children: [
+            // In the list, not the sheet's fixed title: a rename shows here at once.
+            _Title(m.alias),
+            ..._details(sheet, m, vpnOn: models.vpn.state.phase == VpnPhase.on),
+          ],
         );
       },
     );
+  },
+);
 
 /// "Linux arm64"; empty when the machine did not say.
 String machineOs(Machine m) => [
@@ -77,13 +79,35 @@ List<Widget> _details(BuildContext context, Machine m, {required bool vpnOn}) {
     CopyRow(label: 'Machine ID', value: m.id),
     if (m.publicIdentityKey != null)
       CopyRow(label: 'Identity key', value: m.publicIdentityKey!),
-    if (m.canManage)
+    if (m.canManage) ...[
       NavRow(
         icon: Icons.edit_outlined,
+        title: 'Rename',
+        opens: false,
+        onTap: () => showRenameMachine(context, m),
+      ),
+      NavRow(
+        icon: Icons.category_outlined,
         title: 'Change icon',
         onTap: () => showMachineIconSheet(context, m),
       ),
+    ],
   ];
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x2),
+    child: Semantics(
+      header: true,
+      child: Text(name, style: Theme.of(context).textTheme.titleMedium),
+    ),
+  );
 }
 
 class _Field extends StatelessWidget {

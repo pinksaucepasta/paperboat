@@ -225,6 +225,8 @@ class FakeCore implements Core {
   @override
   Future<String> renameDevice(String name) async {
     calls.add('device.rename $name');
+    final error = renameError;
+    if (error != null) throw error;
     return name.trim();
   }
 
@@ -341,6 +343,17 @@ class FakeCore implements Core {
     calls.add('machine.setDeviceType $machineId $deviceType');
     final error = deviceTypeError;
     if (error != null) throw error;
+  }
+
+  /// Makes a rename (of a machine, or of this device) fail.
+  Object? renameError;
+
+  @override
+  Future<String> renameMachine(String machineId, String name) async {
+    calls.add('machine.rename $machineId $name');
+    final error = renameError;
+    if (error != null) throw error;
+    return name;
   }
 
   @override
