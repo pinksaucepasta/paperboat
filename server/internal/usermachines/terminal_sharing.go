@@ -697,15 +697,22 @@ func (s *Service) EndTerminalSessionSharing(ctx context.Context, account, sessio
 	if !current.CanManage {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	}
+	stopped, err := s.stopTerminalCode(ctx, account, sessionID)
+	if err != nil {
+		return SharedTerminalSession{}, err
+	}
 
 	var team string
 	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4) ORDER BY active DESC LIMIT 1`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); errors.Is(err, sql.ErrNoRows) {
+		if stopped {
+			return s.TerminalSessionSharing(ctx, account, sessionID)
+		}
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	} else if err != nil {
 		return SharedTerminalSession{}, err
 	}
-	if _, err := teams.NewService(s.db).EndTerminalSessionSharing(ctx, account, team, sessionID, operation, expected); err != nil {
+	if _, err := teams.NewService(s.db).EndTerminalSessionSharing(ctx, account, team, sessionID, operation, expected); err != nil && !(stopped && errors.Is(err, teams.ErrNotFound)) {
 		return SharedTerminalSession{}, err
 	}
 	return s.TerminalSessionSharing(ctx, account, sessionID)

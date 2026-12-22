@@ -58,46 +58,87 @@ type TerminalGuestSession struct {
 	ExpiresAt time.Time
 }
 
+// TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining, so Guests
+// then still lists the ones who stayed connected; Enabled says whether the code lets anyone new in.
 func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID string) (TerminalCodeAccess, error) {
-	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer}
+	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer, Guests: []TerminalCodeGuest{}}
 	err := s.db.Pool().QueryRow(ctx, `SELECT coalesce(c.enabled,false),coalesce(c.generation,0),coalesce(c.role,'viewer'),c.expires_at
  FROM user_machine_terminal_sessions t LEFT JOIN terminal_code_access c ON c.terminal_session_id=t.id
  WHERE t.id=$1 AND t.owner_account=$2 AND t.deleted_at IS NULL AND machine_capability_allowed(t.owner_account,t.user_machine_id,'terminal')`, sessionID, accountID).Scan(&out.Enabled, &out.Generation, &out.Role, &out.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalCodeAccess{}, ErrTerminalSessionNotFound
 	}
-	if out.ExpiresAt != nil && !out.ExpiresAt.After(s.now()) {
-		out.Enabled = false
-	}
-	out.Guests = []TerminalCodeGuest{}
 	if err != nil {
 		return TerminalCodeAccess{}, err
 	}
-	if out.Enabled {
-		viewers, err := terminalViewerCap(ctx, s.db.Pool(), sessionID)
-		if err != nil {
-			return TerminalCodeAccess{}, err
-		}
-		rows, err := s.db.Pool().Query(ctx, `SELECT g.id,g.display_name,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
-    WHERE g.terminal_session_id=$1 AND g.expires_at>now() AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation ORDER BY g.created_at LIMIT $2`, sessionID, viewers)
-		if err != nil {
-			return TerminalCodeAccess{}, err
-		}
-		for rows.Next() {
-			var guest TerminalCodeGuest
-			if err := rows.Scan(&guest.ID, &guest.DisplayName, &guest.ExpiresAt); err != nil {
-				rows.Close()
-				return TerminalCodeAccess{}, err
-			}
-			out.Guests = append(out.Guests, guest)
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return TerminalCodeAccess{}, err
-		}
-		rows.Close()
+	if !out.Enabled {
+		return out, nil
 	}
-	return out, nil
+	// Until the expiry every admitted guest is listed: they can connect again. After it only a connection keeps them in.
+	var connected []string
+	if !out.ExpiresAt.After(s.now()) {
+		out.Enabled = false
+		if connected, err = s.connectedGuests(ctx, accountID, sessionID); err != nil {
+			return TerminalCodeAccess{}, err
+		}
+	}
+	out.Guests, err = s.codeGuests(ctx, sessionID, out.Enabled, connected)
+	return out, err
+}
+
+// codeGuests are the guests of the current code: while it is open those who may connect, after its expiry the connected
+// ones (nil: not known).
+func (s *Service) codeGuests(ctx context.Context, sessionID string, open bool, connected []string) ([]TerminalCodeGuest, error) {
+	viewers, err := terminalViewerCap(ctx, s.db.Pool(), sessionID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT g.id,g.display_name,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
+    WHERE g.terminal_session_id=$1 AND c.enabled AND c.generation=g.code_generation
+    AND CASE WHEN $3 THEN g.expires_at>now() ELSE $4::text[] IS NULL OR g.id=ANY($4) END ORDER BY g.created_at LIMIT $2`, sessionID, viewers, open, connected)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	guests := []TerminalCodeGuest{}
+	for rows.Next() {
+		var guest TerminalCodeGuest
+		if err := rows.Scan(&guest.ID, &guest.DisplayName, &guest.ExpiresAt); err != nil {
+			return nil, err
+		}
+		guests = append(guests, guest)
+	}
+	return guests, rows.Err()
+}
+
+// connectedGuests are the terminal's participants without an account, from the live look at its host; nil when the host
+// does not say, and then nobody admitted is left out.
+func (s *Service) connectedGuests(ctx context.Context, accountID, sessionID string) ([]string, error) {
+	session, err := s.TerminalSessionSharing(ctx, accountID, sessionID)
+	if err != nil || !session.ParticipantsAvailable {
+		return nil, err
+	}
+	guests := []string{}
+	for _, participant := range session.Participants {
+		if participant.Kind == "guest" {
+			guests = append(guests, participant.AccountID)
+		}
+	}
+	return guests, nil
+}
+
+// stopTerminalCode turns the join code off and ends every guest it let in, also after it expired; it reports whether
+// there was one.
+func (s *Service) stopTerminalCode(ctx context.Context, accountID, sessionID string) (bool, error) {
+	var generation uint64
+	err := s.db.Pool().QueryRow(ctx, `SELECT generation FROM terminal_code_access WHERE terminal_session_id=$1 AND enabled`, sessionID).Scan(&generation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err == nil {
+		_, err = s.SetTerminalCodeAccess(ctx, accountID, sessionID, TerminalCodeAccessMutation{ExpectedGeneration: generation, Role: TerminalBrowserRoleViewer})
+	}
+	return err == nil, err
 }
 func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionID string, in TerminalCodeAccessMutation) (TerminalCodeAccess, error) {
 	if in.Role != TerminalBrowserRoleViewer && in.Role != TerminalBrowserRoleInteractive {

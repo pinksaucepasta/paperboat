@@ -207,8 +207,26 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		t.Fatalf("expired code %v", err)
 	}
 	read, err = service.TerminalCodeAccess(ctx, owner, session)
-	if err != nil || read.Enabled {
-		t.Fatalf("expired display %+v: %v", read, err)
+	if err != nil || read.Enabled || len(read.Guests) != 1 || read.Guests[0].ID != guest.ID {
+		t.Fatalf("the guest who stayed is not listed after the expiry %+v: %v", read, err)
+	}
+	for _, seen := range []struct {
+		connected []string
+		listed    int
+	}{{[]string{guest.ID}, 1}, {[]string{}, 0}} {
+		if guests, guestsErr := service.codeGuests(ctx, session, false, seen.connected); guestsErr != nil || len(guests) != seen.listed {
+			t.Fatalf("connected %v lists %+v: %v", seen.connected, guests, guestsErr)
+		}
+	}
+	// Ending the sharing ends the guests too, long after the code stopped letting anyone in.
+	if _, err = service.EndTerminalSessionSharing(ctx, owner, session, "code_end_"+suffix, 0); err != nil {
+		t.Fatalf("end sharing after the expiry: %v", err)
+	}
+	if _, err = service.ResolveTerminalGuestRole(ctx, guest.ID, session); !errors.Is(err, ErrTerminalSessionNotFound) {
+		t.Fatalf("stopped guest kept authority: %v", err)
+	}
+	if state, err = service.TerminalCodeAccess(ctx, owner, session); err != nil || len(state.Guests) != 0 {
+		t.Fatalf("stopped sharing still lists guests %+v: %v", state, err)
 	}
 	// Reactivation rotates and cleans old rows, then concurrent joins enforce a strict cap.
 	in.ExpectedGeneration = state.Generation

@@ -624,13 +624,13 @@ The default state is disabled, viewer, generation 0. PUT carries `expected_gener
 `enabled`, `role`, `expires_in_seconds` (3600, 28800, or 86400 when enabled), `reset`,
 and `confirm_interactive_access`. Activation/reset returns a random 12-character
 code once; GET never returns it. Only a terminal-bound hash, keyed with the server's key, is stored. Control requires
-explicit confirmation; code guests never receive owner authority. Reset, stop, or
-expiry invalidates old guest sessions and tickets without changing account policy.
-Owner GET also lists the admitted guest sessions (display name and expiry, at most the
-shared-terminal viewer cap),
-which is not live participant presence. Rotation/stop deletes these sessions and their
-tickets; expired identities fail authorization immediately and are removed on the
-next join/reset or terminal deletion.
+explicit confirmation; code guests never receive owner authority. The expiry only stops
+new people from joining: `enabled` is then false, and connected guests stay until the
+owner resets or stops the code, removes them, or the terminal ends. Owner GET lists the
+guest sessions (display name and expiry, at most the shared-terminal viewer cap): while
+the code is open the ones who may connect, after its expiry the ones still connected.
+Reset/stop deletes these sessions and their tickets without changing account policy;
+so does ending the terminal's sharing (`pb session unshare`).
 
 The shared dashboard link is `/terminal/{session_id}`, outside the signed-in dashboard.
 `GET /v1/terminal-sessions/{session_id}/browser-session` tries current account access

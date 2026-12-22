@@ -279,7 +279,7 @@ Server gaps the UI works around:
   count (or ids) and `created_at` in the catalog.
 - **Live presence pushes.** No event stream for joins and leaves; the page polls `sharing`
   every 4 s.
-- **Guests in the People panel.** Code access lists admitted guests, not who is connected;
+- **Guests in the People panel.** While the code is open, code access lists admitted guests, not who is connected;
   `participants[]` does not say whether guests appear there.
 - **Reading the join code back.** The code comes back only in the response that creates it, so
   the owner's browser keeps it until it expires (`lib/terminal/invite.ts`); another browser can

@@ -6,7 +6,7 @@ Remove a teammate, including access through an all-team grant
 
 Remove a teammate, including access through an all-team grant
 
-Remove one teammate from a session, including access that came through an all-team grant. The owner's session remains active for other authorized participants.
+Remove one teammate from a session, including access that came through an all-team grant, or one guest who joined with a code (by the ID `pb session participants` shows). The owner's session remains active for other authorized participants.
 
 Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
 
