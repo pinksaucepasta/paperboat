@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -78,20 +79,40 @@ func readMachineRequestsTx(ctx context.Context, tx *db.Tx, team string, out *Tea
 	return rows.Err()
 }
 
-// ViewFor hides other members' machine requests from members who are not owners or admins.
+// ViewFor shows account the team as it may see it: everything to whoever reads the policy; other members see the access
+// rules about themselves or every member on machines they reach, and every rule on the machines they shared, and the
+// machine and grant counts of what the pages list for them. Only owners and admins see others' machine requests.
 func ViewFor(t Team, account string) Team {
 	t.MyRole = viewerRole(t, account)
-	if Allowed(t.MyRole, PermissionSettingsManage) {
+	if !Allowed(t.MyRole, PermissionSettingsManage) {
+		t.MachineRequests = kept(t.MachineRequests, func(r MachineAdmission) bool { return r.RequestedBy == account })
+	}
+	if ReadsPolicy(t.MyRole) {
 		return t
 	}
-	own := []MachineAdmission{}
-	for _, request := range t.MachineRequests {
-		if request.RequestedBy == account {
-			own = append(own, request)
+	seen := t.policy.compiled().SeenBy(account).MachineIDs()
+	t.MachineGrants = kept(t.MachineGrants, func(g MachineGrant) bool {
+		return ownsMachine(t.policy.inv, account, g.MachineID) ||
+			slices.Contains(seen, g.MachineID) && (g.Audience == "all_members" || g.AccountID == account)
+	})
+	t.TerminalSessionGrants = kept(t.TerminalSessionGrants, func(g TerminalSessionGrant) bool { return g.Audience == "all_members" || g.AccountID == account })
+	t.MachineCount, t.GrantCount = len(seen), t.storedGrants[account]
+	for _, g := range policyGrants(t.policy, t.TeamID) {
+		if g.AccountID == account {
+			t.GrantCount++
 		}
 	}
-	t.MachineRequests = own
 	return t
+}
+
+func kept[T any](all []T, keep func(T) bool) []T {
+	out := []T{}
+	for _, v := range all {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // requestRowTx locks the pending or declined request of a machine.

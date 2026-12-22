@@ -6,13 +6,19 @@ import (
 	"net/url"
 )
 
-// ViewerAudienceSpecificEmails is the audience of an allow list: exact addresses and "*@domain" entries.
-const ViewerAudienceSpecificEmails = "specific_emails"
+// Audiences of a viewer policy. ViewerAudienceSpecificEmails is an allow list: exact addresses and "*@domain" entries.
+const (
+	ViewerAudienceOwner          = "owner"
+	ViewerAudiencePublic         = "public"
+	ViewerAudienceSpecificEmails = "specific_emails"
+	ViewerAudienceEmailDomain    = "email_domain"
+)
 
 // ViewerPolicy is who may open one preview or tunnel route in a browser.
 type ViewerPolicy struct {
 	Audience      string   `json:"audience,omitempty"`
 	AllowedEmails []string `json:"allowed_emails,omitempty"`
+	EmailDomain   string   `json:"email_domain,omitempty"`
 	Generation    int64    `json:"generation"`
 	Configured    bool     `json:"configured"`
 }

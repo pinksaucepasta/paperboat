@@ -62,6 +62,8 @@ Future<List<String>> sizesFlow(
   }
 
   FakeCore home() => FakeCore()
+    ..onAboutInfo = (() async => const AboutInfo(commit: longCommit))
+    ..fingerprint = List.filled(32, 'A7').join(':')
     ..onMachines = () async {
       return MachineList([
         nas,
@@ -188,6 +190,18 @@ Future<List<String>> sizesFlow(
     await shot('13-settings');
     await tap(find.text('Browser HTTPS'));
     await shot('14-certificate');
+    await tester.pageBack();
+    await settle();
+    await tap(find.text('About Paperboat'));
+    await shot('15-about');
+  });
+  await step(() async {
+    await boot(home()..onMachines = () async => MachineList([studio]));
+    await tap(find.byTooltip('Actions for studio-workstation'));
+    await tap(find.text('Details'));
+    await shot('16-machine-info');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await shot('16b-machine-info-end');
   });
   return failures;
 }

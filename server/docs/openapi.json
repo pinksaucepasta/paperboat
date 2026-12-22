@@ -86,6 +86,125 @@
       }
     },
     "schemas": {
+      "McpClient": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An AI agent (MCP client) connected to the hosted MCP endpoint: one WorkOS authorization (consent).",
+        "required": [
+          "id",
+          "client_id",
+          "connected_at",
+          "write_toolsets"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The authorization (WorkOS consent id, sid)."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "The OAuth client id: a Client ID Metadata Document URL or a registered client id."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "write_toolsets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only."
+          },
+          "write_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the client gave (MCP clientInfo), when known."
+          }
+        }
+      },
+      "McpApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires.",
+        "required": [
+          "id",
+          "mcp_client_id",
+          "client_id",
+          "tool",
+          "question",
+          "arguments",
+          "created_at",
+          "expires_at",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mcp_client_id": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string",
+            "description": "The MCP tool name (shared catalog)."
+          },
+          "question": {
+            "type": "string",
+            "description": "What the person decides, in words. Empty when the tool no longer exists."
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The exact tool arguments the approval is for."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "expired",
+              "used"
+            ]
+          }
+        }
+      },
       "RecordingKey": {
         "type": "object",
         "additionalProperties": false,
@@ -4419,9 +4538,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "expires_at": {
             "oneOf": [
@@ -4793,9 +4913,10 @@
             "type": "string",
             "enum": [
               "public",
-              "private"
+              "private",
+              "team"
             ],
-            "default": "public"
+            "description": "Who can open it. Left out, the workspace policy file's default_access applies (public when it sets none); a TCP target then never becomes team."
           },
           "origin": {
             "$ref": "#/components/schemas/TunnelOriginRequest"
@@ -10699,6 +10820,72 @@
             ],
             "minimum": 1,
             "description": "Configured integer purchase limit; default 100. Null for subscriptions."
+          },
+          "plan": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list.",
+            "required": [
+              "allowance_bytes",
+              "relay_mbit",
+              "throttle_mbit",
+              "limits"
+            ],
+            "properties": {
+              "allowance_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Traffic included each month, per seat for a team. Null when the catalog names none."
+              },
+              "relay_mbit": {
+                "type": "number",
+                "description": "Relay speed in Mbit/s."
+              },
+              "throttle_mbit": {
+                "type": "number",
+                "description": "Speed in Mbit/s once the included traffic is used up."
+              },
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "machines",
+                  "publications",
+                  "browser_terminals",
+                  "public_tcp"
+                ],
+                "description": "Count limits; null is unlimited. public_tcp is per seat for a team.",
+                "properties": {
+                  "machines": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "publications": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "browser_terminals": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_tcp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -14229,7 +14416,8 @@
           "id",
           "name",
           "kind",
-          "role"
+          "role",
+          "default_access"
         ],
         "properties": {
           "id": {
@@ -14267,6 +14455,33 @@
           "sso_signed_in": {
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
+          },
+          "default_access": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none.",
+            "required": [
+              "previews",
+              "tunnels"
+            ],
+            "properties": {
+              "previews": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              },
+              "tunnels": {
+                "type": "string",
+                "enum": [
+                  "public",
+                  "private",
+                  "team"
+                ]
+              }
+            }
           }
         }
       },
@@ -14372,8 +14587,7 @@
                         "enum": [
                           "direct",
                           "relay",
-                          "edge",
-                          "unknown"
+                          "edge"
                         ]
                       },
                       "hosting": {
@@ -14530,8 +14744,7 @@
                   "enum": [
                     "direct",
                     "relay",
-                    "edge",
-                    "unknown"
+                    "edge"
                   ]
                 },
                 "node_id": {
@@ -15939,6 +16152,30 @@
           "exit_node_offered": {
             "type": "boolean",
             "description": "A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node)."
+          },
+          "reach": {
+            "type": "object",
+            "description": "Present only when nothing but an access rule for ports, services, the exit node or recordings lets the caller see the machine: what the caller may use on it. The machine's details (platform, architecture, folders, versions, tags, device type, times, availability, update) are empty then.",
+            "required": [
+              "ports",
+              "exit_node",
+              "services"
+            ],
+            "properties": {
+              "ports": {
+                "type": "string",
+                "description": "The ports the caller may reach, such as 22,8000-8100; empty for none."
+              },
+              "exit_node": {
+                "type": "boolean"
+              },
+              "services": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },
@@ -16082,6 +16319,7 @@
               "files",
               "environment",
               "team",
+              "agents",
               "billing",
               "support",
               "other"
@@ -16235,8 +16473,7 @@
             "enum": [
               "direct",
               "relay",
-              "edge",
-              "unknown"
+              "edge"
             ]
           },
           "hosting": {
@@ -17213,6 +17450,7 @@
           "next_check_at",
           "certificate",
           "used_by",
+          "used_by_others",
           "created_at"
         ],
         "properties": {
@@ -17405,6 +17643,11 @@
                 }
               }
             }
+          },
+          "used_by_others": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Uses by tunnels and previews the caller cannot see"
           },
           "created_at": {
             "type": "string",
@@ -22524,7 +22767,6 @@
                   "direct",
                   "relay",
                   "edge",
-                  "unknown",
                   "server"
                 ]
               },
@@ -23435,6 +23677,494 @@
     }
   ],
   "paths": {
+    "/v1/mcp-clients": {
+      "get": {
+        "operationId": "get_v1_mcp_clients",
+        "summary": "List your connected AI agents (hosted MCP)",
+        "description": "Active authorizations of the signed-in person, newest first.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "clients": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/McpClient"
+                          }
+                        }
+                      },
+                      "required": [
+                        "clients"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-clients/{id}": {
+      "patch": {
+        "operationId": "patch_v1_mcp_client",
+        "summary": "Choose which toolsets a connected AI agent may change",
+        "description": "Browser session only (never a CLI or API token, so an agent cannot grant itself writes).",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "write_toolsets"
+                ],
+                "properties": {
+                  "write_toolsets": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_mcp_client",
+        "summary": "Disconnect an AI agent",
+        "description": "Ends the authorization at once (next MCP call is refused) and revokes it at WorkOS.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}": {
+      "get": {
+        "operationId": "get_v1_mcp_approval",
+        "summary": "Show an AI agent's call waiting for approval",
+        "description": "Browser session only.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_mcp_approval_approve",
+        "summary": "Approve an AI agent's call",
+        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}/deny": {
+      "post": {
+        "operationId": "post_v1_mcp_approval_deny",
+        "summary": "Deny an AI agent's call",
+        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-tool-calls": {
+      "post": {
+        "operationId": "post_v1_mcp_tool_call",
+        "summary": "Record one local MCP tool call (pb mcp) in the activity log",
+        "description": "pb mcp reports each tool call it ran on the person's machine, so local and hosted calls share one audit trail. Never carries arguments or output.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool",
+                  "outcome",
+                  "duration_ms"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "client_name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "error",
+                      "denied",
+                      "timeout"
+                    ]
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/recordings": {
       "get": {
         "operationId": "team_recordings",
@@ -27617,6 +28347,91 @@
           }
         ]
       },
+      "patch": {
+        "summary": "Change who can open a running preview",
+        "description": "Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "access_mode"
+                ],
+                "properties": {
+                  "access_mode": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "private",
+                      "team"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The preview with its new access mode.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewLeaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "patch_v1_previews_preview_id"
+      },
       "delete": {
         "summary": "Stop a preview lease",
         "description": "Stops the temporary preview, releases its random endpoint, and is idempotent. The strong ETag prevents stopping a stale lease generation.",
@@ -28783,6 +29598,74 @@
           }
         },
         "operationId": "post_v1_tunnels"
+      }
+    },
+    "/v1/machines/{machine_id}/tunnels": {
+      "post": {
+        "summary": "Create a tunnel through one of your online machines",
+        "description": "For the web console. The server asks the named machine, which must be the caller's own enrolment and allowed to publish in the workspace, to create the tunnel; the machine does so with its own signed POST /v1/tunnels. `workspace` is required in the body. A refusal of that request (a plan limit, a policy, a name in use) is answered as it was. Needs a browser session.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "machine_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TunnelCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The tunnel the machine created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "post_v1_machines_machine_id_tunnels"
       }
     },
     "/v1/tunnels/{tunnel_id}": {
@@ -36105,7 +36988,7 @@
       "post": {
         "operationId": "create_app_send_descriptor",
         "summary": "Send files to an app through this machine",
-        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
+        "description": "An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. An app may send to another app of the same account: source_machine_id is then a machine that account owns, never a team's, and the descriptor's source is the sending app. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.",
         "security": [
           {
             "bearerAccess": []
@@ -54869,7 +55752,7 @@
       "get": {
         "operationId": "get_v1_workspaces",
         "summary": "List Personal and currently available team workspaces",
-        "description": "Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.",
+        "description": "Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.",
         "security": [
           {
             "cookieSession": []
@@ -54925,7 +55808,7 @@
       "get": {
         "operationId": "get_v1_usage",
         "summary": "Read workspace resource bandwidth history",
-        "description": "Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.",
+        "description": "Active account and selected workspace membership required. In a team, members who neither read the policy nor manage billing get their own traffic only. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.",
         "security": [
           {
             "cookieSession": []
@@ -54981,8 +55864,7 @@
               "enum": [
                 "direct",
                 "relay",
-                "edge",
-                "unknown"
+                "edge"
               ]
             }
           },
@@ -57693,6 +58575,7 @@
                 "files",
                 "environment",
                 "team",
+                "agents",
                 "billing",
                 "support",
                 "other"
@@ -57873,6 +58756,7 @@
                 "files",
                 "environment",
                 "team",
+                "agents",
                 "billing",
                 "support",
                 "other"
@@ -60034,7 +60918,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version."
+        "description": "Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members."
       },
       "put": {
         "operationId": "put_v1_workspace_policy",
@@ -60186,7 +61070,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version."
+        "description": "Errors with JSON Pointer paths and stable codes, test results and access changes against the saved version. 403 policy_read_forbidden for members who may not read the policy."
       }
     },
     "/v1/workspaces/{ws}/policy/explain": {
@@ -60261,7 +61145,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can. Optional draft policy and api_token."
+        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
       }
     },
     "/v1/workspaces/{ws}/policy/versions": {
@@ -63139,7 +64023,7 @@
       "get": {
         "operationId": "team_machines_list",
         "summary": "List machines shared into the team",
-        "description": "Keyset page for a current team member; Machines ordered by machine id. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).",
+        "description": "Keyset page for a current team member; Machines ordered by machine id. A member who may not read the policy gets the machines they reach. Rechecks authorization on every page. The team object carries only the totals (member_count, grant_count, machine_count).",
         "security": [
           {
             "cookieSession": []

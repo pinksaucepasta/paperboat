@@ -61,9 +61,8 @@ type relayAuthority struct {
 	// listed is the last relay each region was listed with. magicsock builds a region's carrier lazily and keeps
 	// it while the region is unchanged, so a carrier built while its relay was momentarily missing from nodes
 	// took an empty relay (no address, no pin) for good (a test Mac 2026-11-05). Written by setRelayNodesLocked.
-	listed          map[tailcfg.DERPRegionID]RegionalNode
-	usagePeers      map[key.NodePublic]*relayUsageObservation
-	generationUsage map[[32]byte]map[key.NodePublic]*relayUsageObservation
+	listed     map[tailcfg.DERPRegionID]RegionalNode
+	usagePeers map[key.NodePublic]*relayUsageObservation
 	// hostedData holds one channel per peer that is closed by the next WireGuard data crossing a
 	// relay that is not self-hosted (PathEligibility).
 	hostedData map[key.NodePublic]chan struct{}
@@ -374,7 +373,7 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 		return nil, ErrRegionalAuthority
 	}
 	a.setRelayNodesLocked(selected)
-	a.relay.updateUsagePeersLocked(a.current.Peers)
+	a.relay.updateUsagePeersLocked(a.installedPeersLocked())
 	a.relay.node = RegionalNode{}
 	if len(regions) != 0 {
 		a.relay.node = selected[regions[0].RegionID]
@@ -631,7 +630,7 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)
 		}
-		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, namespace: namespace, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
+		return &usageObservedCarrier{DERPCarrier: carrier, authority: &a.relay, node: node, refresh: func() { a.relayRefused(node.NodeID) }, admitted: func() { a.relayAdmitted(node.NodeID) }}
 	}
 }
 

@@ -107,3 +107,32 @@ func errorCodeOf(err error) ErrorCode {
 	}
 	return ""
 }
+
+// TestRedactSecretsKeepsPathsAndHidesCredentials: an agent reading a failure still needs the path it names, but never a
+// credential.
+func TestRedactSecretsKeepsPathsAndHidesCredentials(t *testing.T) {
+	text := "open /home/ana/project/notes.txt: denied; Authorization: Bearer abc.def.ghi; password=hunter2 token: \"s3cr3t\""
+	got := RedactSecrets(text)
+	for _, secret := range []string{"abc.def.ghi", "hunter2", "s3cr3t"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("RedactSecrets kept %q: %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "/home/ana/project/notes.txt") {
+		t.Errorf("RedactSecrets removed the path: %s", got)
+	}
+}
+
+// TestRedactSecretsHidesPaperboatTokensAndURLPasswords: `exec env` output reaches the agent.
+func TestRedactSecretsHidesPaperboatTokensAndURLPasswords(t *testing.T) {
+	text := "PB_RECIPE=pbr_" + strings.Repeat("a", 40) + "\nDATABASE_URL=postgres://dbuser:hunter2@db.internal/app\nbare pbat_" + strings.Repeat("B", 43) + " end"
+	got := RedactSecrets(text)
+	for _, secret := range []string{strings.Repeat("a", 40), "hunter2", strings.Repeat("B", 43)} {
+		if strings.Contains(got, secret) {
+			t.Errorf("RedactSecrets kept %q: %s", secret, got)
+		}
+	}
+	if !strings.Contains(got, "db.internal/app") {
+		t.Errorf("RedactSecrets removed more than the password: %s", got)
+	}
+}

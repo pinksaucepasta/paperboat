@@ -27,6 +27,8 @@ func TestAccountStatusValidation(t *testing.T) {
 			a.Workspaces[0].Machines = map[string]string{"machine_1": strings.Repeat("x", 600)}
 		},
 		"negative inbox": func(a *AccountStatus) { a.Workspaces[0].Inbox = -1 },
+		"exit node id":   func(a *AccountStatus) { a.ExitNodes = []ExitNode{{ID: "../x", Name: "nas"}} },
+		"exit node name": func(a *AccountStatus) { a.ExitNodes = []ExitNode{{ID: "machine_1"}} },
 		"too many":       func(a *AccountStatus) { a.Workspaces = make([]WorkspaceStatus, maxWorkspaces+1) },
 	} {
 		account := good
@@ -47,6 +49,7 @@ func TestAccountStatusSanitizedAlwaysValidates(t *testing.T) {
 	for i := range maxWorkspaces + 2 {
 		dirty.Workspaces = append(dirty.Workspaces, WorkspaceStatus{ID: "team-" + strings.Repeat("a", i%5+1), Name: "Team", Kind: "team"})
 	}
+	dirty.ExitNodes = []ExitNode{{ID: "bad id", Name: "x"}, {ID: "machine_2", Name: "nas", Online: true}, {ID: "machine_3"}}
 	clean := dirty.Sanitized()
 	if !clean.validate() {
 		t.Fatalf("the sanitized account does not validate: %+v", clean)
@@ -56,6 +59,9 @@ func TestAccountStatusSanitizedAlwaysValidates(t *testing.T) {
 	}
 	if personal := clean.Workspaces[0]; personal.ID != "personal" || len(personal.Machines) != 1 || personal.Machines["machine_1"] != "studio" || personal.Inbox != 1 {
 		t.Fatalf("personal %+v", personal)
+	}
+	if len(clean.ExitNodes) != 1 || clean.ExitNodes[0] != (ExitNode{ID: "machine_2", Name: "nas", Online: true}) {
+		t.Fatalf("exit nodes %+v", clean.ExitNodes)
 	}
 	if clean.Workspaces[1].ID == "team-x" {
 		t.Fatal("a workspace without a name was kept")

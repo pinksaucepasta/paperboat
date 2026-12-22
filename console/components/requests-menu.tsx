@@ -26,7 +26,7 @@ import {
   type MachineRequest,
   type RequestKind,
 } from "@/lib/requests"
-import { answerInvitation, answerMachine, roleLabels, type TeamInvitation } from "@/lib/teams"
+import { answerInvitation, changeTeamMachine, roleLabels, type TeamInvitation } from "@/lib/teams"
 import { queryKeys } from "@/lib/query-keys"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
@@ -269,7 +269,7 @@ function MachineRequestRow({ row }: { row: MachineRequest }) {
   const queryClient = useQueryClient()
   const answer = useMutation({
     mutationFn: (reply: "accept" | "decline") =>
-      answerMachine(row.team, row.request.machine_id, reply === "accept" ? "approve" : "decline"),
+      changeTeamMachine(row.team, row.request.machine_id, reply === "accept" ? "approve" : "decline"),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["team-summary"] })
       await queryClient.invalidateQueries({ queryKey: ["team", row.team.team_id] })

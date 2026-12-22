@@ -1,0 +1,46 @@
+"use client"
+
+import { ArrowSquareOutIcon, CheckCircleIcon } from "@phosphor-icons/react"
+import { hostOf } from "@/lib/tunnels"
+import { CopyRow } from "@/components/copy-button"
+import { Button } from "@/components/ui/button"
+
+/** A preview or tunnel that has just come up: its address and who can open it. */
+export function LinkLive({
+  label,
+  endpoint,
+  who,
+  note,
+  waiting,
+  onDone,
+}: {
+  label: string
+  endpoint: string
+  who: string
+  note?: string
+  /** What it still waits for, such as an app that does not answer yet. */
+  waiting?: string
+  onDone: () => void
+}) {
+  return (
+    <div className="flex flex-col items-center gap-3 py-4 text-center">
+      <CheckCircleIcon weight="fill" className="size-10 text-success" />
+      <p className="max-w-full font-medium break-words">{label} is live</p>
+      <CopyRow value={endpoint} className="max-w-full font-mono text-code">
+        {hostOf(endpoint)}
+      </CopyRow>
+      <p className="text-sm text-muted-foreground">{who}</p>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {waiting && <p className="text-xs text-muted-foreground">{waiting}</p>}
+      <div className="mt-1 flex gap-2">
+        <Button variant="secondary" size="lg" onClick={onDone}>
+          Done
+        </Button>
+        <Button size="lg" render={<a href={endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
+          <ArrowSquareOutIcon data-icon="inline-start" />
+          Open
+        </Button>
+      </div>
+    </div>
+  )
+}

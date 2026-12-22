@@ -184,11 +184,10 @@ def deny_checks(a, owner, member, step, doc, marker):
 
 
 def member_rights(a, owner, member, step, doc):
-    """F18-08: a member reads the policy, explains only themselves and edits no rule on another's machine."""
+    """F18-08: a member reads no policy, explains only themselves and edits no rule on another's machine."""
     target = 'machine:' + a.machine_name
     rc, out, err = member('policy', 'get', '--workspace', a.team, '--json')
-    can = data(out).get('can_edit') if rc == 0 else None
-    step('F18-08 a member reads the policy and cannot edit everything', can in ('none', 'own_machines'), out[-200:] + err)
+    step('F18-08 a member cannot read the policy', rc != 0 and code_in(out, err, 'policy_read_forbidden'), out[-200:] + err)
     doc = json.loads(json.dumps(doc))
     doc.setdefault('rules', []).append({'src': ['*'], 'dst': [target], 'allow': ['terminal']})
     rc, out, err = member('policy', 'set', '-', '--workspace', a.team, '--yes', stdin=json.dumps(doc))

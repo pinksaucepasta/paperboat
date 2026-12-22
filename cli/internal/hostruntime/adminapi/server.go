@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
@@ -79,9 +81,16 @@ func opTimeout(op Op) time.Duration {
 // peer. It runs before a single byte of the request is read.
 var connPeer = platformConnPeer
 
-// peer answers the caller's role and whether it is the recorded login user itself, read from the install record on
-// each call: a request that waited for ops behind set-user is judged against the user set-user recorded.
-type peer func() (role Role, loginUser bool)
+// caller is who sent a request: its role, whether it is the recorded login user itself, and its process (0: unknown).
+type caller struct {
+	role      Role
+	loginUser bool
+	pid       int
+}
+
+// peer answers the caller, read from the install record on each call: a request that waited for ops behind set-user is
+// judged against the user set-user recorded.
+type peer func() caller
 
 // Serve answers admin requests on listener until ctx ends or Accept fails. Every connection carries one request
 // and one response. The caller's role comes from the kernel, never from the request; the role check runs before
@@ -139,7 +148,7 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan stru
 	if err != nil {
 		return
 	}
-	role, _ := who()
+	role := who().role
 	// Each role waits for its own slots: only the login user and administrators may send a large request (the signed
 	// CA set), a few at a time and never in each other's way; any other peer, which may open many pipe instances, is
 	// held to the small limit and to a bounded number of connections. A peer that gets no slot in time is told the
@@ -166,6 +175,11 @@ func serveConn(ctx context.Context, conn net.Conn, sup Supervisor, ops chan stru
 		response = handle(ctx, who, request, sup, ops)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	if response.file != nil {
+		_ = writeWithFile(conn, response)
+		_ = response.file.Close()
+		return
+	}
 	_ = writeMessage(conn, response)
 }
 
@@ -239,7 +253,7 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 // never runs beside a set-user or an uninstall.
 func concurrent(op Op) bool {
 	switch op {
-	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute:
+	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute, OpLANScan, OpLANOpen:
 		return true
 	}
 	return false
@@ -256,6 +270,7 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	defer cancel()
 	type outcome struct {
 		result json.RawMessage
+		file   *os.File
 		err    error
 	}
 	if !concurrent(request.Op) {
@@ -271,11 +286,16 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := dispatch(opCtx, request, sup)
+		var out outcome
+		if request.Op == OpLANOpen {
+			out.result, out.file, out.err = lanOpen(request, sup)
+		} else {
+			out.result, out.err = dispatch(opCtx, request, sup)
+		}
 		if !concurrent(request.Op) {
 			<-ops // freed before the answer: a caller's next change right after it never finds the lock held
 		}
-		done <- outcome{result, err}
+		done <- out
 	}()
 	select {
 	case out := <-done:
@@ -285,10 +305,25 @@ func handle(ctx context.Context, who peer, request Request, sup Supervisor, ops 
 			response.Result = out.result
 			return response
 		}
-		return Response{OK: true, Result: out.result}
+		return Response{OK: true, Result: out.result, file: out.file}
 	case <-opCtx.Done():
-		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time; it may still be working, so check pb service status before you retry"}
+		return Response{Code: CodeFailed, Error: "the Paperboat service did not finish " + string(request.Op) + " in time; it may still be working, so check pb daemon status before you retry"}
 	}
+}
+
+// lanOpen opens the socket; an error the system gave travels as its number.
+func lanOpen(request Request, sup Supervisor) (json.RawMessage, *os.File, error) {
+	var args LANOpenArgs
+	if err := decodeValidated(request.Args, &args); err != nil {
+		return nil, nil, err
+	}
+	file, err := sup.LANOpen(args)
+	var number syscall.Errno
+	if errors.As(err, &number) {
+		result, err := json.Marshal(LANOpened{Errno: int(number)})
+		return result, nil, err
+	}
+	return nil, file, err
 }
 
 func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMessage, error) {
@@ -358,6 +393,16 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 			return nil, err
 		}
 		return nil, sup.SSHAuthorizedKeys(ctx, args)
+	case OpLANScan:
+		var args LANScanArgs
+		if err := decodeArgs(request.Args, &args); err != nil {
+			return nil, err
+		}
+		found, err := sup.LANScan(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(found)
 	case OpTrust:
 		if err := decodeArgs(request.Args, &struct{}{}); err != nil {
 			return nil, err
@@ -454,16 +499,21 @@ func errorResponse(err error) Response {
 }
 
 // refusal checks who may run op now. bind-owner pins the account managed SSH trusts for the login user's sign-in, so
-// only that user's own processes send it (Tailscale's same-SID rule): another administrator is refused too.
+// only that user's own processes send it (Tailscale's same-SID rule): another administrator is refused too. The local
+// network operations are for the host worker alone: any other program would get around macOS's own permission with them.
 func refusal(who peer, op Op, sup Supervisor) (Response, bool) {
-	role, loginUser := who()
+	from := who()
 	need := Required[op]
-	if !Allowed(op, role) {
+	if !Allowed(op, from.role) {
 		return Response{Code: CodeRoleRequired, Error: roleMessage(need), RoleRequired: need, LoginUser: sup.LoginUser()}, false
 	}
-	if op == OpBindOwner && !loginUser {
+	if op == OpBindOwner && !from.loginUser {
 		return Response{Code: CodeRoleRequired, RoleRequired: RoleUser, LoginUser: sup.LoginUser(),
 			Error: "managed SSH follows the sign-in of this computer's Paperboat user: run pb login as that user, not elevated as another"}, false
+	}
+	if (op == OpLANScan || op == OpLANOpen) && !(from.loginUser && sup.HostWorker(from.pid)) {
+		return Response{Code: CodeRoleRequired, RoleRequired: RoleUser, LoginUser: sup.LoginUser(),
+			Error: "only this computer's Paperboat service may ask for this"}, false
 	}
 	return Response{}, true
 }

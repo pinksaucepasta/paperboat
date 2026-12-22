@@ -168,7 +168,7 @@ func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
 	if effectiveAccess != "signin_required_free" {
 		return ""
 	}
-	line := "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro"
+	line := "On Free, browser visitors sign in first: you, and the people you add. APIs and webhooks still pass. Fully public on Pro"
 	if upgrade := httpURL(upgradeURL); upgrade != "" {
 		return line + ": " + upgrade
 	}
@@ -266,6 +266,7 @@ var publicAPIMessages = map[string]string{
 	"policy_changes_unconfirmed":      "This save changes who has access and was not confirmed. Review the access changes and confirm them.",
 	"invalid_policy":                  "The policy file is not valid. Fix the listed errors and try again.",
 	"policy_edit_forbidden":           "You cannot save this policy change. Owners and admins edit the policy; members may only change rules for their own machines.",
+	"policy_read_forbidden":           "Only owners, admins and auditors can see the access policy. Run `pb policy explain` to see what you can reach.",
 	"policy_explain_forbidden":        "Only team owners and admins can explain another member's access.",
 	"api_token_name_taken":            "You already have an API token with this name in this workspace. Choose another name or revoke the old token.",
 	"invalid_api_token_scope":         "The API token scope is not valid. Fix the listed errors and try again.",

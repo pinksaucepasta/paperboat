@@ -15,17 +15,19 @@ import '../widgets/states.dart';
 import 'exit_node.dart';
 import 'format.dart';
 import 'machine_actions.dart';
+import 'machine_info.dart';
 import 'machine_row.dart';
 import 'open_terminals.dart';
 import 'open_url.dart';
 import 'private_dns_notice.dart';
+import 'rename_dialog.dart';
 import 'vpn_card.dart';
 
 /// Home: the VPN switch, the terminals that are running, then the machines: pull to refresh, and its empty, loading and
 /// error states. The search text lives in the app bar ([search]), which is the search field. As Tailscale's (PeerHelper.kt nodeSort: by lower-case
 /// name, grouped by owner) the list is by name, your machines first and machines shared with you under their own
-/// heading; with more than [_filterAbove] machines a row of status filters and the count appear. This device is not a
-/// machine in the account's list, so there is no "this device" row to put first.
+/// heading; with more than [_filterAbove] machines a row of status filters and the count appear. The
+/// phone in hand is listed by its name like the rest, with what makes sense on it: details and rename.
 class MachinesScreen extends StatefulWidget {
   const MachinesScreen({
     super.key,
@@ -70,6 +72,25 @@ class _MachinesScreenState extends State<MachinesScreen> {
       models.workspace.current?.kind == 'team' ||
       models.machines.machines.any((m) => m.shared);
 
+  static const _phoneId = 'this-phone';
+
+  /// The phone in hand as a row. It is in no other list of machines, so nothing offers to connect or send to it. A
+  /// team's list holds the team's machines only.
+  Machine? _phone(AppModels models) {
+    final session = models.session;
+    if (session.deviceName.isEmpty ||
+        models.workspace.current?.kind == 'team') {
+      return null;
+    }
+    return Machine(
+      id: _phoneId,
+      alias: session.deviceName,
+      online: session.online,
+      platform: 'android',
+      deviceType: 'phone',
+    );
+  }
+
   /// The machines to show: the status and search filters, then by name with the shared ones last, and a heading before
   /// each group when both groups have rows.
   List<Object> _rows(List<Machine> all) {
@@ -113,7 +134,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
     final models = AppScope.of(context);
     final machines = models.machines;
     return ListenableBuilder(
-      listenable: Listenable.merge([machines, models.terminals]),
+      listenable: Listenable.merge([
+        machines,
+        models.terminals,
+        models.session,
+        models.workspace,
+      ]),
       builder: (context, _) {
         final searching = widget.search.text.trim().isNotEmpty;
         return PollWhileShown(
@@ -123,6 +149,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
           child: RefreshIndicator(
             onRefresh: () {
               models.lists.refresh({'terminals'});
+              unawaited(models.loadDeviceName());
               return machines.load();
             },
             child: CustomScrollView(
@@ -183,8 +210,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ),
         ];
       case LoadState.ready:
+        final phone = _phone(models);
+        final all = [...machines.machines, ?phone];
+        final rows = _rows(all);
         if (machines.machines.isEmpty) {
           return [
+            _list(models, rows),
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyState(
@@ -211,14 +242,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
             ),
           ];
         }
-        final rows = _rows(machines.machines);
         final count = rows.whereType<Machine>().length;
-        final filters =
-            machines.machines.length > _filterAbove || _status != _Status.all;
+        final filters = all.length > _filterAbove || _status != _Status.all;
         if (count == 0) {
           final q = widget.search.text.trim();
           return [
-            if (filters) _filterBar(machines.machines.length, count),
+            if (filters) _filterBar(all.length, count),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(Space.x6),
@@ -238,22 +267,34 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ];
         }
         return [
-          if (filters) _filterBar(machines.machines.length, count),
-          AnimatedKeyedSliver<Object>(
-            items: rows,
-            idOf: (row) => row is Machine ? row.id : 'heading:$row',
-            itemBuilder: (context, row) => row is Machine
-                ? MachineRow(
-                    machine: row,
-                    openTerminals: models.terminals.tabsFor(row.id).length,
-                    onTap: () => openMachine(context, row),
-                    onAction: (a) => runMachineAction(context, row, a),
-                  )
-                : SectionHeader(row as String),
-          ),
+          if (filters) _filterBar(all.length, count),
+          _list(models, rows),
         ];
     }
   }
+
+  Widget _list(AppModels models, List<Object> rows) =>
+      AnimatedKeyedSliver<Object>(
+        items: rows,
+        idOf: (row) => row is Machine ? row.id : 'heading:$row',
+        itemBuilder: (context, row) => switch (row) {
+          Machine(id: _phoneId) => MachineRow(
+            machine: row,
+            actions: const [MachineAction.details, MachineAction.rename],
+            onTap: () => showPhoneDetails(context),
+            onAction: (a) => a == MachineAction.rename
+                ? showRenameDevice(context)
+                : showPhoneDetails(context),
+          ),
+          Machine() => MachineRow(
+            machine: row,
+            openTerminals: models.terminals.tabsFor(row.id).length,
+            onTap: () => openMachine(context, row),
+            onAction: (a) => runMachineAction(context, row, a),
+          ),
+          _ => SectionHeader(row as String),
+        },
+      );
 
   /// The status filters and how many of the machines show (the console's list says the same under its filters).
   Widget _filterBar(int total, int shown) {

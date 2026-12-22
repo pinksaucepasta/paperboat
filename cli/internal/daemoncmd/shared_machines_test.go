@@ -175,3 +175,15 @@ func TestTeamSharedSSHMachinesFollowTheManagedSSHGrant(t *testing.T) {
 		t.Fatalf("ssh machines = %v after the grant was removed, want none", got)
 	}
 }
+
+// A machine a rule opens only as an exit node joins local access too, or choosing it would find no machine.
+func TestExitNodeOnlyMachineJoinsLocalAccess(t *testing.T) {
+	exit := api.UserMachine{ID: "machine_exit", Permissions: []string{exitNodePermission}, Reach: &api.MachineReach{ExitNode: true}}
+	recordings := api.UserMachine{ID: "machine_recordings", Permissions: []string{}, Reach: &api.MachineReach{}}
+	if got := mergeSharedMachines(nil, []api.UserMachine{exit, recordings}); len(got) != 1 || got[0].ID != exit.ID {
+		t.Fatalf("local access: %+v", got)
+	}
+	if got := (api.MachineReach{Ports: "22,8000-8100", Services: []string{"nas"}, ExitNode: true}).String(); got != "ports 22,8000-8100, services nas, exit node" {
+		t.Fatalf("reach %q", got)
+	}
+}

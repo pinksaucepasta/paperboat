@@ -1,11 +1,11 @@
-"""G-29: the Network page of a brand-new account."""
+"""G-29: the Network page and the Services tab of a brand-new account."""
 from e2e.core import platforms as P
 from e2e.core.meta import golden
 
 
-@golden('G-29', title='New account Network tabs: empty states and the add-domain action',
+@golden('G-29', title='New account Services and Network tabs: empty states and the add-domain action',
         platforms=(P.WEB,),
-        asserts=['/network (Port names), /network/domains and /network/regions each render their empty state and its action with no blank panel',
+        asserts=['/?tab=services, /network/domains and /network/regions each render their empty state and its action with no blank panel',
                  'the Domains block shows its empty state and the Add domain action, also via /network/domains#domains, and still does after the page reads the domains again',
                  'Add domain opens a form (or says what plan it needs), not an error', 'no 5xx'],
         timeout=600, needs=['account', 'browser'],

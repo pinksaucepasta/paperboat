@@ -10,8 +10,10 @@ not starting with punctuation, then what it serves: a local port, or an origin U
 https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
 up; without anything, a terminal opens the share screen.
 
-Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
-a custom hostname after creation. By default the tunnel never expires; --duration sets a
+A tunnel is public unless your workspace's policy sets another default (default_access). On the
+Free plan browser visitors of a public tunnel sign in: you, and the people you add; APIs and
+webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
+tunnel, --allow adds people by email, and pb tunnel access changes it later. --domain adds a custom hostname after creation. By default the tunnel never expires; --duration sets a
 lifetime, and pb tunnel extend moves it later.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
@@ -43,8 +45,9 @@ pb tunnel create [name] [port|url] [flags]
   -h, --help                help for create
       --json                print canonical JSON
       --port int            local TCP port to serve (or use --from)
-      --private             require authenticated private access
-      --team                require an explicit team grant for browser access
+      --private             only you can open it
+      --public              let anyone with the link open it (on Free, browser visitors sign in)
+      --team                teammates you grant access can open it
       --timeout duration    maximum time to wait for operation completion (default 2m0s)
       --wait                wait for the operation to reach a terminal state
 ```

@@ -20,6 +20,8 @@ export const queryKeys = {
   /** A workspace's API tokens of one `state`, searched by `q`; without `state` it is the prefix of every list (to invalidate). */
   apiTokens: (workspace: string, state?: "active" | "ended", q = "") =>
     state ? (["api-tokens", workspace, state, q] as const) : (["api-tokens", workspace] as const),
+  mcpClients: ["mcp-clients"],
+  mcpApproval: (id: string) => ["mcp-approvals", id] as const,
   /** A workspace's recipes (the list), or one recipe by name; `["recipes", workspace]` is the prefix of both. */
   recipes: (workspace: string, name?: string) =>
     name ? (["recipes", workspace, name] as const) : (["recipes", workspace] as const),
@@ -28,7 +30,7 @@ export const queryKeys = {
   /** A tunnels page; `options` as tunnelsPageQuery takes them (lib/tunnels.ts). */
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
-  configStatus: (options: object) => ["config-sync", options],
+  configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
   configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,
   teamConfigDefault: (team: string) => ["config-sync", "team-default", team] as const,
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
@@ -51,8 +53,8 @@ export const queryKeys = {
   regions: (scope: string) => ["selfhost", "regions", scope] as const,
   machine: (id: string) => ["machines", "one", id],
   machineSummary: (workspace: string) => ["machines", workspace, "summary"],
-  /** One page of Terminals (yours across workspaces): open or closed, search, page, machine. */
-  terminalPage: (options: { closed: boolean; q: string; page: number; machine?: string }) =>
+  /** One page of a workspace's terminals: open or closed, search, page, machine. */
+  terminalPage: (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>
     ["terminal-sessions", "page", options] as const,
 } as const
 

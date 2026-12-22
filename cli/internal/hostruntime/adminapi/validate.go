@@ -75,6 +75,14 @@ func (a SetRouteArgs) Validate() error {
 	return nil
 }
 
+// Validate takes one plain address: the address checks themselves are lanscan's.
+func (a LANOpenArgs) Validate() error {
+	if a.TCP.IsValid() == a.Wake.IsValid() {
+		return errors.New("name one address to connect to, or one to wake")
+	}
+	return nil
+}
+
 func digits(value string) bool {
 	for _, r := range value {
 		if r < '0' || r > '9' {

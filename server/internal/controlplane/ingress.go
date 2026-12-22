@@ -106,14 +106,9 @@ func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch strin
 		}
 		throttled = s.addTerminalCaps(attached, throttled)
 	}
-	listed, err := listedPublicPreviews(ctx, s.store, nodeID)
-	if err != nil {
+	if ipRules, err = ownerIPRules(ctx, s.store, decisions); err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
-	if ipRules, err = ownerIPRules(ctx, s.store, append(append([]wire.IngressDecision(nil), decisions...), listed...)); err != nil {
-		return nil, nil, nil, nil, nil, nil, err
-	}
-	ipRules = markSignIn(ipRules, listed)
 	offline, err = offlineOwnerPreviews(ctx, s.store, nodeID)
 	return decisions, throttled, blocked, ipRules, offline, unavailable, err
 }
@@ -209,54 +204,6 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.
 		throttled[i].BytesPerSecond = rate
 	}
 	return nil
-}
-
-// listedPublicPreviews lists, as selectors only (hostname and publication), the active public previews this edge
-// may serve whose owner saved a list of viewers. They have no public decision (ingressprojection.publicPreviewIngressSQL);
-// the edge asks their visitors to sign in (IngressIPRule.SignIn). Nothing here grants authority.
-func listedPublicPreviews(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressDecision, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT p.id,publication.hostname FROM preview_leases p
-JOIN browser_viewer_policies v ON v.resource_kind='preview' AND v.resource_id=p.id AND v.owner_account_id=p.account_id AND v.audience<>'public'
-JOIN LATERAL (
- SELECT substring(p.endpoint from 9) hostname WHERE paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='managed-only'
- UNION ALL
- SELECT d.hostname FROM preview_domains d WHERE d.preview_id=p.id AND d.account_id=p.account_id
- AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
- AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND d.preview_generation=p.generation
-) publication ON true
-WHERE p.terminal_state='active' AND p.access_mode='public' AND p.lease_deadline>now() AND (p.user_deadline IS NULL OR p.user_deadline>now())
- AND paperboat.node_preview_eligible($1,p.account_id,p.id)
-ORDER BY p.id,publication.hostname`, nodeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []wire.IngressDecision
-	for rows.Next() {
-		var d wire.IngressDecision
-		if err := rows.Scan(&d.Binding.PublicationID, &d.Binding.Hostname); err != nil {
-			return nil, err
-		}
-		d.Binding.Lifecycle = wire.TunnelEphemeral
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
-// markSignIn sets the sign-in mark on the rule of each listed preview's hostname, adding the rule when it has none.
-func markSignIn(rules []wire.IngressIPRule, listed []wire.IngressDecision) []wire.IngressIPRule {
-	for _, d := range listed {
-		found := false
-		for i := range rules {
-			if rules[i].Hostname == d.Binding.Hostname {
-				rules[i].SignIn, found = true, true
-			}
-		}
-		if !found {
-			rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, SignIn: true})
-		}
-	}
-	return rules
 }
 
 // offlineOwnerPreviews lists the hostnames of active foreground previews whose owner machine is offline or
@@ -547,7 +494,7 @@ WHERE r.id = ANY($2::text[])`, previews, routes)
 	if err != nil {
 		return nil, err
 	}
-	gated, err := navigationGatedResources(ctx, store, previews, routes)
+	marks, err := publicLinkMarks(ctx, store, previews, routes)
 	if err != nil {
 		return nil, err
 	}
@@ -558,43 +505,58 @@ WHERE r.id = ANY($2::text[])`, previews, routes)
 			key = [2]string{"preview", d.Binding.PublicationID}
 		}
 		l, ok := byResource[key]
-		navigation := gated[key] && d.Binding.Audience == "public"
-		if !ok && !free[key] && !navigation {
+		var listed []string
+		navigation := marks[key].gated && d.Binding.Audience == "public"
+		if marks[key].listed && d.Binding.Audience == "public" {
+			listed = []string{d.Binding.RouteID}
+		}
+		if !ok && !free[key] && !navigation && listed == nil {
 			continue
 		}
 		if i, dup := seen[d.Binding.Hostname]; dup {
 			rules[i].FreeRequests = rules[i].FreeRequests || free[key]
 			rules[i].NavigationGated = rules[i].NavigationGated || navigation
+			if listed != nil && !slices.Contains(rules[i].ListedRoutes, listed[0]) {
+				rules[i].ListedRoutes = append(rules[i].ListedRoutes, listed[0])
+			}
 			continue
 		}
 		seen[d.Binding.Hostname] = len(rules)
-		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, FreeRequests: free[key], NavigationGated: navigation})
+		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, FreeRequests: free[key], NavigationGated: navigation, ListedRoutes: listed})
 	}
 	return rules, nil
 }
 
-// navigationGatedResources picks, from the previews (lease ids) and tunnel HTTP routes (route ids) of an edge's
-// decisions, the public ones whose workspace is on the Free plan without the public_browser grant
-// (workspace_navigation_gated): the edge makes their browser page loads sign in.
-func navigationGatedResources(ctx context.Context, store *db.DB, previews, routes []string) (map[[2]string]bool, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT 'preview', p.id FROM preview_leases p
-WHERE p.id = ANY($1::text[]) AND p.access_mode='public' AND paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id)
+// linkMarks says why the page loads of a public link sign in: the workspace's plan, or its owner's list of people.
+type linkMarks struct{ gated, listed bool }
+
+// publicLinkMarks finds the marks of the public previews (lease ids) and tunnel HTTP routes (route ids) of an edge's
+// decisions: on the Free plan without the public_browser grant (workspace_navigation_gated), and with a saved list
+// (public_link_limited).
+func publicLinkMarks(ctx context.Context, store *db.DB, previews, routes []string) (map[[2]string]linkMarks, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT 'preview', p.id,
+ paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id),
+ EXISTS(SELECT 1 FROM browser_viewer_policies v WHERE v.resource_kind='preview' AND v.resource_id=p.id AND paperboat.public_link_limited('preview',p.id,v.route_id,p.account_id,p.owner_team_id))
+FROM preview_leases p WHERE p.id = ANY($1::text[]) AND p.access_mode='public'
 UNION ALL
-SELECT 'route', r.id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
-WHERE r.id = ANY($2::text[]) AND r.protocol='http' AND t.access_mode='public' AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)`, previews, routes)
+SELECT 'route', r.id, paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id),
+ paperboat.public_link_limited('tunnel',t.id,r.id,t.account_id,t.owner_team_id)
+FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
+WHERE r.id = ANY($2::text[]) AND r.protocol='http' AND t.access_mode='public'`, previews, routes)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	gated := map[[2]string]bool{}
+	marks := map[[2]string]linkMarks{}
 	for rows.Next() {
 		var kind, id string
-		if err := rows.Scan(&kind, &id); err != nil {
+		var m linkMarks
+		if err := rows.Scan(&kind, &id, &m.gated, &m.listed); err != nil {
 			return nil, err
 		}
-		gated[[2]string{kind, id}] = true
+		marks[[2]string{kind, id}] = m
 	}
-	return gated, rows.Err()
+	return marks, rows.Err()
 }
 
 // freeOwnedResources picks, from the previews (lease ids) and tunnel routes (route ids) of an edge's decisions, those a

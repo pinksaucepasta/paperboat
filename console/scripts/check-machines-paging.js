@@ -1,7 +1,6 @@
 // Browser check for the Machines card and table against the real account's server totals. Run in a
 // signed-in tab on / (Personal), e.g. a headless Chromium. It reads GET /api/v1/machines/summary
-// and checks: the card's online/offline and per-platform counts are the
-// summary's; the table's range or row count is the Machines tab's total (retired machines are in no
+// and checks: the card's online/offline counts are the summary's; the table's range or row count is the Machines tab's total (retired machines are in no
 // listing since 828481ae7). Paging past 50 is check-machines-paging-stub.js. Changes
 // nothing, except the tab keys step, which moves the tab selection and returns it. Prints the steps (window.__checkSteps).
 ;(async () => {
@@ -26,25 +25,14 @@
 
   const card = await until(() => {
     const el = [...document.querySelectorAll("section > div")].find((c) => /^Machines/.test(c.innerText.trim()))
-    return el?.querySelector("[data-machine-platforms]") && el
+    return /\d\s*Online/.test(el?.innerText ?? "") && el
   })
-  const numbers = card?.innerText.match(/(\d+)\s*Online[\s\S]*?(\d+)\s*Offline/)
+  const numbers = card?.innerText.replace(/,/g, "").match(/(\d+)\s*Online\s*(\d+)\s*Offline/)
   pass(
     "the card shows the summary's online and offline",
     Number(numbers?.[1]) === online && Number(numbers?.[2]) === total - online,
     numbers ? `card ${numbers[1]}/${numbers[2]}, server ${online}/${total - online}` : "none",
   )
-  const shown = [...(card?.querySelectorAll("[data-machine-platforms] > span") ?? [])].map((span) => [
-    span.querySelector("button")?.getAttribute("aria-label"),
-    Number(span.lastElementChild?.textContent),
-  ])
-  const expected = { linux: 0, macos: 0, windows: 0, ...summary.by_platform }
-  pass(
-    "the card's platforms are the summary's",
-    shown.length === Object.keys(expected).length && shown.reduce((sum, [, n]) => sum + n, 0) === Object.values(expected).reduce((a, b) => a + b, 0),
-    shown.map(([name, n]) => `${name} ${n}`).join(", "),
-  )
-
   // The table is the Machines tab (machines not added through a recipe); the summary counts every machine.
   const direct = (await get("machines?workspace=personal&source=direct&limit=1")).total
   const rows = () => document.querySelectorAll("#machines-table tbody tr").length

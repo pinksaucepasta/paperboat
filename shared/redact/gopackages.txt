@@ -296,6 +296,7 @@ github.com/pinksaucepasta/paperboat/server/internal/machineevents
 github.com/pinksaucepasta/paperboat/server/internal/machinelatency
 github.com/pinksaucepasta/paperboat/server/internal/machineservices
 github.com/pinksaucepasta/paperboat/server/internal/managedssh
+github.com/pinksaucepasta/paperboat/server/internal/mcpauth
 github.com/pinksaucepasta/paperboat/server/internal/metering
 github.com/pinksaucepasta/paperboat/server/internal/mint
 github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal
@@ -346,6 +347,7 @@ github.com/pinksaucepasta/paperboat/server/internal/testtopology
 github.com/pinksaucepasta/paperboat/server/internal/testutil
 github.com/pinksaucepasta/paperboat/server/internal/transactionalmail
 github.com/pinksaucepasta/paperboat/server/internal/tunnelcert
+github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch
 github.com/pinksaucepasta/paperboat/server/internal/tunnelendpoint
 github.com/pinksaucepasta/paperboat/server/internal/tunnelv1
 github.com/pinksaucepasta/paperboat/server/internal/usermachines
@@ -388,6 +390,7 @@ github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
 github.com/pinksaucepasta/paperboat/shared/managedssh
+github.com/pinksaucepasta/paperboat/shared/mcpcatalog
 github.com/pinksaucepasta/paperboat/shared/metrics
 github.com/pinksaucepasta/paperboat/shared/metrics/schema
 github.com/pinksaucepasta/paperboat/shared/nativeflow

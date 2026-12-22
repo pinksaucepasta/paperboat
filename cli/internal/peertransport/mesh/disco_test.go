@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"testing"
 
+	"go4.org/mem"
 	"tailscale.com/types/key"
 )
 
@@ -104,6 +105,8 @@ func TestIsMeowedPacket(t *testing.T) {
 func TestParseMeowPingMalformed(t *testing.T) {
 	full := EncodeMeowPing(key.NewNode().Public(), key.NewDisco().Public(), testNonce, testStart)
 	zeroDisco := EncodeMeowPing(key.NewNode().Public(), key.DiscoPublic{}, testNonce, testStart)
+	lowOrder := [key.DiscoPublicRawLen]byte{0: 1}
+	lowOrderDisco := EncodeMeowPing(key.NewNode().Public(), key.DiscoPublicFromRaw32(mem.B(lowOrder[:])), testNonce, testStart)
 	if len(zeroDisco) != 85 {
 		t.Fatalf("zero-disco meow is %d bytes; want 85", len(zeroDisco))
 	}
@@ -123,6 +126,7 @@ func TestParseMeowPingMalformed(t *testing.T) {
 		{"truncated_nonce", full[:len(full)-meowNonceLen-1]},
 		{"no_start", full[:len(full)-meowNonceLen]},
 		{"zero_disco_key", zeroDisco},
+		{"low_order_disco_key", lowOrderDisco},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

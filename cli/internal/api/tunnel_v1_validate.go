@@ -129,10 +129,7 @@ func validateTunnelCreateInput(in TunnelCreateInput) error {
 	if err := validateTunnelName(in.Name); err != nil {
 		return err
 	}
-	if in.AccessMode == "" {
-		in.AccessMode = "public"
-	}
-	if in.AccessMode != "public" && in.AccessMode != "private" && in.AccessMode != "team" {
+	if in.AccessMode != "" && in.AccessMode != "public" && in.AccessMode != "private" && in.AccessMode != "team" {
 		return errors.New("access mode must be public, private, or team")
 	}
 	if err := validateTunnelOrigin(in.Origin.Scheme, in.Origin.Address); err != nil {

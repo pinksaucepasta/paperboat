@@ -8,6 +8,7 @@ import 'package:paperboat/state/settings.dart';
 import 'package:paperboat/ui/machine_row.dart';
 import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
+import 'package:paperboat/widgets/copy.dart';
 
 import 'fake_core.dart';
 
@@ -127,6 +128,12 @@ Future<void> openDrawerTo(WidgetTester tester, String label) async {
 /// [name] in the machine list: the cards of its open terminals above the list say it too.
 Finder machineNamed(String name) =>
     find.descendant(of: find.byType(MachineRow), matching: find.text(name));
+
+/// The row that shows [value] and copies it whole: on screen a long one is shortened in the middle.
+Finder copyRow(String value) => find.byWidgetPredicate(
+  (w) => w is CopyRow && w.value == value,
+  description: 'copy row of $value',
+);
 
 /// Scrolls until [finder] is on screen: on a short screen, or with large text, a lazy list has not built it yet.
 Future<void> reach(WidgetTester tester, Finder finder, {Finder? within}) async {

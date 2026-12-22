@@ -270,6 +270,7 @@ func TestPreviewConsolePollFailureObservationRecoversAndAvoidsOwnedHTTPDuplicate
 
 func TestPreviewMakeTunnelWaitsForDurableReadiness(t *testing.T) {
 	h := newWorkflowAcceptanceHarness(t)
+	h.wantAccess = "public" // the preview's own access
 	ctx, cancel := context.WithCancel(h.deps.context(context.Background()))
 	h.commandContext, h.cancel = ctx, cancel
 	defer h.cancel()

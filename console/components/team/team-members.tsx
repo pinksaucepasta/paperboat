@@ -8,7 +8,7 @@ import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
 import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
-  answerMachine,
+  changeTeamMachine,
   assignableRoles,
   cancelInvitation,
   resendInvitation,
@@ -656,7 +656,7 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
   const queryClient = useQueryClient()
   const answer = useMutation({
     mutationFn: ({ machineId, action }: { machineId: string; action: "approve" | "decline" | "unshare" }) =>
-      answerMachine(team, machineId, action),
+      changeTeamMachine(team, machineId, action),
     onSuccess: async () => {
       await refresh()
       await queryClient.invalidateQueries({ queryKey: ["machines"] })

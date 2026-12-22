@@ -51,7 +51,7 @@ TOKEN = [('create a token scoped to exec on', 'pb api-token create --scope'), ('
          ('exec on the tag:ci machine works', 'exec on the tagged machine works'),
          ('the use is attributed to the token', 'the use is attributed to the token'),
          ('restore the personal policy', 'the policy is restored'),
-         ('without the tag the token may not exec there', 'without the tag the token may not exec'),
+         ('without the tag the token finds no such machine', 'without the tag the token finds no such machine'),
          ('revoke the tag:ci token', 'the tag token is revoked')]
 DENY = [('owner reads the team policy', 'the owner reads the team policy'),
         ('share the owner machine into the team', 'the machine is shared into the team'),
@@ -201,7 +201,7 @@ def echo_origin(peer):
                  'a deny rule in a team policy blocks a member\'s exec that a grant allowed, `pb policy explain` names the rule, '
                  'and after the policy is restored a grant lets the member run a command again',
                  '`pb machine tag add/remove/set`, `pb machine list --tag` and `pb status` agree with the policy file',
-                 'an API token scoped to exec on one machine (and on a tag) works there and is refused elsewhere, the use is '
+                 'an API token scoped to exec on one machine (and on a tag) works there and sees no other machine, the use is '
                  'attributed to it, and revoking or removing the tag ends it'],
         timeout=3300, needs=['account:2', 'team', 'devices:4', 'browser'],
         breaks={'target-offline': 'the target machine is switched off before the local access and private tunnel checks',

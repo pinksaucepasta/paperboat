@@ -13,7 +13,7 @@ type Kind struct {
 }
 
 // Areas is the closed set of activity areas. "other" holds every event type the catalog does not name.
-var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "billing", "support", "other"}
+var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "agents", "billing", "support", "other"}
 
 // catalog names every event type the server writes, by its full name (families written as "team." + action are
 // expanded to every action the code can produce). audit.Writer refuses an unknown type under test, and
@@ -41,6 +41,20 @@ func init() {
 			"recipe.revoked":            "revoked the recipe",
 			"account_e2ee.root_created": "set up end-to-end encryption keys",
 			"github.oauth.connected":    "connected GitHub",
+		},
+		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
+		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.
+		"agents": {
+			"mcp.authorization.connected":        "connected an AI agent",
+			"mcp.authorization.expired":          "an AI agent's sign-in expired",
+			"mcp.authorization.disconnected":     "disconnected an AI agent",
+			"mcp.authorization.toolsets_changed": "changed what an AI agent may change",
+			"mcp.approval.requested":             "an AI agent asked for approval of a call",
+			"mcp.approval.approved":              "approved an AI agent's call",
+			"mcp.approval.denied":                "denied an AI agent's call",
+			"mcp.approval.used":                  "an AI agent ran an approved call",
+			"mcp.approval.expired":               "an approval for an AI agent's call expired",
+			"mcp.tool.called":                    "an AI agent called a tool",
 		},
 		"machines": {
 			"machine.setup":                               "set up the machine",
@@ -125,6 +139,7 @@ func init() {
 			"preview.created":                     "started the preview",
 			"preview.ready":                       "published the preview",
 			"preview.stopped":                     "stopped the preview",
+			"preview.access_changed":              "changed who can open the preview",
 			"preview.expired":                     "let the preview expire:",
 			"preview.failed":                      "couldn't start the preview",
 			"preview.owner_lost":                  "lost the session that owns the preview",

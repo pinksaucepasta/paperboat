@@ -145,7 +145,7 @@ func TestExitUseStatusOffKeepTheHonestScope(t *testing.T) {
 
 	// A company proxy, no desktop or a stopped local proxy: the status never claims web browsing goes through.
 	fake.set(true, true, true)
-	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no desktop session", "not_set": "pb service restart"} {
+	for browser, want := range map[string]string{"other_proxy": "another proxy setting", "no_desktop": "no desktop session", "not_set": "pb daemon restart"} {
 		code, stdout, _ = runExitCLIWith(t, browser, "", serverURL, state, "exit", "status")
 		if code != 0 || !strings.Contains(stdout, "does not go through exit-box") || !strings.Contains(stdout, want) || strings.Contains(stdout, "SOCKS5") {
 			t.Fatalf("%s: code=%d stdout=%q", browser, code, stdout)

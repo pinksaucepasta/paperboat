@@ -41,7 +41,7 @@ func TestRevocableConnEndsTheFlowRevoked(t *testing.T) {
 	defer peer.Close()
 	inner := &halfCloseConn{Conn: client}
 	revoked := false
-	conn := recorder.Wrap(revocableConn{Conn: inner, revoked: func() bool { return revoked }}, bandwidth.Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "private_http"}, func(string) bandwidth.Path { return bandwidth.Path{Mode: "direct"} })
+	conn := recorder.Wrap(revocableConn{Conn: inner, revoked: func() bool { return revoked }}, bandwidth.Binding{AccessSessionID: "as_1", StreamID: "s", Consumer: "private_http"}, bandwidth.Edge{})
 	if err := conn.(interface{ CloseWrite() error }).CloseWrite(); err != nil || !inner.closedWrite {
 		t.Fatalf("half-close did not reach the conn: %v", err)
 	}

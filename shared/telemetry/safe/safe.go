@@ -55,6 +55,20 @@ var safeStringRedactions = append(append([]redact.Rule(nil), secretStringRedacti
 // homePathRule is the one definition of a path under a user's home directory, which names the user.
 var homePathRule = redact.Rule{Pattern: regexp.MustCompile(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue}
 
+// agentTextRedactions are Paperboat's own secret formats and the password in a URL: kept out of secretStringRedactions
+// because OpaqueID must still accept minted IDs, and these shapes could spell one.
+var agentTextRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), []redact.Rule{
+	{Pattern: regexp.MustCompile(`\bpb(?:at|r|ce|native|sig|tok)_[A-Za-z0-9_-]{16,}`), Replacement: RedactedValue},
+	{Pattern: regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]*:[^\s/@]+@`), Replacement: `${1}` + RedactedValue + `@`},
+}...)
+
+// RedactSecrets replaces secret-like values (keys, tokens, credentials, Paperboat's own tokens, URL passwords) in value
+// and keeps everything else, paths included: for text a person or an agent reads, where a path is part of the answer.
+func RedactSecrets(value string) string {
+	value, _ = redact.Apply(value, agentTextRedactions)
+	return value
+}
+
 var secretAndPathRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), homePathRule)
 
 // RedactSecretsAndPaths replaces secret-like values (keys, tokens, credentials) and home-directory paths in value. It

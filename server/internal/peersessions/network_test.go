@@ -151,3 +151,29 @@ func TestRelayGrantMembershipsKeepEveryMembershipPastTheOldCountCap(t *testing.T
 		t.Fatalf("parts hold %d of %d memberships, widest %d: want all of them and a part past the old 256", kept, len(got), widest)
 	}
 }
+
+// A machine chooses its own keys, so registration is where a low-order WireGuard or disco key is stopped: it never
+// reaches a configuration of the account's other machines.
+func TestRegistrationRefusesLowOrderKeys(t *testing.T) {
+	good, low := bytes.Repeat([]byte{7}, 32), append([]byte{1}, make([]byte, 31)...)
+	register := func(wireguard, disco []byte) (err error) {
+		// Keys that pass reach the store, which this service does not have.
+		defer func() {
+			if recover() != nil {
+				err = nil
+			}
+		}()
+		_, err = (&NetworkService{now: time.Now}).registerAttempt(t.Context(), NetworkRegistration{OperationID: "operation_1", UserID: "user", EndpointID: "machine", Role: peernetwork.RoleMachine,
+			MachineID: "machine", EndpointGeneration: 1, MachineGeneration: 1, WireGuardPublicKey: wireguard, DiscoPublicKey: disco, QUICCertificateFingerprint: good})
+		return err
+	}
+	if err := register(good, good); errors.Is(err, ErrInvalid) {
+		t.Fatalf("valid keys refused: %v", err)
+	}
+	if err := register(low, good); !errors.Is(err, ErrInvalid) {
+		t.Errorf("low-order WireGuard key: %v, want ErrInvalid", err)
+	}
+	if err := register(good, low); !errors.Is(err, ErrInvalid) {
+		t.Errorf("low-order disco key: %v, want ErrInvalid", err)
+	}
+}

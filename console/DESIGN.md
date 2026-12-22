@@ -46,9 +46,14 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   focus. No gradients on controls. The one gradient is the sidebar's brand bar (the logo
   gradient, with the boat animation on page load; `.brand-bar` in globals.css).
 - Panels are filled (`surface` utility), not outlined. Lines inside lists use `border-divider`.
-- Large display panels (stat cards, edge tiles) use `surface-pattern`: the same fill with faint
+- Stat cards are dense, useful and calm: the figure with what explains it (counts, split, dates), filled top to bottom with
+  no empty middle, and low (about 156 px), so the list below starts high. On a phone two small cards share a row. A count
+  filters the list it counts; a label links to the page with the rest.
+- Traffic is one chart everywhere (`components/usage/traffic.tsx`): bars whose height is the total, stacked in shades of
+  the brand blue (`--path-direct/relay/edge`), a legend with each path's total, exact values on hover, touch or arrow keys.
+- Large display panels (stat cards, Usage's traffic, edge tiles) use `surface-pattern`: the same fill with faint
   diagonal stripes drifting slowly (`--surface-pattern`, ΔL* 1.0 per theme, still under reduced
-  motion). Controls, inputs and panels holding
+  motion); `StripedPanel` when something in it reaches past its edge. Controls, inputs and panels holding
   forms or lists stay plain `surface`.
 - Numbers are tabular everywhere (global rule).
 - A command people copy is a `CommandBlock` (in `add-machine-dialog.tsx`), never inline body text.
@@ -131,6 +136,9 @@ Model every dialog on **Add machine** (`components/add-machine-dialog.tsx`):
   either `FieldError` or one muted `text-xs` hint.
 - Results and status sit directly under the thing they describe (status line under the command),
   not in a footer.
+- **Sharing** reads the same everywhere: "Share <name>" as the title, one main button in the footer, "Shared with" and
+  "Stop sharing" for what is shared, a toast that names the team. Never a button that only opens another page, except
+  "Create a team" for someone who has none. A machine is shared from either side in `components/share-machine-dialog.tsx`.
 - Footer buttons (`DialogFooter`, Cancel + primary, `size="lg"`) only for forms that commit on
   submit. Destructive confirmations use `AlertDialog` with a `destructive` action.
 - Mount dialog bodies only while open, so each opening starts from current data.
@@ -174,6 +182,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   Live / Ended) with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
   the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
   `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
+  In a form or dialog it is `variant="segmented"`: the full width, equal parts, the inputs' height. Beside other
+  controls (a section's heading, a player, a row of inputs) it is `variant="outline" spacing={0}`.
 - **Toolbar** is `ListToolbar` (`components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
@@ -208,7 +218,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
   (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
   popover with a search field, rows with the name on the left and one muted detail on the right
-  (IP, role), and the current item in bold instead of a check.
+  (IP, role), and the current item in bold instead of a check. In a form or dialog the machine picker is
+  a field (`<MachinePicker field>`): full width, bordered, the inputs' height.
 
 ## Motion
 

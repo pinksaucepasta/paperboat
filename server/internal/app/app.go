@@ -57,6 +57,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
@@ -97,6 +98,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -284,6 +286,16 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure inbox dispatcher: %w", err)
+	}
+	tunnelDispatcher, err := tunneldispatch.New(tunneldispatch.Config{
+		DB:     store,
+		Signer: mintKeys,
+		Issuer: normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
+		Client: helperHTTPClient(store, opts.Config.HTTP.RequestTimeout),
+	})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure tunnel dispatcher: %w", err)
 	}
 	draining := new(atomic.Bool)
 	warmed := new(atomic.Bool)
@@ -804,7 +816,20 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	// The hosted MCP endpoint is on when an AuthKit issuer is configured (config.MCP).
+	var mcpVerifier httpapi.MCPTokenVerifier
+	var mcpAuthorizer httpapi.MCPAuthorizer
+	var mcpAgents httpapi.MCPAgents
+	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
+		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge,
+			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		mcpAuthorizer, mcpAgents = authorizer, authorizer
+	}
 	router := httpapi.NewRouter(httpapi.Options{
+		MCPVerifier:              mcpVerifier,
+		MCPAuthorizer:            mcpAuthorizer,
+		MCPAgents:                mcpAgents,
 		BreakGlass:               breakGlass,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
@@ -842,6 +867,7 @@ func New(opts Options) (*App, error) {
 		RuntimeIdentity:          enrollmentService,
 		Machines:                 userMachineService,
 		Inbox:                    inboxDispatcher,
+		MachineTunnels:           tunnelDispatcher,
 		Workspaces:               workspace.New(store),
 		BrowserTerminal:          browserTerminalGateway,
 		MintKeys:                 mintKeys,

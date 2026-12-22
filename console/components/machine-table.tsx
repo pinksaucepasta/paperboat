@@ -18,11 +18,13 @@ import {
 } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
+import { reachLabel } from "@/lib/machine-reach"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { appListQuery } from "@/lib/app-list"
-import { shownTabs } from "@/lib/machine-tab"
+import { shownTabs, type MachineTab } from "@/lib/machine-tab"
 import { tagsLive, tagsQuery } from "@/lib/policy"
+import { servicesQuery } from "@/lib/services"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
@@ -30,13 +32,14 @@ import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { AppRow } from "@/components/app-rows"
 import { MachineRowMenus } from "@/components/machine-actions"
-import { useMachineQuery, useMachineUrl, type MachineTab } from "@/components/machine-query"
+import { useMachineQuery, useMachineUrl } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
-import { ListToolbar } from "@/components/list-toolbar"
+import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion } from "@/components/machine-status"
+import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -71,18 +74,25 @@ export function MachineTable() {
   const list = machines
   const recipeTab = tab === "recipes"
   // Phones and TVs signed in with the app are devices too: rows of the Devices list, after the machines. They belong
-  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out.
-  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.length === 0)
+  // to the account (a team workspace has none) and have none of a machine's states, so the filters leave them out, but for the one that asks for phones.
+  const apps = useAppList(workspace?.id, parsed.text, workspace?.kind !== "team" && !recipeTab && applied.every(([key, value]) => key === "os" && value === "phone"))
   const lastPage = Boolean(direct.data) && direct.data!.page * cursorPageSize >= direct.data!.total
   const appRows = !recipeTab && lastPage ? (apps?.items ?? []) : []
-  const titles = { direct: "Devices", recipes: "Recipe machines" }
-  const totals = { direct: direct.data && direct.data.total + (apps?.total ?? 0), recipes: recipe.data?.total }
+  // The Services tab has a search of its own, so its count is always of every service.
+  const services = useApiQuery(servicesQuery(workspace?.id ?? "", undefined, "", 1))
+  const titles = { direct: "Devices", recipes: "Recipe machines", services: "Services" }
+  const totals = {
+    direct: direct.data && direct.data.total + (apps?.total ?? 0),
+    recipes: recipe.data?.total,
+    services: services.data?.total,
+  }
+  const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
   const tabs = shownTabs(tab, filtered, { total: totals.recipes, isError: recipe.isError }).map((id) => ({
     id,
     title: titles[id],
-    count: totals[id],
+    // A total that failed to load shows no number, rather than one that never arrives.
+    ...(totals[id] === undefined && failed[id] ? {} : { count: totals[id] }),
   }))
-  const showTabs = tabs.length > 1
   const { isPending, isError, error, refetch } = list
   // The cards' count (already loaded with them, and refreshed by them) sizes the loading rows.
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace), refetchInterval: false })
@@ -96,14 +106,25 @@ export function MachineTable() {
   const total = list.data?.total ?? 0
   // Phones match a search too, so the count is of everything listed.
   const shownTotal = totals[tab] ?? total
+  const url = useMachineUrl()
+
+  if (tab === "services")
+    return (
+      <section id="machines-table" className="flex scroll-mt-16 flex-col gap-6">
+        <PageTabs id="machines" label="Machines" tabs={tabs} value={tab} onChange={setTab} />
+        <div {...tabPanelProps(tab, "machines")}>
+          <UrlValues key={url.search} search={url.search}>
+            <ServicesView />
+          </UrlValues>
+        </div>
+      </section>
+    )
 
   return (
     <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
-      {showTabs && (
-        <div className="mb-3">
-          <PageTabs id="machines" label="Devices" tabs={tabs} value={tab} onChange={setTab} />
-        </div>
-      )}
+      <div className="mb-3">
+        <PageTabs id="machines" label="Machines" tabs={tabs} value={tab} onChange={setTab} />
+      </div>
       <ListToolbar
         search={{ value: query, onChange: setQuery, placeholder: "Search devices" }}
         filters={keys.map((key) => ({
@@ -118,7 +139,7 @@ export function MachineTable() {
         <AddMachineDialog />
       </ListToolbar>
 
-      <div {...(showTabs && tabPanelProps(tab, "machines"))}>
+      <div {...tabPanelProps(tab, "machines")}>
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
         <table className="w-full table-fixed text-sm">
           <colgroup>
@@ -149,7 +170,7 @@ export function MachineTable() {
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
-                rows={lastRows ?? Math.min(summary.data?.total ?? 3, cursorPageSize)}
+                rows={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
@@ -269,17 +290,25 @@ function MachineRow({
             <MachineAddressStack machine={machine} />
           </td>
           <td className="hidden lg:table-cell">
-            <Running counts={running} />
+            {machine.reach ? (
+              <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
+            ) : (
+              <Running counts={running} />
+            )}
           </td>
           <td className="hidden whitespace-nowrap lg:table-cell">
-            <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
-              {machineVersion(machine)}
-              <MachineUpdate machine={machine} />
-            </span>
-            <div className="text-xs text-muted-foreground">
-              {formatPlatform(machine.platform)}{" "}
-              <span className="text-muted-foreground/70">{machine.architecture}</span>
-            </div>
+            {!machine.reach && (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
+                  {machineVersion(machine)}
+                  <MachineUpdate machine={machine} />
+                </span>
+                <div className="text-xs text-muted-foreground">
+                  {formatPlatform(machine.platform)}{" "}
+                  <span className="text-muted-foreground/70">{machine.architecture}</span>
+                </div>
+              </>
+            )}
           </td>
           <td className="text-right">{actions}</td>
         </tr>
@@ -370,18 +399,18 @@ function usePages(query: string, tab: MachineTab) {
   return { page, go }
 }
 
-/** The selected tab, in the URL (?tab=recipes; the Devices tab has no parameter); switching starts at page 1. */
+/** The selected tab, in the URL (?tab=; the Devices tab has no parameter); switching starts at page 1. */
 function useTab(): [MachineTab, (tab: MachineTab) => void] {
-  const url = useMachineUrl()
-  const [chosen, setChosen] = useState<{ tab: MachineTab; url: typeof url } | null>(null)
-  const tab = chosen?.url === url ? chosen.tab : url.tab
+  const { tab } = useMachineUrl()
   const select = (next: MachineTab) => {
-    setChosen({ tab: next, url })
     const address = new URL(window.location.href)
     if (next !== "direct") address.searchParams.set("tab", next)
     else address.searchParams.delete("tab")
     address.searchParams.delete("page")
+    // A search or an open service belongs to its own kind of list: machines, or services.
+    if ((next === "services") !== (tab === "services")) ["q", "service"].forEach((key) => address.searchParams.delete(key))
     window.history.replaceState(null, "", address)
+    openedUrl(address.href)
   }
   return [tab, select]
 }

@@ -43,14 +43,14 @@ class TransferRow extends StatelessWidget {
   const TransferRow({
     super.key,
     required this.transfer,
-    required this.machineName,
+    required this.deviceName,
     this.download = false,
   });
 
   final Transfer transfer;
-  final String machineName;
+  final String deviceName;
 
-  /// A file copied from [machineName]'s Inbox to this device, not a send to it.
+  /// A file copied from [deviceName]'s Inbox to this device, not a send to it.
   final bool download;
 
   Future<void> _run(BuildContext context, Future<void> Function() call) async {
@@ -69,9 +69,9 @@ class TransferRow extends StatelessWidget {
     final tr = transfer;
     final percent = tr.progress == null ? null : (tr.progress! * 100).round();
     final failed = tr.phase == TransferPhase.failed;
-    // A cancelled transfer says why too ("Switched to Acme; start this transfer again there."): not an error.
-    final note =
-        tr.message != null && (failed || tr.phase == TransferPhase.cancelled);
+    // A cancelled transfer says why too ("Switched to Acme; start this transfer again there."), and a finished one where
+    // a closed phone's files wait: not errors.
+    final note = tr.message != null && !tr.active;
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.only(
@@ -95,7 +95,7 @@ class TransferRow extends StatelessWidget {
                     style: text.titleMedium,
                   ),
                   Text(
-                    '${download ? 'From' : 'To'} $machineName · ${transferWord(tr, download: download)}'
+                    '${download ? 'From' : 'To'} $deviceName · ${transferWord(tr, download: download)}'
                     '${percent == null || tr.phase != TransferPhase.sending ? '' : ' · $percent%'}',
                     style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),

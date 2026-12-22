@@ -19,7 +19,7 @@ import (
 )
 
 // trayIconBytes is the StatusNotifierItem pixmap: 24 px, the size panels draw it at without scaling (2 px a step).
-func trayIconBytes(icon tray.Icon, ink color.NRGBA) []byte { return tray.PNG(icon, 24, ink) }
+func trayIconBytes(icon tray.Icon, ink color.NRGBA) []byte { return tray.PanelPNG(icon, 24, ink) }
 
 // panelIsDark reports whether the panel the icon sits on is dark. StatusNotifierItem carries no hint and hosts do
 // not recolour pixmaps (NetBird client/ui/tray_theme_linux.go), so it is read from the desktop: GNOME Shell's top bar

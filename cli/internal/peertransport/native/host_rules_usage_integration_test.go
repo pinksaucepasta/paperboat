@@ -91,10 +91,7 @@ func TestHostRulesSSHStreamUsageNamesItsPeer(t *testing.T) {
 		if binding.PeerEndpointID != "cli_client" || binding.Session == nil || binding.Target != "" {
 			t.Errorf("meter binding endpoint %q session %v target %q, want cli_client, the session, no target", binding.PeerEndpointID, binding.Session != nil, binding.Target)
 		}
-		return closeSignalConn{Conn: usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, func(direction string) bandwidth.Path {
-			mode, node := binding.Path(direction)
-			return bandwidth.Path{Mode: mode, NodeID: node}
-		}), closed: hostClosed}
+		return closeSignalConn{Conn: usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage), closed: hostClosed}
 	}
 	clientOwner, err := native.NewOwner(native.Config{Authority: clientAuthority, TLS: clientTLS})
 	if err != nil {
@@ -143,8 +140,8 @@ func TestHostRulesSSHStreamUsageNamesItsPeer(t *testing.T) {
 	defer sink.mu.Unlock()
 	var up, down int64
 	for _, r := range sink.reports {
-		if r.Consumer != "ssh" || r.AccessSessionID != "machine_host" || r.PeerAccountID != "account_peer" || r.StreamID != "stream_ssh" {
-			t.Fatalf("usage report %+v, want ssh for account_peer on machine_host", r)
+		if r.Consumer != "ssh" || r.AccessSessionID != "machine_host" || r.PeerAccountID != "account_peer" || r.StreamID != "stream_ssh" || r.Mode != "direct" {
+			t.Fatalf("usage report %+v, want direct ssh for account_peer on machine_host", r)
 		}
 		up, down = up+r.UploadBytes, down+r.DownloadBytes
 	}

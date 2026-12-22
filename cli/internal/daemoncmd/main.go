@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"os"
 	goruntime "runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -69,7 +71,7 @@ func (i dynamicNativePrivateGrantIssuer) IssueNativePrivateGrant(ctx context.Con
 // NewCommand exposes the persistent endpoint lifecycle beneath pb daemon.
 func NewCommand() *cobra.Command {
 	root := localDaemonCommand()
-	root.Short = "Paperboat endpoint daemon"
+	root.Short = "Take this machine online or offline and show Paperboat's state"
 	root.Hidden = false
 	root.Version = buildinfo.Version
 	root.PersistentFlags().String("config", "", "configuration file")
@@ -103,7 +105,7 @@ func NewCommand() *cobra.Command {
 	root.AddCommand(windowsSSHDServiceCommand())
 	root.AddCommand(consoleModeQueryCommand())
 	root.AddCommand(runDaemonCommand())
-	root.AddCommand(daemonStartCommand())
+	root.AddCommand(lifecycleCommands()...)
 	return root
 }
 
@@ -306,7 +308,10 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			steps.Fail(localdaemon.StepPeerAuthority, err, 0)
 		}
 	}
-	peerTunnel, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: cfg.ServerURL, Store: store, Auth: authSource, TLS: transportConfig.TLSConfig, HTTPClient: &http.Client{Transport: controlTransport}, OutputQueueChunks: cfg.Connect.TerminalOutputQueueChunks, AuthorityHealth: authorityHealth, LocalMachineID: machineID})
+	// Set once the event stream exists (below); a computer without a machine identity has none.
+	var changesHeard atomic.Pointer[machineevents.Hub]
+	hearsChanges := func() bool { hub := changesHeard.Load(); return hub == nil || hub.Healthy() }
+	peerTunnel, err := tunnel.NewPeerTerminalTunnel(tunnel.PeerTerminalConfig{Issuer: cfg.ServerURL, Store: store, Auth: authSource, TLS: transportConfig.TLSConfig, HTTPClient: &http.Client{Transport: controlTransport}, OutputQueueChunks: cfg.Connect.TerminalOutputQueueChunks, AuthorityHealth: authorityHealth, HearsChanges: hearsChanges, LocalMachineID: machineID})
 	if err != nil {
 		return err
 	}
@@ -360,7 +365,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	// The one LAN route table: published services and subnet hosts, for the local listeners, the browser gateway and ssh,
 	// and the exit node, for the PAC + proxy. The viewer snapshot and the exit selection fill it.
 	lan := lanroute.NewRouter(access.DialLAN)
-	coordinatorConfig.ObserveServices = feedLANRoutes(paths.StateRoot, lan)
+	observeServices, exitNodes := feedLANRoutes(paths.StateRoot, lan)
+	coordinatorConfig.ObserveServices = observeServices
 	coordinatorConfig.ServicesMoved = lan.SetMoved
 	coordinatorConfig.ReportReconcileError = func(err error) {
 		if _, writeErr := fmt.Fprintf(command.ErrOrStderr(), "Paperboat could not reconcile local machine access: %s. Run `pb doctor`, then retry.\n", localdaemon.LocalAccessCause(err)); writeErr != nil {
@@ -415,6 +421,9 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}))
 		if eventsErr != nil {
 			return eventsErr
+		}
+		if source.SourceMachineID != "" {
+			changesHeard.Store(events.hub)
 		}
 		inventoryEvents := events.hub.Subscribe(machineevents.TopicInventory)
 		// A Team Inbox change joins the same debounced refresh, which reads the menu bar app's Inbox counts again.
@@ -478,7 +487,11 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			if email == "" {
 				email = profile.Account.DisplayName
 			}
-			return teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			account, err := teamShared.account(ctx, email, console, profile.Account.ID, scoped)
+			if account != nil { // this computer is no exit node of its own
+				account.ExitNodes = slices.DeleteFunc(exitNodes(), func(node localapi.ExitNode) bool { return node.ID == source.SourceMachineID })
+			}
+			return account, err
 		}
 		var workspaceProblem string // logged once per change
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{

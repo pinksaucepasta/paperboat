@@ -75,6 +75,53 @@ func digest(source []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// DefaultAccess is who can open a new preview or tunnel of the workspace when its creator does not choose: the policy
+// file's default_access, public when it sets none. A stored file that cannot be read is an error, never public.
+func DefaultAccess(ctx context.Context, database *db.DB, w Workspace) (policy.DefaultAccess, error) {
+	col, key := w.column()
+	var source string
+	err := database.Pool().QueryRow(ctx, `SELECT source FROM paperboat.workspace_policies WHERE `+col+`=$1`, key).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return policy.Document{}.Defaults(), nil
+	}
+	if err != nil {
+		return policy.DefaultAccess{}, err
+	}
+	return parseDefaultAccess(source)
+}
+
+func parseDefaultAccess(source string) (policy.DefaultAccess, error) {
+	d, errs := policy.Parse([]byte(source))
+	if len(errs) > 0 {
+		return policy.DefaultAccess{}, fmt.Errorf("read the workspace policy's default access: %w", errs)
+	}
+	return d.Defaults(), nil
+}
+
+// DefaultAccessTx is DefaultAccess for the account's personal workspace (key "") and each of these teams.
+func DefaultAccessTx(ctx context.Context, tx *db.Tx, account string, teamIDs []string) (map[string]policy.DefaultAccess, error) {
+	out := map[string]policy.DefaultAccess{"": policy.Document{}.Defaults()}
+	for _, id := range teamIDs {
+		out[id] = policy.Document{}.Defaults()
+	}
+	rows, err := tx.Query(ctx, `SELECT coalesce(team_id,''),source FROM workspace_policies WHERE owner_account=$1 OR team_id=ANY($2)`, account, teamIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var team, source string
+		if err := rows.Scan(&team, &source); err != nil {
+			return nil, err
+		}
+		if out[team], err = parseDefaultAccess(source); err != nil {
+			// One unreadable file must not hide every workspace; the forms then start from private.
+			out[team] = policy.DefaultAccess{Previews: policy.AccessPrivate, Tunnels: policy.AccessPrivate}
+		}
+	}
+	return out, rows.Err()
+}
+
 // emptyPolicy is version 1 of a workspace that has none yet.
 const emptyPolicy = "{\n  \"rules\": []\n}\n"
 

@@ -5,6 +5,7 @@ import '../state/app_models.dart';
 import '../state/errors.dart';
 import '../theme/space.dart';
 import '../widgets/copy.dart';
+import '../widgets/nav_row.dart';
 import '../widgets/sheets.dart';
 import '../widgets/states.dart';
 import '../widgets/status_dot.dart';
@@ -23,17 +24,12 @@ class ExitNodeRow extends StatelessWidget {
         final cs = Theme.of(context).colorScheme;
         final blocked =
             exit != null && !exit.active && vpn.state.phase == VpnPhase.on;
-        return ListTile(
-          leading: Icon(
-            Icons.alt_route,
-            color: blocked ? cs.error : cs.onSurfaceVariant,
-          ),
-          title: const Text('Exit node'),
-          subtitle: Text(
-            exit == null ? 'None' : exitWord(exit),
-            style: blocked ? TextStyle(color: cs.error) : null,
-          ),
-          trailing: const Icon(Icons.chevron_right),
+        return NavRow(
+          icon: Icons.alt_route,
+          iconColor: blocked ? cs.error : null,
+          title: 'Exit node',
+          subtitle: exit == null ? 'None' : exitWord(exit),
+          subtitleColor: blocked ? cs.error : null,
           onTap: () => _choose(context),
         );
       },

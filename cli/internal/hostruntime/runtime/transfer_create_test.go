@@ -18,6 +18,11 @@ func TestTransferCreateHoldsForTheSignedAppOnly(t *testing.T) {
 	if !transferCreateAllowed(machine, sender, request) {
 		t.Fatal("a signed app delivery was refused")
 	}
+	fromApp, itsRequest := sender, request // another phone of the account sends it, as its own endpoint
+	fromApp.SourceMachineID, fromApp.ClientID, itsRequest.SourceMachineID = "cli_phone", "cli_phone", "cli_phone"
+	if !transferCreateAllowed(machine, fromApp, itsRequest) || transferCreateAllowed(machine, fromApp, request) {
+		t.Fatal("a phone's upload for another phone is not held under its own source alone")
+	}
 	if client, err := deliveryClient(machine, sender, request, noWriter); err != nil || client != app {
 		t.Fatalf("delivery client = %q, %v; want the signed app", client, err)
 	}

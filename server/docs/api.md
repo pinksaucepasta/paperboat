@@ -94,15 +94,21 @@ access from a machine (`pb access`) stays with the account that owns the resourc
 A private preview or private HTTP tunnel route takes `owner`, `specific_emails` or
 `email_domain`; `public` and `team` are refused with `409 native_access_widening_denied`.
 When a team owns it, or owns its machine, a listed viewer must also have that team's access
-to it, so the list only narrows. A team resource takes only `owner`; a public preview takes
-only `public`. A lazy preview has no viewer policy. A policy also narrows machine
+to it, so the list only narrows. A team resource takes only `owner`. A lazy preview has no viewer policy.
+
+On a public preview or public HTTP tunnel route a saved list decides who may open its pages in
+a browser, on every plan. Page loads sign in, and an answer that is a page is withheld (`401`, or the
+app's own error status) from any request that did not, whatever headers or method it sends. Everything else
+passes without signing in: APIs, webhooks, WebSockets, scripts and files, and every answer to a POST. Make
+the resource private to close those too. On the Free plan page loads sign in without a list as well (its owner only), and
+`public` is refused with `409 browser_public_needs_pro`. A public preview on a paid plan takes
+`specific_emails`, `email_domain` or `public`. A policy also narrows machine
 credentials, and never adds one.
 
 `pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.
 
-Changes revoke existing browser sessions. Native-public HTTP tunnel routes can switch
-between public and restricted browser audiences. The saved tunnel policy reports
+Changes revoke existing browser sessions. The saved tunnel policy reports
 `serving_state`: `fencing` while an old public edge grant can still be used, `pending`
 while the replacement edge assignment awaits readiness, and `ready` once the exact
 mode and policy generation are serving. `PUT` returns `202` with `Retry-After: 1` while
@@ -110,6 +116,24 @@ serving is not ready; clients should reload the policy until it reports `ready`.
 Preview policies report `not_applicable` because they do not use tunnel edge assignments.
 Unsupported edge transitions return `409 edge_policy_transition_required` without saving.
 Other stale-generation or owner changes also return `409` and require reloading the policy.
+
+## Creating and Opening Up Previews and Tunnels
+
+A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
+or public. `GET /v1/workspaces` names it.
+
+`POST /v1/machines/{machine_id}/tunnels` creates a tunnel from the web console (a browser session
+with CSRF protection; no API tokens). `POST /v1/tunnels` still takes only a machine's own signed
+request, so the server asks the machine to send one: the machine must be the caller's own enrolment,
+online, and allowed to publish in the workspace the body names. It gets a credential that lives 90
+seconds, works once, and is bound to the machine, the person and the hash of the body. A refusal of
+the machine's request is answered as it was; `409 machine_offline` and `503 machine_unreachable`
+mean nothing answered. A repeat with the same `Idempotency-Key` answers the same tunnel.
+
+`PATCH /v1/previews/{preview_id}` with `access_mode` changes who can open a running preview. Its
+address stays; browser sessions and machine credentials of the old mode end, and open connections
+close. Only the preview's own account may open it to more people (`403 preview_owner_required`);
+someone who manages it may make it private.
 
 ## Terminal Sessions
 
@@ -259,8 +283,9 @@ return `202` with a null descriptor (poll
 descriptor route). Stored sends return `202` with `stored:true` and a null
 descriptor. The `operation_id` idempotency key makes byte-identical retries
 return the same request. It needs the descriptor's `machines:connect` bearer
-scope and is refused for scoped API tokens and recipe sessions, like the inbox
-route it folds; error codes are the inbox and descriptor routes' own codes,
+scope and is refused for recipe sessions, like the inbox route it folds. A scoped
+API token may send from the machine it signed in on to its creator's own machines
+its scope gives `files` on, never to a teammate; error codes are the inbox and descriptor routes' own codes,
 except that an offline destination answers `409 machine_offline` (the send's
 offline grace waits on it) and the SDK limit answers `429 sdk_limit_reached`.
 
@@ -461,7 +486,7 @@ privacy policy, reporting configuration and retention are documented in
 
 `GET /v1/usage?start=<RFC3339>&end=<RFC3339>&workspace=<personal-or-team>`
 returns accepted upload/download measurements for the authenticated active workspace.
-Optional `actor_account_id`, `resource_id`, `mode` (`direct`, `relay`, `edge`, `unknown`) and `hosting`
+Optional `actor_account_id`, `resource_id`, `mode` (`direct`, `relay`, `edge`) and `hosting`
 (`managed`, `self_hosted`, `none`, `unknown`) filter both totals and details. Windows
 span at most 90 days; history retains the past 90 days. Measurement interval ends
 fall in the half-open `[start,end)` window. Series use UTC hours through 48 hours
@@ -532,8 +557,8 @@ Invalid filters return 400 `invalid_flows_query`.
 `totals.by_path` and each series point's `by_path` contain
 `{mode, hosting, upload_bytes, download_bytes}` aggregates over all matching
 measurements, independently of resource/path pagination, and add up to the
-combined totals. Modes are `direct`, `relay`, `edge`, and `unknown` for bytes a
-machine sent while it could not tell its path; hosting is `managed`,
+combined totals. Modes are `direct`, `relay` and `edge`: what a relay or an edge
+did not carry went directly. Hosting is `managed`,
 `self_hosted`, `none`, and `unknown` when the relay or edge is not identified.
 Empty breakdowns are `[]`. Current
 machine reporting coverage excludes retired installations and former workspaces.
