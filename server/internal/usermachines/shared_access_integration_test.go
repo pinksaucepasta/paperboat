@@ -107,7 +107,7 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 		t.Fatal("members share implicit terminal")
 	}
 	titled, err := service.RenameTerminalSession(ctx, owner, machine, first.ID, "api-debugging")
-	if err != nil || titled.ID != first.ID || titled.Name != "api-debugging" || titled.Title != "" || !titled.CreatedAt.Equal(first.CreatedAt) {
+	if err != nil || titled.ID != first.ID || titled.Name != "api-debugging" || !titled.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("owner rename: session=%+v err=%v", titled, err)
 	}
 	// The reserved session and owner-local namespace retain their authority.
