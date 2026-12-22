@@ -126,6 +126,15 @@ func startUDP(t *testing.T, cfg DataCarrierRouteRegistryConfig, answer func([]by
 	return n, port, machine
 }
 
+// The test node's reconcile interval is an hour: only the wake of the route's activation can serve the first packet.
+func TestPublicUDPServesARouteAsSoonAsItIsActivated(t *testing.T) {
+	n, port := newTCPNode(t, true, nil), freePublicPort(t)
+	udpHolder(t, n, port, echoAnswer)
+	n.p.Wake()
+	c := udpClient(t, port)
+	waitFor(t, "the first answer", func() bool { return ask(t, c, []byte("hello"), 100*time.Millisecond) != nil })
+}
+
 func TestPublicUDPServesClientsAndCountsTheirBytes(t *testing.T) {
 	usage := &udpUsage{}
 	_, port, _ := startUDP(t, DataCarrierRouteRegistryConfig{Usage: usage}, echoAnswer)

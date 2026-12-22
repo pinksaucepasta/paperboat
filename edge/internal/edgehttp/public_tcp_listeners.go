@@ -73,6 +73,7 @@ type PublicTCPListeners struct {
 	// user's service serves is theirs to decide; resource alerts watch node capacity.
 	sources *addrlimit.Limiter
 	udp     *publicUDP
+	wake    chan struct{}
 }
 
 // SetForwarding makes the shared TLS listener forward to other nodes (and take their forwarded visitors). It may be
@@ -137,7 +138,7 @@ func NewPublicTCPListeners(cfg PublicTCPListenerConfig) (*PublicTCPListeners, er
 		cfg.Listen = handover.Listen
 	}
 	p := &PublicTCPListeners{cfg: cfg, listeners: make(map[string]*publicTCPListener), forward: cfg.Routes.ForwardPublicTCP,
-		sources: addrlimit.NewInFlight(addrlimit.Streams)}
+		sources: addrlimit.NewInFlight(addrlimit.Streams), wake: make(chan struct{}, 1)}
 	p.udp = newPublicUDP(p)
 	return p, nil
 }
@@ -219,6 +220,14 @@ func (p *PublicTCPListeners) Start(ctx context.Context) error {
 	return nil
 }
 
+// Wake reconciles the ports at once: a route was just activated, and its first visitors must not wait for the next tick.
+func (p *PublicTCPListeners) Wake() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (p *PublicTCPListeners) run(done chan struct{}) {
 	defer safego.Report()
 	defer close(done)
@@ -229,10 +238,11 @@ func (p *PublicTCPListeners) run(done chan struct{}) {
 		case <-p.ctx.Done():
 			return
 		case <-ticker.C:
-			ctx, cancel := context.WithTimeout(p.ctx, p.cfg.Interval)
-			p.observe(ctx, "public_tcp_reconcile", p.reconcile(ctx))
-			cancel()
+		case <-p.wake:
 		}
+		ctx, cancel := context.WithTimeout(p.ctx, p.cfg.Interval)
+		p.observe(ctx, "public_tcp_reconcile", p.reconcile(ctx))
+		cancel()
 	}
 }
 
