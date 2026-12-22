@@ -205,53 +205,6 @@ func (q *Queries) AdvanceControlConnectorGeneration(ctx context.Context, arg Adv
 	return i, err
 }
 
-const advanceControlRouteRevision = `-- name: AdvanceControlRouteRevision :one
-UPDATE control_routes
-SET desired_revision = desired_revision + 1, desired_state = $1,
-    drain_deadline = $2, version = version + 1, updated_at = $3
-WHERE id = $4 AND desired_revision = $5
-RETURNING id, environment_id, kind, public_host, target_host, target_port, desired_revision, desired_state, applied_revision, applied_node_id, applied_generation, drain_deadline, version, created_at, updated_at, connector_id, managed_public_host
-`
-
-type AdvanceControlRouteRevisionParams struct {
-	DesiredState     string
-	DrainDeadline    sql.NullTime
-	Now              time.Time
-	ID               string
-	ExpectedRevision int64
-}
-
-func (q *Queries) AdvanceControlRouteRevision(ctx context.Context, arg AdvanceControlRouteRevisionParams) (ControlRoute, error) {
-	row := q.db.QueryRow(ctx, advanceControlRouteRevision,
-		arg.DesiredState,
-		arg.DrainDeadline,
-		arg.Now,
-		arg.ID,
-		arg.ExpectedRevision,
-	)
-	var i ControlRoute
-	err := row.Scan(
-		&i.ID,
-		&i.EnvironmentID,
-		&i.Kind,
-		&i.PublicHost,
-		&i.TargetHost,
-		&i.TargetPort,
-		&i.DesiredRevision,
-		&i.DesiredState,
-		&i.AppliedRevision,
-		&i.AppliedNodeID,
-		&i.AppliedGeneration,
-		&i.DrainDeadline,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ConnectorID,
-		&i.ManagedPublicHost,
-	)
-	return i, err
-}
-
 const advanceControlRoutesForNodeLoss = `-- name: AdvanceControlRoutesForNodeLoss :execrows
 UPDATE control_routes
 SET desired_revision = desired_revision + 1, applied_revision = 0, applied_node_id = NULL,
@@ -2147,54 +2100,6 @@ func (q *Queries) GetControlPlaneQueueMetrics(ctx context.Context) (GetControlPl
 	return i, err
 }
 
-const getControlRouteForUpdate = `-- name: GetControlRouteForUpdate :one
-SELECT id, environment_id, kind, public_host, target_host, target_port, desired_revision, desired_state, applied_revision, applied_node_id, applied_generation, drain_deadline, version, created_at, updated_at, connector_id, managed_public_host FROM control_routes WHERE id = $1 FOR UPDATE
-`
-
-func (q *Queries) GetControlRouteForUpdate(ctx context.Context, id string) (ControlRoute, error) {
-	row := q.db.QueryRow(ctx, getControlRouteForUpdate, id)
-	var i ControlRoute
-	err := row.Scan(
-		&i.ID,
-		&i.EnvironmentID,
-		&i.Kind,
-		&i.PublicHost,
-		&i.TargetHost,
-		&i.TargetPort,
-		&i.DesiredRevision,
-		&i.DesiredState,
-		&i.AppliedRevision,
-		&i.AppliedNodeID,
-		&i.AppliedGeneration,
-		&i.DrainDeadline,
-		&i.Version,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ConnectorID,
-		&i.ManagedPublicHost,
-	)
-	return i, err
-}
-
-const getControlRouteOperation = `-- name: GetControlRouteOperation :one
-SELECT operation_key, operation_type, request_hash, route_id, result_revision, result, created_at FROM control_route_operations WHERE operation_key = $1
-`
-
-func (q *Queries) GetControlRouteOperation(ctx context.Context, operationKey string) (ControlRouteOperation, error) {
-	row := q.db.QueryRow(ctx, getControlRouteOperation, operationKey)
-	var i ControlRouteOperation
-	err := row.Scan(
-		&i.OperationKey,
-		&i.OperationType,
-		&i.RequestHash,
-		&i.RouteID,
-		&i.ResultRevision,
-		&i.Result,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const getControlSigningKeyRevocationOperation = `-- name: GetControlSigningKeyRevocationOperation :one
 SELECT operation_key, key_id, reason, created_at FROM control_signing_key_revocation_operations WHERE operation_key = $1
 `
@@ -3266,7 +3171,7 @@ SELECT
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
          WHERE recipe_machine.machine_id = machine.id
-           AND recipe.canonical->'config'->>'repository' IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
+           AND coalesce(nullif(recipe.config_repository, ''), recipe.canonical->'config'->>'repository') IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
        ELSE 'machine' END::text AS source
 FROM control_environments environment
 LEFT JOIN control_config_assignments assignment
@@ -3655,6 +3560,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
        tr.rewrite_rules AS rewrite_rules,
+       tr.sealed_rules AS sealed_rules,
        COALESCE(engine_scoped_domain.hostname, '')::text AS scoped_domain_hostname,
        COALESCE(engine_scoped_domain.match_type, '')::text AS scoped_domain_match_type,
        COALESCE((
@@ -3763,6 +3669,7 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	PreserveHost               bool
 	HostOverride               sql.NullString
 	RewriteRules               []byte
+	SealedRules                []byte
 	ScopedDomainHostname       string
 	ScopedDomainMatchType      string
 	DomainBindings             string
@@ -3824,6 +3731,7 @@ func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, a
 			&i.PreserveHost,
 			&i.HostOverride,
 			&i.RewriteRules,
+			&i.SealedRules,
 			&i.ScopedDomainHostname,
 			&i.ScopedDomainMatchType,
 			&i.DomainBindings,
@@ -4674,42 +4582,6 @@ func (q *Queries) ReserveControlOperationRecovery(ctx context.Context, arg Reser
 	return i, err
 }
 
-const reserveControlRouteOperation = `-- name: ReserveControlRouteOperation :one
-INSERT INTO control_route_operations (operation_key, operation_type, request_hash, route_id, result_revision)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (operation_key) DO UPDATE SET operation_key = EXCLUDED.operation_key
-RETURNING operation_key, operation_type, request_hash, route_id, result_revision, result, created_at
-`
-
-type ReserveControlRouteOperationParams struct {
-	OperationKey   string
-	OperationType  string
-	RequestHash    []byte
-	RouteID        string
-	ResultRevision sql.NullInt64
-}
-
-func (q *Queries) ReserveControlRouteOperation(ctx context.Context, arg ReserveControlRouteOperationParams) (ControlRouteOperation, error) {
-	row := q.db.QueryRow(ctx, reserveControlRouteOperation,
-		arg.OperationKey,
-		arg.OperationType,
-		arg.RequestHash,
-		arg.RouteID,
-		arg.ResultRevision,
-	)
-	var i ControlRouteOperation
-	err := row.Scan(
-		&i.OperationKey,
-		&i.OperationType,
-		&i.RequestHash,
-		&i.RouteID,
-		&i.ResultRevision,
-		&i.Result,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const reserveControlSigningKeyRevocation = `-- name: ReserveControlSigningKeyRevocation :one
 INSERT INTO control_signing_key_revocation_operations (operation_key, key_id, reason)
 VALUES ($1, $2, $3)
@@ -5250,25 +5122,6 @@ func (q *Queries) SetControlHelperReplacementGeneration(ctx context.Context, arg
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const setControlRouteOperationResult = `-- name: SetControlRouteOperationResult :execrows
-UPDATE control_route_operations SET result_revision = $1, result = $2::jsonb
-WHERE operation_key = $3 AND result_revision IS NULL
-`
-
-type SetControlRouteOperationResultParams struct {
-	ResultRevision sql.NullInt64
-	Result         []byte
-	OperationKey   string
-}
-
-func (q *Queries) SetControlRouteOperationResult(ctx context.Context, arg SetControlRouteOperationResultParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setControlRouteOperationResult, arg.ResultRevision, arg.Result, arg.OperationKey)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const setTeamConfigDefault = `-- name: SetTeamConfigDefault :one

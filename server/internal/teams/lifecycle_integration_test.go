@@ -131,8 +131,8 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.control_config_assignments(id,machine_id,environment_id,repository_id,adopted_team_id,adopted_default_version) VALUES($1,$1,$2,$3,$4,1)`, source, "env_"+source, repo, team)
 	exec(`INSERT INTO paperboat.control_config_assignments(id,machine_id,environment_id,repository_id) VALUES($1,$1,$2,$3)`, destination, "env_"+destination, repo)
-	exec(`INSERT INTO paperboat.team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,manifest,status,decision_kind,policy_generation,expires_at)
- SELECT 'lc_request_'||$1||status,status,$1,$2,$3,$4,$5,status,repeat('a',64),'[{}]'::jsonb,status,'manual',1,now()+interval '1 hour' FROM unnest(ARRAY['pending','approved','consumed','completed']) status`, team, departing, remaining, source, destination)
+	exec(`INSERT INTO paperboat.team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,sealed_manifest,file_count,total_bytes,status,decision_kind,policy_generation,expires_at)
+ SELECT 'lc_request_'||$1||status,status,$1,$2,$3,$4,$5,status,repeat('a',64),decode(repeat('ab',64),'hex'),1,1,status,'manual',1,now()+interval '1 hour' FROM unnest(ARRAY['pending','approved','consumed','completed']) status`, team, departing, remaining, source, destination)
 	state, err = s.Mutate(ctx, owner, team, MutationRequest{OperationID: "remove", ExpectedGeneration: state.Generation, Action: "remove", AccountID: departing})
 	if err != nil {
 		t.Fatal(err)

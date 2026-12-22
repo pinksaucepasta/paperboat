@@ -6,7 +6,14 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
-import { codeInUse, inviteText, rememberCode, terminalLink, useKnownCode } from "@/lib/terminal/invite"
+import {
+  codeInUse,
+  inviteText,
+  rememberCode,
+  terminalLink,
+  useKnownCode,
+  withGuestsStillIn,
+} from "@/lib/terminal/invite"
 import {
   changeCodeAccess,
   codeAccessQuery,
@@ -28,7 +35,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,10 +85,13 @@ export function useCopy() {
  */
 export function TerminalShareDialog({
   session,
+  attached,
   open,
   onOpenChange,
 }: {
   session: TerminalSession
+  /** Who the machine says is connected; undefined until it did. */
+  attached?: { account_id: string }[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -87,7 +104,7 @@ export function TerminalShareDialog({
             Everyone who joins sees this terminal live, including any secrets shown in it.
           </DialogDescription>
         </DialogHeader>
-        {open && <Share session={session} onDone={() => onOpenChange(false)} />}
+        {open && <Share session={session} attached={attached} onDone={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   )
@@ -95,7 +112,15 @@ export function TerminalShareDialog({
 
 type Audience = { audience: AccessPolicy["audience"]; emails: string[]; typists: string[] }
 
-function Share({ session, onDone }: { session: TerminalSession; onDone: () => void }) {
+function Share({
+  session,
+  attached,
+  onDone,
+}: {
+  session: TerminalSession
+  attached?: { account_id: string }[]
+  onDone: () => void
+}) {
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(session.id))
   const access = useApiQuery(codeAccessQuery(session.id))
@@ -154,6 +179,7 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
       />
     )
 
+  const code = withGuestsStillIn(access.data, attached)
   // While a change is saving, show it as made.
   const saved = policy.data
   const shown: Audience = save.isPending
@@ -187,35 +213,38 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
       )}
 
       {shown.audience !== "team" && (
-          <AccessList
-            entries={shown.emails}
-            disabled={save.isPending}
-            onChange={(emails) => setPeople(emails, shown.typists.filter((entry) => emails.includes(entry)))}
-            hint={
-              shown.emails.length
-                ? "Only these people can join, after signing in."
-                : "Leave empty to let anyone with the link and code join."
-            }
-            rowAction={(email) => (
-              <RoleMenu
-                value={shown.typists.includes(email) ? "interactive" : "viewer"}
-                disabled={email.startsWith("*@") || save.isPending}
-                onChange={(role) => {
-                  const typists =
-                    role === "interactive"
-                      ? [...shown.typists, email]
-                      : shown.typists.filter((entry) => entry !== email)
-                  if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                  else setPeople(shown.emails, typists)
-                }}
-              />
-            )}
-            whenEmpty={<JoiningInfo session={session} access={access.data} now={now} onConfirm={setConfirm} />}
-          />
+        <AccessList
+          entries={shown.emails}
+          disabled={save.isPending}
+          onChange={(emails) =>
+            setPeople(
+              emails,
+              shown.typists.filter((entry) => emails.includes(entry)),
+            )
+          }
+          hint={
+            shown.emails.length
+              ? "Only these people can join, after signing in."
+              : "Leave empty to let anyone with the link and code join."
+          }
+          rowAction={(email) => (
+            <RoleMenu
+              value={shown.typists.includes(email) ? "interactive" : "viewer"}
+              disabled={email.startsWith("*@") || save.isPending}
+              onChange={(role) => {
+                const typists =
+                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
+                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
+                else setPeople(shown.emails, typists)
+              }}
+            />
+          )}
+          whenEmpty={<JoiningInfo session={session} access={code} now={now} onConfirm={setConfirm} />}
+        />
       )}
 
       <DialogFooter>
-        {(shown.audience !== "owner" || codeInUse(access.data)) && (
+        {(shown.audience !== "owner" || codeInUse(code)) && (
           <Button
             variant="ghost"
             size="lg"
@@ -229,7 +258,7 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
         <Button variant="secondary" size="lg" onClick={onDone}>
           Done
         </Button>
-        <InviteButton session={session} access={shown.audience === "owner" ? access.data : undefined} now={now} />
+        <InviteButton session={session} access={shown.audience === "owner" ? code : undefined} now={now} />
       </DialogFooter>
 
       <AlertDialog open={!!confirm} onOpenChange={(next) => !next && setConfirm(null)}>
@@ -384,8 +413,8 @@ function JoiningInfo({
       </div>
       <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
         Guests
-        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people can
-        join for
+        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people
+        can join for
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={change.isPending}
@@ -409,7 +438,7 @@ function JoiningInfo({
         </DropdownMenu>
       </div>
       {guests > 0 && (
-        <p className="text-xs text-muted-foreground wrap-anywhere">
+        <p className="text-xs wrap-anywhere text-muted-foreground">
           {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
           stopping disconnects them.
         </p>
@@ -448,7 +477,9 @@ function InviteButton({ session, access, now }: { session: TerminalSession; acce
     <Button
       size="lg"
       disabled={access && (!code || !codeIsLive(access, now))}
-      onClick={() => copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")}
+      onClick={() =>
+        copy("invite", access ? inviteText(session, code, access.expires_at) : inviteText(session), "Invite copied")
+      }
     >
       {copied === "invite" ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
       Copy invite

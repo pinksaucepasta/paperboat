@@ -49,7 +49,7 @@ func TestSendPrepareOfflineWaitsOutTheGraceAndRefuses(t *testing.T) {
 			return
 		}
 		if request.Method == http.MethodGet && request.URL.Path == "/v1/team-inbox/send-mode" {
-			writeAPIData(t, writer, map[string]bool{"stored": false})
+			writeAPIData(t, writer, map[string]bool{"own": true})
 			return
 		}
 		if request.Method == http.MethodPost && request.URL.Path == "/v1/sends/prepare" {
@@ -116,7 +116,7 @@ func TestSendPreparePendingPollsThenFetchesTheDescriptor(t *testing.T) {
 		case "GET /v1/machines":
 			writeAPIData(t, writer, map[string]any{"items": []api.UserMachine{{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", State: "ready", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}}}}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "GET /v1/team-inbox/send-mode":
-			writeAPIData(t, writer, map[string]bool{"stored": false})
+			writeAPIData(t, writer, map[string]bool{"own": true})
 		case "POST /v1/sends/prepare":
 			writeAPIData(t, writer, api.SendPrepareResponse{Request: api.TeamInboxRequest{RequestID: "request_pending", Status: "pending"}, FileTransferMode: "automatic"})
 		case "GET /v1/team-inbox/requests/request_pending":

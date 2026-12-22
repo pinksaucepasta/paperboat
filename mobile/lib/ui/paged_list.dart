@@ -63,6 +63,7 @@ class PagedList<T> extends StatefulWidget {
     required this.cacheKey,
     required this.fetch,
     this.kept,
+    this.fill,
     required this.toItem,
     required this.noun,
     required this.empty,
@@ -83,6 +84,10 @@ class PagedList<T> extends StatefulWidget {
   /// What the device kept of this list's first page (no search) from an earlier run: shown at a cold start while the
   /// first read runs.
   final Future<Paged<T>?> Function(String filter)? kept;
+
+  /// The rows with what is slower to know (what a terminal's machine says): the list shows its rows at once and then
+  /// these in their place. A failure leaves the rows as they are.
+  final Future<List<T>> Function(List<T> rows)? fill;
   final ListItem Function(T item) toItem;
 
   /// Plural, lower case: "terminals" for "Search terminals" and "No terminals match “x”".
@@ -258,6 +263,7 @@ class _PagedListState<T> extends State<PagedList<T>>
       }
       _cache.write<T>(key, page, scope: scope);
       setState(() => _show(page));
+      unawaited(_fill(0));
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -270,6 +276,37 @@ class _PagedListState<T> extends State<PagedList<T>>
           _state = LoadState.failed;
         }
       });
+    }
+  }
+
+  Future<void> _fill(int from) async {
+    final fill = widget.fill;
+    if (fill == null) return;
+    final generation = _generation;
+    final scope = _cache.scope;
+    final key = _key;
+    final rows = _items.sublist(from);
+    final List<T> filled;
+    try {
+      filled = await fill(rows);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || generation != _generation || scope != _cache.scope) return;
+    setState(
+      () => _items = [
+        ..._items.take(from),
+        ...filled,
+        ..._items.skip(from + rows.length),
+      ],
+    );
+    final page = _cache.read<T>(key);
+    if (from == 0 && page != null) {
+      _cache.write<T>(
+        key,
+        Paged(filled, page.total, page.next, workspace: page.workspace),
+        scope: scope,
+      );
     }
   }
 
@@ -291,6 +328,7 @@ class _PagedListState<T> extends State<PagedList<T>>
           _stale(page)) {
         return;
       }
+      final from = _items.length;
       setState(() {
         _items = [..._items, ...page.items];
         _pagedFurther = true;
@@ -298,6 +336,7 @@ class _PagedListState<T> extends State<PagedList<T>>
         _next = page.next;
         _moreBusy = false;
       });
+      unawaited(_fill(from));
     } catch (e) {
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -528,7 +567,10 @@ class _Row extends StatelessWidget {
                   value: _LinkAction.copy,
                   child: Text(opens ? 'Copy link' : 'Copy address'),
                 ),
-                const PopupMenuItem(value: _LinkAction.share, child: Text('Share')),
+                const PopupMenuItem(
+                  value: _LinkAction.share,
+                  child: Text('Share'),
+                ),
               ],
             ),
       child: Row(

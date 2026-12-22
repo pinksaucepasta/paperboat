@@ -414,11 +414,11 @@ func TestBrowserAppDeliveryHeldUnderOwnTerminalSessionPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now() WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHERE machine_id=$1)`, f.machine)
 	exec(`UPDATE paperboat.control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN (SELECT edge_node_id FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1)`, f.machine)
 	for name, owner := range map[string]string{"own": f.account, "closed": f.account, "exited": f.account, "mate": mate} {
-		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,$4,$1,'/workspace')`, sessions[name], f.machine, owner, name)
+		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key) VALUES($1,$2,$3,$4,$1)`, sessions[name], f.machine, owner, name)
 	}
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET desired_state='closed' WHERE id=$1`, sessions["closed"])
 	exec(`UPDATE paperboat.user_machine_terminal_sessions SET runtime_state='exited' WHERE id=$1`, sessions["exited"])
-	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,launch_cwd) VALUES($1,$2,$3,'nofiles',$1,'/workspace')`, sessions["nofiles"], source, f.account)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key) VALUES($1,$2,$3,'nofiles',$1)`, sessions["nofiles"], source, f.account)
 
 	apps, _, _, err := f.service.ListInventory(ctx, f.account, InventoryOptions{Limit: 50, Platform: "android"})
 	only := MachineCapabilities{FileReceive: CapabilityAvailability{Configured: true, Observed: true}}

@@ -250,7 +250,7 @@ func TestTransactionOwnerIsSetAndLoggedOnCommitFailurePostgres(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	var tagged string
-	err = runInTxOn(ctx, conn, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(ctx context.Context, tx *Tx) error {
+	err = runInTxOn(ctx, "", conn, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(ctx context.Context, tx *Tx) error {
 		if err := tx.QueryRow(ctx, "SHOW application_name").Scan(&tagged); err != nil {
 			return err
 		}

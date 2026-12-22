@@ -37,7 +37,7 @@ const (
 	observedUnavailable = "(unavailable)"
 )
 
-// queryType is what is looked up for a record type: an ANAME (apex alias) answers with addresses.
+// queryType is what is looked up for a record type: an ANAME (apex alias) answers with addresses (AAAA is asked too).
 func queryType(t string) string {
 	if t == "ANAME" {
 		return "A"
@@ -47,7 +47,8 @@ func queryType(t string) string {
 
 // observeRouting looks up the required routing records' names once per type, the wildcard through a fresh
 // random label (so no explicit record can stand in for it), and an ANAME's target too, whose addresses
-// are what the alias must answer. It never touches ownership.
+// are what the alias must answer. That target is looked up even while nothing uses the apex: the user is shown its
+// addresses. It never touches ownership.
 func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -73,6 +74,10 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 		}
 	}
 	for _, r := range records {
+		if r.Type == "ANAME" {
+			observe(r.Value, "A", r.Value)
+			observe(r.Value, "AAAA", r.Value)
+		}
 		if r.Purpose == "verification" || !r.Required {
 			continue
 		}
@@ -82,7 +87,7 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 		}
 		observe(r.Name, queryType(r.Type), query)
 		if r.Type == "ANAME" {
-			observe(r.Value, "A", r.Value)
+			observe(r.Name, "AAAA", query)
 		}
 	}
 	return out
@@ -133,16 +138,21 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 	expected := map[string]map[string]bool{} // per name: every value any required record there accepts
 	pending := make([]bool, len(records))
 	for i, r := range records {
+		target, target6 := observed[r.Value+" A"], observed[r.Value+" AAAA"]
+		if r.Type == "ANAME" {
+			for _, o := range []*observation{target, target6} {
+				if o != nil {
+					records[i].Addresses = append(records[i].Addresses, o.values...)
+				}
+			}
+		}
 		if r.Purpose == "verification" || !r.Required {
 			continue
 		}
 		wants[i] = []string{normalizeValue(r.Value)}
 		if r.Type == "ANAME" {
-			target := observed[r.Value+" A"]
 			pending[i] = target == nil || target.unavailable
-			if target != nil {
-				wants[i] = target.values
-			}
+			wants[i] = records[i].Addresses
 		}
 		if expected[r.Name] == nil {
 			expected[r.Name] = map[string]bool{}
@@ -167,6 +177,15 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 			r.Status = RecordPending
 		default:
 			r.Status = routingStatus(o.values, expected[r.Name], wants[i])
+			// An AAAA record left from an earlier host sends IPv6 visitors there, however right the A record is. A missing
+			// one is fine: those visitors come over IPv4.
+			o6, target6 := observed[r.Name+" AAAA"], observed[r.Value+" AAAA"]
+			if r.Type == "ANAME" && o6 != nil && target6 != nil && !target6.unavailable {
+				r.ObservedValues = append(r.ObservedValues, o6.values...)
+				if routingStatus(o6.values, expected[r.Name], nil) == RecordWrongAddress {
+					r.Status = RecordWrongAddress
+				}
+			}
 		}
 	}
 	health := HealthHealthy

@@ -158,7 +158,7 @@ func countRunning(ctx context.Context, machines runningTerminals, previews Previ
 	var out runningCounts
 	// Terminal sessions are the account's (GET /v1/terminal-sessions?state=running), stored rows only.
 	for offset := 0; ; offset += 200 {
-		sessions, total, err := machines.TerminalSessionInventory(ctx, account, usermachines.InventoryOptions{Limit: 200, Offset: offset, State: "running", WithoutLiveMetadata: true})
+		sessions, total, err := machines.TerminalSessionInventory(ctx, account, usermachines.InventoryOptions{Limit: 200, Offset: offset, State: "running"})
 		if err != nil {
 			return runningCounts{}, err
 		}

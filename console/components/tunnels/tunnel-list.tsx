@@ -100,7 +100,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             <col className="lg:w-[24%]" />
             <col className="hidden lg:table-column" />
             {!scope && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[20%] sm:table-column" />
+            <col className="hidden w-48 sm:table-column" />
             <col className="w-12" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
@@ -183,7 +183,7 @@ function Row({ tunnel, machineName }: { tunnel: Tunnel; machineName?: React.Reac
               {machineName && <span className="truncate">· {machineName}</span>}
             </div>
           </td>
-          <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+          <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell" title={hostOf(tunnel.stable_endpoint)}>
             {hostOf(tunnel.stable_endpoint)}
           </td>
           {machineName !== undefined && <td className="hidden truncate md:table-cell">{machineName}</td>}

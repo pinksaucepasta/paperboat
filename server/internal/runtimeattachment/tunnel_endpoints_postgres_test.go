@@ -243,6 +243,22 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 		t.Fatalf("engine route thumbprint = %v, want the connector thumbprint %q (%v)", items[0]["machine_identity_thumbprint"], want, err)
 	}
 	checkEngineRouteGolden(t, items[0])
+	// The route's rules are encrypted in the database; the edge that applies them gets them opened.
+	f.database.SetEncryptionKey("test-encryption-key")
+	sealed, err := f.database.SealRules([]byte(`{"request_headers":[{"op":"set","name":"X-Env","value":"prod"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE tunnel_routes SET sealed_rules=$2 WHERE id=$1`, route, sealed)
+	if items, err := control.CanonicalRouteSnapshot(f.ctx, f.node, f.edge.ProcessEpoch); err != nil || len(items) != 1 || !strings.Contains(string(items[0]["rewrite_rules"].(json.RawMessage)), `"prod"`) {
+		t.Fatalf("the edge's rules: %v %v", items, err)
+	}
+	// Rules that cannot be opened keep their route away from the edge: it must not answer without them.
+	f.exec(t, `UPDATE tunnel_routes SET sealed_rules=set_byte(sealed_rules,octet_length(sealed_rules)-1,get_byte(sealed_rules,octet_length(sealed_rules)-1)#1) WHERE id=$1`, route)
+	if items, err := control.CanonicalRouteSnapshot(f.ctx, f.node, f.edge.ProcessEpoch); err != nil || len(items) != 0 {
+		t.Fatalf("a route whose rules cannot be read reached the edge: %v %v", items, err)
+	}
+	f.exec(t, `UPDATE tunnel_routes SET sealed_rules=NULL WHERE id=$1`, route)
 	if other, err := control.ListTunnelEdgeRouteAssignmentsForNodeV1(f.ctx, f.node, "epoch_other"); err != nil || len(other) != 0 {
 		t.Fatalf("another process epoch of the edge got the route: %d %v", len(other), err)
 	}

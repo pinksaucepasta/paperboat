@@ -80,7 +80,7 @@ func searchSources(opts Options) []searchSource {
 	})
 	add(opts.Machines != nil, "terminal", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
 		closed := false
-		list, _, err := opts.Machines.TerminalSessionInventory(ctx, s.account, usermachines.InventoryOptions{Limit: s.limit + 1, Q: s.q, Closed: &closed, WithoutLiveMetadata: true})
+		list, _, err := opts.Machines.TerminalSessionInventory(ctx, s.account, usermachines.InventoryOptions{Limit: s.limit + 1, Q: s.q, Closed: &closed})
 		return searchItems(list, func(t usermachines.SharedTerminalSession) searchItem {
 			return searchItem{ID: t.ID, Name: t.Name, Detail: t.Target.Name, MachineID: t.Target.MachineID}
 		}), err

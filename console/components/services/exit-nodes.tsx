@@ -9,11 +9,13 @@ import { useLastCount } from "@/lib/last-count"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { queryKeys } from "@/lib/query-keys"
 import { setExitNode } from "@/lib/services"
+import { useShellHtml } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { CommandBlock } from "@/components/add-machine-dialog"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { MachineDot } from "@/components/machine-status"
+import { RememberedEmpty } from "@/components/remembered-empty"
 import { SectionHeading, SettingRow } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
@@ -115,16 +117,19 @@ export function ExitNodes({ onOffer }: { onOffer: () => void }) {
   const offered = machines.data
     ?.filter((machine) => machine.exit_node_offered)
     .sort((a, b) => Number(b.online) - Number(a.online) || a.alias.localeCompare(b.alias))
-  const lastRows = useLastCount(`exit-nodes:${useWorkspaceId()}`, offered?.length)
+  const workspaceId = useWorkspaceId()
+  const lastRows = useLastCount(`exit-nodes:${workspaceId}`, offered?.length)
+  const shellHtml = useShellHtml()
+  // Whether there were none last time: they load as the empty state then, not as a table.
+  const lastEmpty = useLastCount(`exit-nodes-empty:${workspaceId}:`, offered && Number(offered.length === 0))
   const offer = (
     <Button size="lg" variant="outline" onClick={onOffer}>
       <PlusIcon data-icon="inline-start" />
       Offer a machine
     </Button>
   )
-  const empty = offered?.length === 0
-  return (
-    <section id="exit-nodes-list" className="flex flex-col gap-3">
+  const form = (empty: boolean) => (
+    <div className="flex flex-col gap-3">
       <SectionHeading
         title="Exit nodes"
         info={{
@@ -187,6 +192,17 @@ export function ExitNodes({ onOffer }: { onOffer: () => void }) {
             ))}
           </tbody>
         </table>
+      )}
+    </div>
+  )
+  return (
+    <section id="exit-nodes-list" className="flex flex-col gap-3">
+      {shellHtml ? (
+        <RememberedEmpty name="exit-nodes-empty" empty={form(true)}>
+          {form(false)}
+        </RememberedEmpty>
+      ) : (
+        form(offered ? offered.length === 0 : machines.isPending && lastEmpty === 1)
       )}
       {machines.isError && <LoadError what="exit nodes" error={machines.error} retry={() => machines.refetch()} />}
       <Dialog open={Boolean(open)} onOpenChange={(next) => !next && setOpen(null)}>

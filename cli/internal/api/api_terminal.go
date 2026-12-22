@@ -53,8 +53,8 @@ func (c *Client) ClearTerminalSessionTransferDestination(ctx context.Context, se
 	return c.do(ctx, http.MethodDelete, "/v1/terminal-sessions/"+url.PathEscape(sessionID)+"/transfer-destination", nil, nil)
 }
 
-// TerminalSession is the durable session catalog record returned by the
-// control plane. Runtime-only fields may be unavailable while a VM is stopped.
+// TerminalSession is a machine's session. Its title, folders, program, size and attached count come from the machine
+// (Describe); the server does not know them.
 type TerminalSession struct {
 	Title             string           `json:"title"`
 	CurrentDirectory  string           `json:"current_directory,omitempty"`
@@ -137,8 +137,9 @@ func (c *Client) UserMachineConnectionDescriptor(ctx context.Context, machineID 
 
 // UserMachineConnectionDescriptorWithSessionCreate creates a durable terminal
 // session and issues the connection descriptor in one round trip. The
-// idempotency key makes retried requests resolve the same durable session.
-func (c *Client) UserMachineConnectionDescriptorWithSessionCreate(ctx context.Context, machineID, name, idempotencyKey, cwd string) (ConnectionDescriptor, TerminalSession, error) {
+// idempotency key makes retried requests resolve the same durable session. clientStarts says this client starts the
+// shell itself, in a folder the server is not told.
+func (c *Client) UserMachineConnectionDescriptorWithSessionCreate(ctx context.Context, machineID, name, idempotencyKey string, clientStarts bool) (ConnectionDescriptor, TerminalSession, error) {
 	if strings.TrimSpace(machineID) == "" || strings.TrimSpace(idempotencyKey) == "" || c.sourceMachineID == "" {
 		return ConnectionDescriptor{}, TerminalSession{}, errors.New("machine identity and idempotency key are required")
 	}
@@ -146,10 +147,7 @@ func (c *Client) UserMachineConnectionDescriptorWithSessionCreate(ctx context.Co
 		Descriptor      ConnectionDescriptor `json:"descriptor"`
 		TerminalSession TerminalSession      `json:"terminal_session"`
 	}
-	create := map[string]string{"name": name, "idempotency_key": idempotencyKey}
-	if cwd != "" {
-		create["cwd"] = cwd
-	}
+	create := map[string]any{"name": name, "idempotency_key": idempotencyKey, "client_starts": clientStarts}
 	// A 503 under a burst of opens (F21-164: 1 in 100 printed "temporarily unavailable") is asked again: the
 	// idempotency key resolves a repeat to the same session.
 	err := c.doIssuance(ctx, http.MethodPost, "/v1/machines/"+url.PathEscape(machineID)+"/connection-descriptor", map[string]any{

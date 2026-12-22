@@ -78,6 +78,10 @@
   pass("no duplicate rows after several polls", new Set(ids()).size === ids().length, `${ids().length} rows`)
 
   const search = document.querySelector('input[placeholder="Search path, headers, body"]')
+  if (!search) {
+    pass("the page has the search field", false, "is this console older than the check?")
+    return console.table(steps), steps
+  }
   // The filter is a deferred value: it applies when React gets to it.
   type(search, `${tag}/b`)
   const narrowed = await until(() => rows().length === 1 && rows()[0].innerText.includes(`${tag}/b`), 5000)

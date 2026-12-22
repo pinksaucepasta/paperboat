@@ -7,13 +7,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 	"time"
 )
 
 func TestTeamInboxRequestKeepsRequestOperationBatchAndApprovalBinding(t *testing.T) {
-	request := TeamInboxRequest{RequestID: "request_" + uuid.NewString(), BatchID: "batch_" + uuid.NewString(), SourceMachineID: "machine_source", DestinationMachineID: "machine_destination", Files: []TeamInboxFile{{Basename: "data", Size: 4, SHA256: "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7"}}, ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	request := TeamInboxRequest{RequestID: "request_" + uuid.NewString(), BatchID: "batch_" + uuid.NewString(), SourceMachineID: "machine_source", DestinationMachineID: "machine_destination", FileCount: 1, TotalBytes: 4, ExpiresAt: time.Now().UTC().Add(time.Minute)}
 	operationID := "operation_" + uuid.NewString()
 	creates := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +29,7 @@ func TestTeamInboxRequestKeepsRequestOperationBatchAndApprovalBinding(t *testing
 				t.Error(err)
 				return
 			}
-			if got.OperationID != operationID || got.RequestID != request.RequestID || got.BatchID != request.BatchID || got.SourceMachineID != request.SourceMachineID || got.DestinationMachineID != request.DestinationMachineID || !got.ExpiresAt.Equal(request.ExpiresAt) || !reflect.DeepEqual(got.Files, request.Files) {
+			if got.OperationID != operationID || got.RequestID != request.RequestID || got.BatchID != request.BatchID || got.SourceMachineID != request.SourceMachineID || got.DestinationMachineID != request.DestinationMachineID || !got.ExpiresAt.Equal(request.ExpiresAt) || got.FileCount != 1 || got.TotalBytes != 4 || got.Files != nil {
 				t.Error("request, operation or manifest binding changed")
 			}
 			creates++
@@ -58,7 +57,7 @@ func TestTeamInboxRequestKeepsRequestOperationBatchAndApprovalBinding(t *testing
 		}
 	}
 	result, err := client.TeamInboxRequest(context.Background(), request.RequestID)
-	if err != nil || creates != 2 || result.RequestID != request.RequestID || result.BatchID != request.BatchID || result.Status != "accepted" || result.DecisionGeneration != 2 || result.ManifestDigest != "manifest_bound" || !reflect.DeepEqual(result.Files, request.Files) {
+	if err != nil || creates != 2 || result.RequestID != request.RequestID || result.BatchID != request.BatchID || result.Status != "accepted" || result.DecisionGeneration != 2 || result.ManifestDigest != "manifest_bound" || result.FileCount != 1 || result.TotalBytes != 4 {
 		t.Fatalf("approval lost identity/binding: %+v %v", result, err)
 	}
 }

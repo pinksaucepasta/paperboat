@@ -181,7 +181,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 		t.Fatalf("accepted edge projection=%+v %v", got, err)
 	}
 	terminal, attachment := "terminal_"+suffix, "attachment_"+suffix
-	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account) VALUES($1,$2,'usage-terminal','/workspace',$3)`, terminal, machine, a)
+	exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account) VALUES($1,$2,'usage-terminal',$3)`, terminal, machine, a)
 	defer func() {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM user_machine_terminal_sessions WHERE id=$1`, terminal)
 	}()

@@ -242,7 +242,7 @@ class FilesModel extends ChangeNotifier {
       read(
         _core.teamRequests,
         (list) {
-          requests = list;
+          requests = [for (final r in list) r.withFiles(_names[r.id])];
           requestsState = LoadState.ready;
         },
         () {
@@ -252,9 +252,44 @@ class FilesModel extends ChangeNotifier {
         },
       ),
       // The next refresh tries again; the requests are what needs an answer.
-      read(_core.teamTransfers, (list) => serverTransfers = list, () {}),
+      read(
+        _core.teamTransfers,
+        (list) =>
+            serverTransfers = [for (final t in list) t.withFiles(_names[t.id])],
+        () {},
+      ),
     ]);
-    if (epoch == _epoch) notifyListeners();
+    if (epoch != _epoch) return;
+    notifyListeners();
+    unawaited(_nameFiles(epoch));
+  }
+
+  /// The names the user's machines gave, by request: the rows show first, and a refresh keeps what is known.
+  final _names = <String, FileNames>{};
+
+  Future<void> _nameFiles(int epoch) async {
+    final counts = {
+      for (final r in requests)
+        if (r.files.isEmpty && !r.stored) r.id: r.fileCount,
+      for (final t in serverTransfers)
+        if (t.files.isEmpty) t.id: t.fileCount,
+    };
+    if (counts.isEmpty) return;
+    final Map<String, FileNames> named;
+    try {
+      named = await _core.teamFiles(counts.keys.take(200).toList());
+    } catch (_) {
+      return; // the rows keep their number of files; the next refresh asks again
+    }
+    if (epoch != _epoch || named.isEmpty) return;
+    // A list that is not the one the server was told of names nothing.
+    named.removeWhere((id, files) => files.length != counts[id]);
+    _names.addAll(named);
+    requests = [for (final r in requests) r.withFiles(_names[r.id])];
+    serverTransfers = [
+      for (final t in serverTransfers) t.withFiles(_names[t.id]),
+    ];
+    notifyListeners();
   }
 
   /// Counts [clear]s: an answer that left before one belongs to an account or workspace no longer shown.
@@ -419,6 +454,7 @@ class FilesModel extends ChangeNotifier {
     _whenSaved.clear();
     requests = const [];
     serverTransfers = const [];
+    _names.clear();
     requestsState = LoadState.loading;
     scope = null;
     _remotes.clear();

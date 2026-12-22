@@ -94,6 +94,17 @@ func ask(conn *gonet.UDPConn, text string, wait time.Duration) (string, error) {
 	return string(buffer[:n]), err
 }
 
+// The app lists a machine's UDP ports by number, once each, and none of another machine.
+func TestInventoryListsUDPPorts(t *testing.T) {
+	x := newUDPTest(t, 27015, 53, 27015)
+	if got := x.c.inventory.udpPorts("mch_1"); !slices.Equal(got, []int{53, 27015}) {
+		t.Fatalf("ports %v", got)
+	}
+	if got := x.c.inventory.udpPorts("mch_2"); len(got) != 0 {
+		t.Fatalf("another machine lists %v", got)
+	}
+}
+
 // Sockets of an app to one port share one channel, each getting its own answers; another port gets another. The channel
 // ends with the last socket.
 func TestVPNCarriesUDPToAMachine(t *testing.T) {

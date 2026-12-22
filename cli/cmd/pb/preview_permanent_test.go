@@ -278,15 +278,22 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 		return err
 	}
 	lost := func(context.Context, preview.LeaseReader, string) error { return preview.ErrLeaseObserverTerminal }
+	untilCtrlC := func(ctx context.Context, _ preview.LeaseReader, _ string) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	for name, test := range map[string]struct {
 		end       func(context.Context, preview.LeaseReader, string) error
 		permanent bool
 		json      bool
+		stopped   bool // by the user: no failure
 	}{
-		"the watch sees the tunnel": {watched, true, false},
-		"the session ended first":   {lost, true, false},
-		"json":                      {watched, true, true},
-		"really lost":               {lost, false, false},
+		"the watch sees the tunnel": {watched, true, false, false},
+		"the session ended first":   {lost, true, false, false},
+		"json":                      {watched, true, true, false},
+		"really lost":               {lost, false, false, false},
+		"Ctrl+C before the watch":   {untilCtrlC, true, false, true},
+		"Ctrl+C":                    {untilCtrlC, false, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := &permanentAPI{permanent: test.permanent}
@@ -322,10 +329,16 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				t.Fatal(err)
 			}
 			deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			command := previewCobraCommandV1()
 			var output, errors bytes.Buffer
 			command.SetOut(io.MultiWriter(&output, writerFunc(func(p []byte) (int, error) {
-				firstPrint()
+				if test.stopped {
+					cancel() // Ctrl+C
+				} else {
+					firstPrint()
+				}
 				return len(p), nil
 			})))
 			command.SetErr(&errors)
@@ -334,7 +347,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				args = append(args, "--json")
 			}
 			command.SetArgs(args)
-			err = command.ExecuteContext(context.WithValue(t.Context(), previewDependenciesKey{}, deps))
+			err = command.ExecuteContext(context.WithValue(ctx, previewDependenciesKey{}, deps))
 			// Handed to this computer's service, which serves on until the tunnel does, instead of ended here.
 			if handed := owners.count(http.MethodPatch) == 1; handed != test.permanent {
 				t.Fatalf("owner lease calls %v", owners.methods())
@@ -342,7 +355,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			said := "the link stays up as tunnel web."
 			switch {
 			case !test.permanent:
-				if err == nil || strings.Contains(output.String(), said) {
+				if (err == nil) != test.stopped || strings.Contains(output.String(), said) {
 					t.Fatalf("a lost preview ended as %v: %q", err, output.String())
 				}
 			case err != nil:

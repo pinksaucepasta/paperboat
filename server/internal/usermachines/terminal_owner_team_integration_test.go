@@ -40,8 +40,8 @@ VALUES($1,$2,$3,'owner-team-host','linux','amd64','/workspace','online','occupie
 	insert(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
 	insert(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, team, machine, owner)
 	teamstest.SetMachineAccess(t, store, team, machine, "", "terminal")
-	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state)
-VALUES($1,$2,$3,$4,'in-team','/workspace','open','running'),($5,$2,$3,NULL,'personal','/workspace','open','running')`, teamSession, machine, owner, team, personalSession)
+	insert(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state)
+VALUES($1,$2,$3,$4,'in-team','open','running'),($5,$2,$3,NULL,'personal','open','running')`, teamSession, machine, owner, team, personalSession)
 
 	catalog, err := New(store, nil, Policy{}, nil).TerminalSessionCatalog(ctx, owner)
 	if err != nil {

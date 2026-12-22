@@ -22,14 +22,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"math"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
 
 func oneShotToken(size int) string {
@@ -354,52 +352,24 @@ func (s *Service) ListTerminalSessions(ctx context.Context, userID, userMachineI
 	}
 	out := make([]TerminalSession, 0, len(rows))
 	for _, row := range rows {
-		item := mapTerminalSession(row)
-		item.Machine = cleanTerminalMetadata(machine.Alias, 128)
-		if live, liveErr := s.TerminalSessionSharing(ctx, userID, item.ID); liveErr == nil {
-			item.Title, item.StartedIn, item.State, item.LastActiveAt, item.ExpiresAt = live.Title, live.StartedIn, live.State, live.LastActiveAt, live.ExpiresAt
-			item.CurrentDirectory, item.ForegroundProcess = live.CurrentDirectory, live.ForegroundProcess
-			count := len(live.Participants)
-			item.AttachedCount = &count
-			item.Columns, item.Rows = live.Columns, live.Rows
-		}
-		out = append(out, item)
+		out = append(out, s.listedTerminalSession(row, machine))
 	}
 	return out, nil
 }
 
 func (s *Service) CreateTerminalSession(ctx context.Context, userID, userMachineID, name, idempotencyKey string) (TerminalSession, error) {
-	return s.createTerminalSession(ctx, userID, "", userMachineID, name, idempotencyKey, "")
+	return s.createTerminalSession(ctx, userID, "", userMachineID, name, idempotencyKey, false)
 }
 
-func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachineID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
-	if sourceMachineID != "" || cwd != "" {
-		// An explicit local launch directory belongs to the authenticated owner
-		// machine. A caller-supplied source ID never grants access to a target.
-		if sourceMachineID == "" || cwd != "" && sourceMachineID != userMachineID {
-			return TerminalSession{}, ErrNotFound
-		}
+func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachineID, userMachineID, name, idempotencyKey string, clientStarts bool) (TerminalSession, error) {
+	if sourceMachineID != "" {
 		if allowed, err := s.sourceMachineAllowed(ctx, userID, sourceMachineID); err != nil {
 			return TerminalSession{}, err
 		} else if !allowed {
 			return TerminalSession{}, ErrNotFound
 		}
-		if cwd != "" {
-			// A launch directory is only for the user's own personal machine (checked again under lock).
-			machine, err := s.db.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: sourceMachineID, UserID: userID})
-			if err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return TerminalSession{}, ErrNotFound
-				}
-				return TerminalSession{}, err
-			}
-			var valid bool
-			cwd, valid = canonicalTerminalLaunchCWD(machine.Platform, cwd)
-			if !valid {
-				return TerminalSession{}, ErrTerminalSessionInvalidCWD
-			}
-		}
 	}
+
 	requestedName := strings.TrimSpace(name)
 	if requestedName != "" && !validUserMachineTerminalSessionName(requestedName) {
 		return TerminalSession{}, ErrTerminalSessionInvalidName
@@ -438,9 +408,6 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 			}
 			return err
 		}
-		if cwd != "" && (lockedMachine.UserID != userID || lockedMachine.OwnerTeamID.Valid || lockedMachine.RevokedAt.Valid) {
-			return ErrNotFound
-		}
 		if err := terminalHostAvailability(lockedMachine); err != nil {
 			return err
 		}
@@ -473,16 +440,15 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 			} else if !scoped && lockedMachine.OwnerTeamID.Valid {
 				ownerTeamID = lockedMachine.OwnerTeamID
 			}
-			launchCWD := lockedMachine.WorkspaceRoot
-			if cwd != "" {
-				launchCWD = cwd
-			}
-			created, createErr := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: id, UserMachineID: userMachineID, Name: sessionName, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true}, LaunchCwd: launchCWD})
+			created, createErr := tx.Queries().CreateUserMachineTerminalSession(ctx, dbsqlc.CreateUserMachineTerminalSessionParams{OwnerAccount: userID, OwnerTeamID: ownerTeamID, ID: id, UserMachineID: userMachineID, Name: sessionName, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true}})
 			if createErr != nil {
 				return createErr
 			}
 			if created > 0 {
-				return tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: userMachineID, TerminalSessionID: id, Operation: "create"})
+				if err := tx.Queries().QueueUserMachineTerminalSessionOperation(ctx, dbsqlc.QueueUserMachineTerminalSessionOperationParams{ID: newID("operation"), UserMachineID: userMachineID, TerminalSessionID: id, Operation: "create"}); err != nil || !clientStarts {
+					return err
+				}
+				return tx.Queries().DelayUserMachineTerminalSessionCreate(ctx, id)
 			}
 			if requestedName != "" {
 				return ErrTerminalSessionConflict
@@ -555,30 +521,15 @@ func (s *Service) CreateConfiguredTerminalSession(ctx context.Context, userID, u
 	return created, nil
 }
 
-// CreateConfiguredTerminalSessionInDirectory creates an owner-machine session at
-// the invoking directory. Replays retain the original session and launch directory. A signed-in app names no
-// source and no directory: it gets a plain session.
-func (s *Service) CreateConfiguredTerminalSessionInDirectory(ctx context.Context, userID, sourceMachineID, cliClientSessionID, userMachineID, name, idempotencyKey, cwd string) (TerminalSession, error) {
+// CreateConnectedTerminalSession creates the session pb or the app attaches to next. clientStarts: the client starts its
+// shell itself, in a folder the server is not told. A signed-in app names no source machine.
+func (s *Service) CreateConnectedTerminalSession(ctx context.Context, userID, sourceMachineID, cliClientSessionID, userMachineID, name, idempotencyKey string, clientStarts bool) (TerminalSession, error) {
 	if sourceMachineID == "" {
-		if cwd != "" {
-			return TerminalSession{}, ErrNotFound
-		}
 		if _, err := s.PhoneOf(ctx, userID, cliClientSessionID); err != nil {
 			return TerminalSession{}, err
 		}
 	}
-	return s.createTerminalSession(ctx, userID, sourceMachineID, userMachineID, name, idempotencyKey, cwd)
-}
-
-func canonicalTerminalLaunchCWD(platform, cwd string) (string, bool) {
-	if cwd == "" || len(cwd) > 1024 || !utf8.ValidString(cwd) || strings.ContainsRune(cwd, '\x00') {
-		return "", false
-	}
-	if strings.EqualFold(platform, "windows") {
-		return canonicalWorkspaceRoot(platform, cwd)
-	}
-	// POSIX syntax must not depend on the control plane operating system.
-	return cwd, path.IsAbs(cwd) && path.Clean(cwd) == cwd
+	return s.createTerminalSession(ctx, userID, sourceMachineID, userMachineID, name, idempotencyKey, clientStarts)
 }
 
 func validUserMachineTerminalSessionName(name string) bool {
@@ -629,17 +580,6 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 		return nil
 	})
 	return result, err
-}
-
-func cleanTerminalMetadata(value string, maximum int) string {
-	value = strings.TrimSpace(value)
-	out := make([]rune, 0, minInt(utf8.RuneCountInString(value), maximum))
-	for _, r := range value {
-		if !unicode.IsControl(r) && !unicode.In(r, unicode.Bidi_Control) && len(out) < maximum {
-			out = append(out, r)
-		}
-	}
-	return string(out)
 }
 
 // CloseTerminalSession queues a signed Helper control operation. It returns
@@ -837,11 +777,11 @@ func (s *Service) applyTerminalSessionOperation(ctx context.Context, operationID
 			if lookupErr != nil {
 				err = lookupErr
 			} else if creator, ok := s.controlRuntime.(interface {
-				CreateTerminal(context.Context, string, string, string, string, string, string) (helperruntime.Snapshot, error)
+				CreateTerminal(context.Context, string, string, string, string, string) (helperruntime.Snapshot, error)
 			}); !ok {
 				err = errors.New("user-machine terminal creation is unavailable")
 			} else {
-				observed, err = creator.CreateTerminal(ctx, route, credential, terminalSessionID, operationID, row.Name, row.LaunchCwd)
+				observed, err = creator.CreateTerminal(ctx, route, credential, terminalSessionID, operationID, row.Name)
 				if err == nil && observed.Generation < 1 {
 					err = errors.New("host did not start terminal process")
 				}
@@ -957,15 +897,27 @@ func minInt(left, right int) int {
 }
 
 func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
-	session := TerminalSession{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, State: "unavailable", StartedIn: cleanTerminalMetadata(row.LaunchCwd, 1024), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	session := TerminalSession{ID: row.ID, Name: row.Name, IsDefault: row.IsDefault, State: terminalDisplayState(row.DesiredState, row.RuntimeState, false), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 	if !row.IsDefault {
 		session.ExpiresAt = terminalSessionExpiresAt(row.RuntimeState, row.ClosedAt)
 	}
-	session.State = terminalDisplayState(row.DesiredState, row.RuntimeState, false, 0)
 	if row.LastActivityAt.Valid {
 		value := row.LastActivityAt.Time
 		session.LastActiveAt = &value
 	}
+	return session
+}
+
+// terminalReportFresh is how long a host's own signed report of its sessions stands (terminalInventoryQuery says it in SQL).
+const terminalReportFresh = 15 * time.Minute
+
+// listedTerminalSession is a stored session on its machine: it runs while the machine is online and its report is fresh.
+func (s *Service) listedTerminalSession(row dbsqlc.UserMachineTerminalSession, machine UserMachine) TerminalSession {
+	session := mapTerminalSession(row)
+	session.Machine = terminaldetails.Text(machine.Alias, 128)
+	terminals := machine.Capabilities.TerminalHost
+	ready := machine.Online && terminals.Configured && terminals.Observed
+	session.State = terminalDisplayState(row.DesiredState, row.RuntimeState, ready && row.LastRuntimeSyncAt.Valid && s.now().Sub(row.LastRuntimeSyncAt.Time) < terminalReportFresh)
 	return session
 }
 

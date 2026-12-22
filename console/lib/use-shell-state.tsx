@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type SetStateAction } from "react"
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from "react"
 
 /*
  * On a client navigation Next shows the page's static shell (WithSession's Suspense fallback) while
@@ -84,6 +84,17 @@ export function ShellScope({ children }: { children: React.ReactNode }) {
     }
   }, [keys])
   return <InShell value={keys}>{children}</InShell>
+}
+
+const never = () => () => {}
+
+/**
+ * True only while the static shell's HTML is made, never in the browser: that HTML can carry an inline script that fits
+ * it to what only the browser knows (the URL, a remembered row count) before it is painted.
+ */
+export function useShellHtml(): boolean {
+  const html = useSyncExternalStore(never, () => false, () => true)
+  return useContext(InShell) !== null && html
 }
 
 /**

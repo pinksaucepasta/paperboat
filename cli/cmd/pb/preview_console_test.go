@@ -176,7 +176,7 @@ func TestPreviewConsoleControlsAndErrors(t *testing.T) {
 		t.Fatal("making it permanent did not offer the address's name or say the link stays")
 	}
 	model.domains = []string{"app.example.com"} // custom domains stay with the link
-	next, cmd := model.Update(tea.KeyPressMsg{Text: string('t')})
+	next, _ = model.Update(tea.KeyPressMsg{Text: string('t')})
 	if next.(previewConsoleModel).prompt != "tunnel" {
 		t.Fatal("a preview with custom domains was not offered to be made permanent")
 	}
@@ -184,7 +184,7 @@ func TestPreviewConsoleControlsAndErrors(t *testing.T) {
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })
 	defer restore()
 	privateCause := errors.New("connector unavailable private-token=do-not-display")
-	next, cmd = model.Update(previewConsoleResult{action: "tunnel", err: privateCause})
+	next, cmd := model.Update(previewConsoleResult{action: "tunnel", err: privateCause})
 	updated := next.(previewConsoleModel)
 	if cmd != nil || updated.stopped || !strings.Contains(updated.status, "Paperboat could not finish the command.") || strings.Contains(updated.View().Content, privateCause.Error()) {
 		t.Fatal("failure terminated live preview")

@@ -19,7 +19,7 @@ import (
 // network. The answer carries only the report id; nothing about the reported link is disclosed.
 func abuseReportSubmit(service *abusereports.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ok, wait := limiter.Allow("abuse-report:" + resolvedRequestNetwork(r)); !ok {
+		if ok, wait := limiter.Allow("abuse-report:" + limitedAddress(r)); !ok {
 			writeRateLimited(w, r, wait)
 			return
 		}

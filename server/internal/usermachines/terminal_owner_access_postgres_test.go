@@ -56,8 +56,8 @@ func TestTerminalAccessEndsWithItsOwnersPostgres(t *testing.T) {
 				}
 			}
 			own, theirs, viewerAccess := "oa_own_"+f.suffix, "oa_mate_"+f.suffix, "oa_view_"+f.suffix
-			exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,launch_cwd,desired_state,runtime_state) VALUES
-($1,$3,$4,NULL,'own','/workspace','open','running'),($2,$3,$5,$6,'theirs','/workspace','open','running')`, own, theirs, f.machine, f.account, mate, f.teamOne)
+			exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state) VALUES
+($1,$3,$4,NULL,'own','open','running'),($2,$3,$5,$6,'theirs','open','running')`, own, theirs, f.machine, f.account, mate, f.teamOne)
 			// The mate shared it with an invited email, with a code, and natively in a second team the machine's rules do not reach.
 			exec(`UPDATE users SET email_verified=true WHERE id=$1`, f.account)
 			if _, err := f.service.SetTerminalBrowserAccessPolicy(f.ctx, mate, theirs, TerminalBrowserAccessPolicyMutation{ExpectedGeneration: 1, Audience: "specific_emails", AllowedEmails: []string{f.account + "@invalid.test"}}); err != nil {

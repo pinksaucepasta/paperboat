@@ -25,7 +25,7 @@ WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHE
 	}
 	session := "self_session_" + f.suffix
 	if _, err := f.store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions
-(id,user_machine_id,owner_account,name,launch_cwd) VALUES($1,$2,$3,'self-files','/workspace')`, session, f.machine, f.account); err != nil {
+(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'self-files')`, session, f.machine, f.account); err != nil {
 		t.Fatal("create session fixture failed")
 	}
 	for _, selectedSession := range []string{"", session} {

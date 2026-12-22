@@ -197,6 +197,8 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 			}
 			ownerSessionID = body["owner_session_id"].(string)
 			return previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
+		case http.MethodGet + " /v1/previews/prv_cli_1": // was it made permanent?
+			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/previews/prv_cli_1":
 			value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"] = "released"
@@ -264,7 +266,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	requestsMu.Lock()
 	gotRequests := append([]string(nil), requests...)
 	requestsMu.Unlock()
-	if strings.Join(gotRequests, ",") != "POST /v1/previews,DELETE /v1/previews/prv_cli_1" {
+	if strings.Join(gotRequests, ",") != "POST /v1/previews,DELETE /v1/previews/prv_cli_1,GET /v1/previews/prv_cli_1" {
 		t.Fatalf("requests = %v", gotRequests)
 	}
 }
@@ -280,6 +282,8 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 			}
 			leaseOwner = owner
 			return previewCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X293bmVyXzE:1"`, http.StatusOK
+		case http.MethodGet + " /v1/previews/prv_owner_1": // was it made permanent?
+			return nil, "", http.StatusNotFound
 		case http.MethodDelete + " /v1/previews/prv_owner_1":
 			value := previewCommandLease("prv_owner_1", "machine_cli", leaseOwner, "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"

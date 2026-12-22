@@ -21,16 +21,17 @@ import { reachLabel } from "@/lib/machine-reach"
 import { filterKeys, parseQuery, withFilter, type FilterKey, type Filters } from "@/lib/machine-filter"
 import { machineListQuery, type MachineSource } from "@/lib/machine-list"
 import { isPhone } from "@/lib/phones"
-import { shownTabs, type MachineTab } from "@/lib/machine-tab"
+import { machineUrl, shownTabs, type MachineTab } from "@/lib/machine-tab"
 import { tagsLive, tagsQuery } from "@/lib/policy"
 import { servicesQuery } from "@/lib/services"
 import { useLastCount } from "@/lib/last-count"
+import { useShellHtml } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { MachineRowMenus } from "@/components/machine-actions"
-import { useMachineQuery, useMachineUrl } from "@/components/machine-query"
+import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
 import { MachineAddressStack } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
@@ -43,6 +44,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { LoadError } from "@/components/load-error"
+import { ShellTab } from "@/components/shell-scripts"
 import { TableRowsSkeleton } from "@/components/skeletons"
 
 export function MachineTable() {
@@ -136,9 +138,9 @@ export function MachineTable() {
           <colgroup>
             <col />
             {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[32%] md:table-column lg:w-[28%]" />
-            <col className="hidden w-[20%] lg:table-column" />
-            <col className="hidden w-[15%] lg:table-column" />
+            <col className="hidden w-[32%] md:table-column lg:w-[36%] xl:w-[28%]" />
+            <col className="hidden w-[20%] xl:table-column" />
+            <col className="hidden w-34 lg:table-column" />
             <col className="w-20" />
           </colgroup>
           <thead className="border-b border-divider text-left text-xs text-muted-foreground">
@@ -153,7 +155,7 @@ export function MachineTable() {
                   </InfoTip>
                 </span>
               </th>
-              <th className="hidden lg:table-cell">Running</th>
+              <th className="hidden xl:table-cell">Running</th>
               <th className="hidden lg:table-cell">Version</th>
               <th aria-label="Actions" />
             </tr>
@@ -161,12 +163,13 @@ export function MachineTable() {
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
+                list={`machines:{workspace}:${tab}:{q}:{page}`}
                 rows={lastRows ?? Math.min(summary.data?.total ?? 5, cursorPageSize)}
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
                   { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
-                  { className: "hidden lg:table-cell", bar: "w-32" },
+                  { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
                   { empty: true },
                 ]}
@@ -202,6 +205,27 @@ export function MachineTable() {
         )}
       </div>
     </section>
+  )
+}
+
+/** The table in the static shell, which doesn't know `?tab=`: its HTML has every tab's form, and ShellTab keeps one. */
+export function MachineTableShell() {
+  const html = useShellHtml()
+  return (
+    <div>
+      <div data-tab="direct">
+        <MachineTable />
+      </div>
+      {html &&
+        (["recipes", "services"] as const).map((tab) => (
+          <div key={tab} data-tab={tab} hidden>
+            <MachineQueryProvider initial={machineUrl(`tab=${tab}`)}>
+              <MachineTable />
+            </MachineQueryProvider>
+          </div>
+        ))}
+      <ShellTab />
+    </div>
   )
 }
 
@@ -274,7 +298,7 @@ function MachineRow({
           <td className="hidden md:table-cell">
             <MachineAddressStack machine={machine} />
           </td>
-          <td className="hidden lg:table-cell">
+          <td className="hidden xl:table-cell">
             {machine.reach ? (
               <span className="block truncate text-muted-foreground">{reachLabel(machine.reach)}</span>
             ) : (

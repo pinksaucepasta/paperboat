@@ -338,7 +338,9 @@ issue one certificate for the domain and every name one level under it. The
 points at the same `domains.` name, and the edges route by the visitor's
 hostname. A root domain cannot have a CNAME: use your provider's ALIAS, ANAME
 or CNAME flattening, or else A and AAAA records with the addresses the
-`domains.` name resolves to. A workspace on its own edges gets their addresses
+`domains.` name resolves to; `pb domain show` and the console list them once the
+domain was checked. An AAAA record left from an earlier host sends visitors with
+IPv6 there: remove it. A workspace on its own edges gets their addresses
 instead. After that, any
 tunnel or preview can use a name under the domain with no DNS step of its own:
 

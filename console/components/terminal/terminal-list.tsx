@@ -13,6 +13,7 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
+import { useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
@@ -40,8 +41,7 @@ import { useViewTotals } from "@/lib/use-view-totals"
 const day = 86_400_000
 
 /**
- * When a terminal was last in use: open ones are current (the server's list carries no
- * participants or reliable activity time for them); closed ones ended at `closed_at`, or, without
+ * When a terminal was last in use: open ones are current (the server knows no activity time for them); closed ones ended at `closed_at`, or, without
  * one, were last active at `last_active_at`.
  */
 function lastUsed(session: TerminalSession, now: number): number {
@@ -95,7 +95,13 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
   const query = useApiQuery({
-    ...terminalsPageQuery({ workspace: ws, closed: view === "closed", q, page: pages.page, machine: scope ?? undefined }),
+    ...terminalsPageQuery({
+      workspace: ws,
+      closed: view === "closed",
+      q,
+      page: pages.page,
+      machine: scope ?? undefined,
+    }),
     enabled: Boolean(workspace) && view !== "recordings",
   })
   const total = query.data?.total ?? 0
@@ -109,6 +115,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
   const everything = openTotal === undefined || closedTotal === undefined ? undefined : openTotal + closedTotal
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
+  const told = useTerminalDetails(query.data?.items ?? [], ws)
 
   // Open terminals are current: live ones first, then those whose machine isn't reporting them (shown
   // as last reported). Closed ones group by when they were used.
@@ -133,12 +140,10 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const lastRows = useLastCount(remembered, query.data ? shown.length : undefined)
   // Whether the list opened with the offline group, so the loading state reserves its label's line.
   const lastOffline = useLastCount(`${remembered}:offline`, query.data ? Number(groups[0]?.key === "away") : undefined)
-  // Running shows only when a visible terminal reports what it runs (unreachable ones never do), so
+  // Running shows only when a visible terminal can say what it runs (an unreachable one can't), so
   // the name gets the room otherwise. The first page is read on the server (terminals/page.tsx);
   // before any data (the static shell) the last visit's answer decides, hidden on a first visit.
-  const reporting = shown.some(
-    ({ session }) => session.state !== "unavailable" && Boolean(session.title || session.foreground_process),
-  )
+  const reporting = shown.some(({ session }) => session.state === "running")
   const lastRunning = useLastCount(
     `${remembered}:running`,
     query.data && view === "open" ? Number(reporting) : undefined,
@@ -259,6 +264,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                         <Row
                           key={session.id}
                           session={session}
+                          details={told[session.id]}
                           machines={machines}
                           time={time}
                           now={now}
@@ -296,14 +302,24 @@ function localCommand(session: TerminalSession) {
 type Machines = ReturnType<typeof useMachines>
 
 /**
- * Whether anyone is in an open terminal right now: attached means a tab or a `pb` client is
- * connected (the server counts participants); detached means it keeps running with nobody in it.
+ * Whether anyone is in an open terminal right now: in use means a tab or a `pb` client is connected, idle that it keeps
+ * running with nobody in it. Its machine says so; until it does the place is held, and without an answer it is running.
  * Unavailable means the machine isn’t reporting it: offline (`target.status`, with when it was last
  * seen), or online but not answering for it.
  */
-function TerminalStatus({ session, now, machines }: { session: TerminalSession; now: number; machines: Machines }) {
+function TerminalStatus({
+  session,
+  details,
+  now,
+  machines,
+}: {
+  session: TerminalSession
+  details: TerminalDetails | null | undefined
+  now: number
+  machines: Machines
+}) {
   const { date } = useTimeFormat()
-  if (session.state === "attached")
+  if (details?.participants?.length)
     return (
       <span className="flex items-center gap-2">
         <StatusDot online />
@@ -330,10 +346,11 @@ function TerminalStatus({ session, now, machines }: { session: TerminalSession; 
       </span>
     )
   }
+  if (details === undefined) return <Skeleton className="h-2.5 w-14" />
   return (
     <span className="flex items-center gap-2">
       <StatusDot online={false} />
-      Idle
+      {details?.participants ? "Idle" : "Running"}
     </span>
   )
 }
@@ -368,6 +385,7 @@ function closedReason(session: TerminalSession): string | undefined {
 function Row({
   session,
   machines,
+  details,
   time: used,
   now,
   showMachine,
@@ -375,6 +393,8 @@ function Row({
 }: {
   session: TerminalSession
   machines: Machines
+  /** What its machine says: undefined until it answered, null when it did not. */
+  details: TerminalDetails | null | undefined
   time: number
   now: number
   showMachine: boolean
@@ -386,9 +406,9 @@ function Row({
   // Open, but its machine isn't reporting it: nothing to attach to until the machine is back.
   const away = open && session.state === "unavailable"
   const offline = session.target.status === "offline"
-  const folder = session.current_directory || session.started_in
+  const asking = open && !away && details === undefined
   // What's running: the app's own window title, or the foreground program.
-  const activity = session.title || session.foreground_process
+  const activity = details?.title || details?.foreground_process
   const href = `/terminals/${encodeURIComponent(session.id)}`
   const time = useTimeFormat()
   const lastUsedLabel =
@@ -461,19 +481,27 @@ function Row({
               ? "machine offline"
               : "machine not answering"
             : open
-              ? session.state === "attached"
+              ? details?.participants?.length
                 ? "in use"
-                : "idle"
+                : details?.participants
+                  ? "idle"
+                  : "running"
               : `ended ${lastUsedLabel}`}
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{session.target.name}</td>}
       {/* Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away. */}
-      {showRunning && <td className="hidden truncate text-muted-foreground xl:table-cell">{away ? "" : activity}</td>}
-      <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{folder}</td>
+      {showRunning && (
+        <td className="hidden truncate text-muted-foreground xl:table-cell">
+          {away ? "" : asking ? <Skeleton className="h-2.5 w-16" /> : activity}
+        </td>
+      )}
+      <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">
+        {asking ? <Skeleton className="h-2.5 w-28" /> : !away && details?.folder}
+      </td>
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {open ? (
-          <TerminalStatus session={session} now={now} machines={machines} />
+          <TerminalStatus session={session} details={details} now={now} machines={machines} />
         ) : closedReason(session) ? (
           <span className="flex flex-col">
             <span>{closedReason(session)}</span>

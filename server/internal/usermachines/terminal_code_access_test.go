@@ -59,7 +59,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		store.SQL().ExecContext(cleanup, `DELETE FROM users WHERE id IN ($1,$2)`, owner, outsider)
 	})
 	insert(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$3,'code-host','linux','amd64','/workspace','online','occupied')`, machine, owner, "env_code_"+suffix)
-	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,launch_cwd,owner_account,desired_state,runtime_state) VALUES($1,$2,'test','/workspace',$3,'open','running'),($4,$2,'other','/workspace',$3,'open','running')`, session, machine, owner, other)
+	insert(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES($1,$2,'test',$3,'open','running'),($4,$2,'other',$3,'open','running')`, session, machine, owner, other)
 	service := New(store, nil, Policy{}, nil)
 	service.ConfigureInstallationEncryption("test-encryption-key")
 	state, err := service.TerminalCodeAccess(ctx, owner, session)
@@ -208,15 +208,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 	}
 	read, err = service.TerminalCodeAccess(ctx, owner, session)
 	if err != nil || read.Enabled || len(read.Guests) != 1 || read.Guests[0].ID != guest.ID {
-		t.Fatalf("the guest who stayed is not listed after the expiry %+v: %v", read, err)
-	}
-	for _, seen := range []struct {
-		connected []string
-		listed    int
-	}{{[]string{guest.ID}, 1}, {[]string{}, 0}} {
-		if guests, guestsErr := service.codeGuests(ctx, session, false, seen.connected); guestsErr != nil || len(guests) != seen.listed {
-			t.Fatalf("connected %v lists %+v: %v", seen.connected, guests, guestsErr)
-		}
+		t.Fatalf("the admitted guest is not listed after the expiry %+v: %v", read, err)
 	}
 	// Ending the sharing ends the guests too, long after the code stopped letting anyone in.
 	if _, err = service.EndTerminalSessionSharing(ctx, owner, session, "code_end_"+suffix, 0); err != nil {

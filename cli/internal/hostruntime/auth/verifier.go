@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -193,7 +194,7 @@ func (v Verifier) Verify(ctx context.Context, token string, policy Policy) (Clai
 	if !validTransferModeClaims(claims) || claims.TransferDirection != "" && claims.TransferDirection != "send" && claims.TransferDirection != "receive" {
 		return Claims{}, &Error{Code: Malformed}
 	}
-	if claims.CredentialClass == "browser_terminal_operation" || claims.CredentialClass == "browser_inspector_operation" || claims.CredentialClass == recording.CredentialClass && claims.BrowserAttachmentID != "" {
+	if claims.CredentialClass == "browser_terminal_operation" || claims.CredentialClass == "browser_inspector_operation" || claims.CredentialClass == machinechannel.CredentialClass || claims.CredentialClass == recording.CredentialClass && claims.BrowserAttachmentID != "" {
 		if !validBrowserPublicKeyDigest(claims.BrowserPublicKeySHA256) {
 			return Claims{}, &Error{Code: BindingInvalid}
 		}

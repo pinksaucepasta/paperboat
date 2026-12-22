@@ -582,7 +582,7 @@ SELECT
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
          WHERE recipe_machine.machine_id = machine.id
-           AND recipe.canonical->'config'->>'repository' IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
+           AND coalesce(nullif(recipe.config_repository, ''), recipe.canonical->'config'->>'repository') IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
        ELSE 'machine' END::text AS source
 FROM control_environments environment
 LEFT JOIN control_config_assignments assignment
@@ -1064,9 +1064,6 @@ SET desired_revision = desired_revision + 1, applied_revision = 0, applied_node_
     applied_generation = NULL, version = version + 1, updated_at = sqlc.arg(now)
 WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached','replacing');
 
--- name: GetControlRouteForUpdate :one
-SELECT * FROM control_routes WHERE id = $1 FOR UPDATE;
-
 -- name: ListTunnelEdgeRouteAssignmentsForNodeV1 :many
 -- This is a complete desired snapshot for one edge process.  A missing row is
 -- therefore an explicit authorization absence, while a failed query must
@@ -1125,6 +1122,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
        tr.rewrite_rules AS rewrite_rules,
+       tr.sealed_rules AS sealed_rules,
        COALESCE(engine_scoped_domain.hostname, '')::text AS scoped_domain_hostname,
        COALESCE(engine_scoped_domain.match_type, '')::text AS scoped_domain_match_type,
        COALESCE((
@@ -1263,26 +1261,6 @@ RETURNING *;
 -- name: CreateControlRoute :one
 INSERT INTO control_routes (id, environment_id, connector_id, kind, public_host, target_host, target_port)
 VALUES (sqlc.arg(id), sqlc.arg(environment_id), sqlc.arg(connector_id), sqlc.arg(kind), sqlc.arg(public_host), sqlc.arg(target_host), sqlc.arg(target_port))
-RETURNING *;
-
--- name: ReserveControlRouteOperation :one
-INSERT INTO control_route_operations (operation_key, operation_type, request_hash, route_id, result_revision)
-VALUES (sqlc.arg(operation_key), sqlc.arg(operation_type), sqlc.arg(request_hash), sqlc.arg(route_id), sqlc.narg(result_revision))
-ON CONFLICT (operation_key) DO UPDATE SET operation_key = EXCLUDED.operation_key
-RETURNING *;
-
--- name: GetControlRouteOperation :one
-SELECT * FROM control_route_operations WHERE operation_key = $1;
-
--- name: SetControlRouteOperationResult :execrows
-UPDATE control_route_operations SET result_revision = sqlc.arg(result_revision), result = sqlc.arg(result)::jsonb
-WHERE operation_key = sqlc.arg(operation_key) AND result_revision IS NULL;
-
--- name: AdvanceControlRouteRevision :one
-UPDATE control_routes
-SET desired_revision = desired_revision + 1, desired_state = sqlc.arg(desired_state),
-    drain_deadline = sqlc.narg(drain_deadline), version = version + 1, updated_at = sqlc.arg(now)
-WHERE id = sqlc.arg(id) AND desired_revision = sqlc.arg(expected_revision)
 RETURNING *;
 
 -- name: ApplyControlRouteObservation :one

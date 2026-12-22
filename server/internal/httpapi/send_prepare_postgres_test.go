@@ -3,8 +3,6 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/google/uuid"
@@ -209,23 +207,19 @@ func (f *sendPrepareFixture) team(teamID, owner, member, destMachine string) {
 	}
 }
 
-// prepareFile returns the manifest's single test file with a real digest.
-func prepareFile() teaminbox.File {
-	digest := sha256.Sum256([]byte("prepare"))
-	return teaminbox.File{Basename: "a.bin", Size: 12, SHA256: hex.EncodeToString(digest[:])}
-}
-
 type sendPrepareCall struct {
-	DestinationID string           `json:"destination_machine_id"`
-	SourceMachine string           `json:"source_machine_id"`
-	SessionID     string           `json:"session_id"`
-	RequestID     string           `json:"request_id"`
-	OperationID   string           `json:"operation_id"`
-	BatchID       string           `json:"batch_id"`
-	Files         []teaminbox.File `json:"files"`
-	ExpiresAt     time.Time        `json:"expires_at"`
-	TransferMode  string           `json:"transfer_mode"`
-	DeclaredBytes int64            `json:"declared_bytes"`
+	DestinationID string    `json:"destination_machine_id"`
+	SourceMachine string    `json:"source_machine_id"`
+	SessionID     string    `json:"session_id"`
+	RequestID     string    `json:"request_id"`
+	OperationID   string    `json:"operation_id"`
+	BatchID       string    `json:"batch_id"`
+	SealedList    []byte    `json:"sealed_manifest,omitempty"`
+	FileCount     int       `json:"file_count"`
+	TotalBytes    int64     `json:"total_bytes"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	TransferMode  string    `json:"transfer_mode"`
+	DeclaredBytes int64     `json:"declared_bytes"`
 }
 
 type sendPrepareResult struct {
@@ -320,9 +314,16 @@ func (f *sendPrepareFixture) baseCall(destRef, source string) sendPrepareCall {
 	return sendPrepareCall{
 		DestinationID: destRef, SourceMachine: source,
 		RequestID: "request_" + f.suffix, OperationID: "operation_" + f.suffix, BatchID: "batch_" + f.suffix,
-		Files: []teaminbox.File{prepareFile()}, ExpiresAt: time.Now().Add(10 * time.Minute).UTC(),
+		FileCount: 1, TotalBytes: 12, ExpiresAt: time.Now().Add(10 * time.Minute).UTC(),
 		TransferMode: "automatic", DeclaredBytes: 12,
 	}
+}
+
+// teamCall is baseCall with the sealed list a send to a teammate carries; the server reads only its length and digest.
+func (f *sendPrepareFixture) teamCall(destRef, source string) sendPrepareCall {
+	call := f.baseCall(destRef, source)
+	call.SealedList = bytes.Repeat([]byte{7}, 1052)
+	return call
 }
 
 func TestSendPrepareOwnMachineReturnsDescriptorInOneCallPostgres(t *testing.T) {
@@ -367,7 +368,7 @@ func TestSendPrepareTeamApprovedMintsDescriptorPostgres(t *testing.T) {
 	}
 
 	// transfer_mode:"" reads the sender's account preference (automatic by default).
-	call := f.baseCall(dest, "prepare_member_source_"+f.suffix)
+	call := f.teamCall(dest, "prepare_member_source_"+f.suffix)
 	call.TransferMode = ""
 	got := f.post(memberToken, "/v1/sends/prepare?workspace="+teamID, call)
 	if got.Status != http.StatusCreated {
@@ -395,7 +396,7 @@ func TestSendPreparePendingPollsThenDescriptorPostgres(t *testing.T) {
 	pendingTeam := "prepare-pending-team-" + f.suffix
 	f.team(pendingTeam, owner, member, dest)
 
-	got := f.post(memberToken, "/v1/sends/prepare?workspace="+pendingTeam, f.baseCall(dest, "prepare_pending_source_"+f.suffix))
+	got := f.post(memberToken, "/v1/sends/prepare?workspace="+pendingTeam, f.teamCall(dest, "prepare_pending_source_"+f.suffix))
 	if got.Status != http.StatusAccepted {
 		t.Fatalf("pending prepare status=%d code=%s", got.Status, got.ErrorCode)
 	}
@@ -534,7 +535,7 @@ func TestSendPrepareIdempotentRetryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	call := f.baseCall(dest, "prepare_idem_source_"+f.suffix)
+	call := f.teamCall(dest, "prepare_idem_source_"+f.suffix)
 	first := f.post(memberToken, "/v1/sends/prepare?workspace="+teamID, call)
 	second := f.post(memberToken, "/v1/sends/prepare?workspace="+teamID, call)
 	if first.Status != http.StatusCreated || second.Status != http.StatusCreated {
