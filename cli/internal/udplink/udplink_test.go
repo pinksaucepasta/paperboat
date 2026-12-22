@@ -85,6 +85,7 @@ func TestLinkOpensOnUseAndClosesAfterSilence(t *testing.T) {
 		}
 		l.Send(local, []byte("c"))
 		time.Sleep(2 * time.Second)
+		synctest.Wait()
 		if len(f.opened) != 2 || f.opened[1].sent[0] != "c" {
 			t.Fatalf("no new channel for a new packet: %d", len(f.opened))
 		}
@@ -149,6 +150,54 @@ func TestLinkRefusalIsNotHammered(t *testing.T) {
 		synctest.Wait()
 		if len(f.opened) != 1 || f.opened[0].sent[0] != "back" {
 			t.Fatal("the link did not recover")
+		}
+	})
+}
+
+// The other machine names the client of each answer: one that never sent, or was silent for long, gets nothing.
+func TestLinkAnswersOnlyClientsThatSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fixture{}
+		var got []netip.AddrPort
+		l := New(t.Context(), f.open, func(client netip.AddrPort, _ []byte) { got = append(got, client) }, nil)
+		defer l.Close()
+		other := netip.MustParseAddrPort("127.0.0.1:5353")
+		answer := func(client netip.AddrPort) int {
+			got = nil
+			f.opened[len(f.opened)-1].answers <- packet{client, []byte("x")}
+			synctest.Wait()
+			return len(got)
+		}
+		l.Send(local, []byte("a"))
+		synctest.Wait()
+		if answer(local) != 1 || answer(other) != 0 || answer(netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), local.Port())) != 0 {
+			t.Fatal("an answer went to an address that never sent")
+		}
+		time.Sleep(idleAfter - time.Second)
+		l.Send(other, []byte("b"))
+		synctest.Wait()
+		time.Sleep(2 * time.Second)
+		if answer(other) != 1 || answer(local) != 0 {
+			t.Fatal("a client silent for long was still answered")
+		}
+	})
+}
+
+// However many clients send, a link remembers a bounded number and forgets the longest silent first.
+func TestLinkRemembersABoundedNumberOfClients(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := New(t.Context(), (&fixture{}).open, nil, nil)
+		defer l.Close()
+		client := func(i int) netip.AddrPort { return netip.AddrPortFrom(local.Addr(), uint16(1024+i)) }
+		for i := range maxClients + 10 {
+			l.remember(client(i), time.Now())
+			time.Sleep(time.Millisecond)
+		}
+		_, first := l.clients[client(0)]
+		_, kept := l.clients[client(10)]
+		_, last := l.clients[client(maxClients+9)]
+		if len(l.clients) != maxClients || first || !kept || !last {
+			t.Fatalf("%d remembered, first %v, tenth %v, last %v", len(l.clients), first, kept, last)
 		}
 	})
 }

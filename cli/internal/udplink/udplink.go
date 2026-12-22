@@ -1,5 +1,5 @@
 // Package udplink keeps the channel to one private UDP target open while its packets flow. Every packet names its local
-// client, so one link serves all of them and keeps nothing about any.
+// client, so one link serves all of them; it remembers only who sent, because an answer may go nowhere else.
 package udplink
 
 import (
@@ -26,6 +26,8 @@ const (
 	// pendingPackets wait for the channel; a client repeats what is lost beyond them.
 	pendingPackets = 64
 	openTimeout    = 30 * time.Second
+	// maxClients may be answered at once; beyond them the longest silent is forgotten.
+	maxClients = 4096
 )
 
 // Variables for tests.
@@ -53,12 +55,13 @@ type Link struct {
 	failing bool
 	pending []packet
 	retry   time.Time
-	last    time.Time // a packet either way
+	last    time.Time                    // a packet either way
+	clients map[netip.AddrPort]time.Time // when each last sent
 }
 
 // New returns a link that ends with ctx or Close. failed hears the first of a run of failures.
 func New(ctx context.Context, open Open, handler udpflow.Handler, failed func(error)) *Link {
-	l := &Link{open: open, handler: handler, failed: failed}
+	l := &Link{open: open, handler: handler, failed: failed, clients: map[netip.AddrPort]time.Time{}}
 	l.ctx, l.cancel = context.WithCancel(ctx)
 	return l
 }
@@ -72,6 +75,7 @@ func (l *Link) Send(client netip.AddrPort, payload []byte) {
 		return
 	}
 	l.last = now
+	l.remember(client, now)
 	if l.current != nil && ended(l.current) {
 		l.current = nil
 	}
@@ -85,6 +89,26 @@ func (l *Link) Send(client netip.AddrPort, payload []byte) {
 	case l.opening && len(l.pending) < pendingPackets && len(payload) <= udpflow.MaxPacket:
 		l.pending = append(l.pending, packet{client, append([]byte(nil), payload...)})
 	}
+}
+
+// remember lets client be answered for idleAfter. The other machine names the client of every answer, so without this it
+// could send to any port of this computer; and only sending counts, so it cannot keep a port open that another program
+// has taken since. Held under l.mu.
+func (l *Link) remember(client netip.AddrPort, now time.Time) {
+	if _, known := l.clients[client]; !known && len(l.clients) >= maxClients {
+		var silent netip.AddrPort
+		for other, sent := range l.clients {
+			if now.Sub(sent) >= idleAfter {
+				delete(l.clients, other)
+			} else if !silent.IsValid() || sent.Before(l.clients[silent]) {
+				silent = other
+			}
+		}
+		if len(l.clients) >= maxClients {
+			delete(l.clients, silent)
+		}
+	}
+	l.clients[client] = now
 }
 
 func ended(p Packets) bool {
@@ -101,10 +125,17 @@ func (l *Link) connect() {
 	ctx, cancel := context.WithTimeout(l.ctx, openTimeout)
 	defer cancel()
 	packets, err := l.open(ctx, func(client netip.AddrPort, payload []byte) {
+		now := time.Now()
 		l.mu.Lock()
-		l.last = time.Now()
+		sent, known := l.clients[client]
+		known = known && now.Sub(sent) < idleAfter
+		if known {
+			l.last = now
+		}
 		l.mu.Unlock()
-		l.handler(client, payload)
+		if known {
+			l.handler(client, payload)
+		}
 	})
 	l.mu.Lock()
 	l.opening = false
