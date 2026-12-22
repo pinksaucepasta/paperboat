@@ -278,7 +278,7 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 	if c.target.Resume {
 		return c.resume(ctx, c.target.ResumeSecret)
 	}
-	if c.target.Shared() {
+	if c.target.Shared() || agentReads(c.target) {
 		return c.initializeShared(ctx)
 	}
 	if c.target.SessionID == "" {

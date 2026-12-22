@@ -229,7 +229,9 @@ type ToolCall struct {
 	// ConsentID is the hosted authorization; empty for a call `pb mcp` ran locally.
 	ConsentID  string
 	ClientName string
-	Tool       string
+	// TokenName is the API token a hosted agent used instead of signing in.
+	TokenName string
+	Tool      string
 	// Source is "hosted" or "local".
 	Source string
 	// Outcome is ok, error, denied or timeout. A denied call is refused by Reason, a stable code.
@@ -243,6 +245,9 @@ func (a *Authorizer) RecordToolCall(ctx context.Context, userID string, c ToolCa
 	details := map[string]any{"tool": c.Tool, "outcome": c.Outcome, "duration_ms": c.DurationMS, "source": c.Source}
 	if name := CleanClientName(c.ClientName); name != "" {
 		details["client_name"] = name
+	}
+	if c.TokenName != "" {
+		details["api_token"] = c.TokenName
 	}
 	if c.ConsentID != "" {
 		details["authorization_id"] = c.ConsentID
