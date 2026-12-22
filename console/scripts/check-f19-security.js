@@ -85,7 +85,7 @@
       )
       pass("Join on first sign-in shows the server's setting", switchOn("Join on first sign-in") === identity.sso.jit)
       // The server names them by account; the page by email.
-      const members = (await (await fetch(`/api/v1/teams/${teamId}/members?limit=200`)).json()).data.items
+      const members = (await (await fetch(`/api/v1/teams/${teamId}/members?limit=200`)).json()).data?.items ?? []
       const exempt = identity.sso.exempt.map((id) => members.find((member) => member.account_id === id)?.email ?? id)
       pass(
         "the exempt members are the server's",
@@ -119,7 +119,6 @@
       }
 
       // Members: directory-managed people are marked; held invitations keep their role.
-      const members = (await (await fetch(`/api/v1/teams/${teamId}/members?limit=200`)).json()).data?.items ?? []
       window.next.router.push(`/team?team=${teamId}`)
       await until(() => /Invitations/.test(text()) && /Joined/.test(text()) && text())
       const rowOf = (needle) =>
