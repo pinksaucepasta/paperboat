@@ -10,6 +10,7 @@ import '../theme/space.dart';
 import '../widgets/device_icon.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sheets.dart';
+import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
 import 'machine_actions.dart';
@@ -207,11 +208,22 @@ class _PickerState extends State<_Picker> {
               children: [
                 Opacity(
                   opacity: canHold ? 1 : 0.6,
-                  child: Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleMedium,
+                        ),
+                      ),
+                      const SizedBox(width: Space.x2),
+                      Semantics(
+                        label: p.online ? 'Open' : 'Closed',
+                        child: StatusDot(on: p.online),
+                      ),
+                    ],
                   ),
                 ),
                 if (detail != null)
