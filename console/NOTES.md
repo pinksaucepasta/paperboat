@@ -81,7 +81,7 @@ owns it.
   PowerShell), the token in `PB_TOKEN` and the name in `PB_NAME`, never in a URL. The server should return the per-shell commands itself. Machine names
   are validated against a mirror of `machinealias.Valid`; descriptions are applied with
   `PATCH /v1/machines/{id}` after pairing because the installers cannot carry them.
-- **Docs.** The sidebar Docs button is a placeholder until a docs site exists.
+- **Docs.** Help → Docs is a placeholder until a docs site exists.
 
 ## Gaps found while adding history, config, ENV and team controls (2026-11-16)
 
@@ -257,9 +257,11 @@ from "not yet"; the server needs to report whether a host service is present.
 The terminal is real: `lib/terminal/use-terminal-connection.ts` is paperboat-dashboard's browser
 console engine (WTerm + Ghostty, end-to-end encrypted through the WASM worker in
 `public/terminal/`) with its protocol handling unchanged. It renders at `/terminals/{id}`
-(its own browser tab, outside the console sidebar: a strip of tabs, then each terminal's top bar,
-terminal, People panel, Share). "New terminal" on a machine opens `/terminals/new`, which starts a shell and
-lands there; the page's "+" adds another terminal of the same machine as a tab, all kept connected. Tabs live
+(its own browser tab, outside the console sidebar: the shown terminal's breadcrumb and actions, the strip of tabs, then
+the terminal and People panel). "New terminal" on a machine opens `/terminals/new`; the page's "+" adds another terminal
+on the same machine, and the arrow beside it (or a right click or long press on "+") one on any machine. Both show the
+terminal at once: the renderer, the WASM runtime and the server's start run side by side, keys typed meanwhile are held,
+and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. Tabs live
 in the page (reload keeps the shown terminal only, like the mobile app). Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
@@ -386,7 +388,8 @@ experimental visual editor; commit 75c21a7d05 removed both pages by mistake and 
 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
-  Config sync tab (0c7351ed97).
+  Config sync tab (0c7351ed97). API tokens are the last tab (`/access?tab=tokens`, `/access/tokens/new`): they need no
+  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens.
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
   (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
   read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).

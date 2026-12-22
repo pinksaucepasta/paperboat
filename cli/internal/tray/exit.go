@@ -52,6 +52,19 @@ func exitBlocked(s State) bool {
 	return (state == exitnode.Offline || state == exitnode.NotAllowed) && !exitUnused(s)
 }
 
+// ExitUse is the exit node web browsing goes through, by machine ID ("" none, or not known yet) and, once that one
+// carries nothing, the notice of it.
+func ExitUse(s State) (machine, lost string) {
+	status := exitStatus(s)
+	switch {
+	case s.Snapshot.Account == nil || status.MachineID == "" || exitUnused(s):
+		return "", ""
+	case exitBlocked(s):
+		return status.MachineID, exitWarning(s).Title + ". Choose another exit node or None in the Paperboat menu."
+	}
+	return status.MachineID, ""
+}
+
 // exitName is a machine's name short enough for a menu row and Windows' 127-character tooltip.
 func exitName(name string) string { return shorten(name, 40) }
 

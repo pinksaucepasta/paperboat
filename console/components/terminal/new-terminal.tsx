@@ -1,9 +1,9 @@
 "use client"
 
 import { PlusIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMemo } from "react"
 import { useMachines, useWorkspace, type Machine } from "@/lib/api"
-import { startShell, terminalKeys } from "@/lib/terminal/queries"
+import { cn } from "@/lib/utils"
 import { pickerOption } from "@/components/crumb-picker"
 import { MachineOptionLabel } from "@/components/machine-status"
 import { Button } from "@/components/ui/button"
@@ -24,17 +24,7 @@ export function canHostTerminal(machine: Machine): boolean {
   )
 }
 
-/** Starts a shell on a machine (in the current workspace) and returns its id. */
-export function useStartShell() {
-  const queryClient = useQueryClient()
-  const workspace = useWorkspace()
-  return useMutation({
-    mutationFn: (machine: Machine) => startShell(machine.id, workspace?.id ?? "personal"),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: terminalKeys.list }),
-  })
-}
-
-/** Terminals open in their own browser tab; `/terminals/new` starts the shell there (see StartTerminal). */
+/** Terminals open in their own browser tab; `/terminals/new` starts the shell there (see NewTerminalPage). */
 export function openNewTerminal(machine: Pick<Machine, "id">, workspaceId: string) {
   const params = new URLSearchParams({ machine: machine.id, workspace: workspaceId })
   window.open(`/terminals/new?${params}`, "_blank", "noopener")
@@ -68,50 +58,76 @@ function MachinePickerButton({
   variant?: "secondary"
 }) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
-  const machines = useMachines(open)
-  const eligible = machines.data?.filter(canHostTerminal) ?? []
-  const others = (machines.data?.length ?? 0) - eligible.length
-
-  const choose = (machine: Machine) => {
-    setOpen(false)
-    onChoose(machine)
-  }
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button size="lg" variant={variant} />}>
         <PlusIcon data-icon="inline-start" />
         New terminal
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 max-w-(--available-width) gap-0 p-0">
-        <Command>
-          <CommandInput placeholder="Open a terminal on…" />
-          <CommandList>
-            <CommandEmpty>
-              {machines.isPending ? "Loading machines…" : "No machine is ready for a terminal"}
-            </CommandEmpty>
-            {eligible.length > 0 && (
-              <CommandGroup>
-                {eligible.map((machine) => (
-                  <CommandItem
-                    key={machine.id}
-                    value={machine.alias}
-                    className={pickerOption}
-                    onSelect={() => choose(machine)}
-                  >
-                    <MachineOptionLabel machine={machine} />
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
-          </CommandList>
-          {others > 0 && (
-            <p className="border-t border-divider px-3 py-2 text-xs text-muted-foreground">
-              {others === 1 ? "1 machine is" : `${others} machines are`} offline or can’t host terminals
-            </p>
-          )}
-        </Command>
-      </PopoverContent>
+      <MachineMenuContent
+        open={open}
+        onChoose={(machine) => {
+          setOpen(false)
+          onChoose(machine)
+        }}
+      />
     </Popover>
+  )
+}
+
+/** With more machines than this the menu shows its search field; typing narrows a shorter list too. */
+const searchFrom = 8
+
+/** The machines a terminal can be opened on: those that are ready first, the others below them, unavailable. */
+export function MachineMenuContent({
+  open,
+  current,
+  onChoose,
+  finalFocus,
+}: {
+  open: boolean
+  /** The machine this terminal is on, in bold. */
+  current?: string
+  onChoose: (machine: Machine) => void
+  finalFocus?: React.ComponentProps<typeof PopoverContent>["finalFocus"]
+}) {
+  const machines = useMachines(open)
+  // The server's name order, kept within both halves.
+  const list = useMemo(
+    () => [...(machines.data ?? [])].sort((a, b) => Number(canHostTerminal(b)) - Number(canHostTerminal(a))),
+    [machines.data],
+  )
+  const searchable = list.length > searchFrom
+  return (
+    <PopoverContent align="end" className="w-80 max-w-(--available-width) gap-0 p-0" finalFocus={finalFocus}>
+      <Command className={cn(!searchable && "[&_[data-slot=command-input-wrapper]]:sr-only")}>
+        <CommandInput
+          placeholder={searchable ? `Search ${list.length} machines` : "Search machines"}
+          // A list this short needs no on-screen keyboard over it.
+          inputMode={searchable ? undefined : "none"}
+        />
+        <CommandList aria-label="Open a terminal on">
+          <CommandEmpty>
+            {machines.isPending ? "Loading machines…" : list.length ? "No machines found" : "No machines yet"}
+          </CommandEmpty>
+          {list.length > 0 && (
+            <CommandGroup>
+              {list.map((machine) => (
+                <CommandItem
+                  key={machine.id}
+                  value={`${machine.alias} ${machine.id}`}
+                  disabled={!canHostTerminal(machine)}
+                  title={canHostTerminal(machine) ? undefined : `${machine.alias} is offline or can’t host terminals`}
+                  className={cn(pickerOption, machine.id === current && "font-semibold")}
+                  onSelect={() => onChoose(machine)}
+                >
+                  <MachineOptionLabel machine={machine} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+        </CommandList>
+      </Command>
+    </PopoverContent>
   )
 }

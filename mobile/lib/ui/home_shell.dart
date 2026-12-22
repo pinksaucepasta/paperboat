@@ -19,6 +19,7 @@ import 'machines_screen.dart';
 import 'open_url.dart';
 import 'settings_screen.dart';
 import 'update_banner.dart';
+import 'usage_screen.dart';
 
 /// The app's one scaffold: the console's sidebar as a drawer (beside the page on a tablet), and the chosen page under the
 /// app bar. On Machines the app bar is the search field (☰ Search machines, avatar); the VPN switch heads the list.
@@ -278,6 +279,7 @@ class _HomeShellState extends State<HomeShell> {
     Destination.previews => const PreviewsList(),
     Destination.tunnels => const TunnelsList(),
     Destination.files => const FilesScreen(),
+    Destination.usage => const UsageScreen(),
   };
 
   /// Every page opened so far stays built (its list, scroll and search are as it was left); the first visit builds

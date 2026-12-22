@@ -67,7 +67,7 @@ def not_real_pages(routes, pages, sections, restored):
     slugs = tab_slugs(sections)['/machines/<machine>']
     bad = []
     for route in routes:
-        shaped = re.sub(r'<machine>', '*', route)
+        shaped = re.sub(r'<machine>', '*', route).split('?')[0]  # a tab kept in the query is its page's
         tab = re.fullmatch(r'/machines/\*/([^/]+)', shaped)
         if shaped in pages or (tab and tab.group(1) in slugs):
             continue

@@ -1,10 +1,10 @@
-// G-27: the status page answers from the signed-in console; Docs and Support are links in the sidebar that point at the
-// configured targets. Docs and Support are only read, never fetched: the docs site may not be live and a mailto has
+// G-27: the status page answers from the signed-in console; Docs and Support are links in the Help menu at the foot of the
+// sidebar that point at the configured targets. Docs and Support are only read, never fetched: the docs site may not be live and a mailto has
 // nothing to fetch.
 import { check, drive, fail, see } from "./lib.mjs"
-import { STATUS, judgeSidebar } from "./helplinks.mjs"
+import { STATUS, judgeHelp } from "./helplinks.mjs"
 
-const SIDEBAR_LINKS = '[data-slot="sidebar"] a[href], [data-sidebar="sidebar"] a[href]'
+const HELP_LINKS = '[role="menu"] a[href]'
 
 await drive(async (h) => {
   const page = await h.page()
@@ -20,26 +20,19 @@ await drive(async (h) => {
     page.$$eval(selector, (anchors) =>
       anchors.map((anchor) => ({ label: (anchor.getAttribute("aria-label") || anchor.innerText || "").trim(), href: anchor.getAttribute("href") })))
 
-  h.step("Docs and Support are in the sidebar with the configured targets")
-  const sidebar = await snapshot(SIDEBAR_LINKS)
-  const seen = sidebar.map(({ label, href }) => `${label || "(no label)"} -> ${href}`).join("; ")
-  const { docs, support, problems } = judgeSidebar(sidebar, wantedDocs, wantedSupport)
-  await h.shot(page, "sidebar")
-  check(problems.length === 0, `${problems.join("; ")}; sidebar links: ${seen || "none"}`)
+  h.step("Docs and Support are in the Help menu with the configured targets")
+  await page.getByRole("button", { name: "Help", exact: true }).click()
+  await page.getByRole("menu").first().waitFor({ timeout: 5000 }).catch(() => {})
+  const help = await snapshot(HELP_LINKS)
+  const seen = help.map(({ label, href }) => `${label || "(no label)"} -> ${href}`).join("; ")
+  const { docs, support, problems } = judgeHelp(help, wantedDocs, wantedSupport)
+  await h.shot(page, "help-menu")
+  await page.keyboard.press("Escape")
+  check(problems.length === 0, `${problems.join("; ")}; help links: ${seen || "none"}`)
 
   h.step("the status link answers")
-  let status = (await snapshot("a[href]")).find(({ label }) => STATUS.test(label))
-  const triggers = page.locator('[aria-haspopup="menu"]')
-  const count = await triggers.count()
-  for (let index = 0; index < count && !status; index++) {
-    if (!(await triggers.nth(index).isVisible())) continue
-    await triggers.nth(index).click()
-    await page.getByRole("menu").first().waitFor({ timeout: 5000 }).catch(() => {})
-    status = (await snapshot("a[href]")).find(({ label }) => STATUS.test(label))
-    await h.shot(page, `menu-${index}`)
-    await page.keyboard.press("Escape")
-  }
-  check(status, "no status link anywhere in the console (pages and menus)")
+  const status = help.find(({ label }) => STATUS.test(label))
+  check(status, "no Status link in the Help menu")
   const target = new URL(status.href, h.origin).toString()
   const response = await page.request.get(target, { timeout: 45000 }).catch((error) => fail(`status link ${new URL(target).host} did not answer: ${error.message}`))
   check(response.status() === 200, `status link ${new URL(target).host}${new URL(target).pathname} answered ${response.status()}`)

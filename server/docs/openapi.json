@@ -86,6 +86,125 @@
       }
     },
     "schemas": {
+      "McpClient": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "An AI agent (MCP client) connected to the hosted MCP endpoint: one WorkOS authorization (consent).",
+        "required": [
+          "id",
+          "client_id",
+          "connected_at",
+          "write_toolsets"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The authorization (WorkOS consent id, sid)."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "The OAuth client id: a Client ID Metadata Document URL or a registered client id."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "write_toolsets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Toolsets (shared MCP catalog areas such as machines, tunnels, previews, sessions, teams, domains) whose write tools this agent may call. Empty when connected: read only."
+          },
+          "write_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the client gave (MCP clientInfo), when known."
+          }
+        }
+      },
+      "McpApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One risky hosted MCP tool call waiting for, or carrying, the person's approval. One use; expires.",
+        "required": [
+          "id",
+          "mcp_client_id",
+          "client_id",
+          "tool",
+          "question",
+          "arguments",
+          "created_at",
+          "expires_at",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mcp_client_id": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string",
+            "description": "The MCP tool name (shared catalog)."
+          },
+          "question": {
+            "type": "string",
+            "description": "What the person decides, in words. Empty when the tool no longer exists."
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The exact tool arguments the approval is for."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "expired",
+              "used"
+            ]
+          }
+        }
+      },
       "RecordingKey": {
         "type": "object",
         "additionalProperties": false,
@@ -16200,6 +16319,7 @@
               "files",
               "environment",
               "team",
+              "agents",
               "billing",
               "support",
               "other"
@@ -23535,6 +23655,494 @@
     }
   ],
   "paths": {
+    "/v1/mcp-clients": {
+      "get": {
+        "operationId": "get_v1_mcp_clients",
+        "summary": "List your connected AI agents (hosted MCP)",
+        "description": "Active authorizations of the signed-in person, newest first.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "clients": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/McpClient"
+                          }
+                        }
+                      },
+                      "required": [
+                        "clients"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-clients/{id}": {
+      "patch": {
+        "operationId": "patch_v1_mcp_client",
+        "summary": "Choose which toolsets a connected AI agent may change",
+        "description": "Browser session only (never a CLI or API token, so an agent cannot grant itself writes).",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "write_toolsets"
+                ],
+                "properties": {
+                  "write_toolsets": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 64
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_mcp_client",
+        "summary": "Disconnect an AI agent",
+        "description": "Ends the authorization at once (next MCP call is refused) and revokes it at WorkOS.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}": {
+      "get": {
+        "operationId": "get_v1_mcp_approval",
+        "summary": "Show an AI agent's call waiting for approval",
+        "description": "Browser session only.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_mcp_approval_approve",
+        "summary": "Approve an AI agent's call",
+        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-approvals/{id}/deny": {
+      "post": {
+        "operationId": "post_v1_mcp_approval_deny",
+        "summary": "Deny an AI agent's call",
+        "description": "Browser session only; a pending, unexpired approval of the signed-in person.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/McpApproval"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-tool-calls": {
+      "post": {
+        "operationId": "post_v1_mcp_tool_call",
+        "summary": "Record one local MCP tool call (pb mcp) in the activity log",
+        "description": "pb mcp reports each tool call it ran on the person's machine, so local and hosted calls share one audit trail. Never carries arguments or output.",
+        "security": [
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tool",
+                  "outcome",
+                  "duration_ms"
+                ],
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "client_name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "error",
+                      "denied",
+                      "timeout"
+                    ]
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 86400000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/recordings": {
       "get": {
         "operationId": "team_recordings",
@@ -41878,6 +42486,9 @@
           },
           "412": {
             "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
           }
         },
         "description": "Current shared team authority. Roles do not grant resource use or decryption. Mutations require browser CSRF or scoped bearer authentication and exact operation IDs; generation conflicts require refresh.",
@@ -42346,6 +42957,9 @@
             }
           },
           "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -57945,6 +58559,7 @@
                 "files",
                 "environment",
                 "team",
+                "agents",
                 "billing",
                 "support",
                 "other"
@@ -58125,6 +58740,7 @@
                 "files",
                 "environment",
                 "team",
+                "agents",
                 "billing",
                 "support",
                 "other"
@@ -59761,6 +60377,9 @@
             }
           },
           "412": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
             "$ref": "#/components/responses/Error"
           }
         },

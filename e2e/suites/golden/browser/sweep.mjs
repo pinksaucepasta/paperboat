@@ -18,8 +18,8 @@ const machineTabs = tab("", "terminals", "previews", "tunnels", "services", "fil
 // plus the settings and account pages of console/app.
 export const ROUTES = [
   "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
-  "/settings/api-tokens", "/team", "/billing", ...RESTORED,
-  "/settings/api-tokens/new", "/account", "/account/delete",
+  "/access?tab=tokens", "/settings/agents", "/team", "/billing", ...RESTORED,
+  "/access/tokens/new", "/account", "/account/delete",
   ...machineTabs,
 ]
 
@@ -30,6 +30,7 @@ export const REAUTH = ["/account/delete"]
 // console/app pages that are not swept, each with why
 export const NOT_SWEPT = {
   "/machines/[machineId]/[tab]": "its tabs are listed above",
+  "/settings/agents/approvals/[id]": "needs a call an agent asked approval for (console/scripts/check-agents.mjs)",
   "/apps/[appId]": "needs a phone signed in with the app",
   "/environment/vaults/[name]": "needs a vault",
   "/network/regions/[region]": "needs a region of the account's own",
@@ -62,7 +63,7 @@ export const POLLS = [
   poll("team-inbox/requests", 30, "lib/requests.ts", "all"),
   poll("team-invitations", 30, "lib/requests.ts", "all"),
   poll("teams/:id", 30, "lib/requests.ts", "all"),
-  poll("machines", 3, "lib/api.ts", [...pickers, "/settings/api-tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
+  poll("machines", 3, "lib/api.ts", [...pickers, "/access/tokens/new", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]", "/terminals/[id]", "/terminal/[id]"]),
   poll("machines", 30, "lib/api.ts", machineTabs), // names only: a machine's own page reads that machine
   poll("machines", 3, "lib/machine-list.ts", ["/"]),
   poll("machines", 30, "components/machine-table.tsx", ["/"]), // the count of the tab not shown

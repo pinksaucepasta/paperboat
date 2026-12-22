@@ -133,6 +133,12 @@ const endedPreviews = Array.from({ length: 6 }, (_, i) =>
   preview(`e${i}`, `ended-reef-${i}`, { state: "stopped", endpoint_state: "ended", endpoint: "", user_deadline: ago((i + 1) * 9 * hour), lease_deadline: ago((i + 1) * 9 * hour), last_renewed_at: ago((i + 1) * 9 * hour) }),
 )
 
+/** Two edges and four relays, for "many"; the other scenarios have no regions. */
+const regions = [["mumbai", "Mumbai"], ["frankfurt", "Frankfurt"], ["virginia", "Virginia"], ["singapore", "Singapore"]]
+const latencies = [
+  ...regions.slice(0, 2).map(([region, name], i) => ({ region, name, role: "edge", self_hosted: false, placement: i ? "backup" : "primary", rtt_ms: 18 + i * 110 })),
+  ...regions.map(([region, name], i) => ({ region, name, role: "relay", self_hosted: false, rtt_ms: 21 + i * 60 })),
+]
 const phone = { id: "app_p1", label: "Pixel 9", platform: "android", online: true, capabilities: ["file_receive"], waiting_files: 0, app_version: "0.9.0", last_seen_at: new Date().toISOString() }
 const tunnel = (id, name, over = {}) =>
   named("Tunnel", {
@@ -456,6 +462,8 @@ function answer(path, url, scenario, wrote) {
       const [wanted, on] = [url.searchParams.get("state"), url.searchParams.get("platform")]
       return paged(own.filter((row) => (!q || row.alias.includes(q)) && (!wanted || row.state === wanted) && (!on || row.platform === (on === "macos" ? "darwin" : on))), url)
     }
+    case "edges":
+      return { items: many ? regions.slice(0, 2).map(([id, name]) => ({ id, name, status: "ready" })) : [], next_cursor: "", observed_at: ago(0) }
     case "machines/running-counts":
       return { items: own.slice(0, 200).map((row) => ({ machine_id: row.id, terminals: row.online ? 1 : 0, tunnels: 0, previews: 0 })) }
     case "machines/overview":
@@ -557,6 +565,7 @@ function answer(path, url, scenario, wrote) {
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: m[1] === "tunnel_t1" ? routes : [], next_cursor: "", total: 2 }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
+  if (/^machines\/[^/]+\/network-latency$/.test(path)) return { items: many ? latencies : [] }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
@@ -584,6 +593,11 @@ function change(method, path, body) {
     state.previews = [created, ...state.previews]
     state.lastPreview = body
     return created
+  }
+  if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/terminal-sessions$/))) {
+    const at = new Date().toISOString()
+    openTerminals.unshift(terminal(`new${openTerminals.length}`, `Terminal ${openTerminals.length + 1}`, { machine_id: m[1], state: "unavailable", created_at: at, updated_at: at, is_default: false }))
+    return openTerminals[0]
   }
   if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
     return Object.assign(state.previews.find((row) => row.id === m[1]), body)

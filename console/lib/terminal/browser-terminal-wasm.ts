@@ -137,7 +137,7 @@ function nextTask(run: () => void) {
 }
 
 async function startRuntime(): Promise<BrowserTerminalAPI> {
-  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-machine-channel`, {
+  const worker = new Worker(`/terminal/browser-terminal-worker.js?v=20261222-machine-one-flight`, {
     type: "module",
     name: "paperboat-terminal",
   })
