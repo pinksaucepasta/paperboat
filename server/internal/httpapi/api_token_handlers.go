@@ -100,6 +100,13 @@ func apiTokenView(t apitokens.Token) apiTokenJSON {
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope}
 }
 
+// withAPIToken reports whether the request is made with an API token or a session made from one.
+func withAPIToken(r *http.Request) bool {
+	p, _ := principalFromContext(r.Context())
+	_, session := auth.APITokenFromContext(r.Context())
+	return p.APIToken != nil || session
+}
+
 // apiTokenRequest resolves {ws} and the acting account. Neither a token nor a session made from one may
 // create tokens: a new token could be wider than the scope or outlive the token.
 func apiTokenRequest(w http.ResponseWriter, r *http.Request, create bool) (string, workspace.Scope, bool) {
@@ -114,7 +121,7 @@ func apiTokenRequest(w http.ResponseWriter, r *http.Request, create bool) (strin
 		writeWorkspaceError(w, r, workspace.ErrInvalid)
 		return "", workspace.Scope{}, false
 	}
-	if _, viaToken := auth.APITokenFromContext(r.Context()); (p.APIToken != nil || viaToken) && create {
+	if create && withAPIToken(r) {
 		writeError(w, r, http.StatusForbidden, "forbidden", "API tokens cannot create API tokens. Sign in to create one.")
 		return "", workspace.Scope{}, false
 	}

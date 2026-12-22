@@ -201,7 +201,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `private_access` | Private access to machine ports: grants, allowed, denied. |
 | `recipe` | Recipes created, updated, rotated and revoked. |
 | `release_authority` | Paperboat operations: release signing authority. |
-| `route` | Tunnel routes and their intents. |
+| `route` | Tunnel routes. |
 | `sdk` | SDK operations that ran while Paperboat was offline, reported after reconnect. |
 | `selfhost` | Relays and edges removed: who, the node, its DNS name and addresses (kept after the node rows are deleted). |
 | `support` | Support references looked up. |
