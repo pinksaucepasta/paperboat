@@ -1,8 +1,13 @@
 package policy
 
 import (
+	"net/netip"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 // Inventory is what a policy is compiled against: the workspace's current members, machines,
@@ -59,8 +64,40 @@ type Service struct {
 	MachineID string
 	Kind      string // port, host or subnet
 	Port      int    // kind port: the machine's port it names
+	Target    string // kind host or subnet: the address, DNS name or range
+	// Gone: unpublished, but a stored deny names it. The deny goes on holding for its port or target, which is its name in
+	// the file from then on (service:<machine>/192.168.1.5), so that publishing it again is no way around the deny.
+	Gone bool
 	// Publisher is the account that published it; it may reach its own host and subnet services (owner default).
 	Publisher string
+}
+
+// goneName is what a rule calls a service that is no longer published. No service can have this name.
+func (s Service) goneName() string {
+	if s.Kind == "port" {
+		return strconv.Itoa(s.Port)
+	}
+	return s.Target
+}
+
+// closes reports whether a deny on s closes o too: the same port or target under another name, or a host or
+// range in s's range.
+func (s Service) closes(o Service) bool {
+	if s.Kind == "port" || o.Kind == "port" {
+		return s.Kind == o.Kind && s.Port == o.Port
+	}
+	if s.Kind == "host" && o.Kind == "subnet" {
+		return false // the rest of the range stays open; the host itself is refused where it is reached
+	}
+	if strings.EqualFold(s.Target, o.Target) {
+		return true
+	}
+	if inner, err := netip.ParsePrefix(o.Target); err == nil {
+		outer, err := netip.ParsePrefix(s.Target)
+		return err == nil && outer.Bits() <= inner.Bits() && outer.Contains(inner.Addr())
+	}
+	ip, err := netip.ParseAddr(o.Target)
+	return err == nil && lanaddr.Covers(s.Target, ip)
 }
 
 // Token is an API token with a scope. A token acts as the member who created it; its scope
@@ -122,12 +159,13 @@ type index struct {
 	resourceIDs  map[string]Resource  // "preview:<id>"
 	byMachineSvc map[string][]Service // services by machine ID
 	serviceIDs   map[string]Service
+	gone         map[string]Service // unpublished services a deny still names, by "<machine>/<goneName>"
 }
 
 func newIndex(inv Inventory) *index {
 	x := &index{inv: inv, byEmail: map[string]Member{}, byAccount: map[string]Member{}, byName: map[string][]Machine{},
 		byMachineID: map[string]Machine{}, resources: map[string]Resource{}, resourceIDs: map[string]Resource{},
-		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}}
+		byMachineSvc: map[string][]Service{}, serviceIDs: map[string]Service{}, gone: map[string]Service{}}
 	for _, m := range inv.Members {
 		x.byEmail[strings.ToLower(m.Email)] = m
 		x.byAccount[m.AccountID] = m
@@ -152,6 +190,9 @@ func newIndex(inv Inventory) *index {
 	for _, s := range inv.Services {
 		x.byMachineSvc[s.MachineID] = append(x.byMachineSvc[s.MachineID], s)
 		x.serviceIDs[s.ID] = s
+		if s.Gone {
+			x.gone[x.machineName(x.byMachineID[s.MachineID])+"/"+s.goneName()] = s
+		}
 	}
 	return x
 }
@@ -175,7 +216,11 @@ func (x *index) targetLabel(t Target) string {
 		}
 	case "service":
 		if s, ok := x.serviceIDs[t.ID]; ok {
-			return "service:" + x.machineName(x.byMachineID[s.MachineID]) + "/" + s.Name
+			name := s.Name
+			if s.Gone {
+				name = s.goneName()
+			}
+			return "service:" + x.machineName(x.byMachineID[s.MachineID]) + "/" + name
 		}
 	case "env":
 		return "env:team"
@@ -221,7 +266,10 @@ func (x *index) target(s string) (Target, bool) {
 // a machine's code).
 func (x *index) services(name string) (out []Service, machine, code string) {
 	if name == "*" {
-		return x.inv.Services, "", ""
+		return slices.DeleteFunc(slices.Clone(x.inv.Services), func(s Service) bool { return s.Gone }), "", ""
+	}
+	if s, ok := x.gone[name]; ok {
+		return []Service{s}, x.machineName(x.byMachineID[s.MachineID]), ""
 	}
 	i := strings.LastIndex(name, "/")
 	if i <= 0 || i == len(name)-1 {
@@ -233,7 +281,7 @@ func (x *index) services(name string) (out []Service, machine, code string) {
 		return nil, machine, code
 	}
 	for _, s := range x.byMachineSvc[m.ID] {
-		if svc == "*" || s.Name == svc {
+		if !s.Gone && (svc == "*" || s.Name == svc) {
 			out = append(out, s)
 		}
 	}

@@ -226,6 +226,11 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 			t.Errorf("denied host through %s: %v, want %v", c.name, err, c.want)
 		}
 	}
+	// A deny on a subnet closes the hosts in it that are published on their own.
+	rule(true, stranger, "service", wide, "private_access", 9000, 9000)
+	if _, err := grant(stranger, "machine_lan_service", twin, "192.168.7.10:9000"); !errors.Is(err, ErrDeniedByRule) {
+		t.Errorf("a host in a denied subnet: %v", err)
+	}
 	// A name is resolved on the publishing machine only: it is told what the address may not be.
 	elsewhere, err := grant(stranger, "machine_exit", "", "other.example.test:443")
 	if err != nil {
@@ -255,6 +260,10 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	rule(true, stranger, "service", "pn_web"+s, "private_access", 1, 65535)
 	if reach(3000) || !reach(3001) || reach(5432) {
 		t.Fatalf("after the denies: 3000 %v, 3001 %v, 5432 %v; want only 3001", reach(3000), reach(3001), reach(5432))
+	}
+	exec(`UPDATE paperboat.machine_port_names SET port=3001 WHERE id=$1`, "pn_web"+s)
+	if reach(3001) {
+		t.Fatal("moving a denied service to another port opened the port")
 	}
 	exec(`UPDATE paperboat.user_machines SET exit_node_offered=false WHERE id=$1`, machine)
 	if !revoked(memberExit.AccessSessionID) {

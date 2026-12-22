@@ -20,7 +20,7 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 		}
 	}
 	accounts := ruleSubjects(c, x, groups, pointer(p, "src"), r.Src)
-	family, targets := ruleTargets(c, x, tags, pointer(p, "dst"), r.Dst)
+	family, targets := ruleTargets(c, x, tags, pointer(p, "dst"), r.Dst, denies)
 	actions := ruleActions(c, x.inv.Team, family, pointer(p, field), list, denies)
 	ports := rulePorts(c, p, family, actions, r.Ports, denies)
 	if len(c.errs) > before {
@@ -105,7 +105,7 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 }
 
 // ruleTargets returns the rule's family ("machine", "resource", "service" or "env") and its targets.
-func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst []string) (string, []Target) {
+func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst []string, deny bool) (string, []Target) {
 	family := ""
 	seen := map[Target]bool{}
 	var out []Target
@@ -152,6 +152,10 @@ func ruleTargets(c *collector, x *index, tags map[string][]string, p string, dst
 			switch code {
 			case "":
 				for _, s := range ss {
+					if s.Gone && !deny {
+						c.add(ep, "unknown_service", "%q is not published; publish it, then name the service", e)
+						continue
+					}
 					add(Target{Kind: "service", ID: s.ID})
 				}
 			case "invalid_target":

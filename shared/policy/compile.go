@@ -131,7 +131,7 @@ func (c Compiled) compileScope(scope []ScopeEntry, reach bool) ([]Grant, Errors)
 		if reach {
 			tags = reachTags(c.tags, s.Dst)
 		}
-		family, targets := ruleTargets(e, c.x, tags, pointer(p, "dst"), s.Dst)
+		family, targets := ruleTargets(e, c.x, tags, pointer(p, "dst"), s.Dst, false)
 		actions := ruleActions(e, c.x.inv.Team, family, pointer(p, "allow"), s.Allow, false)
 		ports := rulePorts(e, p, family, actions, s.Ports, false)
 		if len(e.errs) > before {

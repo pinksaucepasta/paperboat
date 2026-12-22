@@ -57,13 +57,13 @@ func serviceTargetHolds(kind, target, address string) bool {
 
 // deniedTargets are the targets on the machine that a deny in the policy actor comes by (team, "" for the personal
 // workspace) closes on port. A deny on a host or subnet closes it through every wider route too: the subnet that holds
-// it, another service on the same address, and the machine's exit node. A host published on its own is ruled by rules on
-// it alone, not by a deny on a subnet around it (kind "host").
+// it, another service on the same address, and the machine's exit node. A deny on a subnet closes every host in it, also
+// one published on its own.
 func deniedTargets(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, actor, team, machine string, port int, kind string) (denied []string, err error) {
+}, actor, team, machine string, port int) (denied []string, err error) {
 	var raw []byte
-	err = q.QueryRowContext(ctx, `SELECT coalesce(json_agg(DISTINCT target),'[]') FROM paperboat.service_denies($1,nullif($2,''),$3,$4) WHERE kind='host' OR (kind='subnet' AND $5<>'host')`, actor, team, machine, port, kind).Scan(&raw)
+	err = q.QueryRowContext(ctx, `SELECT coalesce(json_agg(DISTINCT target),'[]') FROM paperboat.service_denies($1,nullif($2,''),$3,$4) WHERE kind<>'port'`, actor, team, machine, port).Scan(&raw)
 	if err == nil {
 		err = json.Unmarshal(raw, &denied)
 	}
@@ -162,7 +162,7 @@ func (r *SQLResolver) resolveNetworkAttempt(ctx context.Context, in Request) (ta
 	if e != nil {
 		return Target{}, e
 	}
-	if denied, e := deniedTargets(ctx, tx, in.UserID, authority.TeamID, in.ResourceID, port, kind); e != nil {
+	if denied, e := deniedTargets(ctx, tx, in.UserID, authority.TeamID, in.ResourceID, port); e != nil {
 		return Target{}, e
 	} else if targetDenied(in.TargetAddress, denied) {
 		return Target{}, ErrDeniedByRule
@@ -260,7 +260,7 @@ func lanServiceDenial(ctx context.Context, tx *sql.Tx, actor, machine, service s
 	 WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND paperboat.team_machine_bound_for($1,b.team_id,$2)
 	 AND NOT isempty(paperboat.service_policy_ports($1,w.id,CASE WHEN t.owner_account=$1 THEN 'owner' ELSE member.role END,$3,$2,false))),
 	 EXISTS(SELECT 1 FROM (SELECT NULL::text AS team UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active) w
-	  CROSS JOIN LATERAL paperboat.service_denies($1,w.team,$2,$4) d JOIN paperboat.machine_port_names n ON n.id=$3 AND n.kind=d.kind AND n.target=d.target),
+	  CROSS JOIN LATERAL paperboat.service_denies($1,w.team,$2,$4) d JOIN paperboat.machine_port_names n ON n.id=$3 AND paperboat.service_target_closes(d.kind,d.target,NULL,n.kind,n.target,NULL)),
 	 coalesce((SELECT bool_or(paperboat.service_reach_allowed($1,w.team,$3,NULL)) AND NOT bool_or(paperboat.service_reach_allowed($1,w.team,$3,$4))
 	  FROM (SELECT NULL::text AS team UNION ALL SELECT b.team_id FROM paperboat.team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active) w), false)`,
 		actor, machine, service, port).Scan(&off, &denied, &otherPorts)
@@ -353,7 +353,7 @@ func (r *SQLResolver) networkCurrent(ctx context.Context, in Request, session st
 	if !online || !expiry.After(r.now()) {
 		return Current{}, ErrAuthorityUnavailable
 	}
-	denied, e := deniedTargets(ctx, r.database, in.UserID, team, in.ResourceID, port, kind)
+	denied, e := deniedTargets(ctx, r.database, in.UserID, team, in.ResourceID, port)
 	if e != nil {
 		return Current{}, e
 	}

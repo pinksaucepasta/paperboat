@@ -8,7 +8,7 @@ import (
 // rewriteSymbols applies renames and drops to every reference string via RewriteFunc,
 // mirroring the removed Rewrite wrapper.
 func rewriteSymbols(src []byte, rename map[string]string, remove map[string]bool) ([]byte, bool, error) {
-	return RewriteFunc(src, func(s string) (string, bool) {
+	return RewriteFunc(src, func(s string, _ bool) (string, bool) {
 		if remove[s] {
 			return s, false
 		}

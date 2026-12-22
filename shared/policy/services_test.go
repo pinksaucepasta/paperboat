@@ -207,7 +207,25 @@ func TestServiceRowsAndStoredNames(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), `"service:db9/nas"`) || !strings.Contains(string(out), `"service:web1/*"`) {
 		t.Fatalf("rename: %v\n%s", err, out)
 	}
-	// An unpublished service drops out of the file; a later service of the same name never inherits its rule.
+	// Unpublished with a deny on it: the deny stays and names the target, the allow goes.
+	gone := inv
+	gone.Services = slices.Clone(inv.Services)
+	gone.Services[0] = Service{ID: "sv-nas", MachineID: gone.Services[0].MachineID, Kind: "host", Target: "192.168.1.10", Gone: true}
+	gone.Services = append(gone.Services, Service{ID: "sv-new", Name: "nas", MachineID: gone.Services[0].MachineID, Kind: "host", Target: "192.168.1.10", Publisher: "bo"})
+	out, err = Externalize(in, gone)
+	if err != nil || strings.Contains(string(out), "/nas") || strings.Count(string(out), `"service:db9/192.168.1.10"`) != 1 {
+		t.Fatalf("unpublished with a deny: %v\n%s", err, out)
+	}
+	if d := mustCompile(t, string(out), gone).Decide("cy", service("sv-new"), ActionPrivateAccess, 22); d.Reason != "denied_by_rule" {
+		t.Fatalf("published again: %+v", d)
+	}
+	if again, err := Internalize(out, gone); err != nil || !strings.Contains(string(again), `"service:#sv-nas"`) {
+		t.Fatalf("stored again: %v\n%s", err, again)
+	}
+	if _, _, errs := Validate([]byte(`{"rules": [{"src": ["*"], "dst": ["service:db9/192.168.1.10"], "allow": ["private_access"]}]}`), gone, Limits{}); !slices.ContainsFunc(errs, func(e Error) bool { return e.Code == "unknown_service" }) {
+		t.Fatalf("an allow on what is not published: %v", errs)
+	}
+	// Without a deny it drops out of the file; a later service of the same name never inherits its rule.
 	inv.Services = inv.Services[1:]
 	out, err = Externalize(in, inv)
 	if err != nil || strings.Contains(string(out), "nas") || strings.Count(string(out), `"src"`) != 1 {

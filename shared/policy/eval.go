@@ -84,13 +84,22 @@ func (c Compiled) matching(gs []Grant, account string, t Target, action string) 
 	return out
 }
 
-// samePortDenies are the denies that close a machine's port under its other names: a deny on a service naming the port
-// closes the port of the machine, and one on the machine closes the services that name it.
-func (c Compiled) samePortDenies(account string, t Target, port int) (out []Grant) {
+// sameTargetDenies are the denies that close a target under its other names: a deny on a service naming a port closes the
+// port of the machine, one on the machine closes the services that name it, and one on a host or subnet closes every
+// service for the same target or a host in the range.
+func (c Compiled) sameTargetDenies(account string, t Target, port int) (out []Grant) {
 	machine := t.ID
 	if t.Kind == "service" {
 		s, ok := c.x.serviceIDs[t.ID]
-		if !ok || s.Kind != "port" || (port != 0 && port != s.Port) {
+		if ok && s.Kind != "port" {
+			for _, o := range c.x.byMachineSvc[s.MachineID] {
+				if o.ID != s.ID && o.closes(s) {
+					out = append(out, c.matching(c.Denies, account, Target{Kind: "service", ID: o.ID}, ActionPrivateAccess)...)
+				}
+			}
+			return out
+		}
+		if !ok || (port != 0 && port != s.Port) {
 			return nil
 		}
 		machine, port = s.MachineID, s.Port
@@ -149,7 +158,7 @@ func (c Compiled) Decide(account string, t Target, action string, port int) Deci
 	}
 	allows, denies := c.matching(c.Allows, account, t, action), c.matching(c.Denies, account, t, action)
 	if action == ActionPrivateAccess {
-		denies = append(denies, c.samePortDenies(account, t, port)...)
+		denies = append(denies, c.sameTargetDenies(account, t, port)...)
 	}
 	if action == ActionPublishService && t.Kind == "machine" {
 		// Machine managers may publish (the server checks who manages); a deny in the machine's home policy takes it.

@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -12,12 +13,13 @@ import (
 // The SQL that enforces service reach, exit_node and publish_service and shared/policy Decide that explains them agree.
 func TestServicePolicySQLMatchesGo(t *testing.T) {
 	f := newPolicyFixture(t)
-	nas, lan, app := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team
+	nas, lan, app, cam := "pn_nas"+f.team, "pn_lan"+f.team, "pn_app"+f.team, "pn_cam"+f.team
 	// admin published a LAN host through db1, member a LAN range through web1 (their personal machine), owner a name for
-	// runner's port 3000.
+	// runner's port 3000. cam is a host in member's range.
 	f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,port,address) VALUES
 	 ($1,'machine','nas',$4,$7,'host','192.168.1.10','445',NULL,'127.100.128.1'),($2,'machine','lan',$5,$8,'subnet','10.1.0.0/24',NULL,NULL,NULL),
-	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000,NULL)`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner)
+	 ($3,'machine','app',$6,$9,'port',NULL,NULL,3000,NULL),
+	 ($10,'machine','cam',$5,$8,'host','10.1.0.7',NULL,NULL,'127.100.128.2')`, nas, lan, app, f.db1, f.web1, f.runner, f.admin, f.member, f.owner, cam)
 	m, o, a := "user:"+f.email(f.member), "user:"+f.email(f.other), "user:"+f.email(f.admin)
 	web1 := f.email(f.member) + "/web1"
 	policies := []string{
@@ -35,6 +37,8 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		  ]}`, o, a, m, o, a, a, o, web1),
 		fmt.Sprintf(`{"allow_private_access": false, "rules": [{"src": ["*"], "dst": ["service:%s/*", "service:db1/nas"], "allow": ["private_access"]},
 		  {"src": ["role:admin"], "dst": ["machine:*"], "allow": ["exit_node"]}]}`, web1),
+		fmt.Sprintf(`{"allow_private_access": true, "rules": [{"src": ["*"], "dst": ["service:*"], "allow": ["private_access"]},
+		  {"src": ["*"], "dst": ["service:%s/lan"], "deny": ["private_access"], "ports": [22]}]}`, web1),
 	}
 	members := []string{f.owner, f.admin, f.member, f.other}
 	machines := []string{f.db1, f.runner, f.web1, f.web1b}
@@ -47,7 +51,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if len(inv.Services) != 3 {
+		if len(inv.Services) != 4 {
 			t.Fatalf("inventory services %+v", inv.Services)
 		}
 		_, c, errs := policy.Validate([]byte(source), inv, policy.Limits{})
@@ -55,7 +59,7 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			t.Fatal(errs)
 		}
 		for _, actor := range members {
-			for _, service := range []string{nas, lan, app} {
+			for _, service := range []string{nas, lan, app, cam} {
 				for _, port := range []int{0, 22, 445, 3000, 8080} {
 					want := c.Decide(actor, policy.Target{Kind: "service", ID: service}, policy.ActionPrivateAccess, port).Allowed
 					var got bool
@@ -82,7 +86,8 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 			}
 		}
 	}
-	// The viewer question reads the same functions (the last policy has private access off: publishers only).
+	// The viewer question reads the same functions (this policy has private access off: publishers only).
+	f.save(policies[2])
 	for _, x := range []struct {
 		actor, service string
 		want           bool
@@ -91,5 +96,56 @@ func TestServicePolicySQLMatchesGo(t *testing.T) {
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.viewer_reaches_service($1,$2)`, x.actor, x.service).Scan(&got); err != nil || got != x.want {
 			t.Errorf("viewer_reaches_service(%s, %s) = %v %v, want %v", x.actor, x.service, got, err, x.want)
 		}
+	}
+}
+
+// A deny on a service outlives it: unpublished, the policy stored again by a departure or another edit, and published
+// under another name, the target stays closed until the rule is deleted.
+func TestADenyOutlivesItsService(t *testing.T) {
+	f := newPolicyFixture(t)
+	publish := func(id, name, kind, target string, port int) {
+		t.Helper()
+		f.exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,port,address) VALUES($1,'machine',$2,$3,$4,$5,nullif($6,''),nullif($7::int,0),CASE WHEN $5='host' THEN '127.100.128.1'::inet END)`, id+f.team, name, f.db1, f.owner, kind, target, port)
+	}
+	allowed := func(service string, port int) (ok bool) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.service_reach_allowed($1,$2,$3,$4)`, f.member, f.team, service+f.team, port).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	publish("pn_nas", "nas", "host", "192.168.1.10", 0)
+	publish("pn_net", "net", "subnet", "10.9.0.0/24", 0)
+	publish("pn_web", "web", "port", "", 3000)
+	const allow = `{"src": ["*"], "dst": ["service:*"], "allow": ["private_access"]}`
+	f.save(fmt.Sprintf(`{"allow_private_access": true, "rules": [%s, {"src": ["user:%s", "user:%s"], "dst": ["service:db1/nas", "service:db1/net", "service:db1/web"], "deny": ["private_access"]}]}`, allow, f.email(f.member), f.email(f.other)))
+	f.exec(`DELETE FROM paperboat.machine_port_names WHERE machine_id=$1`, f.db1)
+	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return RemoveMemberTx(ctx, tx, f.team, f.other) }); err != nil {
+		t.Fatal(err)
+	}
+	publish("pn_nas2", "nas2", "host", "192.168.1.10", 0)
+	publish("pn_cam", "cam", "host", "10.9.0.4", 0)
+	publish("pn_web2", "web2", "port", "", 3000)
+	closed := func(when string) {
+		t.Helper()
+		if allowed("pn_nas2", 445) || allowed("pn_cam", 445) || allowed("pn_web2", 3000) {
+			t.Fatalf("%s: nas2 %v, cam %v, web2 %v; want all closed", when, allowed("pn_nas2", 445), allowed("pn_cam", 445), allowed("pn_web2", 3000))
+		}
+	}
+	closed("after a member left")
+	view, err := f.service.Policy(f.ctx, f.owner, f.team, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"service:db1/192.168.1.10", "service:db1/10.9.0.0/24", "service:db1/3000"} {
+		if !strings.Contains(view.Policy, name) {
+			t.Fatalf("the file no longer shows the deny on %s:\n%s", name, view.Policy)
+		}
+	}
+	f.save(strings.Replace(view.Policy, `"rules"`, `"groups": {"group:x": []}, "rules"`, 1))
+	closed("after an unrelated edit")
+	f.save(`{"allow_private_access": true, "rules": [` + allow + `]}`)
+	if !allowed("pn_nas2", 445) || !allowed("pn_cam", 445) {
+		t.Fatal("still closed after the rule was deleted")
 	}
 }

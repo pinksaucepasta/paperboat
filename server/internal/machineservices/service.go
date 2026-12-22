@@ -220,6 +220,7 @@ const grantedPortsSQL = `WITH pair AS (
 ), authority AS (
  SELECT e.machine,e.port,NULL::text AS team_id FROM explicit e JOIN host h ON h.id=e.machine
  WHERE h.owner_team_id IS NULL AND h.user_id=$1 AND e.account_id=h.user_id AND e.access_mode='private' AND e.owner_team_id IS NULL
+  AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,NULL,e.machine,e.port) d WHERE d.kind='port')
  UNION ALL
  SELECT e.machine,e.port,b.team_id FROM explicit e JOIN host h ON h.id=e.machine
  JOIN paperboat.team_resource_bindings b ON b.resource_kind=e.kind AND b.resource_id=e.id AND b.owner_account=h.user_id AND b.active
@@ -228,6 +229,7 @@ const grantedPortsSQL = `WITH pair AS (
   AND g.active AND g.permission IN ('use','manage')
  WHERE (e.owner_team_id IS NULL OR e.owner_team_id=b.team_id)
   AND (e.owner_team_id=b.team_id OR (h.owner_team_id IS NULL AND e.access_mode='team') OR h.owner_team_id=b.team_id)
+  AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,b.team_id,e.machine,e.port) d WHERE d.kind='port')
  UNION ALL
  SELECT pair.machine,pair.port,NULL FROM pair JOIN host h ON h.id=pair.machine
  WHERE (pair.port IN (80,443) OR pair.port>=1024) AND h.owner_team_id IS NULL AND h.user_id=$1 AND h.personal_auto_enabled

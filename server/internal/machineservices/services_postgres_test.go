@@ -358,6 +358,11 @@ func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
 	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports,service_machine,service_kind,service_target)
  SELECT id,0,true,'account',$2,'service',$3,'private_access',int4range(1,65536),$4,'host','192.168.1.10' FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID, f.machine)
+	if got, _ := f.item(f.member); got.BlockedServices != nil {
+		t.Fatalf("a deny told the member of a service nothing gives them: %v", got.BlockedServices)
+	}
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,1,false,'account',$2,'service',$3,'private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, nas.ID)
 	if got, _ := f.item(f.member); !reflect.DeepEqual(got.BlockedServices, []string{"nas"}) || len(got.LANServices) != 1 {
 		t.Fatalf("blocked for the member: %+v", got)
 	}

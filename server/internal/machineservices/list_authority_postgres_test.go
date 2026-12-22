@@ -153,6 +153,12 @@ func TestListMatchesResolveTxOnPostgres(t *testing.T) {
 					if key := fmt.Sprint(id("m", i), " ", port); shown[key] != (e == nil) {
 						t.Fatalf("round %d: %s on %s: list %v, ResolveTx %+v %v", round, actor, key, shown[key], authority, e)
 					}
+					if e == nil { // no way to a port, a private tunnel included, is left where a rule denies it
+						var ruled bool
+						if e := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.service_denies($1,nullif($2,''),$3,$4) WHERE kind='port')`, actor, authority.TeamID, id("m", i), port).Scan(&ruled); e != nil || ruled {
+							t.Fatalf("round %d: %s reaches %s:%d through %+v past a deny (%v)", round, actor, id("m", i), port, authority, e)
+						}
+					}
 					if e != nil {
 						denied++
 					} else if granted++; authority.TeamID != "" {
