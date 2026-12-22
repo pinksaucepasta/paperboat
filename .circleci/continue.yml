@@ -196,6 +196,7 @@ workflows:
       - ci: {name: e2e-shard-4, job: e2e, shard: "4", shards: "5"}
       - ci: {name: e2e-shard-5, job: e2e, shard: "5", shards: "5"}
       - ci: {name: e2e-services, job: e2e, run: "^TestE2EServices$"} # published hosts and subnets between two machines
+      - ci: {name: e2e-team-services, job: e2e, run: "^TestE2ETeamServices$"} # one service for one team member, and nothing else of the machine
       - ci: {name: e2e-multi, job: e2e-multi} # tools/e2e/run.sh: install one-liner in containers, 3 server instances
       - ci:
           name: skip-audit
@@ -204,7 +205,7 @@ workflows:
           events: true
           requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4]
       - gate:
-          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-multi, skip-audit]
+          requires: [shared, cli-lint, cli-shard-1, cli-shard-2, cli-shard-3, cli-shard-4, cli-shard-5, relay, edge, helper, server-lint, server-shard-1, server-shard-2, server-shard-3, server-shard-4, console, admin, smoke, policy, e2e-shard-1, e2e-shard-2, e2e-shard-3, e2e-shard-4, e2e-shard-5, e2e-services, e2e-team-services, e2e-multi, skip-audit]
   skip:
     when:
       and:
