@@ -12856,6 +12856,22 @@ export interface components {
             unit_bytes?: number | null;
             /** @description Configured integer purchase limit; default 100. Null for subscriptions. */
             max_quantity?: number | null;
+            /** @description What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list. */
+            plan?: {
+                /** @description Traffic included each month, per seat for a team. Null when the catalog names none. */
+                allowance_bytes: number | null;
+                /** @description Relay speed in Mbit/s. */
+                relay_mbit: number;
+                /** @description Speed in Mbit/s once the included traffic is used up. */
+                throttle_mbit: number;
+                /** @description Count limits; null is unlimited. public_tcp is per seat for a team. */
+                limits: {
+                    machines: number | null;
+                    publications: number | null;
+                    browser_terminals: number | null;
+                    public_tcp: number | null;
+                };
+            };
         };
         MachineServicePort: {
             port: number;

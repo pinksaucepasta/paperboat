@@ -296,14 +296,17 @@ const syncs = [
 const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-thinkpad", state: "disabled", mode: "disabled", automatic_updates: false, managed_path_count: 0, conflicts: [], review: [], skipped: [], recovery_actions: [] }
 
 const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
+const plan = (allowance_bytes, limits) => ({ plan: { allowance_bytes, relay_mbit: 100, throttle_mbit: 1, limits } })
+const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10 })
+const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10 })
 const personalProducts = [
-  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month"),
-  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year"),
+  product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
+  product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year", proPlan),
   product("bandwidth", "Bandwidth", "top_up", 500, "one_time", { unit_bytes: 100 * GB, max_quantity: 100 }),
 ]
 const teamProducts = [
-  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month"),
-  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year"),
+  product("team-month", "Paperboat Teams (month)", "team_subscription", 1500, "month", teamPlan),
+  product("team-year", "Paperboat Teams (year)", "team_subscription", 15000, "year", teamPlan),
   product("sso-month", "SSO", "team_addon", 10000, "month"),
   product("scim-month", "SCIM", "team_addon", 10000, "month"),
   product("sso-scim-month", "SSO and SCIM", "team_addon", 15000, "month"),

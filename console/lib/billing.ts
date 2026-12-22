@@ -190,6 +190,30 @@ export function formatPrice(product: BillingProduct) {
   return formatMoney(product.unit_amount, product.currency)
 }
 
+/** What a plan gives, in short lines, from the limits the server enforces. */
+export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
+  if (!plan) return []
+  const team = catalog_type === "team_subscription"
+  const { machines, publications, browser_terminals, public_tcp } = plan.limits
+  const count = (limit: number | null, what: string) => `${limit === null ? "unlimited" : formatCount(limit)} ${what}`
+  const counts = [
+    count(machines, "machines"),
+    count(publications, "previews & tunnels"),
+    count(browser_terminals, "browser terminals"),
+  ].join(", ")
+  return [
+    ...(plan.allowance_bytes === null
+      ? []
+      : [
+          `${formatBytes(plan.allowance_bytes)} of traffic a month${team ? " per seat, shared by the team" : ""}, then ${formatSpeed(plan.throttle_mbit)}`,
+        ]),
+    counts.charAt(0).toUpperCase() + counts.slice(1),
+    `Public links open without signing in, and ${count(public_tcp, "public TCP tunnels")}${team ? " per seat" : ""}`,
+    `${formatSpeed(plan.relay_mbit)} through relays`,
+    ...(team ? ["Shared machines, with a role for each member. SSO and SCIM are add-ons."] : []),
+  ]
+}
+
 const post = (path: string, body: object, key = idempotencyKey()) =>
   api<unknown>(path, {
     method: "POST",
