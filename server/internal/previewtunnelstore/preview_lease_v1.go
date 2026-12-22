@@ -58,6 +58,8 @@ type PreviewLeaseRecord struct {
 	PublicEndpoint      *string
 	EdgeMode            EdgeMode
 	ManagedRoutePending bool
+	// TunnelID is the tunnel this preview was made permanent as.
+	TunnelID string
 }
 
 type CreatePreviewLeaseV1Input struct {
@@ -1363,23 +1365,24 @@ func (s *Store) decoratePreviewEndpoints(ctx context.Context, records []PreviewL
 		indices[record.ID] = i
 	}
 	rows, err := s.db.Pool().Query(ctx, `SELECT p.id,paperboat.workspace_edge_mode(p.account_id,p.owner_team_id),CASE WHEN paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='self-hosted-only' THEN coalesce((SELECT 'https://'||d.hostname FROM paperboat.preview_domains d WHERE d.preview_id=p.id AND d.account_id=p.account_id AND d.deleted_at IS NULL AND d.match_type='exact' AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND d.preview_generation=p.generation ORDER BY d.hostname LIMIT 1),'') ELSE NULL END,
- paperboat.preview_managed_route_pending(p.id)
+ paperboat.preview_managed_route_pending(p.id),coalesce((SELECT h.tunnel_id FROM paperboat.preview_handovers h WHERE h.preview_id=p.id),'')
  FROM paperboat.preview_leases p WHERE p.id=ANY($1::text[])`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
+		var id, tunnel string
 		var endpoint *string
 		var mode EdgeMode
 		var routePending bool
-		if err := rows.Scan(&id, &mode, &endpoint, &routePending); err != nil {
+		if err := rows.Scan(&id, &mode, &endpoint, &routePending, &tunnel); err != nil {
 			return err
 		}
 		records[indices[id]].PublicEndpoint = endpoint
 		records[indices[id]].EdgeMode = mode
 		records[indices[id]].ManagedRoutePending = routePending
+		records[indices[id]].TunnelID = tunnel
 	}
 	return rows.Err()
 }

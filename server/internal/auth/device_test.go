@@ -115,6 +115,7 @@ func TestAuthorizeAcceptsAppOnlyWithoutEnrollment(t *testing.T) {
 		want string
 	}{
 		{"app sign-in", DeviceAuthorizationInput{DeviceType: "app", Scopes: appScopes}, "verification URL is invalid"},
+		{"app without an installation", DeviceAuthorizationInput{DeviceType: "app", Scopes: appScopes}, "validation_failed"},
 		{"app asking for every CLI scope", DeviceAuthorizationInput{DeviceType: "app", Scopes: cfg.AllowedScopes}, "invalid_scope"},
 		{"desktop asking for app scopes", DeviceAuthorizationInput{DeviceType: "desktop", Scopes: appScopes}, "invalid_scope"},
 		{"app enrolling", DeviceAuthorizationInput{DeviceType: "app", Enroll: true, Scopes: appScopes}, "validation_failed"},
@@ -125,6 +126,9 @@ func TestAuthorizeAcceptsAppOnlyWithoutEnrollment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := tc.in
+			if in.DeviceType == "app" && tc.name != "app without an installation" {
+				in.Installation = "installation-phone-0001"
+			}
 			in.ClientID, in.ClientLabel, in.OS = cfg.ClientID, "Pixel 9", "android"
 			_, err := service.Authorize(context.Background(), in)
 			var deviceErr *DeviceError

@@ -8,27 +8,12 @@ import (
 )
 
 func tunnelCobraCommandV1() *cobra.Command {
-	root := &cobra.Command{Use: "tunnel [--ephemeral] [<port|url|path>]", Short: "Share a port on an address that stays the same", Args: func(command *cobra.Command, args []string) error {
-		ephemeral, _ := command.Flags().GetBool("ephemeral")
-		if ephemeral {
-			return previewTargetArgs(command, args)
+	root := &cobra.Command{Use: "tunnel", Short: "Share a port on an address that stays the same", Args: cobra.NoArgs, RunE: func(command *cobra.Command, _ []string) error {
+		if previewDependenciesOf(command).isTerminal(command) {
+			return runShareScreen(command)
 		}
-		return cobra.NoArgs(command, args)
-	}, RunE: func(command *cobra.Command, args []string) error {
-		ephemeral, _ := command.Flags().GetBool("ephemeral")
-		if !ephemeral {
-			if jsonOutputRequested(command) {
-				return localArgumentError("tunnel --json requires a subcommand or --ephemeral target")
-			}
-			if previewDependenciesOf(command).isTerminal(command) {
-				return runShareScreen(command)
-			}
-			return command.Help()
-		}
-		return runPreviewCobra(command, args)
+		return command.Help()
 	}, SilenceUsage: true, SilenceErrors: true}
-	root.PersistentFlags().Bool("ephemeral", false, "use the temporary preview lifecycle")
-	configureEphemeralLaunchFlags(root)
 	root.AddCommand(tunnelCreateCommand(), tunnelListCommand(), tunnelShowCommand(), tunnelRenameCommand(), tunnelAddressCommand(), tunnelExtendCommand())
 	root.AddCommand(tunnelStatusCommand(), tunnelDoctorCommand(), tunnelLogsCommand())
 	root.AddCommand(tunnelInspectCommand(), tunnelReplayCommand())
@@ -37,14 +22,6 @@ func tunnelCobraCommandV1() *cobra.Command {
 	}
 	root.AddCommand(tunnelRouteCommand(), tunnelDomainCommand())
 	root.AddCommand(tunnelPolicyCommand(), ipRulesCommand("tunnel"), linkAccessCommand("tunnel"))
-	stop := &cobra.Command{Use: "stop <preview>", Short: "Stop an ephemeral tunnel", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
-		if strings.HasPrefix(args[0], "tunnel_") {
-			return localArgumentError("`pb tunnel stop` stops a preview; use `pb tunnel pause` or `pb tunnel delete` for a durable tunnel")
-		}
-		return runPreviewStopCobra(command, args)
-	}, SilenceUsage: true, SilenceErrors: true}
-	stop.Flags().Bool("json", false, "print the stopped canonical resource as JSON")
-	root.AddCommand(stop)
 	return root
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
@@ -222,34 +223,29 @@ func CarrierServerCertificateChainPEM(certificate tls.Certificate) (string, erro
 	return result.String(), nil
 }
 
+// parsedCarrierChain is the last chain read and its leaf. Every admission of a pull carries this edge's own chain, so each pull
+// parsed the same text once per machine and transport. Only the parsing is kept: time, host name and pin are checked every time.
+type parsedCarrierChain struct {
+	pem  string
+	leaf *x509.Certificate
+}
+
+var lastCarrierChain atomic.Pointer[parsedCarrierChain]
+
 func ValidateCarrierServerCertificateChain(chainPEM, pin, hostname string, now time.Time) error {
 	if len(chainPEM) == 0 || len(chainPEM) > maximumCarrierServerCertificateChainPEM || !ValidCarrierServerSPKISHA256(pin) {
 		return errors.New("carrier server certificate chain is invalid")
 	}
-	rest := []byte(chainPEM)
-	count := 0
-	var leaf *x509.Certificate
-	for len(rest) > 0 {
-		block, next := pem.Decode(rest)
-		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(block.Bytes) == 0 {
-			return errors.New("carrier server certificate chain is invalid")
-		}
-		certificate, err := x509.ParseCertificate(block.Bytes)
+	parsed := lastCarrierChain.Load()
+	if parsed == nil || parsed.pem != chainPEM {
+		leaf, err := parseCarrierServerCertificateChain(chainPEM)
 		if err != nil {
-			return errors.New("carrier server certificate chain is invalid")
+			return err
 		}
-		if count == 0 {
-			leaf = certificate
-		}
-		count++
-		if count > 8 {
-			return errors.New("carrier server certificate chain is invalid")
-		}
-		rest = next
+		parsed = &parsedCarrierChain{pem: chainPEM, leaf: leaf}
+		lastCarrierChain.Store(parsed)
 	}
-	if leaf == nil {
-		return errors.New("carrier server certificate chain is invalid")
-	}
+	leaf := parsed.leaf
 	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) || leaf.VerifyHostname(hostname) != nil {
 		return errors.New("carrier server certificate chain is invalid")
 	}
@@ -258,6 +254,30 @@ func ValidateCarrierServerCertificateChain(chainPEM, pin, hostname string, now t
 		return errors.New("carrier server certificate pin does not match chain leaf")
 	}
 	return nil
+}
+
+// parseCarrierServerCertificateChain returns the leaf of a chain of one to eight certificates and nothing else.
+func parseCarrierServerCertificateChain(chainPEM string) (*x509.Certificate, error) {
+	invalid := errors.New("carrier server certificate chain is invalid")
+	var leaf *x509.Certificate
+	for rest, count := []byte(chainPEM), 1; len(rest) > 0; count++ {
+		block, next := pem.Decode(rest)
+		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(block.Bytes) == 0 || count > 8 {
+			return nil, invalid
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, invalid
+		}
+		if leaf == nil {
+			leaf = certificate
+		}
+		rest = next
+	}
+	if leaf == nil {
+		return nil, invalid
+	}
+	return leaf, nil
 }
 
 func (endpoint ConnectorEndpoint) Validate() error {

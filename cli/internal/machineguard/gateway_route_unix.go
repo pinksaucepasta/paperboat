@@ -234,7 +234,10 @@ func leaseListenPort(l *guardedLease) int {
 	if l.listener == nil {
 		return l.port
 	}
-	if addr, ok := l.listener.Addr().(*net.TCPAddr); ok {
+	switch addr := l.listener.Addr().(type) {
+	case *net.TCPAddr:
+		return addr.Port
+	case *net.UDPAddr:
 		return addr.Port
 	}
 	return l.port

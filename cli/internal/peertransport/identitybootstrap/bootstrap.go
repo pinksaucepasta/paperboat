@@ -32,9 +32,6 @@ const (
 )
 
 var ErrInvalid = errors.New("invalid E2EE identity bootstrap")
-var ErrPairingRequired = errors.New("this account already has an E2EE root; approval from a paired CLI or a recovery key is required")
-var ErrEnrollmentExpired = errors.New("CLI endpoint enrollment request expired before approval")
-var ErrEstablishedRootUnavailable = errors.New("this account has established E2EE state, but its server root is unavailable; explicit recovery is required")
 
 type invalidResponseError struct{ Stage string }
 
@@ -43,57 +40,15 @@ func (e invalidResponseError) Error() string {
 }
 func (e invalidResponseError) Unwrap() error { return ErrInvalid }
 
-type Client interface {
-	E2EERoot(context.Context) (api.E2EERoot, error)
-	BootstrapE2EE(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error)
-}
-
-type FreshClient interface {
-	BootstrapE2EEFresh(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error)
-}
-
-// ExistingRootClient is the small control-plane surface needed to enroll a
-// new CLI endpoint without ever possessing the account root private key.
-type ExistingRootClient interface {
-	E2EERoot(context.Context) (api.E2EERoot, error)
-	RequestCLIEndpoint(context.Context, api.CLIEndpointRequestInput) (api.PendingEndpointIdentity, error)
-	EndpointCertificate(context.Context, string, uint64) (api.EndpointCertificateDocument, error)
-}
-
-// CLIClient is the complete control-plane surface used when a CLI session is
-// being enrolled. A first account bootstraps its root; an existing account
-// requests an endpoint certificate from a paired verifier.
+// CLIClient registers the identity of an authenticated CLI session.
 type CLIClient interface {
-	Client
-	FreshClient
-	ExistingRootClient
-}
-
-type Request struct {
-	Store                config.ProfileStore
-	Client               Client
-	Issuer               string
-	AccountID            string
-	CLIClientSessionID   string
-	Now                  func() time.Time
-	AllowRootReplacement bool
+	BootstrapE2EEFresh(context.Context, string, api.E2EEBootstrapInput) (api.E2EEBootstrapResult, error)
 }
 
 type Result struct {
 	RootFingerprint        string
 	CertificateFingerprint string
 	Certificate            endpointidentity.Certificate
-}
-
-type ExistingRootRequest struct {
-	Store              config.ProfileStore
-	Client             ExistingRootClient
-	Issuer             string
-	AccountID          string
-	CLIClientSessionID string
-	Now                func() time.Time
-	PollInterval       time.Duration
-	Timeout            time.Duration
 }
 
 type CLIRequest struct {
@@ -103,21 +58,6 @@ type CLIRequest struct {
 	AccountID          string
 	CLIClientSessionID string
 	Now                func() time.Time
-	PollInterval       time.Duration
-	Timeout            time.Duration
-	Fresh              bool
-}
-
-// EnrollCLI registers an identity owned by this authenticated CLI session.
-// Every machine has a distinct signing key as well as a distinct QUIC
-// keys; enrollment never loads an account-wide private key or waits for an
-// existing endpoint to approve the new machine.
-func EnrollCLI(ctx context.Context, request CLIRequest) (Result, error) {
-	return Bootstrap(ctx, Request{
-		Store: request.Store, Client: request.Client, Issuer: request.Issuer,
-		AccountID: request.AccountID, CLIClientSessionID: request.CLIClientSessionID,
-		Now: request.Now, AllowRootReplacement: true,
-	})
 }
 
 type verifiedEnrollment struct {
@@ -126,14 +66,6 @@ type verifiedEnrollment struct {
 	keyID                  string
 	keyFingerprint         string
 	certificateFingerprint string
-}
-
-func validateRemoteRoot(root api.E2EERoot) ([]endpointidentity.TrustedKey, error) {
-	keys, err := trustedkeys.Root(root)
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	return keys, nil
 }
 
 func verifyEnrolledCLI(document api.EndpointCertificateDocument, trusted []endpointidentity.TrustedKey, accountID, endpointID string, keys config.PeerIdentityKeys, now time.Time) (verifiedEnrollment, error) {
@@ -156,7 +88,10 @@ func verifyEnrolledCLI(document api.EndpointCertificateDocument, trusted []endpo
 	return verifiedEnrollment{certificate: certificate, raw: raw, keyID: key.KeyID, keyFingerprint: trustedkeys.FingerprintString(key), certificateFingerprint: document.CertificateFingerprint}, nil
 }
 
-func Bootstrap(ctx context.Context, request Request) (Result, error) {
+// EnrollCLI registers an identity owned by this authenticated CLI session.
+// Every machine has a distinct signing key as well as a distinct QUIC
+// key; no account-wide private key exists and no other endpoint approves it.
+func EnrollCLI(ctx context.Context, request CLIRequest) (Result, error) {
 	if ctx == nil || request.Client == nil || request.Store.Path == "" || request.Store.Secrets == nil || !boundedID(request.AccountID) || !boundedID(request.CLIClientSessionID) {
 		return Result{}, invalidResponseError{Stage: "request"}
 	}
@@ -165,28 +100,7 @@ func Bootstrap(ctx context.Context, request Request) (Result, error) {
 		now = request.Now().UTC()
 	}
 	now = now.Truncate(time.Second)
-	var remoteRoot api.E2EERoot
-	var rootExists bool
-	if !request.AllowRootReplacement {
-		var rootErr error
-		remoteRoot, rootErr = request.Client.E2EERoot(ctx)
-		rootExists = rootErr == nil
-		if rootErr != nil && !api.IsNotFound(rootErr) {
-			return Result{}, rootErr
-		}
-	}
-	var keys config.PeerIdentityKeys
-	var err error
-	if request.AllowRootReplacement {
-		keys, err = request.Store.FreshPeerIdentityKeys(request.Issuer, request.AccountID, request.CLIClientSessionID)
-	} else if rootExists {
-		keys, err = request.Store.PeerIdentityKeysForExistingRoot(request.Issuer, request.AccountID, request.CLIClientSessionID)
-		if errors.Is(err, config.ErrSecretNotFound) {
-			return Result{}, ErrPairingRequired
-		}
-	} else {
-		keys, err = request.Store.PeerIdentityKeys(request.Issuer, request.AccountID, request.CLIClientSessionID)
-	}
+	keys, err := request.Store.FreshPeerIdentityKeys(request.Issuer, request.AccountID, request.CLIClientSessionID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -197,17 +111,6 @@ func Bootstrap(ctx context.Context, request Request) (Result, error) {
 	}
 	keyFingerprint := sha256.Sum256(rootPublic)
 	keyID := "aek_" + hex.EncodeToString(keyFingerprint[:])
-	if rootExists && !request.AllowRootReplacement {
-		trusted, trustedErr := validateRemoteRoot(remoteRoot)
-		if trustedErr != nil {
-			return Result{}, ErrInvalid
-		}
-		_, trustedOK := trustedkeys.ByPublic(trusted, rootPublic)
-		trustedkeys.Clear(trusted)
-		if !trustedOK {
-			return Result{}, ErrInvalid
-		}
-	}
 	certificate, raw, err := loadOrCreateCertificate(request, keys, rootPublic, now)
 	if err != nil {
 		var detailed invalidResponseError
@@ -223,16 +126,7 @@ func Bootstrap(ctx context.Context, request Request) (Result, error) {
 	operationID := "op_peer_bootstrap_" + hex.EncodeToString(certificateFingerprint[:16])
 	document := api.EndpointCertificateDocument{Version: 1, AccountID: request.AccountID, KeyID: keyID, EndpointID: request.CLIClientSessionID, Role: "cli", Generation: certificate.Claims.Generation, Serial: certificate.Claims.Serial, IssuedAt: certificate.Claims.IssuedAt.Format(time.RFC3339), ExpiresAt: certificate.Claims.ExpiresAt.Format(time.RFC3339), Certificate: base64.RawURLEncoding.EncodeToString(raw), CertificateFingerprint: hex.EncodeToString(certificateFingerprint[:])}
 	input := api.E2EEBootstrapInput{RootPublicKey: base64.RawURLEncoding.EncodeToString(rootPublic), Certificate: document}
-	var response api.E2EEBootstrapResult
-	if request.AllowRootReplacement {
-		fresh, ok := request.Client.(FreshClient)
-		if !ok {
-			return Result{}, invalidResponseError{Stage: "machine_enrollment_client"}
-		}
-		response, err = fresh.BootstrapE2EEFresh(ctx, operationID, input)
-	} else {
-		response, err = request.Client.BootstrapE2EE(ctx, operationID, input)
-	}
+	response, err := request.Client.BootstrapE2EEFresh(ctx, operationID, input)
 	if err != nil {
 		return Result{}, err
 	}
@@ -281,7 +175,7 @@ func sameEndpointCertificateDocument(left, right api.EndpointCertificateDocument
 		left.CertificateFingerprint == right.CertificateFingerprint
 }
 
-func loadOrCreateCertificate(request Request, keys config.PeerIdentityKeys, rootPublic ed25519.PublicKey, now time.Time) (endpointidentity.Certificate, []byte, error) {
+func loadOrCreateCertificate(request CLIRequest, keys config.PeerIdentityKeys, rootPublic ed25519.PublicKey, now time.Time) (endpointidentity.Certificate, []byte, error) {
 	state, err := request.Store.LoadPeerCertificate(request.Issuer, request.CLIClientSessionID)
 	if err == nil {
 		parsed, parseErr := endpointidentity.Parse(state.Raw)
@@ -299,7 +193,7 @@ func loadOrCreateCertificate(request Request, keys config.PeerIdentityKeys, root
 			return endpointidentity.Certificate{}, nil, invalidResponseError{Stage: "local_certificate_quic_key"}
 		}
 		if !now.Add(CertificateRenewBefore).Before(certificate.Claims.ExpiresAt) {
-			if !request.AllowRootReplacement || certificate.Claims.Serial >= 9007199254740991 {
+			if certificate.Claims.Serial >= 9007199254740991 {
 				clear(state.Raw)
 				return endpointidentity.Certificate{}, nil, invalidResponseError{Stage: "local_certificate_expired"}
 			}
@@ -315,11 +209,11 @@ func loadOrCreateCertificate(request Request, keys config.PeerIdentityKeys, root
 	return createPeerCertificate(request, keys, now)
 }
 
-func createPeerCertificate(request Request, keys config.PeerIdentityKeys, now time.Time) (endpointidentity.Certificate, []byte, error) {
+func createPeerCertificate(request CLIRequest, keys config.PeerIdentityKeys, now time.Time) (endpointidentity.Certificate, []byte, error) {
 	return createPeerCertificateWithSerial(request, keys, now, 1, nil)
 }
 
-func createPeerCertificateWithSerial(request Request, keys config.PeerIdentityKeys, now time.Time, serial uint64, previous []byte) (endpointidentity.Certificate, []byte, error) {
+func createPeerCertificateWithSerial(request CLIRequest, keys config.PeerIdentityKeys, now time.Time, serial uint64, previous []byte) (endpointidentity.Certificate, []byte, error) {
 	quicPublic := keys.QUICPrivate.Public().(ed25519.PublicKey)
 	certificate, err := endpointidentity.Sign(keys.RootPrivate, endpointidentity.Claims{AccountID: request.AccountID, Role: endpointidentity.RoleCLI, EndpointID: request.CLIClientSessionID, QUICPublicKey: quicPublic, Generation: 1, Serial: serial, IssuedAt: now.Add(-CertificateClockSkew), ExpiresAt: now.Add(CertificateLifetime)})
 	if err != nil {

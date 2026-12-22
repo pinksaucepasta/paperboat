@@ -57,6 +57,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
@@ -232,10 +233,7 @@ func New(opts Options) (*App, error) {
 	// Operator credentials and sessions are independent of customer WorkOS identities.
 	deviceAuthService := auth.NewDeviceService(store, auditWriter, opts.Config.CLIAuth, opts.Config.Secrets.SessionKeys)
 	deviceAuthService.ConfigureAuthorizationEncryptionKey(opts.Config.Secrets.EncryptionKey)
-	var stripeClient billing.StripeClient
-	if opts.Config.Secrets.StripeAPIKey != "" {
-		stripeClient = billing.HTTPStripeClient{BaseURL: opts.Config.Providers.Stripe.BaseURL, APIKey: opts.Config.Secrets.StripeAPIKey, AutomaticTax: opts.Config.Business.StripeTax}
-	}
+	stripeClient := newStripeClient(opts.Config)
 	workspaceBilling := billing.NewWorkspaceService(store, stripeClient, opts.Config.Secrets.EncryptionKey, billing.PortalConfigurations{Personal: opts.Config.Billing.PersonalPortalConfigurationID, Team: opts.Config.Billing.TeamPortalConfigurationID})
 	if err := workspaceBilling.ConfigureTopupMaxQuantity(opts.Config.Billing.TopupMaxQuantity); err != nil {
 		return nil, err
@@ -815,7 +813,20 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	// The hosted MCP endpoint is on when an AuthKit issuer is configured (config.MCP).
+	var mcpVerifier httpapi.MCPTokenVerifier
+	var mcpAuthorizer httpapi.MCPAuthorizer
+	var mcpAgents httpapi.MCPAgents
+	if strings.TrimSpace(opts.Config.MCP.AuthorizationServer) != "" {
+		mcpVerifier = mcpauth.NewVerifier(opts.Config.MCP.AuthorizationServer, httpapi.MCPResource(opts.Config), providerHTTPClient("workos", opts.Config.HTTP.RequestTimeout))
+		authorizer := &mcpauth.Authorizer{DB: store, Audit: auditWriter, Revoker: workOSVerifier(opts.Config), MaxAge: opts.Config.MCP.MaxAuthorizationAge,
+			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
+		mcpAuthorizer, mcpAgents = authorizer, authorizer
+	}
 	router := httpapi.NewRouter(httpapi.Options{
+		MCPVerifier:              mcpVerifier,
+		MCPAuthorizer:            mcpAuthorizer,
+		MCPAgents:                mcpAgents,
 		BreakGlass:               breakGlass,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
@@ -1214,6 +1225,15 @@ func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enrolle
 }
 
 // moneyService reads Stripe for the operator money page; with no Stripe key it is the unconfigured service.
+// newStripeClient is nil without a key. Only production may charge real cards: anywhere else a live key is refused.
+func newStripeClient(cfg config.Config) billing.StripeClient {
+	if cfg.Secrets.StripeAPIKey == "" {
+		return nil
+	}
+	return billing.HTTPStripeClient{BaseURL: cfg.Providers.Stripe.BaseURL, APIKey: cfg.Secrets.StripeAPIKey,
+		AutomaticTax: cfg.Business.StripeTax, AllowLive: cfg.Environment == config.EnvironmentProduction}
+}
+
 func moneyService(client billing.StripeClient, store *db.DB) *revenue.Service {
 	getter, ok := client.(revenue.Getter)
 	if !ok {

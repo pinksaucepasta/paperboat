@@ -27,7 +27,8 @@ export function LinkLive({
       <CheckCircleIcon weight="fill" className="size-10 text-success" />
       <p className="max-w-full font-medium break-words">{label} is live</p>
       <CopyRow value={endpoint} className="max-w-full font-mono text-code">
-        {hostOf(endpoint)}
+        {/* Whole on a phone too: a port at its end must be readable. */}
+        <span className="block break-all whitespace-normal">{hostOf(endpoint)}</span>
       </CopyRow>
       <p className="text-sm text-muted-foreground">{who}</p>
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
@@ -36,10 +37,12 @@ export function LinkLive({
         <Button variant="secondary" size="lg" onClick={onDone}>
           Done
         </Button>
-        <Button size="lg" render={<a href={endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
-          <ArrowSquareOutIcon data-icon="inline-start" />
-          Open
-        </Button>
+        {/^https?:/.test(endpoint) && (
+          <Button size="lg" render={<a href={endpoint} target="_blank" rel="noopener" />} nativeButton={false}>
+            <ArrowSquareOutIcon data-icon="inline-start" />
+            Open
+          </Button>
+        )}
       </div>
     </div>
   )

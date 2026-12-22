@@ -2,15 +2,15 @@
 .TH "PB-TUNNEL-EXTEND" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-tunnel-extend - Move a durable tunnel's expiry to now plus a duration
+pb-tunnel-extend - Move a durable tunnel's time limit to now plus --ttl
 
 
 .SH SYNOPSIS
-\fBpb tunnel extend <tunnel> --duration <time> [flags]\fP
+\fBpb tunnel extend <tunnel> --ttl <time> [flags]\fP
 
 
 .SH DESCRIPTION
-Move a durable tunnel's expiry to now plus --duration, for example 24h. Use it when
+Move a durable tunnel's time limit to now plus --ttl, for example 24h. Use it when
 pb tunnel status says the tunnel expired; it serves again once the change applies.
 
 .PP
@@ -23,10 +23,6 @@ JSON output is supported with --json.
 
 
 .SH OPTIONS
-\fB--duration\fP=0s
-	new lifetime from now, for example 24h
-
-.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for extend
 
@@ -39,6 +35,10 @@ JSON output is supported with --json.
 	maximum time to wait for operation completion
 
 .PP
+\fB--ttl\fP=0s
+	how long the link stays up from now, such as 24h
+
+.PP
 \fB--wait\fP[=false]
 	wait for the operation to reach a terminal state
 
@@ -46,10 +46,6 @@ JSON output is supported with --json.
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
-
-.PP
-\fB--ephemeral\fP[=false]
-	use the temporary preview lifecycle
 
 .PP
 \fB--no-customization\fP[=false]
@@ -66,8 +62,8 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb tunnel extend web --duration 720h
-  pb tunnel extend tunnel_abc123 --duration 24h --wait
+  pb tunnel extend web --ttl 720h
+  pb tunnel extend tunnel_abc123 --ttl 24h --wait
 .EE
 
 

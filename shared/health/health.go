@@ -9,11 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"regexp"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/telemetry/safe"
 )
 
@@ -219,7 +219,7 @@ func (s HealthSnapshot) Validate() error {
 	return nil
 }
 
-var etagPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var etagPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)
 
 // Alert is a safe, actionable projection suitable for a pager or notification
 // adapter. It contains no raw provider or request data.

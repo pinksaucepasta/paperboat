@@ -2,7 +2,7 @@
 import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { tunnelDomain, publicTcp } from "../../site"
+import { tunnelDomain, publicTcp, publicUdp } from "../../site"
 
 const faq = [
   {
@@ -16,6 +16,10 @@ const faq = [
   {
     q: "Can I put a database or another TCP service online?",
     a: `Yes, with a tcp route, which gets its own public port. Public TCP addresses need Pro: Pro includes ${publicTcp[1]} and Team ${publicTcp[2]}; on Free, use a private route through pb. On a tunnel server you host, there is no limit. If only your machines need it, use a private route.`,
+  },
+  {
+    q: "Can I host a game server, WireGuard or another UDP service?",
+    a: `Yes. <code>pb tunnel create minecraft --udp 19132</code> gives it a name and a port that anyone can send to, without Paperboat on their side. Pro includes ${publicUdp[1]} and Team ${publicUdp[2]}, besides the TCP ones; on a tunnel server you host, there is no limit. You can allow or refuse addresses with <code>pb tunnel ip-rules</code>.`,
   },
   {
     q: "Can I limit who reaches a tunnel?",
@@ -103,7 +107,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `Raw TCP on a public port, ${publicTcp[1]} on Pro`, "Private routes only your machines reach"]}>
+  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `Raw TCP and UDP on public ports, ${publicTcp[1]} of each on Pro`, "Private routes only your machines reach"]}>
     <p>Send each path or name to a different app. Put a database online on a TCP port, or keep a route private to your machines.</p>
     <Fragment slot="stage">
       <div class="solo">

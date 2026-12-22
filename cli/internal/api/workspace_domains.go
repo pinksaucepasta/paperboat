@@ -5,7 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // WorkspaceDomain is a domain added to the active workspace (GET/POST /v1/domains). Tunnel and preview
@@ -53,7 +54,7 @@ type WorkspaceDomainUse struct {
 	CertificateState string `json:"certificate_state"`
 }
 
-var workspaceDomainIDPattern = regexp.MustCompile(`^wsd_[a-z0-9]{8,64}$`)
+var workspaceDomainIDPattern = lazyre.New(`^wsd_[a-z0-9]{8,64}$`)
 
 func (d WorkspaceDomain) valid() bool {
 	return workspaceDomainIDPattern.MatchString(d.ID) && d.Hostname != ""

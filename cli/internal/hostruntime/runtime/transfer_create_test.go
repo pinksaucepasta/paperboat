@@ -56,8 +56,8 @@ func TestTransferCreateHoldsForTheSignedAppOnly(t *testing.T) {
 // The app's collection credential only downloads: it cannot upload into the holding machine's own Inbox, which
 // would skip the send checks (team approval, mode, size bound).
 func TestTransferCreateRefusesAAppCollection(t *testing.T) {
-	const machine, app = "mch_host", "cli_app"
-	collect := server.Authorization{MachineID: machine, SourceMachineID: app, UserID: "usr_1", ClientID: app, SessionID: "delivery_1", TransferDirection: "receive"}
+	const machine, app = "mch_host", "machine_phone"
+	collect := server.Authorization{MachineID: machine, SourceMachineID: app, UserID: "usr_1", ClientID: "cli_app", DeliveryClientID: app, SessionID: "delivery_1", TransferDirection: "receive"}
 	for _, request := range []server.CreateFileTransferRequest{
 		{BatchID: "fb_1", SourceMachineID: app, DestinationMachineID: machine, InitiatingUserID: "usr_1", SessionID: "delivery_1"},
 		{BatchID: "fb_2", SourceMachineID: app, DestinationMachineID: "cli_other", InitiatingUserID: "usr_1", SessionID: "delivery_1"},
@@ -66,7 +66,7 @@ func TestTransferCreateRefusesAAppCollection(t *testing.T) {
 			t.Errorf("a collection credential created a batch for %s", request.DestinationMachineID)
 		}
 		send := collect
-		send.TransferDirection = ""
+		send.TransferDirection, send.DeliveryClientID = "", ""
 		if request.DestinationMachineID == machine && !transferCreateAllowed(machine, send, request) {
 			t.Error("the same binding as a send was refused; the test no longer isolates the direction")
 		}

@@ -254,6 +254,15 @@ class DestructiveGuard(unittest.TestCase):
             with self.assertRaisesRegex(V.SetupError, 'not claimed'):
                 guard.require_golden(name, 'linuxpool-3')
 
+    def test_the_operators_live_hosts_are_refused_too(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Path(tmp) / 'targets.json'
+            settings.write_text('{"live_hosts": ["Workbox"]}')
+            guard.require_golden('az-1', 'workbox2')
+            with mock.patch.dict(os.environ, {'PB_DEV_TARGETS_FILE': str(settings)}):
+                with self.assertRaisesRegex(V.SetupError, 'refusing'):
+                    guard.require_golden('az-1', 'tester@workbox2.example.test')
+
     def test_an_az_entry_cannot_disguise_a_lane_host_by_its_alias(self):
         for alias in ('pbvm2', 'ubuntu@pbvm3', 'runner@pbvm4.tail0000.example.test', 'PBVM2', 'pbvm2-azure', 'hermes',
                       'runner@hermes', 'apple', 'ubuntu@anvit', 'oracle', '-oProxyCommand=x', ''):

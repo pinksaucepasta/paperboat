@@ -106,6 +106,26 @@
   const versions = (await call(`${base}/policy/versions`)).data.versions
   const rows = await until(() => document.querySelectorAll("[data-version]").length === versions.length)
   pass("History lists every version", Boolean(rows), `${versions.length} versions`)
+  // An earlier version whose file differs from the current one, opened and compared.
+  let earlier = null
+  for (const { version } of versions) {
+    if (version === policy.data.version) continue
+    if ((await call(`${base}/policy?version=${version}`)).data.policy !== policy.data.policy) {
+      earlier = version
+      break
+    }
+  }
+  if (earlier !== null) {
+    const row = document.querySelector(`[data-version="${earlier}"]`)
+    button(row, (t) => t === "Diff")?.click()
+    // The diff draws in the library's shadow root: removed or added lines, with the grammar's colours on their words.
+    const drawn = await until(() => {
+      const root = row.querySelector("[data-policy-diff] diffs-container")?.shadowRoot
+      return root?.querySelector("[data-line-type^='change-'] span[style]") && root
+    })
+    pass("Diff compares an earlier version with the current file", Boolean(drawn), `v${earlier}`)
+    button(row, (t) => t === "Hide diff")?.click()
+  }
 
   if (save && editable) {
     const before = policy.data.version

@@ -148,7 +148,7 @@ def main():
             try:
                 name = 'f803-reboot-' + uuid.uuid4().hex[:8]
                 created = run('tunnel', 'create', name, '--port', str(port),
-                              '--duration', '60m', '--wait', '--timeout', '90s', timeout=180)
+                              '--ttl', '60m', '--wait', '--timeout', '90s', timeout=180)
                 tunnel = created['tunnel']
                 identifier = tunnel['id']
                 endpoint = tunnel['stable_endpoint']

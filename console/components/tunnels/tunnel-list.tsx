@@ -13,6 +13,7 @@ import { ListPager } from "@/components/list-pager"
 import { NewTunnelButton, NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
+import { TunnelTabs } from "@/components/tunnels/tunnel-tabs"
 import { TunnelStatus } from "@/components/tunnels/tunnel-status"
 import { ListToolbar, useListScope, useMachineAlias } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
@@ -39,10 +40,11 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
   // Beside the page, not inside it: the first tunnel turns the empty state into the list, which would otherwise
   // unmount the dialog that is following that tunnel (as in PreviewList).
   return (
-    <>
+    <div className="flex flex-col gap-6">
+      <TunnelTabs value="tunnels" machine={tabMachine} />
       <TunnelListBody machine={tabMachine} onNew={() => setCreating(true)} />
       {creating && <NewTunnelDialog machine={machine} onClose={() => setCreating(false)} />}
-    </>
+    </div>
   )
 }
 

@@ -10,7 +10,7 @@ A variable is set for one of these:
   everyone in a team   pb env set <name> --team
 The closest value wins: one machine, then all your machines, then the team. pb env list --machine <machine> shows which one a machine uses.
 
-Values are encrypted on this computer; Paperboat can't read them. A vault (pb env vault) is a separate set of variables for machines made from a recipe.
+Values are encrypted on this computer; Paperboat stores only the encrypted form. A vault (pb env vault) is a separate set of variables for machines made from a recipe.
 
 How an AI agent finds and uses a secret:
   pb env names                       which ENV names commands here receive (never values)

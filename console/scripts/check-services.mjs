@@ -180,13 +180,25 @@ try {
   // Front desk on the machine page.
   await goto("/machines/m1")
   const desk = page.getByLabel("Front desk port")
+  const heights = () => page.locator("main dl > div").evaluateAll((rows) => [...new Set(rows.map((row) => row.getBoundingClientRect().height))].join())
+  await page.getByText("http on 8080").waitFor()
+  const rest = await heights()
+  log(!rest.includes(","), "every Details row has the same height", rest)
+  await button(page, "Edit front desk").click()
+  log((await heights()) === rest, "editing the front desk keeps the row's height", await heights())
   await desk.fill("8443")
-  await button(page, "Save").click()
-  log(await seen(page.getByText("Front desk set to http on 8443")), "the front desk is saved")
+  await desk.press("Escape")
+  log(await seen(page.getByText("http on 8080")), "Escape cancels")
+  log(await button(page, "Edit front desk").evaluate((el) => el === document.activeElement), "focus returns to the pencil")
+  await page.keyboard.press("Enter")
   await desk.fill("70000")
-  log(await button(page, "Save").isDisabled(), "an invalid port cannot be saved")
-  await desk.fill("8080")
-  await button(page, "Save").click()
+  log((await desk.inputValue()) === "8080", "only a port can be typed")
+  await desk.fill("")
+  log(await button(page, "Save").isDisabled(), "an empty port cannot be saved")
+  await desk.fill("8443")
+  await desk.press("Enter")
+  log(await seen(page.getByText("Front desk set to http on 8443")), "the front desk is saved")
+  log((await seen(page.getByText("http on 8443", { exact: true }))) && (await heights()) === rest, "the saved value shows in the same row")
 
   // A team: someone else's service you may not reach, and the way to the rule.
   const { hostname } = new URL(origin)
@@ -206,7 +218,7 @@ try {
     const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
   }
-  // Devices, Recipe machines and Services in one row, and the search and the tab's action in one line below.
+  // Machines, From recipes and Services in one row, and the search and the tab's action in one line below.
   await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
   const bar = await phone.getByRole("tablist").evaluate((el) => ({ hidden: el.scrollWidth - el.clientWidth, tabs: el.children.length }))
   log(bar.hidden <= 0, "the tabs fit a phone", JSON.stringify(bar))

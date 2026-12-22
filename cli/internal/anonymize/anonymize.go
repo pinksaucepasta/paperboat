@@ -17,13 +17,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 const anonTLD = ".domain"
 
 var (
-	macColonRegex = regexp.MustCompile(`\b[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}\b`)
-	macDashRegex  = regexp.MustCompile(`\b[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}\b`)
+	macColonRegex = lazyre.New(`\b[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5}\b`)
+	macDashRegex  = lazyre.New(`\b[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}\b`)
 )
 
 type Anonymizer struct {
@@ -274,7 +276,7 @@ func (a *Anonymizer) sortedDomains() []string {
 // anonymizeMACsInString replaces MAC addresses matched by re, skipping
 // matches that directly adjoin another sep so a six-group run inside a longer
 // separated sequence is left alone.
-func (a *Anonymizer) anonymizeMACsInString(str string, re *regexp.Regexp, sep byte) string {
+func (a *Anonymizer) anonymizeMACsInString(str string, re *lazyre.Regexp, sep byte) string {
 	matches := re.FindAllStringIndex(str, -1)
 	if len(matches) == 0 {
 		return str

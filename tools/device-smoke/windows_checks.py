@@ -210,7 +210,7 @@ def checks(args):
     for name in ('status_bar_lifecycle', 'completion_lifecycle', 'bugreport_lifecycle', 'inventory_freshness',
                  'session_limit', 'doctor_lifecycle'):  # inventory-freshness renames the peer and back
         table[name.replace('_lifecycle', '').replace('_', '-')] = ([name + '.py', peer], ['--peer'])
-    for name in ('config_customize', 'cli_paging', 'network_inventory', 'approve_refusals'):
+    for name in ('config_customize', 'cli_paging', 'network_inventory'):
         table[name.replace('_', '-')] = ([name + '.py'], [])
     table['machine-tags'] = (['machine_tags.py', '--owner-cmd', winhost.WINDOWS, '--target', peer], ['--peer'])
     # free-plan is fixture_checks.py's (the Free fixture account on its own machine): a device account of the smoke team is never Free.

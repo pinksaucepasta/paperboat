@@ -4,7 +4,7 @@ Make a published service open these ports
 
 ### Synopsis
 
-Make a published service open these ports. Ports are numbers from 1 to 65535; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.
+Make a published service open these ports. Ports are numbers from 1 to 65535, with /udp for a UDP port; the service keeps its other ports. <service> is <name>.<machine> or its id, and it must be a LAN host or network service.
 
 JSON output is supported with --json.
 
@@ -15,7 +15,7 @@ pb service ports add <service> <port>... [flags]
 ### Examples
 
 ```
-  pb service ports add nas.homelab 5000 8080
+  pb service ports add nas.homelab 5000 53/udp
 ```
 
 ### Options

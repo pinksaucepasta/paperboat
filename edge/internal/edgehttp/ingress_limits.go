@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 	"golang.org/x/time/rate"
 )
 
@@ -221,6 +222,17 @@ func (l *IngressLease) Wrap(ctx context.Context, stream io.ReadWriteCloser) io.R
 	s := &meteredIngressStream{ctx: streamCtx, stream: stream, lease: l, cancel: cancel}
 	context.AfterFunc(streamCtx, func() { _ = s.Close() })
 	return s
+}
+
+// AllowPacket takes a UDP packet with this many payload bytes from the pacers, headers included, without waiting: a
+// packet over the limit is dropped, as a full link would drop it.
+func (l *IngressLease) AllowPacket(payload int) bool {
+	now, bytes := time.Now(), udpflow.WireSize(payload)
+	if !l.publication.bytes.AllowN(now, bytes) || !l.account.bytes.AllowN(now, bytes) {
+		return false
+	}
+	throttle, slowed := l.limits.Throttles.pacer(l.decision.Binding.Hostname, now)
+	return !slowed || throttle.AllowN(now, bytes)
 }
 
 func (l *IngressLease) Release() {

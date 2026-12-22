@@ -20,6 +20,13 @@ import (
 // It repeats the checks the worker's dialer made: nothing Refused names, and nothing beyond the machine's own networks,
 // which the worker reaches without root. Prior art: tailscale/tb lanlord hands LAN sockets over the same way.
 func OpenTCP(target netip.AddrPort) (*os.File, error) {
+	return openLocal(target, unix.SOCK_STREAM)
+}
+
+// OpenUDP is OpenTCP for UDP: the socket is connected to the host, so it hears nobody else.
+func OpenUDP(target netip.AddrPort) (*os.File, error) { return openLocal(target, unix.SOCK_DGRAM) }
+
+func openLocal(target netip.AddrPort, kind int) (*os.File, error) {
 	own, err := InterfacePrefixes()
 	if err != nil {
 		return nil, err
@@ -27,7 +34,7 @@ func OpenTCP(target netip.AddrPort) (*os.File, error) {
 	if err := localTarget(target, own); err != nil {
 		return nil, err
 	}
-	return openTCP(target)
+	return openSocket(target, kind)
 }
 
 func localTarget(target netip.AddrPort, own []netip.Prefix) error {
@@ -44,13 +51,13 @@ func localTarget(target netip.AddrPort, own []netip.Prefix) error {
 	return nil
 }
 
-func openTCP(target netip.AddrPort) (*os.File, error) {
+func openSocket(target netip.AddrPort, kind int) (*os.File, error) {
 	family, address := unix.AF_INET6, unix.Sockaddr(&unix.SockaddrInet6{Port: int(target.Port()), Addr: target.Addr().As16()})
 	if target.Addr().Is4() {
 		family, address = unix.AF_INET, &unix.SockaddrInet4{Port: int(target.Port()), Addr: target.Addr().As4()}
 	}
 	syscall.ForkLock.RLock()
-	fd, err := unix.Socket(family, unix.SOCK_STREAM, 0)
+	fd, err := unix.Socket(family, kind, 0)
 	if err == nil {
 		unix.CloseOnExec(fd)
 	}

@@ -8,7 +8,7 @@ Check whether a machine has received its variables
 
 Machines receive variables by themselves. Use show when a value you set does not appear on one.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 With --json, this command group lists its available commands.
 

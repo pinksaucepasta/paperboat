@@ -58,13 +58,15 @@ Future<void> newTerminal(BuildContext context) async {
   );
 }
 
-/// A tap on a machine: its page, as the console's machine page.
+/// A tap on a machine: its page, as the console's machine page. A phone hosts nothing, so its details are all there is.
 Future<void> openMachine(BuildContext context, Machine machine) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MachineDetailScreen(machineId: machine.id),
-      ),
-    );
+    machine.phone != null
+    ? showMachineDetails(context, machine)
+    : Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MachineDetailScreen(machineId: machine.id),
+        ),
+      );
 
 /// Sends [files] to [machine] and says so, with a way to the progress; true when the transfer started.
 Future<bool> startSending(
@@ -102,13 +104,22 @@ Future<void> startSendingToPhone(
 
 /// Picks files and sends them to [machine]; says why instead when it cannot take them. True when a transfer started.
 Future<bool> sendFilesTo(BuildContext context, Machine machine) async {
-  if (!machine.filesReady) {
+  final toPhone = machine.phone != null; // a closed phone gets them later
+  if (!toPhone && !machine.filesReady) {
     await showWhyBlocked(context, machine, files: true);
     return false;
   }
   try {
     final files = await AppScope.of(context).files.pick();
     if (files.isEmpty || !context.mounted) return false;
+    if (toPhone) {
+      await startSendingToPhone(
+        context,
+        Phone(id: machine.id, name: machine.alias, online: machine.online),
+        files,
+      );
+      return true;
+    }
     return await startSending(context, machine, files);
   } catch (e) {
     if (context.mounted) showMessage(context, errorText(e));

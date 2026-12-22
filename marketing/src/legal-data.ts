@@ -7,7 +7,7 @@ import { abuseMailbox } from "./site"
 export type Legal = { slug: string; title: string; short: string; updated: string }
 
 /** Date the current text of each page was written (ISO). Change it whenever the page's meaning changes. */
-const updated = "2026-12-02"
+const updated = "2026-12-22"
 
 export const legalPages: Legal[] = [
   { slug: "terms", title: "Terms of Service", short: "Terms", updated },

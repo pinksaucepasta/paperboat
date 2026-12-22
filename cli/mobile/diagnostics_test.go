@@ -112,7 +112,7 @@ func TestReportSendUploadsTheRecordedFailuresAndKeepsNoCopy(t *testing.T) {
 		t.Fatalf("the failure the person was shown (%s) is not in the bundle: %q", failed.reference, events)
 	}
 	if left, _ := os.ReadDir(filepath.Join(c.dataDir, bundleDirectory)); len(left) != 0 {
-		t.Fatalf("%d bundle file(s) kept on the device", len(left))
+		t.Fatalf("%d bundle file(s) kept on the phone", len(left))
 	}
 }
 

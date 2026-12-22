@@ -15,19 +15,17 @@ import '../widgets/states.dart';
 import 'exit_node.dart';
 import 'format.dart';
 import 'machine_actions.dart';
-import 'machine_info.dart';
 import 'machine_row.dart';
 import 'open_terminals.dart';
 import 'open_url.dart';
 import 'private_dns_notice.dart';
-import 'rename_dialog.dart';
 import 'vpn_card.dart';
 
 /// Home: the VPN switch, the terminals that are running, then the machines: pull to refresh, and its empty, loading and
-/// error states. The search text lives in the app bar ([search]), which is the search field. As Tailscale's (PeerHelper.kt nodeSort: by lower-case
-/// name, grouped by owner) the list is by name, your machines first and machines shared with you under their own
-/// heading; with more than [_filterAbove] machines a row of status filters and the count appear. The
-/// phone in hand is listed by its name like the rest, with what makes sense on it: details and rename.
+/// error states. The search text lives in the app bar ([search]), which is the search field. The list is in the server's
+/// order (online first, then by name), your machines first and machines shared with you under their own heading; with
+/// more than [_filterAbove] machines a row of status filters and the count appear. Phones, the one in hand too, are
+/// machines like the rest.
 class MachinesScreen extends StatefulWidget {
   const MachinesScreen({
     super.key,
@@ -67,31 +65,13 @@ class _MachinesScreenState extends State<MachinesScreen> {
   void _changed() => setState(() {});
 
   /// The core says when one of the account's own machines moves, so those are not polled for. It cannot say it for a
-  /// team's machines or ones shared with you (cli/mobile/account_events.go), so only they are.
+  /// team's machines, ones shared with you (cli/mobile/account_events.go) or phones, so only they are.
   bool _polls(AppModels models) =>
       models.workspace.current?.kind == 'team' ||
-      models.machines.machines.any((m) => m.shared);
+      models.machines.machines.any((m) => m.shared) ||
+      models.machines.all.any((m) => m.phone != null && !m.phone!.own);
 
-  static const _phoneId = 'this-phone';
-
-  /// The phone in hand as a row. It is in no other list of machines, so nothing offers to connect or send to it. A
-  /// team's list holds the team's machines only.
-  Machine? _phone(AppModels models) {
-    final session = models.session;
-    if (session.deviceName.isEmpty ||
-        models.workspace.current?.kind == 'team') {
-      return null;
-    }
-    return Machine(
-      id: _phoneId,
-      alias: session.deviceName,
-      online: session.online,
-      platform: 'android',
-      deviceType: 'phone',
-    );
-  }
-
-  /// The machines to show: the status and search filters, then by name with the shared ones last, and a heading before
+  /// The machines to show, by status and search: in the server's order with the shared ones last, and a heading before
   /// each group when both groups have rows.
   List<Object> _rows(List<Machine> all) {
     final q = widget.search.text.trim().toLowerCase();
@@ -109,17 +89,8 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));
-    // Online machines first, always; then by name.
-    int byName(Machine a, Machine b) {
-      if (a.online != b.online) return a.online ? -1 : 1;
-      final c = a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
-      return c != 0 ? c : a.id.compareTo(b.id);
-    }
-
-    final mine = all.where((m) => matches(m) && !m.shared).toList()
-      ..sort(byName);
-    final shared = all.where((m) => matches(m) && m.shared).toList()
-      ..sort(byName);
+    final mine = all.where((m) => matches(m) && !m.shared).toList();
+    final shared = all.where((m) => matches(m) && m.shared).toList();
     final headed = mine.isNotEmpty && shared.isNotEmpty;
     return [
       if (headed) 'Your machines',
@@ -137,7 +108,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
       listenable: Listenable.merge([
         machines,
         models.terminals,
-        models.session,
         models.workspace,
       ]),
       builder: (context, _) {
@@ -210,8 +180,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
           ),
         ];
       case LoadState.ready:
-        final phone = _phone(models);
-        final all = [...machines.machines, ?phone];
+        final all = machines.all;
         final rows = _rows(all);
         if (machines.machines.isEmpty) {
           return [
@@ -278,14 +247,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
         items: rows,
         idOf: (row) => row is Machine ? row.id : 'heading:$row',
         itemBuilder: (context, row) => switch (row) {
-          Machine(id: _phoneId) => MachineRow(
-            machine: row,
-            actions: const [MachineAction.details, MachineAction.rename],
-            onTap: () => showPhoneDetails(context),
-            onAction: (a) => a == MachineAction.rename
-                ? showRenameDevice(context)
-                : showPhoneDetails(context),
-          ),
           Machine() => MachineRow(
             machine: row,
             openTerminals: models.terminals.tabsFor(row.id).length,

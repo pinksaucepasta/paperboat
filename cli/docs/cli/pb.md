@@ -50,7 +50,6 @@ pb [environment] [new] [flags]
 * [pb access](pb_access.md)	 - Open a private link or machine port on this computer
 * [pb account](pb_account.md)	 - Manage your Paperboat account
 * [pb api-token](pb_api-token.md)	 - Create, list and revoke workspace API tokens
-* [pb approve](pb_approve.md)	 - Approve a peer machine for local access
 * [pb auth](pb_auth.md)	 - Sign in, sign out and switch accounts
 * [pb bugreport](pb_bugreport.md)	 - Upload a redacted diagnostic bundle and print its support reference
 * [pb completion](pb_completion.md)	 - Generate the autocompletion script for the specified shell
@@ -71,7 +70,8 @@ pb [environment] [new] [flags]
 * [pb logout](pb_logout.md)	 - Sign out on this computer
 * [pb ls](pb_ls.md)	 - List your machines (short for pb machine list)
 * [pb machine](pb_machine.md)	 - List, add, rename and remove machines
-* [pb new](pb_new.md)	 - Open a fresh terminal on this device in the current directory
+* [pb mcp](pb_mcp.md)	 - Let AI agents use Paperboat on this computer
+* [pb new](pb_new.md)	 - Open a fresh terminal on this machine in the current directory
 * [pb pair](pb_pair.md)	 - Pair this machine from a recipe token or a one-shot enrollment token
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
 * [pb policy](pb_policy.md)	 - Read, test and change the workspace access policy

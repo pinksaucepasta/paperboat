@@ -659,7 +659,7 @@ void main() {
     expect(find.text('terminal h1'), findsOneWidget);
   });
 
-  testWidgets('a machine with terminals open on this device says so', (
+  testWidgets('a machine with terminals open on this phone says so', (
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
@@ -700,7 +700,7 @@ void main() {
     await settle(tester);
     expect(
       find.text(
-        'Your access rules do not let this device open a terminal on desk',
+        'Your access rules do not let this phone open a terminal on desk',
       ),
       findsOneWidget,
     );
@@ -715,7 +715,7 @@ void main() {
     await tester.tap(find.byTooltip('Send files'));
     await settle(tester);
     expect(
-      find.text('Your access rules do not let this device send files to desk'),
+      find.text('Your access rules do not let this phone send files to desk'),
       findsOneWidget,
     );
   });
@@ -1016,6 +1016,12 @@ void main() {
             url: 'https://grafana.tunnel.example.test',
             state: 'paused',
           ),
+          const TunnelLink(
+            id: 't3',
+            name: 'game',
+            url: 'game.tunnel.example.test:24567',
+            state: 'active',
+          ),
         ];
       await openDetails(tester, core);
       expect(core.calls, contains('previews.list m1 active "" '));
@@ -1055,6 +1061,12 @@ void main() {
         core.calls,
         isNot(contains('browser.open https://grafana.tunnel.example.test')),
       );
+      // The host and port of a UDP tunnel are copied: no browser opens them.
+      expect(find.text('game.tunnel.example.test:24567'), findsOneWidget);
+      await tester.tap(find.byTooltip('Actions for game'));
+      await settle(tester);
+      expect(find.text('Open in browser'), findsNothing);
+      expect(find.text('Copy address'), findsOneWidget);
     });
 
     testWidgets('each empty list says so', (tester) async {
@@ -1468,7 +1480,7 @@ void main() {
     await tester.tap(find.text('Send files'));
     await settle(tester);
     expect(
-      find.text('Your access rules do not let this device send files to desk'),
+      find.text('Your access rules do not let this phone send files to desk'),
       findsOneWidget,
     );
     expect(core.calls, isNot(contains('files.pick')));

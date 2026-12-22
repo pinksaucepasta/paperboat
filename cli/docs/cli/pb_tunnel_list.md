@@ -6,8 +6,7 @@ List durable tunnels
 
 List durable tunnels you can see: name, link, access, state and ID. Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
---cursor and --limit (1-200, default 100). With --ephemeral the list shows temporary previews
-instead, and --all adds ones that ended in the last 30 days.
+--cursor and --limit (1-200, default 100). Previews are in pb preview list.
 
 JSON output is supported with --json.
 
@@ -21,13 +20,11 @@ pb tunnel list [flags]
   pb tunnel list
   pb tunnel list --state active --limit 50
   pb tunnel list --owner mine --json
-  pb tunnel --ephemeral list --all
 ```
 
 ### Options
 
 ```
-      --all             with --ephemeral, include ended previews (kept 30 days after they end)
       --cursor string   continue a previous page
   -h, --help            help for list
       --json            print canonical JSON
@@ -41,7 +38,6 @@ pb tunnel list [flags]
 
 ```
       --config string      path to the CLI config file
-      --ephemeral          use the temporary preview lifecycle
       --no-customization   ignore local shortcuts, command defaults, and TUI preferences
       --server string      paperboat-server base URL override
       --workspace string   resource workspace selector: personal or a team slug

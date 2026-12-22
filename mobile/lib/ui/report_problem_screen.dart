@@ -83,7 +83,7 @@ class _ReportProblemScreenState extends State<ReportProblemScreen> {
               ),
             ] else ...[
               Text(
-                'Something not working? Send support what Paperboat recorded on this device.',
+                'Something not working? Send support what Paperboat recorded on this phone.',
                 style: text.bodyLarge,
               ),
               const SizedBox(height: Space.x3),

@@ -284,7 +284,7 @@ def source_problems(recipe_rows, direct_rows, alias, recipe):
                  'in a stock container without systemd, `pb daemon start` then `pb env run -- env` shows the value, and '
                  'so does a login shell (`bash -lc env`)',
                  '`GET /v1/machines?source=recipe` lists the recipe machine with `recipe` = the recipe\'s name and `source=direct` '
-                 'does not, `source=bogus` is 400; the console\'s Recipe machines tab (hidden while there is none and no search) '
+                 'does not, `source=bogus` is 400; the console\'s From recipes tab (hidden while there is none and no search) '
                  'lists it with its count and the Machines tab does not',
                  'a value changed in the vault reaches the machine within 6 minutes',
                  'Windows: a process already running when the changed value is applied receives '
@@ -358,7 +358,7 @@ def run(t):
     t.cleanup(lambda: revoke_recipe(creator, recipe), f'recipe {recipe}')
 
     console = t.browser(account, 'console')
-    with t.step('the Recipe machines tab is hidden while the account has no recipe machine', independent=True):
+    with t.step('the From recipes tab is hidden while the account has no recipe machine', independent=True):
         t.equal(account.machines('recipe'), [], 'recipe machines of the account before the pairing')
         console.run('console_machine_tabs', args={'recipes': 0}, timeout=300)
 

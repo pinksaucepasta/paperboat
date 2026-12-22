@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { loadGhosttyCores, resizeAsConpty } from "./ghostty-core"
 import { terminalText } from "./reattach"
 
-const cores = await loadGhosttyCores(new URL("../../public/terminal/ghostty-vt-0.5.1.wasm", import.meta.url).href)
+const cores = await loadGhosttyCores(new URL("../../public/terminal/ghostty-vt-0.6.1.wasm", import.meta.url).href)
 
 /** Replays what ConPTY printed while its size changed (the recordings of cli/internal/hostruntime/session) and returns the lines left. */
 function linesLeft(recording: string, windows: boolean) {

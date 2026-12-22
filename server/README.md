@@ -156,6 +156,8 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_RELEASE_BASE_URL` (default: the official release feed) and `PAPERBOAT_RELEASE_DIRECTORY` (only a server
   that publishes its own releases)
 - `PAPERBOAT_HTTP_ADDRESS` (default `127.0.0.1:8080`), `PAPERBOAT_TRUSTED_PROXY_CIDRS`
+- `PAPERBOAT_MCP_AUTHORIZATION_SERVER`: turns on the hosted MCP endpoint `/v1/mcp` for cloud agents (see
+  "Hosted MCP" below); unset or empty, the endpoint and its metadata are off and the server starts as before.
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
@@ -317,3 +319,48 @@ mail; billing remains the authority for billing state.
 Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/send-email),
 [Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys),
 [Errors](https://resend.com/docs/api-reference/errors).
+
+## Hosted MCP
+
+Cloud agents (claude.ai, ChatGPT, Cursor, Claude Code) connect to `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp`. WorkOS AuthKit
+is the OAuth authorization server; this server only checks the access tokens AuthKit issues for that URL. The tools are
+the shared catalog (`shared/mcpcatalog`), the same names and inputs `pb mcp` serves. Commands, terminals, files, local
+apps and ENV stay in `pb mcp` on the person's computer. The address takes options: `?readonly=1`, `toolsets=a,b`,
+`tools=a,b`, and `tool_search=1` (three tools that find and run the others, for a small context). In the WorkOS
+dashboard (production environment):
+
+1. Domains: note the AuthKit domain (`<phrase>.authkit.app`, or the verified custom AuthKit domain).
+2. Connect → Configuration: turn on **Client ID Metadata Document** (off by default; current MCP clients use it), and
+   **Dynamic Client Registration** for older clients.
+3. Connect → Configuration → Resource Indicators: add `<PAPERBOAT_PUBLIC_BASE_URL>/v1/mcp` exactly (no trailing slash)
+   and set it as the default. Without it AuthKit issues tokens for the environment client ID, which this server refuses.
+4. No custom scopes are needed (leave Connect → Configuration → MCP default scopes empty): access follows the
+   account's own Paperboat permissions, checked on every request.
+5. Sessions (default AuthKit application): keep the access token duration short (default 5 minutes); refresh tokens
+   never expire at WorkOS, so this server ends each authorization after `mcp.max_authorization_age` (30 days) and
+   revokes it through the WorkOS API.
+
+Then set `PAPERBOAT_MCP_AUTHORIZATION_SERVER=https://<authkit domain>` (the WorkOS API key and client ID must already be
+set) and restart. Check: `GET <PAPERBOAT_PUBLIC_BASE_URL>/.well-known/oauth-protected-resource/v1/mcp` names the AuthKit
+domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate: Bearer resource_metadata=…` header.
+
+### What an agent may do
+
+- **Machines, previews, tunnels, services, teams and policies** can be read once connected, exactly as far as the person
+  sees them. Everything else, including reading activity and recipes, is **off when an agent connects**: a tool that names
+  a scope needs its toolset (`hostedToolsets`) turned on by the person for that ONE authorization in the console
+  (`PATCH /v1/mcp-clients/{id}`). That route and `GET`/approve/deny of an approval take the person's browser session with
+  CSRF only: an MCP token, CLI login or API token is refused, so an agent can never grant itself anything or approve its
+  own call. The grant is read on every call. Only the tool's own scope is added to the replayed requests, for that call.
+- **Calls that let more people in or lose something for good** (the tool's `Ask` in the catalog) also need the person's
+  approval of the exact call: the first call creates a pending `mcp_approvals` row and returns
+  `<console>/settings/agents/approvals/<id>`; once approved there, the same tool with the same arguments (canonical JSON
+  hash) runs once. Approvals are bound to the authorization, expire after `mcp.approval_ttl` (10 minutes: long enough to
+  notice the agent's request, too short to leave a standing permission), a denial refuses the call until it expires, and
+  an account has at most `mcp.max_pending_approvals` waiting.
+- **Disconnect** (`DELETE /v1/mcp-clients/{id}`, console or CLI login) ends the authorization at once and revokes at
+  WorkOS. WorkOS revokes per user and client, so the person's other authorizations of the same client end with it.
+- `mcp.max_in_flight_calls` bounds one account's concurrent hosted calls per server (a tool error, audited).
+- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `mcp.tool.called` in
+  the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
+  output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).

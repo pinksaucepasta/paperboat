@@ -8,7 +8,7 @@ Lock your variables on this machine
 
 Removes the unlocked keys from this machine's memory or keychain. Machines keep the values they already have; pb env unlock opens your variables again.
 
-Values are encrypted on your computer before they are sent; Paperboat cannot read them, and no command prints one.
+Values are encrypted on your computer before they are sent; Paperboat stores only the encrypted form, and no command prints a value.
 
 JSON output is supported with --json.
 

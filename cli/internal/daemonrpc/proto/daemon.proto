@@ -46,20 +46,7 @@ message MachineAddress {
   map<int32, string> browser_urls = 6;
 }
 
-message ApprovePeerRequest {
-  string machine_id = 1;
-  bool approved = 2;
-  string account_id = 3;
-}
-
-message ApprovePeerResponse {
-  string machine_id = 1;
-  bool approved = 2;
-  bool success = 3;
-}
-
 service DaemonService {
   rpc StreamStatus(Empty) returns (stream StatusResponse);
   rpc ResolveMachine(MachineQuery) returns (MachineAddress);
-  rpc ApprovePeer(ApprovePeerRequest) returns (ApprovePeerResponse);
 }

@@ -21,27 +21,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/spf13/cobra"
 )
 
 // previewCobraCommandV1 is the only public preview command tree.
 func previewCobraCommandV1() *cobra.Command {
-	return ephemeralTunnelCommand("preview <port|url|path>", "Expose a local target through a temporary preview")
-}
-
-// ephemeralTunnelCommand is the sole parser and handler tree for both
-// `pb preview` and `pb tunnel --ephemeral`.
-func ephemeralTunnelCommand(use, short string) *cobra.Command {
 	command := &cobra.Command{
-		Use:           use,
-		Short:         short,
+		Use:           "preview <port|url|path>",
+		Short:         "Expose a local target through a temporary preview",
 		Args:          commandArgs(previewTargetArgs),
 		RunE:          runPreviewCobra,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	configureEphemeralLaunchFlags(command)
+	addLinkFlags(command)
+	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)")
+	command.Flags().Bool("json", false, "print the canonical preview resource as JSON")
 
 	list := &cobra.Command{
 		Use:           "list",
@@ -69,21 +64,11 @@ func ephemeralTunnelCommand(use, short string) *cobra.Command {
 	status.Flags().Bool("json", false, "print the canonical preview resource as JSON")
 	deleteCommand := &cobra.Command{Use: "delete <preview>", Short: "Delete a temporary preview", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStopCobra, SilenceUsage: true, SilenceErrors: true}
 	deleteCommand.Flags().Bool("json", false, "print the deleted canonical preview resource as JSON")
-	// Inspector views and deliberate replay share the exact tunnel
-	// implementation: the alias exposes the same controls, not a second path.
+	// Inspector views and deliberate replay share the exact tunnel implementation.
 	inspect := previewInspectCommand()
 	replay := previewReplayCommand()
-	command.AddCommand(list, status, stop, deleteCommand, inspect, replay, ipRulesCommand("preview"), linkAccessCommand("preview"))
+	command.AddCommand(list, status, previewMakePermanentCommand(), stop, deleteCommand, inspect, replay, ipRulesCommand("preview"), linkAccessCommand("preview"))
 	return command
-}
-
-func configureEphemeralLaunchFlags(command *cobra.Command) {
-	addAccessFlags(command, "preview")
-	command.Flags().Duration("ttl", 0, "preview lifetime (maximum 24h); 0 keeps it until stopped (also with --background)")
-	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)")
-	command.Flags().StringArray("domain", nil, "attach a verified custom domain (repeatable)")
-	command.Flags().String("host-header", "", "send this Host to the origin instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
-	command.Flags().Bool("json", false, "print the canonical preview resource as JSON")
 }
 
 func previewTargetArgs(command *cobra.Command, args []string) error {
@@ -114,22 +99,8 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	hostHeader, err := command.Flags().GetString("host-header")
-	if err != nil {
+	if target.HostHeader, err = hostHeaderFlag(command, target.Scheme); err != nil {
 		return err
-	}
-	hostHeader = strings.TrimSpace(hostHeader)
-	// A pasted URL names its host: https://app.example.test/ is app.example.test.
-	for _, prefix := range []string{"http://", "https://"} {
-		if len(hostHeader) > len(prefix) && strings.EqualFold(hostHeader[:len(prefix)], prefix) {
-			hostHeader = strings.TrimSuffix(hostHeader[len(prefix):], "/")
-		}
-	}
-	if hostHeader != "" {
-		if !connectorprotocol.ValidOriginHostName(hostHeader) {
-			return previewInvalid(ErrPreviewInvalidTarget, "--host-header must be a bare host name (no port)")
-		}
-		target.HostHeader = strings.ToLower(strings.TrimSpace(hostHeader))
 	}
 	ttl, err := command.Flags().GetDuration("ttl")
 	if err != nil || ttl < 0 {
@@ -149,7 +120,7 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	rawDomains, err := command.Flags().GetStringArray("domain")
+	rawDomains, err := command.Flags().GetStringSlice("domain")
 	if err != nil {
 		return err
 	}
@@ -213,6 +184,13 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 			return closePreviewCarrier(command.Context(), carrier, err)
 		}
 	}
+	// published: the link is up. madeHere: the live view made it permanent and says so itself.
+	published, madeHere, foregroundLeaseID := false, false, ""
+	defer func() {
+		if published {
+			resultErr = endPermanentPreview(command, domainClient, foregroundLeaseID, madeHere, jsonOutput, resultErr)
+		}
+	}()
 	var ownerSessionID string
 	var ownerLease preview.OwnerSessionLease
 	var ownerLeaseClient *preview.LocalOwnerSessionClient
@@ -247,7 +225,15 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		defer ownerLeaseMu.Unlock()
 		if ownerLeaseClient != nil && ownerLease.ID != "" && !retainOwnerLease {
 			releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(command.Context()), 2*time.Second)
-			releaseErr = ownerLeaseClient.Release(releaseCtx, ownerLease)
+			// Made permanent: this computer's service goes on serving the preview until its tunnel is up everywhere and
+			// the open streams had their time; the server ends it then.
+			permanent := madeHere || published && domainClient.becameTunnel(command.Context(), foregroundLeaseID, resultErr) != ""
+			if permanent {
+				_, releaseErr = ownerLeaseClient.TransferBackground(releaseCtx, ownerLease, time.Now().UTC().Add(time.Hour))
+			}
+			if !permanent || releaseErr != nil {
+				releaseErr = ownerLeaseClient.Release(releaseCtx, ownerLease)
+			}
 			releaseCancel()
 		}
 		if heartbeatErr != nil {
@@ -391,6 +377,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		}
 		return previewFailure("preview could not be started", err)
 	}
+	published, foregroundLeaseID = !background, foreground.Lease.ID
 	if len(allowed) > 0 {
 		if allowErr := savePreviewViewerAllowList(foregroundCtx, client, foreground.Lease.ID, allowed); allowErr != nil {
 			// A preview nobody on the list can open is stopped, so its address is never handed out as shared.
@@ -454,6 +441,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		}
 		cancel()
 		waitErr := <-ended
+		madeHere = outcome.action == "tunnel" && outcome.err == nil
 		if outcome.output != "" {
 			_, err = fmt.Fprint(command.OutOrStdout(), outcome.output)
 		}

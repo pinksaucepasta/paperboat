@@ -4,11 +4,10 @@ import { machineUrl, parseMachineTab, shownTabs } from "@/lib/machine-tab"
 const none = { total: 0, isError: false }
 
 describe("machine page tabs", () => {
-  test("?tab= picks the recipe or services tab; anything else is Devices", () => {
-    expect(["recipes", "services", "apps", "direct", "other", "", null, undefined].map(parseMachineTab)).toEqual([
+  test("?tab= picks the recipe or services tab; anything else is Machines", () => {
+    expect(["recipes", "services", "direct", "other", "", null, undefined].map(parseMachineTab)).toEqual([
       "recipes",
       "services",
-      "direct",
       "direct",
       "direct",
       "direct",

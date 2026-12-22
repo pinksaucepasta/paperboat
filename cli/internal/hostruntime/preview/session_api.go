@@ -91,7 +91,7 @@ func leaseFromAPI(value api.PreviewLease) Lease {
 		Persistent: value.Persistent, Endpoint: value.Endpoint, EndpointState: value.EndpointState, DomainCount: len(value.Domains), LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, AllocationState: value.AllocationState,
 		EdgeState: value.EdgeState, OriginState: value.OriginState, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, TunnelID: value.TunnelID,
 	}
 	lease.Generation = leaseGenerationForID(lease.ID, lease.ETag)
 	return lease
@@ -105,7 +105,7 @@ func leaseToAPI(value Lease) api.PreviewLease {
 		Persistent: value.Persistent, Endpoint: value.Endpoint, EndpointState: value.EndpointState, LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, AllocationState: value.AllocationState,
 		EdgeState: value.EdgeState, OriginState: value.OriginState, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, TunnelID: value.TunnelID,
 	}
 }
 

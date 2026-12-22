@@ -1,20 +1,19 @@
 # Previews And Tunnels
 
-Paperboat has one tunnel workflow with two lifecycle modes. An ephemeral tunnel
-(`pb preview` or `pb tunnel --ephemeral`) is temporary and normally owned by the
+Paperboat has one tunnel workflow with two lifecycle modes. A preview
+(`pb preview`) is temporary and normally owned by the
 foreground session that created it. A durable tunnel survives connector,
 network, service, and host restarts. Both keep one stable endpoint while their
 live connector or edge assignment changes.
 
 ## Start a preview
 
-Expose a local port, URL, or directory:
+Expose a local port, URL, or Unix socket:
 
 ```console
 pb preview 3000
 pb preview http://127.0.0.1:8080
-pb preview ./dist
-pb tunnel --ephemeral 3000
+pb preview unix:///tmp/app.sock
 ```
 
 Human output shows preparation immediately. The preview is published even when
@@ -43,8 +42,12 @@ Background mode transfers ownership to the running daemon before returning. It
 runs until `pb preview stop` (or its `--ttl`, at most 24 hours) or until the computer restarts.
 It keeps the same URL through a restart of the daemon or the host service (an update restarts
 it); after a reboot the preview is released. Use a tunnel (`pb tunnel create`) for something
-permanent.
-`--duration` remains a deprecated spelling of `--ttl`. `--domain` is repeatable.
+permanent, or `pb preview make-permanent <preview> [--name NAME]` to turn this preview into one: the
+address, who can open it, IP rules, custom domains and team sharing stay, and only the time limit goes. A
+`pb preview` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
+made permanent.
+`--public`, `--private`, `--team`, `--allow`, `--ttl`, `--domain` and `--host-header` mean the same for
+`pb preview` and `pb tunnel create`. `--domain` is repeatable.
 The managed Paperboat URL becomes usable as soon as
 the preview is ready; a custom alias must be under a verified workspace domain (`pb domain add`) and
 is ready once its certificate copy reaches the edges. Wildcards match one label only.
@@ -55,6 +58,7 @@ List or stop previews:
 pb preview list
 pb preview list --json
 pb preview status <preview>
+pb preview make-permanent <preview>
 pb preview stop <preview>
 pb preview delete <preview>
 ```
@@ -171,11 +175,12 @@ command. Run the displayed command within five minutes to proceed.
 
 ## Routes and origins
 
-A tunnel can have multiple HTTP, public TCP, TLS pass-through, or private TCP routes:
+A tunnel can have multiple HTTP, public TCP, public UDP, TLS pass-through, or private TCP routes:
 
 ```console
 pb tunnel route add api --name web --to http://127.0.0.1:3000 --domain api.example.com --path / --wait
 pb tunnel route add api --name database --to 127.0.0.1:5432 --protocol tcp --wait
+pb tunnel route add api --name voice --to udp://127.0.0.1:9987 --wait
 pb tunnel route add api --name secure --to 127.0.0.1:8443 --protocol tls --wait
 pb tunnel route add api --name database --to 127.0.0.1:5432 --protocol tcp_private --wait
 pb tunnel route list api
@@ -203,8 +208,8 @@ Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
 optional TLS. It has no HTTP path and does not use Paperboat's private-access helper.
-Public `tcp` routes need Pro (Pro 10, Team 10 per paid seat; a self-hosted tunnel edge is not
-limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
+Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
+edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by
 the server name (SNI) the client sends, and forwards the encrypted bytes unchanged. Your origin
 presents its own certificate and ends TLS, so Paperboat cannot read the traffic or add its own login
@@ -215,6 +220,25 @@ Serve it at your own hostname with `pb tunnel domain add <tunnel> <hostname> --r
 the domain is verified; wildcards are not supported. A hostname is either HTTPS or TLS pass-through,
 never both. Clients must send a server name: raw TCP, STARTTLS and UDP/QUIC pass-through are not
 supported.
+
+### UDP
+
+`pb tunnel create minecraft --udp 19132` gives a UDP service (a game server, WireGuard, HTTP/3, voice,
+DNS) a host name and a port. Anyone can send to it without pb; the application supplies its own
+authentication. A `tcp` and a `udp` route of one tunnel always share one public port number.
+
+- Packets of up to 9,000 bytes pass whole, in both directions, and a lost packet does not hold up the others.
+- Each client reaches your service from its own local port, which stays the same through reconnects of the
+  machine and restarts of the edge. A client that is silent for 5 minutes is forgotten (`--idle-timeout`).
+- Your service sees 127.0.0.1. `--proxy-protocol first` (or `every`) on the route puts a PROXY protocol v2
+  header with the client's address before its first packet (or every packet).
+- `pb tunnel ip-rules` allows or refuses addresses. `pb tunnel status` says when the edge refused packets, and
+  when the machine's network blocks UDP: the tunnel then works over TCP, slower.
+- Some UDP services are often abused to flood other people (DNS on port 53, NTP, Memcached and others): pb asks
+  once before it shares one, and `--yes` answers. Until a client proves that it receives the replies, any
+  service sends it only a small multiple of what it sent, and at most 256 KB/s. QUIC, WireGuard, games and calls
+  prove it with their first packets; a service that only streams to a client that never answers stays at that pace.
+- On your own edge, test from another computer: the edge ignores packets that come from its own network address.
 
 A `tcp_private` route has no public listener or HTTP hostname/path matcher and never
 enters the public route table.

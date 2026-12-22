@@ -25,6 +25,8 @@ type SharedTerminalParticipant struct {
 	AccountID    string `json:"account_id"`
 	ClientID     string `json:"client_id"`
 	Role         string `json:"role"`
+	Kind         string `json:"kind"` // "member", or "guest" for someone who joined with the code
+	DisplayName  string `json:"display_name,omitempty"`
 }
 type TerminalSharingGrant struct {
 	Audience   string `json:"audience"`

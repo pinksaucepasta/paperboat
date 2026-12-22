@@ -67,7 +67,7 @@ export const cloudflare: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, HTTPS, TCP, SSH, RDP and SMB", source: sources.routing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP.",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP.",
     },
     {
       label: "From a browser",
@@ -227,7 +227,7 @@ export const cloudflare: Product = {
     },
     {
       q: "Is traffic end-to-end encrypted?",
-      a: "Between your own devices, yes, and direct when possible. Public links end HTTPS at Paperboat's edge, or pass through to a server you run.",
+      a: "Between your own machines, yes, and direct when possible. Public links end HTTPS at Paperboat's edge, or pass through to a server you run.",
     },
   ],
 }

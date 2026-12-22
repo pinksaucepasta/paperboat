@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
-import { inviteText, rememberCode, terminalLink, useKnownCode } from "@/lib/terminal/invite"
+import { codeInUse, inviteText, rememberCode, terminalLink, useKnownCode } from "@/lib/terminal/invite"
 import {
   changeCodeAccess,
   codeAccessQuery,
@@ -113,9 +113,9 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
         interactive: next.typists,
       })
       queryClient.setQueryData(terminalKeys.policy(session.id), updated)
-      // Named people sign in, so the code is switched off rather than left working.
+      // Named people sign in, so the code is switched off rather than left working, with the guests it let in.
       const code = queryClient.getQueryData<CodeAccess>(terminalKeys.code(session.id))
-      if (next.audience !== "owner" && code?.enabled) {
+      if (next.audience !== "owner" && codeInUse(code)) {
         const off = await changeCodeAccess(session.id, code, { enabled: false, role: code.role, expiresIn: 3600 })
         queryClient.setQueryData(terminalKeys.code(session.id), off)
       }
@@ -132,7 +132,7 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
           await savePolicy(session.id, current, { audience: "owner", emails: [], interactive: [] }),
         )
       const code = queryClient.getQueryData<CodeAccess>(terminalKeys.code(session.id))
-      if (code?.enabled)
+      if (codeInUse(code))
         queryClient.setQueryData(
           terminalKeys.code(session.id),
           await changeCodeAccess(session.id, code, { enabled: false, role: code.role, expiresIn: 3600 }),
@@ -215,7 +215,7 @@ function Share({ session, onDone }: { session: TerminalSession; onDone: () => vo
       )}
 
       <DialogFooter>
-        {(shown.audience !== "owner" || codeIsLive(access.data, now)) && (
+        {(shown.audience !== "owner" || codeInUse(access.data)) && (
           <Button
             variant="ghost"
             size="lg"
@@ -324,14 +324,14 @@ function JoiningInfo({
     },
   })
 
-  // Ready on open: make a code, or replace an unshowable one nobody is using. Once per dialog.
+  // Ready on open: make a code, or replace an unshowable one, unless guests would be disconnected by it. Once per dialog.
   const prepared = useRef(false)
   useEffect(() => {
-    if (prepared.current || now === 0) return
+    if (prepared.current || now === 0 || access.guests.length > 0) return
     if (!live) {
       prepared.current = true
       change.mutate({ role: "viewer" })
-    } else if (!code && access.guests.length === 0) {
+    } else if (!code) {
       prepared.current = true
       change.mutate({ reset: true })
     }
@@ -369,10 +369,10 @@ function JoiningInfo({
           <span className="min-w-0 flex-1 truncate text-xs text-destructive">
             <ErrorMessage error={change.error} />
           </span>
-        ) : live && guests > 0 ? (
+        ) : guests > 0 && !change.isPending ? (
           <>
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              Made in another browser and in use by {guests === 1 ? "1 guest" : `${guests} guests`}
+              {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
             <Button size="sm" variant="ghost" onClick={() => change.mutate({ reset: true })}>
               New code
@@ -384,8 +384,8 @@ function JoiningInfo({
       </div>
       <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
         Guests
-        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· code works
-        for
+        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people can
+        join for
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={change.isPending}
@@ -409,7 +409,10 @@ function JoiningInfo({
         </DropdownMenu>
       </div>
       {guests > 0 && (
-        <p className="text-xs text-muted-foreground">Changing the link or code disconnects current guests.</p>
+        <p className="text-xs text-muted-foreground wrap-anywhere">
+          {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
+          stopping disconnects them.
+        </p>
       )}
     </div>
   )

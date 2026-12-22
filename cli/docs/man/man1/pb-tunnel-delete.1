@@ -11,8 +11,7 @@ pb-tunnel-delete - Delete endpoints and routes while preserving user DNS records
 
 .SH DESCRIPTION
 Delete a durable tunnel with its endpoints, routes and domain bindings. DNS records you keep
-at your own provider are not touched, and audit history stays. With --ephemeral, stop a
-temporary preview instead.
+at your own provider are not touched, and audit history stays.
 
 .PP
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
@@ -46,10 +45,6 @@ JSON output is supported with --json.
 .SH OPTIONS INHERITED FROM PARENT COMMANDS
 \fB--config\fP=""
 	path to the CLI config file
-
-.PP
-\fB--ephemeral\fP[=false]
-	use the temporary preview lifecycle
 
 .PP
 \fB--no-customization\fP[=false]

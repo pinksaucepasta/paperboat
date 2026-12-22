@@ -123,6 +123,7 @@ func endpointQUICConfig(config Config) *quic.Config {
 		MaxStreamReceiveWindow:         uint64(max(config.StreamWindow, connectorprotocol.DataCarrierMaxStreamWindow)),
 		InitialConnectionReceiveWindow: connectionReceiveWindow(config),
 		MaxConnectionReceiveWindow:     connectionReceiveWindow(config),
+		EnableDatagrams:                true, // public UDP tunnels (Server.Datagrams); HTTP/3 itself uses none
 	}
 }
 

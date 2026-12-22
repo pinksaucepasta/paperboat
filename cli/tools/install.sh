@@ -114,7 +114,6 @@ token=${PB_TOKEN:-}
 token_file=
 machine_name=${PB_NAME:-}
 ssh_port=
-recovery_output=
 unset PB_TOKEN || true
 [ -z "$token" ] || pair=true
 case $repository in */*) ;; *) usage_error "PB_REPO must look like owner/repo" ;; esac
@@ -142,7 +141,6 @@ Usage: install.sh [options]
   --enrollment-token-file FILE  Read a pairing token from an absolute file
   --name NAME                   Set the machine name during setup or pairing
   --ssh-port PORT               Existing SSH port used by managed SSH
-  --recovery-output FILE        Save the recovery key during setup
   --no-setup                    Install only; do not add this computer to your account
   --no-menu-bar                 Leave out the menu bar app (installed where a desktop exists)
   -h, --help                    Show this help
@@ -151,7 +149,7 @@ EOF
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --version|--enrollment-token|--enrollment-token-file|--name|--ssh-port|--recovery-output)
+    --version|--enrollment-token|--enrollment-token-file|--name|--ssh-port)
       [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       case "$1" in
         --version) requested_version=$2 ;;
@@ -159,7 +157,6 @@ while [ "$#" -gt 0 ]; do
         --enrollment-token-file) token_file=$2; pair=true ;;
         --name) machine_name=$2 ;;
         --ssh-port) ssh_port=$2 ;;
-        --recovery-output) recovery_output=$2 ;;
       esac
       shift 2 ;;
     --setup) setup=true; shift ;;
@@ -177,7 +174,6 @@ if [ "$setup" = true ] || [ "$pair" = true ]; then join=false; fi
 [ -z "$token" ] || [ -z "$token_file" ] || usage_error "use only one enrollment token source"
 [ "$pair" != true ] || [ -n "$token" ] || [ -n "$token_file" ] || usage_error "--pair requires --enrollment-token or --enrollment-token-file"
 [ -z "$ssh_port" ] || [ "$setup" = true ] || [ "$pair" = true ] || usage_error "--ssh-port requires --setup or --pair"
-[ -z "$recovery_output" ] || [ "$setup" = true ] || usage_error "--recovery-output requires --setup"
 
 case $(uname -s) in Darwin) os=darwin ;; Linux) os=linux ;; *) fail "only macOS and Linux are supported" ;; esac
 # Under sudo on macOS pb runs as the user who ran sudo: that user is the operator account the install records.
@@ -461,7 +457,6 @@ elif [ "$pair" = true ]; then
   "$target" pair "$@"
 elif [ "$setup" = true ]; then
   [ -z "$ssh_port" ] || set -- "$@" --ssh-port "$ssh_port"
-  [ -z "$recovery_output" ] || set -- "$@" --recovery-output "$recovery_output"
   "$target" setup "$@"
 elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! (: < /dev/tty) 2>/dev/null; then
   # Non-root without systemd and without a terminal (docker run without -t, CI): a browser sign-in would wait for

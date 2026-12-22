@@ -530,6 +530,7 @@ type tokenResponse struct {
 	AccessToken        string `json:"access_token"`
 	RefreshToken       string `json:"refresh_token"`
 	CLIClientSessionID string `json:"cli_client_session_id"`
+	MachineID          string `json:"machine_id"`
 }
 
 // A new login from the same installation signs out that installation's older session; other installations stay.
@@ -641,6 +642,11 @@ func authorizeDeviceFrom(t *testing.T, router http.Handler, installation string)
 	if installation != "" {
 		request["installation_id"] = installation
 	}
+	return requestDevice(t, router, request)
+}
+
+func requestDevice(t *testing.T, router http.Handler, request map[string]any) deviceGrant {
+	t.Helper()
 	body, _ := json.Marshal(request)
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/device/authorize", bytes.NewReader(body))
 	req.RemoteAddr = "198.51.100.10:1234"
@@ -701,7 +707,11 @@ func authorizeCLI(t *testing.T, router http.Handler, cookies []*http.Cookie) tok
 
 func authorizeCLIFrom(t *testing.T, router http.Handler, cookies []*http.Cookie, installation string) tokenResponse {
 	t.Helper()
-	grant := authorizeDeviceFrom(t, router, installation)
+	return approveDevice(t, router, cookies, authorizeDeviceFrom(t, router, installation))
+}
+
+func approveDevice(t *testing.T, router http.Handler, cookies []*http.Cookie, grant deviceGrant) tokenResponse {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/v1/auth/device/requests/"+grant.UserCode+"/approve", nil)
 	addCookies(req, cookies)
 	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))

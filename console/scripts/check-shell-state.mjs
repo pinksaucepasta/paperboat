@@ -35,7 +35,7 @@ const empty = { items: [], pagination: { limit: 10, offset: 0, total: 0, next_of
 // Validated with checkResponse("GET", "machines/m1" | "machines?…" | "workspaces/personal/tags", …).
 const machineFixture = {"ownership": "x", "id": "m1", "environment_id": "x", "alias": "web-1", "platform": "x", "architecture": "x", "workspace_root": "x", "state": "x", "seat_state": "x", "public_identity_key": "x", "can_manage": true, "shared": true, "online": true, "network_approved": true, "permissions": ["x"], "installation_generation": 1, "runtime_versions": {}, "capabilities": {"file_receive": {"configured": true, "observed": true}, "preview_launch": {"configured": true, "observed": true}, "terminal_host": {"configured": true, "observed": true}, "session_host": {"configured": true, "observed": true}, "keep_awake": {"configured": true, "observed": true}, "environment_injection": {"configured": true, "observed": true}}, "availability": {"schema": "x", "desired_mode": "x", "desired_version": 1, "observed_version": 1, "status": "x", "update_rollbacks": 1, "update_health": "x"}, "runtime_diagnostics": {"worker_generation": 1, "worker_service_scope": "x", "connector_state": "x", "connector_generation": 1}, "machine_capabilities": {"schema": "x", "desired": {"terminal": true, "managed_ssh": true, "file_receive": true, "preview_tunnel": true}, "desired_version": 1, "applied": {"terminal": true, "managed_ssh": true, "file_receive": true, "preview_tunnel": true}, "applied_version": 1, "status": "x"}, "owner_account": "u"}
 // A live preview on the fixture machine, so the previews tab renders its list (with search and
-// the Live/Ended toggle) instead of its empty state. Validated with checkResponse("GET", "previews?…""
+// its Filter) instead of its empty state. Validated with checkResponse("GET", "previews?…""
 // for the counts and page reads; the deadline is an hour out so the lease reads as live.
 const previewFixture = {"access_mode": "x", "account_id": "x", "actor_id": "x", "allocation_state": "x", "domains": [{"schema": "x", "kind": "x", "id": "x", "account_id": "x", "hostname": "x", "match_type": "x", "state": "x", "dns": {"target": "x"}, "certificate": {"state": "x"}, "generation": 1, "etag": "x", "target_kind": "x", "preview_id": "x"}], "edge_state": "up", "endpoint": "https://demo-1.example.test", "endpoint_state": "ready", "id": "pv1", "kind": "x", "lease_deadline": "2026-11-20T03:30:00.000Z", "origin_state": "x", "owner_machine_id": "m1", "owner_session_id": "x", "owner_session_kind": "x", "persistent": "x", "schema": "x", "state": "ready", "target": {"scheme": "x", "address": "x"}, "user_deadline": null}
 function route(url) {
@@ -103,10 +103,12 @@ async function appUp() {
 
 // ---- the cases: [name, path, what to enter on the shell, what the server page must still show, workspace, what the shell must show once entered] ---------
 // Views are tabs (components/page-tabs.tsx); a loaded
-// count joins the name ("Ended 0"), so match the label at the start.
+// count joins the name ("Closed 0"), so match the label at the start.
 const checked = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).first()
 const pressed = async (page, name) => (await checked(page, name).getAttribute("aria-selected")) === "true"
 const menu = (p) => p.getByRole("menu")
+/** The previews' Status filter is on Ended. */
+const ended = async (p) => (await p.locator("[data-filter=state][data-filter-value=ended]").count()) > 0
 const clearSearch = async (p) => (await p.getByRole("button", { name: "Clear search" }).count()) > 0
 // How to tell the shell from the server page: every page under (console)/, machine tabs included,
 // shows WithSession's own scoped fallback (.shell-delay) while its Session suspends.
@@ -179,15 +181,18 @@ const cases = [
     async (p) => (await p.getByPlaceholder("Search or run a command").count()) > 0 && (await p.getByPlaceholder("Search or run a command").inputValue()) === "netw",
   ],
   [
-    "Machine page: the Ended view and search text on its previews tab",
+    "Machine page: the Ended filter and search text on its previews",
     "/machines/m1/previews",
     async (p) => {
-      await checked(p, "Ended").click()
+      if (!(await ended(p))) {
+        await p.locator(".shell-delay").getByRole("button", { name: "Filter" }).click()
+        await p.getByRole("menuitemradio", { name: /^Ended/ }).click()
+      }
       await p.getByPlaceholder("Search previews").fill("demo")
     },
-    async (p) => (await pressed(p, "Ended")) && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
+    async (p) => (await ended(p)) && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
     undefined,
-    async (p) => (await pressed(p, "Ended")) && (await p.getByPlaceholder("Search previews").count()) > 0 && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
+    async (p) => (await ended(p)) && (await p.getByPlaceholder("Search previews").count()) > 0 && (await p.getByPlaceholder("Search previews").inputValue()) === "demo",
   ],
 ]
 

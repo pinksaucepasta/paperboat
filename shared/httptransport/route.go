@@ -4,8 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"regexp"
 	"sync/atomic"
+
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
 // A route asks the server's front door to serve this process's requests from the named release during a rollout
@@ -19,7 +20,7 @@ const (
 	RouteHeader = "Paperboat-Route"
 )
 
-var routeValue = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+var routeValue = lazyre.New(`^[a-z][a-z0-9-]{0,31}$`)
 
 // ValidRoute reports whether value can be a route: lowercase letters, digits and dashes, starting with a letter.
 func ValidRoute(value string) bool { return routeValue.MatchString(value) }

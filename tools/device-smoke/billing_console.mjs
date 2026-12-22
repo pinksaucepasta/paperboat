@@ -172,13 +172,13 @@ async function main(argv) {
     if (!found?.length) add("check-usage-paths ran", false, "no steps")
   }
 
-  // The billing page, freshly loaded (so a new operation ID), with the purchase terms ready to tick.
+  // The billing page, freshly loaded (so a new operation ID), once Upgrade can be pressed.
   async function upgradeOffer() {
     await openPlan()
-    const consent = main_().getByRole("checkbox").first()
-    await consent.waitFor({ timeout: 60000 })
-    for (let i = 0; i < 30 && !(await consent.isEnabled()); i++) await page.waitForTimeout(1000)
-    return { consent, offer: main_().getByRole("button", { name: "Upgrade", exact: true }) }
+    const offer = main_().getByRole("button", { name: "Upgrade", exact: true })
+    await offer.waitFor({ timeout: 60000 })
+    for (let i = 0; i < 30 && !(await offer.isEnabled()); i++) await page.waitForTimeout(1000)
+    return offer
   }
   const atStripe = () => page.waitForURL((u) => u.hostname === "checkout.stripe.com", { timeout: 90000, waitUntil: "commit" })
 
@@ -191,16 +191,14 @@ async function main(argv) {
     page.on("request", (r) => isCheckout(r) && operations.push(r.headers()["idempotency-key"]))
     page.on("response", (r) => isCheckout(r.request()) && (answered = `HTTP ${r.status()}`))
     const first = await upgradeOffer()
-    add("Upgrade is disabled until the purchase terms are ticked", await first.offer.isDisabled())
-    await first.consent.click()
+    add("the console has no terms box of its own: Stripe's page asks", (await main_().getByRole("checkbox").count()) === 0)
     add("the offered plan is Pro at $8/month", /Pro\s+\$8\/month/.test(await main_().innerText()))
-    await first.offer.click()
+    await first.click()
     await atStripe()
     const abandoned = page.url()
     add("Upgrade opens a Stripe test-mode Checkout", testCheckoutURL(abandoned))
     const again = await upgradeOffer() // the first Checkout is left unpaid
-    await again.consent.click()
-    await again.offer.click()
+    await again.click()
     const opened = await atStripe().then(() => true, () => false)
     const fresh = opened && testCheckoutURL(page.url()) && sessionOf(page.url()) !== sessionOf(abandoned)
     const refusal = opened ? "" : (/[^.\n]*(billing operation is pending|operation ID)[^\n]*/i.exec(await main_().innerText().catch(() => ""))?.[0] ?? "")
@@ -240,8 +238,7 @@ async function main(argv) {
   // A card the issuer declines (Stripe's test number 4000 0000 0000 0002) leaves the workspace Free and the Checkout payable.
   async function declined() {
     const offer = await upgradeOffer()
-    await offer.consent.click()
-    await offer.offer.click()
+    await offer.click()
     await atStripe()
     const refusal = await payTestCheckout(page, "4000000000000002").then(() => "the payment was accepted", (error) => String(error.message))
     add("Checkout declines the card and says so", /declined/i.test(refusal), refusal)
@@ -263,12 +260,9 @@ async function main(argv) {
     await openPlan()
     const buy = main_().getByRole("button", { name: "Buy", exact: true })
     await buy.waitFor({ timeout: 60000 })
-    const consent = main_().getByRole("checkbox").last()
-    add("Buy is disabled until the purchase terms are ticked", await buy.isDisabled())
     for (let i = 1; i < units; i++) await main_().getByRole("button", { name: "100 GB more" }).click()
     const amountShown = await main_().getByRole("spinbutton", { name: "Gigabytes" }).inputValue()
     add(`the form offers ${units * 100} GB`, Number(amountShown) === units * 100, amountShown)
-    await consent.click()
     await buy.click()
     await atStripe()
     add("Buy opens a Stripe test-mode Checkout", testCheckoutURL(page.url()))
@@ -355,8 +349,6 @@ async function main(argv) {
     await dialog.locator("#team-id").fill(id)
     for (let i = 1; i < seats; i++) await dialog.getByRole("button", { name: "More seats" }).click()
     const pay = dialog.getByRole("button", { name: "Continue to payment" })
-    add("a new team needs the purchase terms ticked before payment", await pay.isDisabled())
-    await dialog.getByRole("checkbox").first().click()
     await pay.click()
     await page.waitForURL((u) => u.hostname === "checkout.stripe.com", { timeout: 90000, waitUntil: "commit" })
     add("Continue to payment opens a Stripe test-mode Checkout", /\/pay\/cs_test_/.test(page.url()))

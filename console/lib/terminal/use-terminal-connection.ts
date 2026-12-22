@@ -39,7 +39,7 @@ import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
 import { applyAttachedScreen, attachOutcome, terminalText } from "@/lib/terminal/reattach"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
-import { paletteSequence, type TerminalTheme } from "@/lib/terminal/themes"
+import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
 
 /**
  * The browser terminal's connection: an end-to-end encrypted channel to the machine (run by the
@@ -257,7 +257,7 @@ export function useTerminalConnection({
   useEffect(() => {
     themeRef.current = theme
     // Recolours what's already on screen too: the core re-resolves its cells.
-    terminalRef.current?.write(paletteSequence(theme))
+    terminalRef.current?.setThemeColors(terminalThemeColors(theme))
   }, [theme])
 
   // The machine sizes the shell to the typing window that was last active; focusing counts, typing
@@ -315,7 +315,8 @@ export function useTerminalConnection({
         setMobileModifiers(noMobileModifiers)
       }
       phaseRef.current = next
-      setPhase(next)
+      // During an outage every attempt starts as "connecting": the words stay "reconnecting" until one attaches.
+      setPhase(next === "connecting" && outageStartRef.current ? "reconnecting" : next)
       if (next !== "attached") setConnectedEdge("")
       // This connection will not attach: held keys must not reach a later one, and the user is told.
       if (next !== "attached" && !holdsInput(next) && heldInput.take())
@@ -618,7 +619,7 @@ export function useTerminalConnection({
 
     void (async () => {
       try {
-        const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.5.1.wasm")
+        const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
         const newCore = () =>
           resizeAsConpty(
             cores({
@@ -673,7 +674,7 @@ export function useTerminalConnection({
           },
         })
         await terminal.init()
-        terminal.write(paletteSequence(themeRef.current))
+        terminal.setThemeColors(terminalThemeColors(themeRef.current))
         if (disposed) {
           terminal.destroy()
           core.dispose()
@@ -889,7 +890,7 @@ export function useTerminalConnection({
             // makes it rebuild every row (the terminal is empty here).
             terminal.resize(columns, rows)
             hostSizeRef.current = { columns, rows }
-            writeTerminal(paletteSequence(themeRef.current))
+            terminal.setThemeColors(terminalThemeColors(themeRef.current))
             writeTerminal(screen)
             displaySequenceRef.current = screenSequence
             ackSequenceRef.current = screenSequence
@@ -981,7 +982,7 @@ export function useTerminalConnection({
       if (busyRef.current || disposedRef.current || !terminalRef.current || !sessionRef.current.id) return
       const current = sessionRef.current
       busyRef.current = true
-      setError("")
+      if (!outageStartRef.current) setError("")
       setPhaseValue("connecting")
       const controller = new AbortController()
       ticketAbortRef.current = controller
@@ -1078,6 +1079,7 @@ export function useTerminalConnection({
 
   const reconnect = useCallback(() => {
     window.clearTimeout(reconnectTimerRef.current)
+    outageStartRef.current = 0
     if (terminalRef.current) void startConnection()
     else window.location.reload()
   }, [startConnection])

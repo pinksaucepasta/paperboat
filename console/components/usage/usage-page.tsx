@@ -53,6 +53,7 @@ const kindLabels: Record<string, string> = {
   file: "Files",
   private_http: "Private access",
   private_tcp: "Private access",
+  private_udp: "Private access",
   inspector: "Request inspector",
   config_compare: "Config sync",
 }

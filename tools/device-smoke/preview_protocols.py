@@ -138,7 +138,7 @@ def main():
             root = Path(directory)
             if args.tunnel:
                 lease = invoke(binary, 'tunnel', 'create', 'smoke-protocols-' + uuid.uuid4().hex[:10], '--port',
-                               str(port), '--duration', '30m', '--wait', '--timeout', '90s', '--json',
+                               str(port), '--ttl', '30m', '--wait', '--timeout', '90s', '--json',
                                timeout=PREVIEW_COMMAND_TIMEOUT)['tunnel']
                 endpoint = lease['stable_endpoint']
             else:

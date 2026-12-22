@@ -50,7 +50,7 @@ class _AboutScreenState extends State<AboutScreen> {
     if (info != null) 'Paperboat ${info.version} (${info.build})',
     if (_about != null && _about!.commit.isNotEmpty)
       'Revision ${_about!.commit}',
-    if (info != null && info.deviceName.isNotEmpty) 'Device ${info.deviceName}',
+    if (info != null && info.deviceName.isNotEmpty) 'Phone ${info.deviceName}',
     if (info != null && info.serverUrl.isNotEmpty) 'Server ${info.serverUrl}',
   ].join('\n');
 

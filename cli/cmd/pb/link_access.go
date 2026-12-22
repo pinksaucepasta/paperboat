@@ -7,20 +7,51 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 	"github.com/spf13/cobra"
 )
 
-// addAccessFlags are the ways to say who can open a new link; without one the workspace's default access applies.
-func addAccessFlags(command *cobra.Command, noun string) {
+// addLinkFlags are the settings a preview and a tunnel share, in one order and with one wording: who can open it (without
+// a choice the workspace's default applies), how long, custom domains and the Host the app sees.
+func addLinkFlags(command *cobra.Command) {
+	command.Flags().SortFlags = false
 	command.Flags().Bool("public", false, "let anyone with the link open it (on Free, browser visitors sign in)")
 	command.Flags().Bool("private", false, "only you can open it")
 	command.Flags().Bool("team", false, "teammates you grant access can open it")
-	addViewerAllowFlag(command, noun)
+	addViewerAllowFlag(command)
 	command.MarkFlagsMutuallyExclusive("public", "private", "team")
 	command.MarkFlagsMutuallyExclusive("public", viewerAllowFlag)
 	command.MarkFlagsMutuallyExclusive("team", viewerAllowFlag)
+	command.Flags().Duration("ttl", 0, "how long the link stays up, such as 30m or 24h; without it, until you stop or delete it")
+	command.Flags().StringSlice("domain", nil, "serve it at this verified custom domain too (repeatable)")
+	command.Flags().String("host-header", "", "send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)")
+}
+
+// hostHeaderFlag is the checked --host-header for a target of this scheme, or "".
+func hostHeaderFlag(command *cobra.Command, scheme string) (string, error) {
+	host, err := command.Flags().GetString("host-header")
+	if err != nil {
+		return "", err
+	}
+	host = strings.TrimSpace(host)
+	// A pasted URL names its host: https://app.example.test/ is app.example.test.
+	for _, prefix := range []string{"http://", "https://"} {
+		if len(host) > len(prefix) && strings.EqualFold(host[:len(prefix)], prefix) {
+			host = strings.TrimSuffix(host[len(prefix):], "/")
+		}
+	}
+	if host == "" {
+		return "", nil
+	}
+	if !connectorprotocol.ValidOriginHostName(host) {
+		return "", previewInvalid(ErrPreviewInvalidTarget, "--host-header must be a bare host name (no port)")
+	}
+	if scheme != "http" && scheme != "https" && scheme != "h2c" {
+		return "", previewInvalid(ErrPreviewInvalidTarget, "--host-header is for http, https and h2c targets")
+	}
+	return strings.ToLower(host), nil
 }
 
 // chosenAccess is the access mode the flags name, or "" to take the workspace's default. --allow starts from a private

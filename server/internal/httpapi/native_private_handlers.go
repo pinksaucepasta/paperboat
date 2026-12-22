@@ -33,7 +33,7 @@ func nativePrivateGrant(service *nativeprivateaccess.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Native private access request is invalid.")
 			return
 		}
-		if body.OperationID == "" || strings.TrimSpace(body.OperationID) != body.OperationID || (body.ResourceKind != "machine_service" && body.ResourceKind != "machine_lan_service" && body.ResourceKind != "machine_exit") || body.ResourceID == "" || body.RouteID == "" || body.Protocol != "tcp" {
+		if body.OperationID == "" || strings.TrimSpace(body.OperationID) != body.OperationID || (body.ResourceKind != "machine_service" && body.ResourceKind != "machine_lan_service" && body.ResourceKind != "machine_exit") || body.ResourceID == "" || body.RouteID == "" || (body.Protocol != "tcp" && body.Protocol != "udp") {
 			writeError(w, r, http.StatusBadRequest, "invalid_request", "Native private access request is invalid.")
 			return
 		}

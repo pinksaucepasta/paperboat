@@ -120,7 +120,7 @@ func machineRenameCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		machine, err := resolveUserMachine(ctx.Context, client, args[0])
+		machine, err := resolveMachineOrPhone(ctx.Context, client, args[0])
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -128,7 +128,12 @@ func machineRenameCommand() *cobra.Command {
 		if !jsonOutput {
 			fmt.Fprintf(command.ErrOrStderr(), "Machine: %s (%s)\n", machine.Alias, machine.ID)
 		}
-		updated, err := client.RenameUserMachine(ctx.Context, machine.ID, newName)
+		var updated api.UserMachine
+		if machine.Phone != nil {
+			updated, err = client.RenamePhone(ctx.Context, machine.ID, args[1])
+		} else {
+			updated, err = client.RenameUserMachine(ctx.Context, machine.ID, newName)
+		}
 		if err != nil {
 			return friendlyCommandError(err)
 		}
@@ -151,7 +156,7 @@ func machineRevokeCommand() *cobra.Command {
 			return err
 		}
 		jsonOutput, _ := cobraCommand.Flags().GetBool("json")
-		target, err := resolveUserMachine(ctx.Context, client, args[0])
+		target, err := resolveMachineOrPhone(ctx.Context, client, args[0])
 		if errors.Is(err, resolver.ErrMachineNotFound) {
 			// A disconnected machine is no longer listed by default, yet revoking it again is done, not a
 			// failure (test-ha/hb, round 26 reported operation_failed/local_io).
@@ -166,7 +171,12 @@ func machineRevokeCommand() *cobra.Command {
 		if err := confirmMutation(cobraCommand, "machine-revoke:"+userMachineID, fmt.Sprintf("Revoke machine %s (%s)? Its enrollment and credentials will lose authority.", alias, userMachineID)); err != nil {
 			return err
 		}
-		if err := client.DisconnectUserMachine(ctx.Context, userMachineID); err != nil {
+		if target.Phone != nil {
+			err = client.DeleteUserMachine(ctx.Context, userMachineID) // signs the phone out and drops what waits for it
+		} else {
+			err = client.DisconnectUserMachine(ctx.Context, userMachineID)
+		}
+		if err != nil {
 			return friendlyCommandError(err)
 		}
 		return reportMachineRevoked(cobraCommand, jsonOutput, userMachineID, alias, "confirmed")
@@ -241,6 +251,6 @@ func reportMachineRevoked(command *cobra.Command, jsonOutput bool, id, alias, ou
 		fmt.Fprintf(command.OutOrStdout(), "Machine %s (%s) is already disconnected.\n", alias, id)
 		return nil
 	}
-	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this device was lost or compromised, rotate ENV keys.\n", alias, id)
+	fmt.Fprintf(command.OutOrStdout(), "Disconnected machine %s (%s).\nIf this machine was lost or compromised, rotate ENV keys.\n", alias, id)
 	return nil
 }

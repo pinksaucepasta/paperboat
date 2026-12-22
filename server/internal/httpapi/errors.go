@@ -227,6 +227,9 @@ func writeErrorDetails(w http.ResponseWriter, r *http.Request, status int, code,
 			break
 		}
 	}
+	if refusal := phoneRefusal(r, status, code); refusal != "" {
+		status, code, message = http.StatusConflict, "machine_is_a_phone", refusal
+	}
 	if busy := saturation(r, causes); status == http.StatusInternalServerError && busy != "" {
 		status, code, message = http.StatusServiceUnavailable, busy, "The service is busy right now. Retry in a few seconds."
 		w.Header().Set("Retry-After", busyRetryAfter)

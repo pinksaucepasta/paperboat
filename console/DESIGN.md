@@ -5,11 +5,10 @@ fast, obvious. These rules come from product review; follow them for every new s
 
 ## Words
 
-- The product object is a **machine** (as in the API and the Go code), never "device". The one exception is
-  the **Devices** list: it holds the machines and, after them, the phones and TVs signed in with the Paperboat
-  app. An app is not a machine: its row offers only the actions its capabilities allow. A row's main action
-  is a button beside its "…" menu, in the same place for every kind of device: "New terminal" on a machine, "Send
-  files" on a phone that receives files.
+- The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
+  Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
+  main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
+  files" on a phone that receives files. "Device" stays only for the sign-in device code and other products' own words.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
   list item, like "Default". A short hint under a field
@@ -182,8 +181,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 (search, Filter, actions on the right) → applied filters as chips → the list**.
 
 - **Tabs** are `PageTabs` (`components/page-tabs.tsx`), the first thing above the content they switch, never
-  inside or after the search row. Use them for views of a page, including views of one list (Open / Closed,
-  Live / Ended) with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
+  inside or after the search row. Use them for views of a page, including views of one list (Open / Closed)
+  with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
   the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
   `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
   In a form or dialog it is `variant="segmented"`: the full width, equal parts, the inputs' height. Beside other
@@ -192,18 +191,19 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. A setting that always has a value (a period) is a `FilterChip` with
+  applied, so there is no "All …" option. A list that starts narrowed (previews: Live) names that option as `initial`, so the
+  menu marks it while the filter is off. A setting that always has a value (a period) is a `FilterChip` with
   `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">
-  <PageTabs label="Previews" tabs={[{ id: "live", title: "Live", count }, …]} value={view} onChange={setView} />
+  <PageTabs label="Terminals" tabs={[{ id: "open", title: "Open", count }, …]} value={view} onChange={setView} />
   <div {...tabPanelProps(view)} className="flex flex-col gap-3">
     <ListToolbar
-      search={{ value: search, onChange: setSearch, placeholder: "Search previews" }}
+      search={{ value: search, onChange: setSearch, placeholder: "Search terminals" }}
       filters={[{ key: "kind", label: "Kind", value: kind, options: { http: "HTTP" }, onChange: setKind }]}
     >
-      <NewPreviewButton />
+      <NewTerminalButton />
     </ListToolbar>
     <table>…</table>
   </div>
@@ -219,6 +219,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - Help (Docs, Support, Status) is the "?" beside the account menu at the foot of the sidebar, and in ⌘K.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
+- Tunnels holds two lists as tabs, Tunnels | Previews, there and on a machine's page: a preview is a temporary tunnel. What
+  both have is asked and shown under the same names, in the same order (`components/tunnels/link-settings.tsx`).
 - Pickers that can grow (machines) show a short smart list and search the server when typing.
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
   (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a

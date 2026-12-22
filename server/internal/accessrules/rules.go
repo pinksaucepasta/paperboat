@@ -99,7 +99,7 @@ func manageable(kind string) (string, error) {
 	case "tunnel":
 		return `SELECT paperboat.tunnel_management_allowed($1,$2)`, nil
 	case "preview":
-		return `SELECT paperboat.preview_management_allowed($1,$2)`, nil
+		return `SELECT paperboat.preview_management_allowed($1,$2) AND NOT EXISTS(SELECT 1 FROM preview_handovers WHERE preview_id=$2)`, nil
 	}
 	return "", ErrInvalid
 }

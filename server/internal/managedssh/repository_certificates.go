@@ -10,9 +10,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// CertificateAuthority authorizes issuing for the exact machine (live CLI session, managed SSH allowed, target set),
+// CertificateAuthority authorizes issuing for the exact machine (live CLI session, managed SSH allowed, target set; an
+// API token's scope and a recipe's reach cover it, in their own workspace),
 // records the session as a holder until request.ValidBefore, and returns the target OS user and the account's signing CA
 // (the holder record is what lets the host refuse its key ID if the session later loses access).
 func (r *SQLRepository) CertificateAuthority(ctx context.Context, request IssueCertificateRequest, candidate NewUserCA) (CertificateAuthorization, error) {
@@ -22,6 +25,11 @@ func (r *SQLRepository) CertificateAuthority(ctx context.Context, request IssueC
 		row, err := q.ResolveMachineSSHCertificateAuthority(ctx, dbsqlc.ResolveMachineSSHCertificateAuthorityParams{CLIClientSessionID: request.CLIClientSessionID, UserID: request.UserID, MachineID: request.UserMachineID, MachineGeneration: int64(request.MachineGeneration)})
 		if err != nil {
 			return authorityError(err)
+		}
+		if _, pinned := workspace.Pinned(ctx); pinned {
+			if _, err := machineaccess.ForCapability(ctx, q, dbsqlc.GetUserMachineForCapabilityParams{ID: request.UserMachineID, UserID: request.UserID, Capability: "managed_ssh"}); err != nil {
+				return authorityError(err)
+			}
 		}
 		result.OSUser = row.OsUser
 		if err := r.ensureUserCA(ctx, tx, row.AccountID, candidate, request.Now); err != nil {
