@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -71,6 +70,17 @@ func permanentName(address string) string {
 // isSharedFile: a preview of one Inbox file, which has no app behind it and cannot become a tunnel.
 func isSharedFile(target string) bool { return strings.HasPrefix(target, "file://") }
 
+// becameTunnel is the tunnel the preview was made permanent as, "" when it was not. The watch may not have seen it yet when
+// something else ended the preview, so a failure asks the server.
+func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID string, ended error) string {
+	if c.permanentTunnel() == "" && ended != nil && ctx.Err() == nil {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_, _ = c.Get(ctx, previewID)
+	}
+	return c.permanentTunnel()
+}
+
 // endPermanentPreview is how `pb preview` ends once its preview became a tunnel: the watch of the lease, the owner
 // session or the domains may stop with an error first, so a failure asks the server once before it is reported.
 func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClient, previewID string, said, jsonOutput bool, ended error) error {
@@ -79,12 +89,7 @@ func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClien
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), 5*time.Second)
 	defer cancel()
-	tunnelID := leases.permanentTunnel()
-	if tunnelID == "" && ended != nil && command.Context().Err() == nil {
-		if _, err := leases.Get(ctx, previewID); errors.Is(err, errPreviewMadePermanent) {
-			tunnelID = leases.permanentTunnel()
-		}
-	}
+	tunnelID := leases.becameTunnel(command.Context(), previewID, ended)
 	if tunnelID == "" {
 		return ended
 	}

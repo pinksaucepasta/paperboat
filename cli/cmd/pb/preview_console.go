@@ -355,7 +355,7 @@ func (m previewConsoleModel) frame() ([]string, []string) {
 	}
 	open, background, tunnel, stop, leave := m.bindings()
 	actions := selector.Footer(0, selector.Hint(previewConsoleCopy, "copy link", previewConsoleCopy), open, background, tunnel, stop)
-	footer = append(footer, strings.Split(ansi.Hardwrap(actions, max(1, m.width), true), "\n")...)
+	footer = append(footer, strings.Split(ansi.Wrap(actions, max(1, m.width), ""), "\n")...)
 	footer = append(footer, selector.Footer(m.width, leave, selector.Move(m.ctx, "scroll"), selector.Hint("PgUp/PgDn", "page", "pgup", "pgdown")))
 	for i := range header {
 		header[i] = ansi.Truncate(previewConsoleLine(header[i]), m.width, "…")

@@ -542,6 +542,8 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 			value := previewCommandLease("prv_owner_2", "machine_cli", "session_unused", "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
 			return value, `"ptv1:preview_lease:cHJ2X293bmVyXzI:2"`, http.StatusOK
+		case http.MethodGet + " /v1/previews/prv_owner_2": // was it made permanent?
+			return nil, "", http.StatusNotFound
 		default:
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound

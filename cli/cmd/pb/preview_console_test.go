@@ -62,6 +62,9 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 			}
 			var ownerDone <-chan struct{}
 			apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
+				if r.Method == http.MethodGet { // was it made permanent?
+					return nil, "", http.StatusNotFound
+				}
 				if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" {
 					t.Errorf("unexpected API request %s %s", r.Method, r.URL.Path)
 					return nil, "", 500

@@ -70,8 +70,7 @@ owns it.
 - **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
-- **Previews and tunnels.** One tunnel resource underneath (`pb preview` = `pb tunnel
-  --ephemeral`), but two products for users: Previews (temporary, ngrok-like) and Tunnels
+- **Previews and tunnels.** One tunnel resource underneath, but two products for users: Previews (temporary, ngrok-like) and Tunnels
   (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
   turns a preview into a tunnel. The API still has separate `/v1/previews` and
   `/v1/tunnels`.

@@ -296,8 +296,8 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 	return raw, nil
 }
 
-// assertEdge is every path through the edge: a file send (the runtime route), a public preview and a tunnel
-// fetched through the edge's HTTPS listener from outside, and a public UDP tunnel.
+// assertEdge is every path through the edge: a file send (the runtime route), a public preview fetched through the
+// edge's HTTPS listener from outside, another made permanent while it is fetched, and a public UDP tunnel.
 func (e *e2eCore) assertEdge(phase string) {
 	a, b := e.machines[0], e.machines[1]
 	e.step(fmt.Sprintf("%s: send %s -> %s", phase, a, b), func() error {
@@ -318,10 +318,67 @@ func (e *e2eCore) assertEdge(phase string) {
 	e.step(fmt.Sprintf("%s: preview of %s fetched through the edge", phase, b), func() error {
 		return e.publication(phase, b, "preview", "8080", "--background", "--ttl", "30m", "--json")
 	})
-	e.step(fmt.Sprintf("%s: tunnel of %s fetched through the edge", phase, b), func() error {
-		return e.publication(phase, b, "tunnel", "8081", "--ephemeral", "--background", "--json")
+	e.step(fmt.Sprintf("%s: preview of %s made permanent answers throughout", phase, b), func() error {
+		return e.permanentPreview(phase, b)
 	})
 	e.assertUDP(phase)
+}
+
+// permanentPreview makes a live preview permanent and fetches its link all along: every request is answered with the
+// app's page while the tunnel takes over, and the tunnel has the same address.
+func (e *e2eCore) permanentPreview(phase, machine string) error {
+	marker := "permanent-ok " + phase
+	if err := e.serveMarker(machine, "8081", marker); err != nil {
+		return err
+	}
+	out, err := e.createPublication(machine, []string{"preview", "8081", "--background", "--ttl", "30m", "--json"})
+	if err != nil {
+		return err
+	}
+	if err := e.fetchThroughEdge("preview", out, marker, false); err != nil {
+		return err
+	}
+	var lease struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &lease); err != nil || lease.ID == "" {
+		return fmt.Errorf("pb preview printed no id: %v: %s", err, lastBytes(out, 400))
+	}
+	host := publicHostname(out)
+	client, err := e.clientTrusting(filepath.Join(e.work, "pebble-roots.pem"), func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(e.gateway, "443"))
+	})
+	if err != nil {
+		return err
+	}
+	made := make(chan error, 1)
+	go func() {
+		out, err := e.pb(machine, "preview", "make-permanent", lease.ID, "--json")
+		if err == nil && publicHostname(out) != host {
+			err = fmt.Errorf("the tunnel is at %q, the preview was at %q", publicHostname(out), host)
+		}
+		made <- err
+	}()
+	// 15 seconds after the change: the edges take the tunnel's route within that time.
+	var after time.Time
+	for requests := 1; after.IsZero() || time.Since(after) < 15*time.Second; requests++ {
+		response, err := client.Get("https://" + host + "/")
+		if err != nil {
+			return fmt.Errorf("request %d: %w", requests, err)
+		}
+		raw, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK || !strings.Contains(string(raw), marker) {
+			return fmt.Errorf("request %d while the preview became a tunnel: %s: %s", requests, response.Status, lastBytes(string(raw), 200))
+		}
+		select {
+		case err := <-made:
+			if err != nil {
+				return err
+			}
+			after = time.Now()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	return nil
 }
 
 // publication serves a marker over HTTP on port in machine, publishes it with pb <kind> and fetches it through
