@@ -41,6 +41,9 @@ func TestCatchUpAppliesAnAnnouncedRevocationBeforeTheNextStream(t *testing.T) {
 		t.Fatalf("a stream with nothing announced asked Paperboat %d times (peer held: %t)", calls.Load(), held())
 	}
 	a.ChangeAnnounced()
+	for !time.Now().After(*a.announced.Load()) { // Windows' clock is coarse; a request in the same instant is rightly asked again
+		time.Sleep(time.Millisecond)
+	}
 	a.CatchUp(t.Context(), client, true)
 	if held() {
 		t.Fatal("a stream would start on authority older than the announced revocation")

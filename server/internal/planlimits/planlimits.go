@@ -162,10 +162,14 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 		if err != nil {
 			return err
 		}
-		var exempt bool
-		if limit, exempt, err = publicPortLimitTx(ctx, tx, set.limits, kind, scope, plan, own); err != nil || exempt {
+		if own {
+			return nil
+		}
+		seats, err := paidSeatsTx(ctx, tx, scope)
+		if err != nil {
 			return err
 		}
+		limit = publicPortLimit(set.limits, kind, plan, seats)
 	case kind == Publications:
 		// A workspace on its own edges has no plan limit here, only the internal ceiling that protects the database. Browser terminals
 		// are not exempt: they always go through Paperboat's edges, so the plan's limit applies to every workspace.
@@ -247,6 +251,10 @@ CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','
 	if err != nil {
 		return nil, false, err
 	}
+	seats, err := paidSeatsTx(ctx, tx, scope)
+	if err != nil {
+		return nil, false, err
+	}
 	out := make(map[Kind]Usage, len(kinds))
 	for i, kind := range kinds {
 		u := Usage{Used: used[i]}
@@ -254,15 +262,11 @@ CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','
 		switch {
 		case kind == PublicTCP || kind == PublicUDP:
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
-			limit, exempt, err := publicPortLimitTx(ctx, tx, set.limits, kind, scope, plan, own)
-			if err != nil {
-				return nil, false, err
-			}
-			if !exempt {
-				limit, u.Granted = effective(override, overridden, limit)
+			if u.SelfHosted = own; !own {
+				var limit int
+				limit, u.Granted = effective(override, overridden, publicPortLimit(set.limits, kind, plan, seats))
 				u.Limit = &limit
 			}
-			u.SelfHosted = exempt
 		case own && kind == Publications:
 			u.SelfHosted = true
 		case overridden:
@@ -284,27 +288,29 @@ func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err erro
 	return own, err
 }
 
-// publicPortLimitTx is the workspace's limit of kind, PublicTCP or PublicUDP: per plan for a personal workspace, per paid
-// seat (pooled) for a team. A workspace whose tunnel edge is self-hosted is exempt, its listeners are its own.
-func publicPortLimitTx(ctx context.Context, tx *db.Tx, limits config.PlanLimits, kind Kind, scope Scope, plan Plan, own bool) (limit int, exempt bool, err error) {
+// paidSeatsTx is how many seats a team pays for; 0 for a personal workspace.
+func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err error) {
+	if scope.Team == "" {
+		return 0, nil
+	}
+	err = tx.QueryRow(ctx, `SELECT coalesce((SELECT quantity FROM billing_workspaces WHERE team_id=$1 AND team_paid_entitled($1)),0)`, scope.Team).Scan(&seats)
+	return seats, err
+}
+
+// publicPortLimit is the limit of kind, PublicTCP or PublicUDP: per plan for a personal workspace, per paid seat (pooled)
+// for a team. A workspace whose tunnel edge is self-hosted has none, its listeners are its own.
+func publicPortLimit(limits config.PlanLimits, kind Kind, plan Plan, seats int) int {
 	l := limits.PublicTCP
 	if kind == PublicUDP {
 		l = limits.PublicUDP
 	}
-	if own {
-		return 0, true, nil
-	}
 	switch plan {
 	case Team:
-		var seats int
-		if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT quantity FROM billing_workspaces WHERE team_id=$1 AND team_paid_entitled($1)),0)`, scope.Team).Scan(&seats); err != nil {
-			return 0, false, err
-		}
-		return seats * l.TeamPerSeat, false, nil
+		return seats * l.TeamPerSeat
 	case Pro:
-		return l.Pro, false, nil
+		return l.Pro
 	}
-	return l.Free, false, nil
+	return l.Free
 }
 
 // Advertised is each count limit a workspace has on a product; nil is unlimited. Public TCP and UDP tunnels are per seat for a team.

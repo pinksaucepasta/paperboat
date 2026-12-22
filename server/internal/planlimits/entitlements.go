@@ -257,18 +257,17 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	if err != nil {
 		return nil, err
 	}
+	seats, err := paidSeatsTx(ctx, tx, scope)
+	if err != nil {
+		return nil, err
+	}
 	set := current.Load()
 	out := []LimitRow{}
 	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
 		if kind == PublicTCP || kind == PublicUDP {
-			own, e := ownEdgesTx(ctx, tx, scope)
-			if e != nil {
-				return nil, e
-			}
-			row.Plan, _, err = publicPortLimitTx(ctx, tx, set.limits, kind, scope, plan, own)
-			if err != nil {
-				return nil, err
+			if !usage[kind].SelfHosted {
+				row.Plan = publicPortLimit(set.limits, kind, plan, seats)
 			}
 		} else {
 			row.Plan = limitFor(set.limits, kind, plan)
