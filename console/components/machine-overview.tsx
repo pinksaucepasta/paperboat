@@ -401,7 +401,7 @@ export function Detail({
         ) : control ? (
           value
         ) : (
-          <div className="truncate">{value}</div>
+          <div className="truncate max-sm:whitespace-normal">{value}</div>
         )}
       </dd>
     </div>

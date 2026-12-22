@@ -170,7 +170,7 @@ export function PlanActions({ workspace, billing }: { workspace: Workspace; bill
           </Button>
         </Row>
       )}
-      <Row label={billing.cancel_at_period_end ? "Cancelled" : "Cancel"}>
+      <Row label={billing.cancel_at_period_end ? "Canceled" : "Cancel"}>
         <Button variant="outline" disabled={portal.isPending} onClick={() => portal.mutate()}>
           {billing.cancel_at_period_end ? "Keep plan" : "Cancel plan"}
         </Button>
@@ -196,6 +196,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
   const time = useTimeFormat()
   const [units, setUnits] = useShellState("billing/billing-sections.tsx:units", 1)
   const [terms, setTerms] = useShellState<string | null>("billing/billing-sections.tsx:terms", null)
+  const [asked, setAsked] = useState(false)
   // Same rule as plan Checkout: an unknown provider outcome keeps the key so a retry can't buy twice.
   const [key, setKey] = useState(idempotencyKey)
   const buy = useMutation({
@@ -261,9 +262,9 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
         <span className="flex items-center gap-3">
           {total && <span className="tabular-nums">{total}</span>}
           <Button
-            disabled={!live || terms === null || buy.isPending}
+            disabled={!live || buy.isPending}
             title={live ? undefined : notLiveTitle}
-            onClick={() => buy.mutate()}
+            onClick={() => (terms === null ? setAsked(true) : buy.mutate())}
           >
             Buy
           </Button>
@@ -273,7 +274,7 @@ export function TopUps({ workspace, billing }: { workspace: Workspace; billing: 
         Adds to this billing period.
         {expires && ` Unused bandwidth ends when your plan renews on ${expires}.`}
       </p>
-      <CheckoutConsent terms={terms} onChange={setTerms} />
+      <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
       {buy.isError && (
         <p className="py-2 text-sm text-destructive">
           <ErrorMessage error={buy.error} />

@@ -44,7 +44,7 @@ export function openNewTerminal(machine: Pick<Machine, "id">, workspaceId: strin
 export function NewTerminalButton({ machine, variant }: { machine?: Machine; variant?: "secondary" }) {
   const workspace = useWorkspace()
   const start = (target: Machine) => openNewTerminal(target, workspace?.id ?? "personal")
-  if (!machine) return <MachinePickerButton onChoose={start} />
+  if (!machine) return <MachinePickerButton onChoose={start} variant={variant} />
   const ready = canHostTerminal(machine)
   return (
     <Tooltip>
@@ -60,7 +60,13 @@ export function NewTerminalButton({ machine, variant }: { machine?: Machine; var
   )
 }
 
-function MachinePickerButton({ onChoose }: { onChoose: (machine: Machine) => void }) {
+function MachinePickerButton({
+  onChoose,
+  variant,
+}: {
+  onChoose: (machine: Machine) => void
+  variant?: "secondary"
+}) {
   const [open, setOpen] = useShellState("terminal/new-terminal.tsx:open", false)
   const machines = useMachines(open)
   const eligible = machines.data?.filter(canHostTerminal) ?? []
@@ -73,7 +79,7 @@ function MachinePickerButton({ onChoose }: { onChoose: (machine: Machine) => voi
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="lg" />}>
+      <PopoverTrigger render={<Button size="lg" variant={variant} />}>
         <PlusIcon data-icon="inline-start" />
         New terminal
       </PopoverTrigger>

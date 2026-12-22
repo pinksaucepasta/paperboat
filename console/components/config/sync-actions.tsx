@@ -56,23 +56,23 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
         </p>
       )}
       {force && mode !== "push_only" && (
-        <SettingRow label="Pull from repository" description="Replace this machine's files with the repository's.">
+        <SettingRow label="Pull from repository" description="Replace this machine’s files with the repository’s.">
           <Button variant="outline" size="sm" onClick={() => setDialog("force_pull")}>
             Pull…
           </Button>
         </SettingRow>
       )}
       {force && mode !== "pull_only" && (
-        <SettingRow label="Push to repository" description="Replace the repository's files with this machine's.">
+        <SettingRow label="Push to repository" description="Replace the repository’s files with this machine’s.">
           <Button variant="outline" size="sm" onClick={() => setDialog("force_push")}>
             Push…
           </Button>
         </SettingRow>
       )}
       {!pending && (
-        <SettingRow label="Stop syncing" description="Removes your consent. The machine stops syncing at once.">
+        <SettingRow label="Stop syncing" description="The machine stops syncing at once.">
           <Button variant="outline" size="sm" onClick={() => setDialog("remove")}>
-            Remove consent…
+            Stop syncing…
           </Button>
         </SettingRow>
       )}
@@ -82,12 +82,12 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
           open
           onOpenChange={(open) => !open && setDialog(null)}
           title={
-            dialog === "force_pull" ? `Pull over ${environment.alias}'s files?` : "Push over the repository's files?"
+            dialog === "force_pull" ? `Pull over ${environment.alias}’s files?` : "Push over the repository’s files?"
           }
           description={
             dialog === "force_pull"
-              ? "The repository's version replaces the files here, conflicts included. Replaced versions stay in Git history."
-              : "This machine's version replaces the repository's files, conflicts included. Replaced versions stay in Git history."
+              ? "The repository’s version replaces the files here, conflicts included. Replaced versions stay in Git history."
+              : "This machine’s version replaces the repository’s files, conflicts included. Replaced versions stay in Git history."
           }
           action={dialog === "force_pull" ? "Pull" : "Push"}
           pending="Queuing…"
@@ -100,9 +100,9 @@ export function SyncActions({ environment }: { environment: ConfigEnvironment })
           open
           onOpenChange={(open) => !open && setDialog(null)}
           title={`Stop syncing ${environment.alias}?`}
-          description="It stops syncing now. Accept again to start."
-          action="Remove consent"
-          pending="Removing…"
+          description="It stops syncing now. To start again, review and accept the terms."
+          action="Stop syncing"
+          pending="Stopping…"
           mutation={{ mutationFn: () => removeConfigConsent(environment), onSuccess: refresh }}
         />
       )}

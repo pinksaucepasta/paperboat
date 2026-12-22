@@ -82,7 +82,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
       <div>
         <table className="w-full table-fixed text-sm">
           <colgroup>
-            <col className="w-[24%]" />
+            <col className="lg:w-[24%]" />
             <col className="hidden lg:table-column" />
             {!scope && <col className="hidden w-[16%] md:table-column" />}
             <col className="hidden w-[20%] sm:table-column" />
@@ -102,7 +102,7 @@ export function TunnelList({ machine: tabMachine }: { machine?: Machine }) {
               <TableRowsSkeleton
                 rows={lastRows}
                 columns={[
-                  { bar: "w-36" },
+                  { bar: "w-36", second: "w-52 sm:hidden" },
                   { className: "hidden lg:table-cell", bar: "w-56" },
                   !scope && { className: "hidden md:table-cell", bar: "w-20" },
                   { className: "hidden sm:table-cell", bar: "w-16" },
@@ -161,6 +161,11 @@ function Row({ tunnel, machineName }: { tunnel: Tunnel; machineName?: string }) 
                   Private
                 </Badge>
               )}
+            </div>
+            {/* What the hidden columns say, on a phone. */}
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground sm:hidden">
+              <TunnelStatus tunnel={tunnel} />
+              {machineName && <span className="truncate">· {machineName}</span>}
             </div>
           </td>
           <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">

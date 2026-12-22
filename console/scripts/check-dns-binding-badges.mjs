@@ -1,5 +1,5 @@
 // Browser check that a tunnel's and a preview's own domain show the same DNS badge as its entry in the Domains list: the entry
-// with the same name or, for a name under a listed domain, that domain. Without an entry it says to add the domain on the Network page.
+// with the same name or, for a name under a listed domain, that domain. Without an entry it offers to add the domain.
 // It runs the console from this checkout against a stub control plane (no real server, nothing is sent or changed) with four states:
 // healthy, wrong address (a stray IP in DNS), missing (a region machine absent from DNS) and not added (no list entry).
 // usage: node scripts/check-dns-binding-badges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
@@ -134,7 +134,7 @@ const check = (step, ok, detail = "") => {
 }
 const squash = (text) => text.replace(/\s+/g, " ")
 const expected = { healthy: ["healthy", "Healthy"], wrong: ["wrong_address", "Wrong address"], missing: ["missing", "Missing"] }
-const notAdded = "Not added — add it on the Network page"
+const notAdded = "Add to domains"
 let browser
 try {
   const origin = `http://127.0.0.1:${port}`
@@ -151,7 +151,7 @@ try {
       check(`${s}/${kind}: the domain row shows a DNS badge`, Boolean(badge), badge ? "" : squash((await page.locator("main").innerText().catch(() => "")).slice(0, 300)))
       if (badge) {
         if (s === "notadded") {
-          check(`${s}/${kind}: it says to add the domain on the Network page`, squash(await badge.innerText()) === notAdded)
+          check(`${s}/${kind}: it offers to add the domain`, squash(await badge.innerText()) === notAdded)
         } else {
           const [health, label] = [await badge.getAttribute("data-dns-health"), squash(await badge.innerText())]
           check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)

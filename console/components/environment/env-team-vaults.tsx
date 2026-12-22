@@ -81,7 +81,7 @@ function TeamRow({ team, unlocked }: { team: Workspace; unlocked: boolean }) {
         ) : vault.isError ? (
           <ErrorMessage error={vault.error} />
         ) : !created ? (
-          "No variables yet."
+          admin && !unlocked ? "Unlock your vault to add variables." : "No variables yet."
         ) : (
           [
             behind > 0 && `${behind} ${behind === 1 ? "member needs" : "members need"} the key.`,

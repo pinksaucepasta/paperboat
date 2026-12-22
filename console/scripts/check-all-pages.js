@@ -155,7 +155,8 @@
     }
     // Empty states: a "No …" line must come with something to do.
     for (const element of document.querySelectorAll("main p, main div, main span")) {
-      if (element.children.length > 0 || element.closest(hidden)) continue
+      // Next keeps visited pages mounted but hidden: their lines were judged on their own route.
+      if (element.children.length > 0 || element.closest(hidden) || !element.getClientRects().length) continue
       const text = element.textContent.trim()
       if (text.length > 200 || !/^(No |Nothing |You (have|don’t have) no|Not set up|There (are|is) no)/i.test(text))
         continue

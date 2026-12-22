@@ -23,10 +23,10 @@ export const settingsIndex: SettingEntry[] = [
   },
   { title: "File transfers", page: "Account", href: "/account#file-transfers", words: "direct relay transfer mode" },
   {
-    title: "Signed-in devices",
+    title: "Where you’re signed in",
     page: "Account",
-    href: "/account#signed-in-devices",
-    words: "sessions phones computers cli sign out",
+    href: "/account#where-you-re-signed-in",
+    words: "signed-in devices sessions phones computers cli sign out",
   },
   { title: "Delete account", page: "Account", href: "/account/delete", words: "close remove" },
 

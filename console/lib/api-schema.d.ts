@@ -10954,7 +10954,7 @@ export interface components {
             owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
             target: components["schemas"]["PreviewTunnelTarget"];
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** @constant */
             persistent: false;
             /** @description Projected public HTTPS URL. Empty only when endpoint_state is custom_domain_not_ready. */
@@ -10982,6 +10982,8 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -11046,7 +11048,7 @@ export interface components {
             /** @enum {string} */
             desired_state: "active" | "paused" | "deleted";
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** Format: int64 */
             generation: number;
             etag: string;
@@ -11063,6 +11065,8 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}

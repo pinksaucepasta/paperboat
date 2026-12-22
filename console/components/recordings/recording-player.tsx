@@ -2,6 +2,7 @@
 
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react"
 import { WTerm } from "@wterm/dom"
+import Link from "next/link"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { ApiError, useMachine } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
@@ -16,6 +17,7 @@ import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { Time } from "@/components/time"
 
 const speeds = [1, 2, 4, 8] as const
 
@@ -28,7 +30,7 @@ export function RecordingPlayer({ id }: { id: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/terminals?view=recordings">Recordings</CrumbLink>
-        <Crumb>Replay</Crumb>
+        <Crumb>{load.phase !== "ready" ? "Recording" : load.cast.exec ? "Command" : "Terminal session"}</Crumb>
       </PageHeader>
       <main
         className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-6 md:px-8 md:py-8"
@@ -44,7 +46,7 @@ export function RecordingPlayer({ id }: { id: string }) {
           </p>
         ) : (
           <>
-            {load.cast.exec && <ExecHeader exec={load.cast.exec} machineId={load.machineId} />}
+            <RecordingHeader cast={load.cast} machineId={load.machineId} />
             <Player cast={load.cast} />
           </>
         )}
@@ -53,17 +55,36 @@ export function RecordingPlayer({ id }: { id: string }) {
   )
 }
 
-/** A `pb exec` recording: the command it ran (plain text, from the decrypted header), on which machine, as whom. */
-function ExecHeader({ exec, machineId }: { exec: NonNullable<Cast["exec"]>; machineId: string }) {
-  const machine = useMachine(machineId).data
+/** What this is a recording of (a `pb exec` one: its command, from the decrypted header), on which machine and when. */
+function RecordingHeader({ cast, machineId }: { cast: Cast; machineId: string }) {
+  const found = useMachine(machineId)
+  const machine = found.data
   return (
-    <div className="flex flex-col gap-1" data-recording-exec>
-      <p className="font-mono text-sm break-all" data-recording-command="open">
-        {exec.command}
-      </p>
-      <p className="text-sm text-muted-foreground">
-        {machine?.alias ?? machineId}
-        {exec.runAs && ` as ${exec.runAs}`}
+    <div className="flex flex-col gap-1" data-recording-exec={cast.exec ? "" : undefined}>
+      {cast.exec ? (
+        <h1 className="font-mono text-sm break-all" data-recording-command="open">
+          {cast.exec.command}
+        </h1>
+      ) : (
+        <h1 className="text-sm font-medium">Terminal session</h1>
+      )}
+      <p className="flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
+        <span>
+          {machine ? (
+            <Link href={`/machines/${encodeURIComponent(machineId)}`} className="hover:text-foreground hover:underline">
+              {machine.alias}
+            </Link>
+          ) : (
+            found.isError && "On a removed machine"
+          )}
+          {cast.exec?.runAs && ` as ${cast.exec.runAs}`}
+        </span>
+        {cast.started > 0 && (
+          <>
+            <span aria-hidden>·</span>
+            <Time iso={new Date(cast.started).toISOString()} relative />
+          </>
+        )}
       </p>
     </div>
   )

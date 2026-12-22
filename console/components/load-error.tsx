@@ -21,7 +21,7 @@ export function LoadError({
   retry: () => void
   className?: string
 }) {
-  const layout = cn("flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground", className)
+  const layout = cn("flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground *:justify-center", className)
   if (!error) return <div className={layout}>Retrying…</div>
   return (
     <div className={layout}>

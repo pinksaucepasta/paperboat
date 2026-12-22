@@ -62,22 +62,18 @@ export const previewsPageQuery = (options: {
     refetchInterval: 10_000,
   })
 
-/** How many live and ended previews there are, from the server's totals. */
-export const previewCountsQuery = (workspace: string, machine?: string) =>
+/** How many live, or ended, previews there are, from the server's total. */
+export const previewTotalQuery = (workspace: string, ended: boolean, machine?: string) =>
   queryOptions({
-    queryKey: [...tunnelKeys.previews(workspace), "counts", machine ?? ""],
-    queryFn: async ({ signal }) => {
-      const total = async (state: string) =>
-        (
-          await api<Data<"/v1/previews">>(
-            `previews?${new URLSearchParams({ workspace, state, limit: "1", ...(machine && { machine_id: machine }) })}`,
-            { signal },
-          )
-        ).total
-      const [live, ended] = await Promise.all([total("active"), total("ended")])
-      return { live, ended }
-    },
-    refetchInterval: 10_000,
+    queryKey: [...tunnelKeys.previews(workspace), "total", ended, machine ?? ""] as readonly unknown[],
+    queryFn: async ({ signal }) =>
+      (
+        await api<Data<"/v1/previews">>(
+          `previews?${new URLSearchParams({ workspace, state: ended ? "ended" : "active", limit: "1", ...(machine && { machine_id: machine }) })}`,
+          { signal },
+        )
+      ).total,
+    refetchInterval: 30_000,
   })
 
 /** One page of the workspace's tunnels (deleted ones are left out by the server). */
@@ -127,8 +123,8 @@ export const domainsQuery = (id: string) =>
   queryOptions({
     queryKey: tunnelKeys.domains(id),
     queryFn: async ({ signal }) => (await allPages<TunnelDomain>(`${tunnelPath(id)}/domains`, {}, signal)).items,
-    // Domains move through DNS and certificate states on their own.
-    refetchInterval: 15_000,
+    // Domains move through DNS and certificate states on their own; settled ones rarely change.
+    refetchInterval: (query) => (query.state.data?.every((domain) => domain.state === "ready") ? 60_000 : 15_000),
   })
 
 /**

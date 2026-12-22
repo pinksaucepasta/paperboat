@@ -1,6 +1,6 @@
 "use client"
 
-import { RecordIcon, UsersThreeIcon } from "@phosphor-icons/react"
+import { RecordIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
@@ -17,6 +17,7 @@ import {
 import { teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { cn } from "@/lib/utils"
 import { ListPager } from "@/components/list-pager"
 import { ListToolbar, useListScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -25,6 +26,7 @@ import { StatusDot } from "@/components/machine-status"
 import { RecordingAccess } from "@/components/recordings/recording-access"
 import { RecordingCommand } from "@/components/recordings/recording-command"
 import { TableRowsSkeleton } from "@/components/skeletons"
+import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
@@ -63,9 +65,14 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             </EmptyMedia>
             <EmptyTitle>No recordings yet</EmptyTitle>
             <EmptyDescription>
-              {personal
-                ? "Start recording from a terminal's Record button, with pb recordings start, or with pb exec --record."
-                : "Terminals and commands are recorded by the team's rules, or when their owner starts recording."}
+              {personal ? (
+                <>
+                  Press Start recording in a terminal, or run a command with{" "}
+                  <code className="font-mono text-code whitespace-nowrap">pb exec --record</code>, to replay it here.
+                </>
+              ) : (
+                "Terminals and commands recorded by a team rule or by their owner show up here."
+              )}
             </EmptyDescription>
           </EmptyHeader>
           {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
@@ -96,21 +103,21 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       />
       <table className="w-full table-fixed text-sm" data-recordings>
         <colgroup>
-          {!scope && <col className="w-[22%]" />}
           <col />
-          <col className="w-[30%]" />
-          <col className="hidden w-[20%] sm:table-column" />
-          <col className="hidden w-[14%] md:table-column" />
-          <col className="hidden w-[12%] md:table-column" />
+          {!scope && <col className="hidden w-[15%] md:table-column" />}
+          <col className="hidden w-[18%] lg:table-column" />
+          <col className="hidden w-36 sm:table-column" />
+          <col className="hidden w-24 md:table-column" />
+          <col className="hidden w-24 lg:table-column" />
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
           <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-            {!scope && <th>Machine</th>}
-            <th>User</th>
-            <th>Kind</th>
+            <th>Recording</th>
+            {!scope && <th className="hidden md:table-cell">Machine</th>}
+            <th className="hidden lg:table-cell">Person</th>
             <th className="hidden sm:table-cell">Started</th>
             <th className="hidden md:table-cell">Duration</th>
-            <th className="hidden text-right md:table-cell">Size</th>
+            <th className="hidden text-right lg:table-cell">Size</th>
           </tr>
         </thead>
         {query.isPending ? (
@@ -118,12 +125,12 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             <TableRowsSkeleton
               rows={8}
               columns={[
-                !scope && { bar: "w-24" },
-                { bar: "w-40" },
-                { bar: "w-16" },
+                { bar: "w-40", second: "w-24" },
+                !scope && { className: "hidden md:table-cell", bar: "w-24" },
+                { className: "hidden lg:table-cell", bar: "w-32" },
                 { className: "hidden sm:table-cell", bar: "w-28" },
                 { className: "hidden md:table-cell", bar: "w-14" },
-                { className: "hidden md:table-cell", bar: "w-12" },
+                { className: "hidden lg:table-cell", bar: "w-12" },
               ]}
             />
           </tbody>
@@ -164,7 +171,7 @@ function Row({
   showMachine: boolean
   emails?: Map<string, string>
 }) {
-  const { dateTime, now } = useTimeFormat(60_000)
+  const { relative, now } = useTimeFormat(60_000)
   const live = recording.state === "recording"
   const deleted = recording.state === "deleted"
   const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
@@ -172,42 +179,65 @@ function Row({
   const people = recording.started_by ? [recording.started_by] : recording.accounts
   const who = emails ? people.map((account) => emails.get(account) ?? account) : ["You"]
   const href = `/recordings/${encodeURIComponent(recording.id)}`
+  const person = who.join(", ") || "Unknown"
+  const exec = recording.kind === "exec"
+  const KindIcon = exec ? TerminalIcon : TerminalWindowIcon
+  const title = exec ? "Command" : "Terminal session"
+  const detail = [
+    exec && recording.command_sealed && "Command",
+    recording.run_as && `as ${recording.run_as}`,
+    recording.exit_code != null && `exit ${recording.exit_code}`,
+  ].filter(Boolean)
   return (
-    <tr className="relative h-14 hover:bg-surface [&>td]:px-3" data-recording-id={recording.id}>
-      {showMachine && (
-        <td className="truncate">
-          {recording.machine_name}
-          {recording.run_as && <span className="text-muted-foreground"> as {recording.run_as}</span>}
-        </td>
-      )}
-      <td className="truncate">
-        {deleted ? (
-          <span className="text-muted-foreground">{who.join(", ") || "Unknown"}</span>
-        ) : (
-          <Link href={href} className="after:absolute after:inset-0">
-            {who.join(", ") || "Unknown"}
-          </Link>
-        )}
-        {live && (
-          <span className="ml-2 inline-flex items-center gap-1.5 text-muted-foreground">
-            <StatusDot online />
-            Recording
-          </span>
-        )}
-        {deleted && <span className="ml-2 text-muted-foreground">Deleted from the machine</span>}
+    <tr
+      className={cn("relative [&>td]:h-14 [&>td]:px-3", !deleted && "transition-colors hover:bg-surface")}
+      data-recording-id={recording.id}
+    >
+      <td data-recording-kind={recording.kind}>
+        <div className="flex min-w-0 items-center gap-3">
+          <KindIcon className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex min-w-0 flex-col">
+            <span className={cn("truncate font-medium", deleted && "text-muted-foreground")}>
+              {deleted ? (
+                title
+              ) : (
+                <Link href={href} className="after:absolute after:inset-0">
+                  {/* The command is the recording's name once the vault is open. */}
+                  {exec && recording.command_sealed ? <RecordingCommand recording={recording} keys={keys} className="relative z-10" /> : title}
+                </Link>
+              )}
+            </span>
+            <span className="truncate text-xs text-muted-foreground">
+              {/* What the hidden columns would say, on a phone. */}
+              {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
+              <span className="lg:hidden">{person}</span>
+              {detail.length > 0 && (
+                <>
+                  <span className="lg:hidden"> · </span>
+                  {detail.join(" · ")}
+                </>
+              )}
+              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
+            </span>
+          </div>
+          {live && (
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground">
+              <StatusDot online />
+              Recording
+            </span>
+          )}
+          {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
+        </div>
       </td>
-      <td className="truncate text-muted-foreground" data-recording-kind={recording.kind}>
-        {recordingKinds[recording.kind] ?? recording.kind}
-        {!showMachine && recording.run_as && ` as ${recording.run_as}`}
-        {recording.exit_code != null && ` · exit ${recording.exit_code}`}
-        {/* relative: above the row's link, so the full command shows on hover */}
-        <RecordingCommand recording={recording} keys={keys} className="relative text-xs" />
+      {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
+      <td className="hidden truncate text-muted-foreground lg:table-cell">{person}</td>
+      <td className="hidden text-muted-foreground sm:table-cell">
+        <Time iso={recording.started_at} relative />
       </td>
-      <td className="hidden text-muted-foreground sm:table-cell">{dateTime(recording.started_at)}</td>
       <td className="hidden text-muted-foreground md:table-cell">
         {ended ? formatDuration((ended - Date.parse(recording.started_at)) / 1000) : null}
       </td>
-      <td className="hidden text-right text-muted-foreground tabular-nums md:table-cell">
+      <td className="hidden text-right text-muted-foreground tabular-nums lg:table-cell">
         {formatBytes(recording.bytes)}
       </td>
     </tr>

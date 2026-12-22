@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { grantMachine, machineCapabilities, moveMachine, teamQuery, type Team } from "@/lib/teams"
+import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
 import { Button } from "@/components/ui/button"
@@ -68,7 +69,7 @@ export function MachineAccess({
         body: "A machine in the team is not usable by members until you grant it. Grant the whole team, or one member, only what they need.",
       }}
     >
-      <ul className="flex flex-col">
+      <ul className="flex flex-col divide-y divide-divider border-b border-divider">
         {machines.map((m) => {
           const labels = grantedLabels(grantFor(team, m.machine_id, everyone))
           const members = (team.machine_grants ?? []).filter(
@@ -76,9 +77,9 @@ export function MachineAccess({
           ).length
           return (
             <li key={m.machine_id} className="flex min-h-12 flex-wrap items-center gap-3 py-2 text-sm">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1 basis-60">
                 <span className="font-medium">{m.alias}</span>
-                <span className="block truncate text-muted-foreground">
+                <span className="block text-muted-foreground sm:truncate">
                   {labels.length ? `Team: ${labels.join(", ")}` : "No access for the team"}
                   {members > 0 && ` · ${members} ${members === 1 ? "member" : "members"} with their own access`}
                 </span>
@@ -100,7 +101,7 @@ export function MachineAccess({
           open
           onOpenChange={(open) => !open && setMoving(null)}
           title={`Move ${machines.find((m) => m.machine_id === moving)?.alias ?? "this machine"} to Personal?`}
-          description="It goes back to the member who added it. The team's access to it ends."
+          description="It goes back to the member who added it. The team’s access to it ends."
           action="Move to Personal"
           pending="Moving…"
           mutation={{
@@ -183,9 +184,8 @@ export function AccessForm({
       </DialogHeader>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="machine-access-audience">Who</FieldLabel>
-        <select
+        <NativeSelect
           id="machine-access-audience"
-          className="h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           value={account}
           onChange={(event) => setAccount(event.target.value)}
         >
@@ -195,7 +195,7 @@ export function AccessForm({
               {emails.get(member.account_id) ?? member.display_name ?? member.account_id}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       <ul className="flex flex-col gap-3">
         {machineCapabilities.map((capability) => (

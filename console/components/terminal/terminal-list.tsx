@@ -8,7 +8,7 @@ import { useApiQuery, useMachines, type Machine } from "@/lib/api"
 import { formatRelative } from "@/lib/format"
 import {
   closeTerminal,
-  terminalCountsQuery,
+  terminalTotalQuery,
   terminalKeys,
   terminalPageSize,
   terminalsPageQuery,
@@ -34,6 +34,7 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
+import { useViewTotals } from "@/lib/use-view-totals"
 
 const day = 86_400_000
 
@@ -89,12 +90,20 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const [search, setSearch] = useShellState("terminal/terminal-list.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${view}|${q}|${scope ?? ""}`)
-  const counts = useApiQuery(terminalCountsQuery(scope ?? undefined))
   const query = useApiQuery({
     ...terminalsPageQuery({ closed: view === "closed", q, page: pages.page, machine: scope ?? undefined }),
     enabled: view !== "recordings",
   })
   const total = query.data?.total ?? 0
+  const [openTotal, closedTotal] = useViewTotals(
+    [terminalTotalQuery(false, scope ?? undefined), terminalTotalQuery(true, scope ?? undefined)],
+    view === "closed" ? 1 : 0,
+    view === "recordings" ? { isPlaceholderData: false } : query,
+    { searching: q !== "" || view === "recordings" },
+  )
+  // A total that failed to load shows no number, rather than one that never arrives.
+  const counted = (count?: number) => (count === undefined && query.isError ? {} : { count })
+  const everything = openTotal === undefined || closedTotal === undefined ? undefined : openTotal + closedTotal
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
 
   // Open terminals are current: live ones first, then those whose machine isn't reporting them (shown
@@ -134,16 +143,16 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   // Whether there were no terminals last time: then the page loads as its empty state, not as a table.
   const lastEmpty = useLastCount(
     `terminals-empty:${scope ?? ""}`,
-    counts.data ? Number(counts.data.open + counts.data.closed === 0) : undefined,
+    everything === undefined ? undefined : Number(everything === 0),
   )
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
-    { id: "open" as const, title: "Open", count: counts.data?.open },
-    { id: "closed" as const, title: "Closed", count: counts.data?.closed },
+    { id: "open" as const, title: "Open", ...counted(openTotal) },
+    { id: "closed" as const, title: "Closed", ...counted(closedTotal) },
     ...(tabMachine ? [] : [{ id: "recordings" as const, title: "Recordings" }]),
   ]
   const tabBar = <PageTabs label="Terminals" tabs={views} value={view} onChange={setView} />
-  if (view !== "recordings" && (counts.data ? counts.data.open + counts.data.closed === 0 : lastEmpty === 1)) {
+  if (view !== "recordings" && !q && (everything === undefined ? lastEmpty === 1 : everything === 0)) {
     return (
       <section className="flex flex-col gap-6">
         {/* A member with no terminals of their own still reaches the team's recordings. */}
@@ -217,10 +226,10 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                 <TableRowsSkeleton
                   rows={
                     lastRows ??
-                    Math.min((view === "open" ? counts.data?.open : counts.data?.closed) ?? 12, terminalPageSize)
+                    Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)
                   }
                   columns={[
-                    { bar: "w-48" },
+                    { bar: "w-48", second: "w-32 sm:hidden" },
                     !scope && { className: "hidden md:table-cell", bar: "w-20" },
                     running && { className: "hidden lg:table-cell", bar: "w-16" },
                     { className: "hidden lg:table-cell", bar: "w-28" },
@@ -430,9 +439,22 @@ function Row({
           {/* Someone else's terminal; your own need no label. */}
           {session.role !== "owner" && (
             <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-              {session.role === "viewer" ? "Shared with you · view only" : "Shared with you"}
+              {session.role === "viewer" ? "View only" : "Shared"}
             </Badge>
           )}
+        </div>
+        {/* What the hidden columns say, on a phone. */}
+        <div className="mt-1 truncate text-xs text-muted-foreground sm:hidden">
+          {showMachine && `${session.target.name} · `}
+          {away
+            ? offline
+              ? "machine offline"
+              : "machine not answering"
+            : open
+              ? session.state === "attached"
+                ? "in use"
+                : "idle"
+              : `ended ${lastUsedLabel}`}
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{session.target.name}</td>}

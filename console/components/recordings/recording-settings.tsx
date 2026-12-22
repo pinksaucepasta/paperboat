@@ -13,6 +13,7 @@ import {
   ensureRecordingKey,
   putManualStart,
   recordingKeyQuery,
+  recordingLoadError,
   recordingMessage,
   recordingRules,
   recordsSessions,
@@ -30,6 +31,7 @@ import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RecordingAccess } from "@/components/recordings/recording-access"
 import { Row, Section, SettingRow } from "@/components/section"
+import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -66,12 +68,7 @@ export function RecordingSettings({
         </Link>
       </p>
     )
-  if (key.isError)
-    return (
-      <p className="text-sm text-muted-foreground">
-        {<ErrorMessage error={key.error} message={recordingMessage(key.error)} />}
-      </p>
-    )
+  if (key.isError) return <LoadError what="recording settings" error={recordingLoadError(key.error)} retry={() => key.refetch()} />
   return (
     <div className="flex flex-col gap-10" data-recording-settings>
       <RecordingAccess teamId={team.team_id} />
@@ -177,7 +174,7 @@ function KeySection({
           open
           onOpenChange={(open) => !open && setResetting(false)}
           title="Reset the recording key?"
-          description="Nobody has the current recording key any more, so it can't be replaced. This makes a new one. Recordings made before can never be opened again, by anyone, including you. Everyone who can replay gets the new key."
+          description="Nobody has the current recording key any more, so it can’t be replaced. This makes a new one. Recordings made before can never be opened again, by anyone, including you. Everyone who can replay gets the new key."
           action="Reset key, discard old recordings"
           pending="Resetting…"
           confirmName={teamId}
@@ -251,7 +248,7 @@ function RulesSection({ policy, admin }: { policy: Policy | undefined; admin: bo
       title="Rules"
       info={{
         title: "Rules",
-        body: "Terminal sessions of the people a rule names are recorded on its machines. SSH and run commands are not recorded.",
+        body: "Terminals of the people a rule names are recorded on its machines. SSH and pb exec aren’t covered by rules; pb exec records with --record.",
       }}
       action={
         editable && rewritable ? (
