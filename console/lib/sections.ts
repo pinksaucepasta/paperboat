@@ -58,11 +58,18 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
   { label: "Workspace", items: [sections.team, sections.access, sections.apiTokens, sections.billing] },
 ]
 
-/** Network tabs: each is a route under /network (Regions is /network itself). */
-export const networkTabs: { slug: string; title: string }[] = [
-  { slug: "", title: "Regions" },
-  { slug: "addresses", title: "Addresses" },
-  { slug: "port-names", title: "Port names" },
+/** Network tabs: each is a route under /network (Services is /network itself). */
+export const networkTabs = [
+  { slug: "", title: "Services" },
+  { slug: "domains", title: "Domains" },
+  { slug: "regions", title: "Regions" },
+] as const
+
+/** Environment tabs: each is a route under /environment (Variables is /environment itself). */
+export const environmentTabs: { slug: string; title: string }[] = [
+  { slug: "", title: "Variables" },
+  { slug: "vaults", title: "Vaults" },
+  { slug: "settings", title: "Settings" },
 ]
 
 /** Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page. */
@@ -71,6 +78,7 @@ export const machineTabs: { slug: string; title: string }[] = [
   { slug: "terminals", title: "Terminals" },
   { slug: "previews", title: "Previews" },
   { slug: "tunnels", title: "Tunnels" },
+  { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },
   { slug: "config", title: "Config sync" },

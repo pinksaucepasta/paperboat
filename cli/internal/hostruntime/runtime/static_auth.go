@@ -142,6 +142,11 @@ func (r staticPolicyResolver) Policy(frame protocol.Frame) (auth.Policy, error) 
 		base.Scopes = []string{"inbox:delete"}
 		base.OperationID = frame.OperationID
 		base.SingleUse = true
+	case "inbox.hold.v1":
+		base.CredentialClass = "inbox_hold"
+		base.Scopes = []string{"inbox:hold"}
+		base.OperationID = frame.OperationID
+		base.SingleUse = true
 	case "private.access.v1":
 		base.CredentialClass = "native_private"
 		base.Scopes = []string{"private:native"}

@@ -317,7 +317,7 @@ func TestExpiredUsageAcknowledgementDrainsQueueAndResumes(t *testing.T) {
 	if err != nil || !delivered || result.Disposition != disposition || q.Len() != 0 {
 		t.Fatalf("expiry acknowledgement: %+v %v", result, err)
 	}
-	m := &usage.Meter{Node: "edge", Epoch: "new", Counters: usage.NewCounters(), Queue: q, KeyID: "key", PrivateKey: private, Persist: func() error { return nil }, Now: func() time.Time { return now }}
+	m := &usage.Meter{Node: "edge", Epoch: "new", Counters: usage.NewCounters(), Queue: q, KeyID: "key", PrivateKey: private, Now: func() time.Time { return now }}
 	if err = m.Record("env", "route", 1, 1, 0, "grant:b"); err != nil {
 		t.Fatal(err)
 	}

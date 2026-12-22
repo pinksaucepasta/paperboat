@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -55,8 +56,6 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		if len(token.Scope) > 0 && !scopedTokenRoute(r) {
-			// Scope narrowing is enforced on the policy and API-token endpoints only so far
-			// (PLAN F18-06); everywhere else a scoped token is refused rather than widened.
 			writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover this request.")
 			return
 		}
@@ -169,7 +168,13 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 			}
 			limit = n
 		}
-		page, err := tokens.List(r.Context(), account, ws, r.URL.Query().Get("state"), limit, r.URL.Query().Get("cursor"))
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if len(q) > 160 || !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
+			writeAPITokenError(w, r, tokens, apitokens.ErrInvalidPage)
+			return
+		}
+		ctx := workspace.WithInventoryFilters(r.Context(), workspace.InventoryFilters{Q: q})
+		page, err := tokens.List(ctx, account, ws, r.URL.Query().Get("state"), limit, r.URL.Query().Get("cursor"))
 		if err != nil {
 			writeAPITokenError(w, r, tokens, err)
 			return
@@ -230,13 +235,14 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 }
 
 // scopedTokenRoute is what a scoped API token may call, directly or through a pb session made
-// from it: every read (as its creator), the machine actions whose authorization checks the
-// scope (usermachines.getMachineForCapability), the connection plumbing pb needs for them, the
-// policy's read-only explain and validate, and the API-token routes (whose handlers forbid a
-// token from making tokens). Any other change is refused rather than widened.
+// from it: reads (as its creator) except search, which spans the whole workspace, the machine
+// actions whose authorization checks the scope (usermachines.heldToCredential), the connection
+// plumbing pb needs for them, the policy's read-only explain and validate, and the API-token
+// routes (whose handlers forbid a token from making tokens). Any other change is refused rather
+// than widened.
 func scopedTokenRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		return true
+		return r.URL.Path != "/v1/search"
 	}
 	p := r.URL.Path
 	switch {

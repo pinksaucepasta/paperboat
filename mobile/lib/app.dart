@@ -67,6 +67,11 @@ class _PaperboatAppState extends State<PaperboatApp>
               theme: buildTheme(scheme(Brightness.light, lightDynamic)),
               darkTheme: buildTheme(scheme(Brightness.dark, darkDynamic)),
               themeMode: settings.themeMode,
+              // On its side, a phone's camera cut-out and navigation bar are left and right of every screen.
+              builder: (context, child) => ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: SafeArea(top: false, bottom: false, child: child!),
+              ),
               home: const Gate(),
             );
           },

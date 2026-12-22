@@ -3,25 +3,18 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"slices"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/fileindex"
-	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
+// actionHome is `pb` on a terminal: the machines, running sessions and jobs of the account on one menu.
 func actionHome(command *cobra.Command) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		return commandRejection{reason: commandRejectNoninteractiveHome}
@@ -32,48 +25,31 @@ func actionHome(command *cobra.Command) error {
 	defer func() { cancelHome(); command.SetContext(previousContext) }()
 	endScreen := selector.BeginScreen(command.ErrOrStderr())
 	defer endScreen()
-	if prefetch, prefetchErr := startHomePrefetch(command); prefetchErr == nil {
-		command.SetContext(context.WithValue(command.Context(), homePrefetchContextKey{}, prefetch))
-	}
-	primeHomeFileIndex(command.Context())
-	revealEmail := false
+	home := newHomeData(command, nil, false)
+	command.SetContext(context.WithValue(homeContext, homeDataKey{}, home))
+	return runHomeMenu(command, home)
+}
+
+func runHomeMenu(command *cobra.Command, home *homeData) error {
+	revealEmail, selected := false, ""
 	for {
-		emailAction := "show email"
-		if revealEmail {
-			emailAction = "hide email"
+		selection, err := homeDependenciesOf(command.Context()).menu(homeMenu(command, home, revealEmail, selected))
+		if errors.Is(err, selector.ErrCanceled) || errors.Is(err, selector.ErrInterrupted) {
+			return nil
 		}
-		ctx := command.Context()
-		selection, err := selector.ChooseWithAction(selector.Options{
-			Header:  homeBrand(command, revealEmail),
-			Title:   "What do you want to do?",
-			Stdin:   os.Stdin,
-			Context: command.Context(), Output: command.ErrOrStderr(),
-			Footer:        selector.Footer(0, selector.Move(ctx, "move"), selector.Binding(ctx, "select", "select"), selector.Hint("Ctrl+E", emailAction, "ctrl+e"), selector.Binding(ctx, "back", "exit")),
-			Actions:       map[string]string{"ctrl+e": "toggle-email"},
-			HeaderActions: map[int]string{2: "toggle-email"},
-			Items:         withInboxCount(personalizedHomeItems(preferences.FromContext(command.Context())), homePrefetchFor(command)),
-		})
 		if err != nil {
-			if errors.Is(err, selector.ErrCanceled) || errors.Is(err, selector.ErrInterrupted) {
-				return nil
-			}
 			return err
 		}
+		selected = selection.Item.ID
 		if selection.Action == "toggle-email" {
 			revealEmail = !revealEmail
 			continue
 		}
-		err = runHomeAction(command, selection.Item.ID)
-		if prefetch := homePrefetchFor(command); prefetch != nil && selection.Item.ID == "inbox" {
-			client, clientErr := backendForCommand(command)
-			if clientErr == nil {
-				prefetch.inbox = startAsyncHomeValue(command.Context(), func(ctx context.Context) (int, error) { return pendingInboxCount(ctx, client) })
-			}
-		}
+		err = runHomeSelection(command, home, selection)
 		if errors.Is(err, selector.ErrInterrupted) {
 			return nil
 		}
-		if interactiveCanceled(err) || err == nil {
+		if err == nil || interactiveCanceled(err) {
 			continue
 		}
 		if displayErr := showHomeFailure(command, err); displayErr != nil {
@@ -82,142 +58,116 @@ func actionHome(command *cobra.Command) error {
 	}
 }
 
-const homePrefetchFreshness = 5 * time.Second
-
-type homePrefetchContextKey struct{}
-
-type asyncHomeValue[T any] struct {
-	done      chan struct{}
-	value     T
-	err       error
-	fetchedAt time.Time
-}
-
-func startAsyncHomeValue[T any](ctx context.Context, load func(context.Context) (T, error)) *asyncHomeValue[T] {
-	value := &asyncHomeValue[T]{done: make(chan struct{})}
-	go func() {
-		defer close(value.done)
-		value.value, value.err = load(ctx)
-		value.fetchedAt = time.Now()
-	}()
-	return value
-}
-
-func (v *asyncHomeValue[T]) ready() bool {
-	select {
-	case <-v.done:
-		return true
-	default:
-		return false
-	}
-}
-
-func (v *asyncHomeValue[T]) await(ctx context.Context) (T, error) {
-	select {
-	case <-v.done:
-		return v.value, v.err
-	case <-ctx.Done():
-		var zero T
-		return zero, ctx.Err()
-	}
-}
-
-func (v *asyncHomeValue[T]) fresh() bool {
-	return v.ready() && v.err == nil && time.Since(v.fetchedAt) <= homePrefetchFreshness
-}
-
-type homePrefetch struct {
-	favorites *asyncHomeValue[favoriteSet]
-	machines  *asyncHomeValue[[]api.UserMachine]
-	sessions  *asyncHomeValue[[]machineSession]
-	inbox     *asyncHomeValue[int] // file requests waiting for this account
-
-	machinesClaimed atomic.Bool
-	sessionsClaimed atomic.Bool
-}
-
-func startHomePrefetch(command *cobra.Command) (*homePrefetch, error) {
-	client, err := backendForCommand(command)
-	if err != nil {
-		return nil, err
+func homeMenu(command *cobra.Command, home *homeData, revealEmail bool, selected string) selector.Options {
+	email := "show email"
+	if revealEmail {
+		email = "hide email"
 	}
 	ctx := command.Context()
-	prefetch := &homePrefetch{
-		favorites: startAsyncHomeValue(ctx, func(ctx context.Context) (favoriteSet, error) { return loadFavorites(ctx, client) }),
-		machines:  startAsyncHomeValue(ctx, client.ListUserMachines),
-		inbox:     startAsyncHomeValue(ctx, func(ctx context.Context) (int, error) { return pendingInboxCount(ctx, client) }),
+	return selector.Options{
+		Context: ctx, Stdin: os.Stdin, Output: command.ErrOrStderr(),
+		Header: homeHeader(command, revealEmail), HeaderActions: map[int]string{0: "toggle-email"},
+		Items: homeRows(ctx, home.snapshot()), Selected: selected, Typed: homeTypedRows,
+		Refresh: func(refreshCtx context.Context) ([]selector.Item, error) {
+			err := home.refresh(refreshCtx)
+			return homeRows(ctx, home.snapshot()), err
+		},
+		RefreshEvery: homeRefreshEvery, RefreshNow: true,
+		Select: "open", Back: "quit",
+		Keys: []selector.Key{
+			{Key: "tab", Action: "actions", Desc: "actions"},
+			{Key: "ctrl+s", Action: "share", Desc: "share port"},
+			{Key: "ctrl+t", Action: "send", Desc: "send files"},
+			{Key: "ctrl+f", Action: "pin", Desc: "pin"},
+			{Key: "ctrl+r", Action: "refresh", Desc: "refresh"},
+			{Key: "ctrl+e", Action: "toggle-email", Desc: email},
+		},
 	}
-	prefetch.sessions = startAsyncHomeValue(ctx, func(ctx context.Context) ([]machineSession, error) {
-		machines, loadErr := prefetch.machines.await(ctx)
-		if loadErr != nil {
-			return nil, loadErr
+}
+
+// runHomeSelection runs what a key does with the selected row. Enter does the row's main job: connect to
+// a machine, go back to a session, open a menu.
+func runHomeSelection(command *cobra.Command, home *homeData, selection selector.Result) error {
+	kind, id, _ := strings.Cut(selection.Item.ID, ":")
+	view := home.snapshot()
+	switch selection.Action {
+	case "refresh":
+		home.expire()
+		return nil
+	case "share":
+		return actionShare(command)
+	case "send":
+		machine, _ := view.machine(id)
+		return actionHomeSend(command, machine)
+	case "pin":
+		if kind == "machine" || kind == "session" {
+			return home.togglePin(command, kind, id)
 		}
-		return listMachineSessionsForMachines(ctx, client, machines)
-	})
-	return prefetch, nil
-}
-
-func pendingInboxCount(ctx context.Context, client *api.Client) (int, error) {
-	me, err := client.Me(ctx)
-	if err != nil {
-		return 0, err
+		return nil
 	}
-	return client.PendingInboxCount(ctx, me.ID)
-}
-
-// withInboxCount hides Team Inbox when nothing waits and shows the count when something
-// does; while the count is unknown (loading or failed) the row stays as it is.
-func withInboxCount(items []selector.Item, prefetch *homePrefetch) []selector.Item {
-	if prefetch == nil || prefetch.inbox == nil || !prefetch.inbox.ready() || prefetch.inbox.err != nil {
-		return items
-	}
-	count := prefetch.inbox.value
-	result := slices.DeleteFunc(slices.Clone(items), func(item selector.Item) bool { return item.ID == "inbox" && count == 0 })
-	for index := range result {
-		if result[index].ID == "inbox" {
-			result[index].Title = fmt.Sprintf("Team Inbox (%d)", count)
+	switch kind {
+	case "loading":
+		return nil
+	case "retry":
+		home.reset()
+		return nil
+	case "login":
+		defer home.reset()
+		return executeInteractiveCommand(command, []string{"auth", "login"})
+	case "setup", "add-machine":
+		defer home.expire()
+		return executeInteractiveCommand(command, map[string][]string{"setup": {"setup"}, "add-machine": {"machine", "add"}}[kind])
+	case "share":
+		return shareTarget(command, id)
+	case "machine":
+		machine, listed := view.machine(id)
+		if !listed {
+			return nil
 		}
-	}
-	return result
-}
-
-func homePrefetchFor(command *cobra.Command) *homePrefetch {
-	value, _ := command.Context().Value(homePrefetchContextKey{}).(*homePrefetch)
-	return value
-}
-
-func primeHomeFileIndex(ctx context.Context) {
-	go func() {
-		root, rootErr := os.UserHomeDir()
-		cachePath, cacheErr := fileindex.CachePath()
-		if err := errors.Join(rootErr, cacheErr); err != nil {
-			errorreport.Current().ObserveFailure(ctx, "paperboat-cli", "send", "command", "command_failed", err)
-			return
+		return openMachine(command, home, machine, selection.Action == "actions")
+	case "session":
+		session, listed := view.session(id)
+		if !listed {
+			return nil
 		}
-		fileindex.RefreshInBackground(ctx, root, cachePath)
-	}()
+		defer home.expire()
+		if selection.Action == "actions" {
+			return actionHomeSessionActions(command, session.target, session.session)
+		}
+		return attachSession(command, session)
+	}
+	return runHomeAction(command, home, selection.Item.ID)
 }
 
-func runHomeAction(command *cobra.Command, action string) error {
-	if strings.HasPrefix(action, "shortcut:") {
-		return runPreferenceFavorite(command, strings.TrimPrefix(action, "shortcut:"))
+func runHomeAction(command *cobra.Command, home *homeData, action string) error {
+	if name, pinned := strings.CutPrefix(action, "shortcut:"); pinned {
+		return runPreferenceFavorite(command, name)
 	}
 	switch action {
 	case "settings":
+		defer home.reset()
 		return actionHomeSettings(command)
 	case "previews":
-		return actionHomePreviews(command)
+		return actionShare(command)
+	case "services":
+		return actionHomeServices(command)
+	case "exit-node":
+		return actionHomeExit(command)
 	case "team":
 		return actionHomeTeams(command)
 	case "send":
+		return actionHomeSend(command, api.UserMachine{})
+	case "transfers":
 		return actionHomeSentFiles(command)
-	case "sessions":
+	case "all-sessions":
+		defer home.expire()
 		return actionHomeSessions(command)
 	case "environment-variables":
 		return runEnvironmentVariablesTUI(command)
 	case "machines":
 		return actionHomeMachines(command)
 	case "inbox":
+		defer home.expire()
 		return actionHomeInbox(command)
 	case "doctor":
 		return actionHomeDoctor(command)
@@ -226,115 +176,22 @@ func runHomeAction(command *cobra.Command, action string) error {
 	}
 }
 
-func actionHomeInbox(command *cobra.Command) error {
-	ctx := actionContext(command, nil)
-	client, err := backendClient(ctx)
-	if err != nil {
-		return err
-	}
-	var me api.Me
-	if err := homeLoading(command, "Team Inbox", "Loading your account", func(loadCtx context.Context) error {
-		var meErr error
-		me, meErr = client.Me(loadCtx)
-		return friendlyCommandError(meErr)
-	}); err != nil {
-		return err
-	}
-	for {
-		var requests []api.TeamInboxRequest
-		if err := homeLoading(command, "Team Inbox", "Loading file requests", func(loadCtx context.Context) error {
-			var listErr error
-			requests, listErr = client.PendingTeamInboxRequests(loadCtx)
-			return friendlyCommandError(listErr)
-		}); err != nil {
-			return err
-		}
-		pending := slices.DeleteFunc(requests, func(request api.TeamInboxRequest) bool {
-			return request.RecipientAccount != me.ID || request.Status != "pending"
-		})
-		if len(pending) == 0 {
-			return showInformation(command, "Team Inbox", "Nothing waiting for approval.", nil)
-		}
-		items := make([]selector.Item, len(pending))
-		for i, request := range pending {
-			items[i] = selector.Item{ID: request.RequestID, Title: fmt.Sprintf("%d file(s) from %s", teamInboxFileCount(request), request.SenderAccount), Description: "Expires " + relativeTimestamp(request.ExpiresAt)}
-		}
-		selection, selectErr := selector.ChooseWithAction(selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: items, Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr()})
-		if selectErr != nil {
-			return selectErr
-		}
-		request := pending[slices.IndexFunc(pending, func(request api.TeamInboxRequest) bool { return request.RequestID == selection.Item.ID })]
-		lines := make([]string, len(request.Files))
-		var total int64
-		for i, file := range request.Files {
-			lines[i] = fmt.Sprintf("%s — %d bytes — SHA-256 %s", file.Basename, file.Size, file.SHA256)
-			total += file.Size
-		}
-		approveText := fmt.Sprintf("Accept exactly these %d file(s), %d bytes", len(request.Files), total)
-		if summary, sealed := sealedFilesSummary(request); sealed {
-			lines, approveText = []string{summary}, "Accept "+summary
-		}
-		var action selector.Item
-		var actionErr error
-		for {
-			action, actionErr = chooseHomeAction(command, "File request from "+request.SenderAccount, []selector.Item{
-				{ID: "approve", Title: "Approve", Description: approveText},
-				{ID: "decline", Title: "Decline", Description: "No file bytes will be accepted"},
-				{ID: "details", Title: "Details", Description: "Names, sizes and SHA-256 hashes"},
-			})
-			if actionErr != nil {
-				break
-			}
-			if action.ID != "details" {
-				break
-			}
-			if err := showHomeText(command, "Files from "+request.SenderAccount, strings.Join(lines, "\n")); err != nil {
-				return err
-			}
-		}
-		if errors.Is(actionErr, selector.ErrCanceled) {
-			continue
-		}
-		if actionErr != nil {
-			return actionErr
-		}
-		machineID, _ := configuredMachineID()
-		if err = homeLoading(command, "Team Inbox", "Saving decision", func(work context.Context) error {
-			_, err := client.DecideTeamInboxRequest(work, request.RequestID, action.ID, request.DecisionGeneration, machineID)
-			return err
-		}); err != nil {
-			return friendlyCommandError(err)
-		}
-	}
-}
-
 func versionDisplay(version string) string {
 	return brandDisplay(version, "") + "\n"
 }
 
-func homeBrand(command *cobra.Command, revealEmail bool) string {
-	account := "Not signed in"
-	configPath, _ := command.Flags().GetString("config")
-	cfg, err := config.Load(configPath)
-	if err == nil {
-		if server, _ := command.Flags().GetString("server"); strings.TrimSpace(server) != "" {
-			cfg.ServerURL, err = config.NormalizeServerURL(server)
-		}
-	}
-	if err == nil && cfg.ServerURL != "" {
-		if store, storeErr := config.ProfileStoreFor(cfg); storeErr == nil {
-			if profile, profileErr := store.Load(cfg.ServerURL); profileErr == nil {
-				account = firstNonEmpty(profile.Account.Email, profile.Account.DisplayName, profile.Account.ID, account)
-			}
-		}
-	}
+// homeHeader is the one line above home: version, account and workspace.
+func homeHeader(command *cobra.Command, revealEmail bool) string {
+	saved := signedInAccount(command)
+	account := firstNonEmpty(saved.Email, saved.DisplayName, saved.ID, "Not signed in")
 	if !revealEmail {
 		account = maskEmail(account)
 	}
-	if workspace, workspaceErr := effectiveWorkspace(command); workspaceErr == nil && workspace != "" {
-		account += " · " + workspaceDisplayName(workspace)
+	header := "Paperboat " + buildinfo.Version + " · " + account
+	if workspace, err := effectiveWorkspace(command); err == nil && workspace != "" {
+		header += " · " + workspaceDisplayName(workspace)
 	}
-	return brandDisplay(buildinfo.Version, account)
+	return header
 }
 
 func workspaceDisplayName(selector string) string {

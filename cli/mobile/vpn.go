@@ -17,7 +17,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
@@ -59,6 +61,8 @@ type vpnStack struct {
 	stack        *stack.Stack
 	flows        chan struct{} // bounds concurrent flows to machines
 	gatewayFlows chan struct{} // bounds concurrent TCP flows to 100.127.0.1
+	exitFlows    chan struct{} // bounds concurrent flows through the exit node (exit.go)
+	exitNames    *exitNames
 	dnsSlots     chan struct{}
 	guard        *flowGuard
 	listing      *portListing
@@ -73,8 +77,11 @@ func (c *Core) vpnState() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	state := map[string]any{"state": "off"}
+	if exit := c.exitSelected(); exit != nil {
+		state["exit"] = exit
+	}
 	if c.vpn != nil {
-		state = map[string]any{"state": "on", "address": vpnGateway.String()}
+		state["state"], state["address"] = "on", vpnGateway.String()
 	}
 	// Named with the VPN off too: Android sends the app's own lookups to a Private DNS host as well, so the app is
 	// slow or fails there, and the person is told wherever they are.
@@ -286,13 +293,13 @@ func (c *Core) newStack(endpoint stack.LinkEndpoint, s *session) (*vpnStack, err
 	st.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: vpnNIC}, {Destination: header.IPv6EmptySubnet, NIC: vpnNIC}})
 
 	ctx, cancel := context.WithCancel(c.lifetime)
-	v := &vpnStack{fd: -1, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), guard: newFlowGuard(), ctx: ctx, cancel: cancel}
-	v.dns = &resolverDNS{core: c}
+	v := &vpnStack{fd: -1, stack: st, flows: make(chan struct{}, maxVPNFlows), gatewayFlows: make(chan struct{}, maxGatewayFlows), dnsSlots: make(chan struct{}, maxDNSFlows), exitFlows: make(chan struct{}, maxExitFlows), exitNames: &exitNames{}, guard: newFlowGuard(), ctx: ctx, cancel: cancel}
 	v.listing = &portListing{core: c, refresh: func(ctx context.Context) error {
 		_, _, servicesErr, err := c.loadInventory(ctx)
 		return errors.Join(err, servicesErr)
 	}}
 	v.gateway = newGateway(c, s, v.guard)
+	v.dns = &resolverDNS{core: c, exitTakes: v.gateway.exitTakes, exitNames: v.exitNames}
 	tcpForwarder := tcp.NewForwarder(st, 0, maxVPNFlows, func(r *tcp.ForwarderRequest) { v.acceptTCP(c, r) })
 	st.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpForwarder.HandlePacket)
 	udpForwarder := udp.NewForwarder(st, func(r *udp.ForwarderRequest) bool { return v.acceptUDP(r) })
@@ -320,11 +327,11 @@ func acquire(pool chan struct{}) bool {
 
 func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	id := r.ID()
-	if id.LocalAddress.Len() != 4 {
-		r.Complete(true)
+	dst, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice())
+	if !vpnPrefix.Contains(dst) {
+		v.acceptExit(r, dst, id.LocalPort)
 		return
 	}
-	dst := netip.AddrFrom4(id.LocalAddress.As4())
 	pool := v.pool(dst)
 	if !acquire(pool) {
 		r.Complete(true)
@@ -332,19 +339,28 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	}
 	release := func() { <-pool }
 	port := int(id.LocalPort)
-	var machineID string
+	// What the address stands for: a machine, or a published LAN host (service). target is its ID, for its grants and
+	// its share of the flows.
+	var target string
+	host, service := c.inventory.lanAt(dst)
+	dialTarget := v.gateway.dialMachine
 	switch {
 	case dst == vpnGateway && (port == 80 || port == 443 || port == 53):
 	case vpnPrefix.Contains(dst):
-		m, ok := c.inventory.machineAt(dst)
-		if !ok || !m.Online {
+		online := host.online
+		if target = host.id; service {
+			dialTarget = v.gateway.dialService
+		} else {
+			m, ok := c.inventory.machineAt(dst)
+			target, online = m.ID, ok && m.Online
+		}
+		if !online {
 			release()
 			r.Complete(true) // unknown or offline machine: refuse at once so the app shows "connection refused"
 			return
 		}
-		machineID = m.ID
 		// 443's remembered refusal is checked after the hello: the front desk on that port never asks the server.
-		if port != 443 && v.guard.refused(machineID, port) || !v.guard.admit(machineID) {
+		if port != 443 && v.guard.refused(target, port) || !v.guard.admit(target) {
 			release()
 			r.Complete(true)
 			return
@@ -358,8 +374,8 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	defer v.wg.Done()
 	refuse := func() {
 		release()
-		if machineID != "" {
-			v.guard.done(machineID)
+		if target != "" {
+			v.guard.done(target)
 		}
 		r.Complete(true)
 	}
@@ -370,17 +386,20 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	// http to a machine with nothing on 80 shows the machine's page, as https://<name> does, so a typed bare address
 	// opens the machine as its name does (phone test 2026-12-16: only 8765 served, the address opened nothing).
 	var remote net.Conn
+	// A LAN host is dialed on any port; only http to one that is known to serve the web elsewhere opens that port, as
+	// its name does on a laptop.
 	page := false
-	if machineID != "" && port != 443 {
+	serves := func() bool { return service || v.listing.serves(v.ctx, target, port) }
+	if target != "" && port != 443 {
 		var err error
 		switch {
-		case v.listing.serves(v.ctx, machineID, port):
-			if remote, err = v.guard.dial(v.ctx, v.gateway.dialMachine, machineID, port); err != nil {
+		case service && port == 80 && host.web && host.name != "" && wire.DefaultWebPort(host.ports) != 80, !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
+			page = true
+		case serves():
+			if remote, err = v.guard.dial(v.ctx, dialTarget, target, port); err != nil {
 				refuse()
 				return
 			}
-		case port == 80 && c.inventory.pageHost(dst) != "":
-			page = true
 		default:
 			refuse()
 			return
@@ -401,8 +420,8 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	// idle connections there stay within the pools.
 	conn := &heldConn{TCPConn: gonet.NewTCPConn(&wq, ep), free: func() {
 		release()
-		if machineID != "" {
-			v.guard.done(machineID)
+		if target != "" {
+			v.guard.done(target)
 		}
 	}}
 	v.wg.Add(1)
@@ -419,8 +438,14 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 				ep.SocketOptions().SetLinger(tcpip.LingerOption{Enabled: true}) // a zero linger closes with a RST
 				_ = conn.Close()
 			}
-			serves := func() bool { return !v.guard.refused(machineID, 443) && v.listing.serves(v.ctx, machineID, 443) }
-			v.gateway.serveMachineTLS(v.ctx, conn, machineID, serves, reset)
+			ours := func(name string) bool {
+				if service {
+					return host.web && name != "" && name == host.name
+				}
+				return v.gateway.isMachineName(target, name)
+			}
+			v.gateway.serveNamedTLS(v.ctx, conn, ours, func() bool { return !v.guard.refused(target, 443) && serves() },
+				func() (net.Conn, error) { return v.guard.dial(v.ctx, dialTarget, target, 443) }, reset)
 		default:
 			defer conn.Close()
 			defer remote.Close()
@@ -541,7 +566,7 @@ func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string,
 	defer cancel()
 	remote, err := dial(ctx, machineID, port)
 	var refused *api.APIError
-	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
 		g.refuse(machineID, port)
 	}
 	return remote, err
@@ -602,8 +627,8 @@ func (a activityReader) Read(p []byte) (int, error) {
 
 func (v *vpnStack) acceptUDP(r *udp.ForwarderRequest) bool {
 	id := r.ID()
-	if id.LocalAddress.Len() != 4 || netip.AddrFrom4(id.LocalAddress.As4()) != vpnGateway || id.LocalPort != 53 {
-		return false // only DNS is answered over UDP
+	if dst, _ := netip.AddrFromSlice(id.LocalAddress.AsSlice()); id.LocalPort != 53 || vpnPrefix.Contains(dst) && dst != vpnGateway {
+		return false // only DNS is answered over UDP; with an exit node, also what an app asks a public server
 	}
 	select {
 	case v.dnsSlots <- struct{}{}:

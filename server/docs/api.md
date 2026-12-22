@@ -232,6 +232,7 @@ attachment uses a new browser key and ticket.
 
 - `GET /.well-known/jwks.json`
 - `GET /v1/client-configuration` returns server-owned URLs used by unauthenticated clients.
+- `GET /v1/schemas/{name}` returns the JSON Schema of the `policy`, `recipe` or `config-sync` file, for editors and agents.
 - `POST /v1/auth/device/authorize`
 - `POST /v1/auth/device/token`
 - `POST /v1/auth/token/refresh`
@@ -387,12 +388,30 @@ TLS certificate and an exact current private-access grant; it has no hosted fall
 Ambiguous shared aliases retain service metadata but omit the browser URL.
 Each item also carries `port_names` (`<name>.<alias>.<domain>`; a machine name beats an
 all-machines name of the same label), `top_level_names` (`<name>.<domain>`; a machine named
-`<name>` wins) and `front_desk` (`{port, scheme}`, default 80/http: where an unmatched
-`<name>.<alias>.<domain>` goes). Only names of listed ports are delivered: a name never grants
-access. `GET`/`POST /v1/port-names` and `DELETE /v1/port-names/{name_id}` manage the selected
-workspace's names (`scope` `machine` needs machine management; `all_machines` and `top_level`
-need a workspace owner or admin; a top-level name equal to a workspace machine name answers 409
-`name_is_machine`, and one a machine takes later is listed `shadowed`).
+`<name>` wins), `front_desk` (`{port, scheme}`, default 80/http: where an unmatched
+`<name>.<alias>.<domain>` goes), `lan_services` (the machine's host and subnet services the
+caller may reach: `{id, name, kind, target, ports, address?, hosts?}`) and `exit_node` (offered and the
+caller may use it). Only names of listed ports and reachable services are delivered: a name never
+grants access, and a machine with nothing for the caller is not listed.
+Services are names on a machine: one of its ports (`kind` `port`), a LAN host and ports reached
+through it (`host`: an IP address or DNS name; it gets a client address 127.100.128.1-127.100.255.254
+and a common-port check by the publishing machine, `ports_checking`) or a LAN range (`subnet`: a CIDR,
+IPv4 /16-/32, IPv6 /48-/128). `GET /v1/services` pages the selected workspace's services (`machine_id`,
+`q`, `limit`, `offset` or `cursor`; `total` and `next_cursor`), `POST /v1/services` publishes (machine
+managers; workspace owners and admins for `all_machines` and `top_level` port names; 403 `publish_denied` when a policy rule denies it; 409 `name_taken`
+names the service holding a name, 409 `name_is_machine`, 422 `target_refused` for loopback, link-local,
+metadata, multicast and broadcast addresses and `.local`/`.lan`/single-label names), `PATCH
+/v1/services/{service_id}` renames or adds and removes ports, `DELETE /v1/services/{service_id}`
+unpublishes and `POST /v1/services/{service_id}/wake` sends Wake-on-LAN from the publishing machine
+(409 `no_mac` without a MAC from discovery). `GET /v1/services/{service_id}/hosts` pages a subnet's hosts
+that have an address (`q`, `limit`, `offset`: `{ip, address, ports, name?, ports_checking}`; `host_count` on
+the service counts them); a host gets one when a scan finds it or someone first uses it, and `POST` with
+`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100`); there is
+no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN neighbours (ARP and mDNS;
+managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
+`GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The
+machine itself reads `GET /v1/runtime-lan-requests` and reports to `POST /v1/runtime-discoveries`
+(runtime identity and machine proof).
 `GET`/`PUT /v1/machines/{machine_id}/front-desk` reads and sets the front desk (machine managers).
 `GET`/`PUT /v1/machines/{machine_id}/private-access-policy` provides
 metadata-manage-authorized personal automatic-access settings (it starts enabled and
@@ -419,7 +438,8 @@ Native `machine_service` grants bind machine ID and `tcp:<port>` to the selected
 installation, boot, authorization source, and announcement generations. Grant expiry
 is an admission deadline; an admitted stream must renew its exact authority through
 signed `POST /v1/runtime-machine-services/authorize` at least every 10 seconds. Each
-renewal lasts at most 30 seconds; current caller/session/source revocation or a changed
+renewal lasts at most 30 seconds and, for a LAN service, names the published kind and target the
+machine checks before it dials, and `denied`, the targets a deny rule closes to this caller by every route; current caller/session/source revocation or a changed
 boot/announcement stops renewal. Native bytes remain end-to-end encrypted.
 Browser `pPORT-environmentlabel` hostnames use the configured preview domain and
 existing lazy activation only after exact authorization. Browser TLS terminates at

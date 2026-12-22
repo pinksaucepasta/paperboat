@@ -227,12 +227,14 @@ all-machines
 all-members
 all_machines
 all_members
+all_services
 allocate
 allocated
 allocation
 allocation_state
 allow
 allow-sleep
+allow_only
 allow_or_deny
 allow_private_access
 allow_sleep
@@ -302,6 +304,7 @@ another
 ansi
 answer
 answered
+answering
 answers
 any
 anyway
@@ -330,8 +333,8 @@ app_deliveries
 app_delivery_limit
 app_id
 app_not_found
-app_offline
 app_slug
+app_version
 appears
 append_after_commit
 append_before_commit
@@ -383,6 +386,7 @@ arguments
 arguments_sha256
 argv
 arm
+arp
 array
 arrival_date
 artifact
@@ -645,6 +649,7 @@ block_ips
 block_read_bytes
 block_write_bytes
 blocked
+blocked_services
 blocks
 body
 body_decode
@@ -961,6 +966,7 @@ catch_all
 cause
 causetext
 cbor
+center
 cert
 certificate
 certificate_action_failed
@@ -1144,6 +1150,7 @@ clienthello
 clients
 clientupdate
 cliout
+clip
 clipboard
 clock
 clock_sanity
@@ -1164,6 +1171,7 @@ closed
 closed_by_peer
 closed_locally
 closing
+cloud
 cloudflare
 cloudflare_api_url
 cname
@@ -1475,6 +1483,7 @@ coordinate
 coordinator
 copied
 copy
+copy_vault
 copying
 cor_server_lifecycle
 cor_unknown
@@ -1676,6 +1685,7 @@ delimiter
 deliver
 delivered
 delivered_mbit_total
+deliveries
 delivery
 delivery_client_id
 delivery_generation
@@ -1687,6 +1697,7 @@ denied
 denied_by_rule
 density
 deny
+deny_only
 dependencies
 dependency
 dependency_health
@@ -1830,7 +1841,6 @@ disco
 disco_public_key
 disconnected
 discover
-discoverable
 discovery
 disk
 disk_quota_mb
@@ -1933,7 +1943,7 @@ domains_unavailable
 don't
 done
 dot
-dots
+dotenv
 down
 downgrade
 download
@@ -2127,10 +2137,12 @@ end_update
 ended
 ended_announcements
 ended_at
+ended_deliveries
 ended_publications
 ended_sessions
 ended_total
 ending
+endings
 endpoint
 endpoint-certificate
 endpoint-host
@@ -2334,9 +2346,12 @@ exists
 exit
 exit-status
 exit_code
+exit_node
+exit_node_offered
 exit_status
 exited
 exited_at
+exitnode
 exits
 expect_capability
 expect_region
@@ -2569,6 +2584,7 @@ force_request_stale
 foreground
 foreign
 foreign-owned
+forget
 fork
 forked
 form
@@ -2618,6 +2634,7 @@ frozen_paths
 fsync
 full
 full_name
+fullscreen
 fully
 function
 future
@@ -2812,6 +2829,7 @@ heartbeat_stale
 heartbeats
 held
 held_back
+held_deliveries
 held_since
 hello
 help
@@ -3040,6 +3058,7 @@ inbox
 inbox_delete
 inbox_file
 inbox_file_not_found
+inbox_hold
 inbox_items
 inbox_kept
 inbox_list
@@ -3204,7 +3223,6 @@ integrity
 intent
 intent_id
 interactive
-interactive-user
 interactive_confirmation_required
 interactive_email_count
 interactive_emails
@@ -3305,6 +3323,7 @@ invalid_retry
 invalid_return_to
 invalid_root
 invalid_scope
+invalid_search
 invalid_selection
 invalid_server_response
 invalid_signature
@@ -3453,12 +3472,32 @@ kind
 known
 known-host
 known_hosts
+known_hosts2
 label
 label_value_rejected
 labels
 lacks
 lag
+lan
+lan_access
+lan_blocked
+lan_machine_offline
+lan_no_access
+lan_not_answering
+lan_not_published
+lan_not_routed
+lan_port_closed
+lan_requests
+lan_service
+lan_services
+lan_stream
+lan_stream_failed
+lan_stream_unavailable
+lan_unavailable
+lanaddr
 landed_revision
+lanroute
+lanscan
 large
 larger
 last
@@ -3543,12 +3582,15 @@ lifted
 light
 like
 limit
+limit_reached
 limited
 limits
 line
 line_items
 link
+link-local
 link_id
+link_local
 link_url
 linked
 linking
@@ -3706,6 +3748,7 @@ lost
 lower
 lower_latency
 lowercase
+ls
 lstat
 m_hermes
 m_pi
@@ -3744,6 +3787,7 @@ machine_environment_unavailable
 machine_events
 machine_events_answer
 machine_events_forbidden
+machine_exit
 machine_generation
 machine_grant
 machine_grants
@@ -3773,6 +3817,7 @@ machine_key
 machine_key_changed
 machine_key_invalid
 machine_keys
+machine_lan_service
 machine_lifetime
 machine_limit
 machine_limit_reached
@@ -3799,6 +3844,7 @@ machine_pairing_expired
 machine_peer_network_config_burst
 machine_peer_network_config_per_minute
 machine_plan_inactive
+machine_port_names_address_check
 machine_preview_targets
 machine_provisioning_unavailable
 machine_public_key
@@ -3834,6 +3880,7 @@ machine_signing_public
 machine_snapshot
 machine_ssh_host_key_set
 machine_ssh_target
+machine_storage_full
 machine_tags
 machine_target
 machine_team_owned
@@ -4003,6 +4050,8 @@ maximum_dirty_delay
 maximum_version
 may
 mbit_s
+mdns
+mdns_services
 mean_bytes_per_second
 meanwhile
 measurable
@@ -4160,8 +4209,8 @@ mutual
 mutually
 mux
 name
-name_id
 name_is_machine
+name_taken
 named
 named-pipe
 names
@@ -4205,6 +4254,7 @@ needs_action
 needs_login
 negative
 negotiate
+neighbour
 neither
 nested
 nesting
@@ -4274,12 +4324,14 @@ no_admissions
 no_authorized_common_node
 no_context
 no_daemon
+no_desktop
 no_edge_decision
 no_eligible_path
 no_fresh_probe
 no_heartbeat
 no_holder
 no_live_admission
+no_mac
 no_match
 no_metrics
 no_mutually_reachable_node
@@ -4360,6 +4412,7 @@ not_found_or_forbidden
 not_found_page
 not_holder
 not_in_network
+not_in_subnet
 not_installed
 not_listed
 not_observed
@@ -4377,6 +4430,7 @@ not_required
 not_retryable
 not_served
 not_serving
+not_set
 not_set_up
 not_started
 not_tunnel
@@ -4449,6 +4503,7 @@ offline_unwrapped
 offlineaudit
 offset
 offset_conflict
+often
 oidc
 old
 old_close
@@ -4478,6 +4533,7 @@ opaque
 opaque_native_connection
 open
 open_at_login
+open_ports
 open_ssh
 open_streams
 openat
@@ -4610,12 +4666,14 @@ os
 os_boot_id
 os_error
 os_user
+os_version
 ospeer
 other
 other_components
 other_node
 other_operator_sessions_to_revoke
 other_process
+other_proxy
 other_user
 others
 otpauth_uri
@@ -5173,6 +5231,7 @@ port
 port_action
 port_answering
 port_in_use
+port_name
 port_names
 port_not_allowed
 port_probe_unavailable
@@ -5180,6 +5239,7 @@ portable
 portal
 portmapping
 ports
+ports_checking
 ports_need_private_access
 ports_unreachable
 positional
@@ -5352,6 +5412,7 @@ principal_valid
 printed
 prior
 priority
+privacy
 privacy_url
 private
 private-key
@@ -5509,6 +5570,7 @@ provisioning
 proxies
 proxy
 proxy_authorization
+proxycommand
 pto_count
 pty
 pty_operation_locked
@@ -5566,6 +5628,8 @@ publication_unblock
 publicationdns
 publications
 publish
+publish_denied
+publish_service
 publish_url
 publish_validation
 published
@@ -5626,6 +5690,7 @@ query
 queryex
 queue
 queue_full
+queued
 queued_bytes
 quic
 quic_certificate_fingerprint
@@ -5674,6 +5739,7 @@ re-pairing
 re-place
 reach
 reachable
+reachable_by_you
 reached
 reaches
 read
@@ -6533,6 +6599,7 @@ safe
 safe_metadata
 safego
 safely
+safety
 safety_code
 said
 same
@@ -6599,7 +6666,10 @@ sealed_keys
 sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
+search
+search_burst
 search_path
+search_per_minute
 seat
 seat_required
 seat_state
@@ -6633,6 +6703,7 @@ segments
 select
 select_account
 selected
+selected_at
 selected_member
 selected_members
 selected_node_missed
@@ -6754,10 +6825,12 @@ service_enabled
 service_error
 service_failed
 service_failure
+service_id
 service_install
 service_installed
 service_lifecycle
 service_not_announced
+service_not_published
 service_not_running
 service_readiness
 service_ready
@@ -6813,6 +6886,7 @@ sessions_snapshot
 set
 set-service
 set_fingerprint
+set_for
 set_id
 set_up
 setconsolectrlhandler
@@ -6892,6 +6966,7 @@ signature_valid
 signed
 signed-in
 signed_in
+signed_in_at
 signed_out
 signed_up
 signer
@@ -6995,6 +7070,7 @@ ssh_ca_set
 ssh_cas
 ssh_directory_unsafe
 ssh_domain
+ssh_endings
 ssh_host
 ssh_host_ed25519_key
 ssh_host_key_changed
@@ -7022,6 +7098,7 @@ ssh_user_certificate
 sshd
 sshd_config
 sshd_unreachable
+sshnames
 ssl
 sso
 sso-exempt
@@ -7114,7 +7191,6 @@ static
 statistics
 statm
 status
-status-bar
 status_bar
 status_changed
 status_class
@@ -7215,6 +7291,8 @@ subject_kind
 subject_mismatch
 subjects_digest
 sublayer
+subnet
+subnets
 subprotocol
 subprotocol_mismatch
 subprotocol_required
@@ -7320,6 +7398,7 @@ target_name
 target_or_authority_unavailable
 target_path
 target_port
+target_refused
 target_register
 target_removed
 target_route_id
@@ -7428,6 +7507,7 @@ temporary
 temporary_state_removed
 terminal
 terminal-capable
+terminal-title
 terminal_access_policy_changed
 terminal_access_required
 terminal_browser_access_policies
@@ -7532,10 +7612,12 @@ them
 theme
 then
 there
+these
 they
 third_party
 third_party_checklist
 this
+this_network
 thread
 throttle_lift
 throttle_lifted
@@ -7593,7 +7675,6 @@ to
 to_sequence
 to_sshd
 together
-toggle
 token
 token_ciphertext
 token_claims
@@ -7707,6 +7788,7 @@ transport_unavailable
 traverse
 tray
 traybin
+treats
 tree
 triage
 trip
@@ -7801,6 +7883,7 @@ tunnels_account_id_name_team
 tunnels_stable_endpoint_key
 tunnelv1
 turn
+turned
 twice
 two
 tx
@@ -7885,6 +7968,7 @@ unknown_op
 unknown_recipe
 unknown_repository
 unknown_role
+unknown_service
 unknown_subject
 unknown_tag
 unknown_target
@@ -8003,6 +8087,7 @@ urls
 usable
 usage
 usage-key
+usage_accounting_authorities
 usage_binding
 usage_bytes
 usage_delivery
@@ -8188,11 +8273,15 @@ wait_transport
 waited
 waited_ms
 waiting
+waiting_bytes
 waiting_dns
+waiting_files
 waiting_for_dns
 waiting_for_parent
+waiting_on
 waits
 wake
+wake-on-lan
 wakes
 want
 warm
@@ -8220,6 +8309,7 @@ welcome_invalid
 went
 were
 wfp
+what
 when
 where
 whether
@@ -8229,7 +8319,6 @@ whitespace
 who
 whole
 whole-second
-whose
 why
 widen
 wider
@@ -8246,6 +8335,7 @@ windows
 windows_build
 windows_capability
 windows_command
+windows_names
 windowsbuild
 windowsenvironment
 windowsfirewall

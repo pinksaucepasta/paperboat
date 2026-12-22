@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
@@ -34,6 +36,9 @@ type gateway struct {
 	core        *Core
 	guard       *flowGuard
 	dialMachine func(ctx context.Context, machineID string, port int) (net.Conn, error)
+	dialService func(ctx context.Context, serviceID string, port int) (net.Conn, error) // a published LAN host (services.go)
+	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)   // a public host, through the exit node (exit.go)
+	routes      func() *lanroute.Router                                                 // the laptop's route table, on the latest listing
 	server      *http.Server
 	conns       chan net.Conn
 	closed      chan struct{}
@@ -60,6 +65,24 @@ var errNotLoaded = errors.New("the local machine domain is not known yet")
 func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, conns: make(chan net.Conn),
 		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
+	lan := lanroute.NewRouter(s.private.DialLAN)
+	// The device's own network is outside the TUN's routes (directRanges), so the rule has no networks to leave out.
+	exit := exitnode.NewRule(c.exitPath(), func() ([]netip.Prefix, bool) { return nil, true }, nil)
+	lan.SetExit(exit)
+	g.routes = func() *lanroute.Router {
+		machines, services, domain := c.inventory.snapshot()
+		exit.Observe(machines, services, domain)
+		lan.SetServices(c.inventory.lanServices())
+		return lan
+	}
+	g.dialService = func(ctx context.Context, id string, port int) (net.Conn, error) {
+		return g.routes().OpenService(ctx, id, uint16(port))
+	}
+	g.dialExit = func(ctx context.Context, host string, port uint16) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, flowDialTimeout)
+		defer cancel()
+		return g.routes().OpenLAN(ctx, host, port)
+	}
 	g.server = &http.Server{
 		Handler:           http.HandlerFunc(g.serveHTTP),
 		ReadHeaderTimeout: 30 * time.Second,
@@ -119,7 +142,7 @@ func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 // dial reaches the service the proxy asks for at <machine address>:<port>, over the peer connection to the machine of
 // the route the request matched, as the laptop's dial does.
 func (g *gateway) dial(ctx context.Context, _, address string) (net.Conn, error) {
-	machineID, ok := splitdns.RouteMachine(ctx)
+	route, ok := splitdns.MatchedRoute(ctx)
 	if !ok {
 		return nil, errors.New("browser service dial without a matched route")
 	}
@@ -127,7 +150,10 @@ func (g *gateway) dial(ctx context.Context, _, address string) (net.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	return g.dialMachine(ctx, machineID, int(target.Port()))
+	if route.ServiceID != "" {
+		return g.dialService(ctx, route.ServiceID, int(target.Port()))
+	}
+	return g.dialMachine(ctx, route.MachineID, int(target.Port()))
 }
 
 // stopProxy closes the kept connections of the proxy being replaced or shut down. The caller holds proxyMu.
@@ -193,18 +219,17 @@ func (g *gateway) serve(conn net.Conn, secure bool) {
 	}
 }
 
-// serveMachineTLS looks at the TLS hello on a machine address's 443: a hello for <alias>.<domain> is the laptop's
-// front-desk name and is answered here; anything else goes to the machine's own 443 untouched, or is reset when the
-// machine serves no 443 or cannot be reached, so a browser's upgraded https attempt falls back to http at once
+// serveNamedTLS looks at the TLS hello on the 443 of a machine's or LAN host's address: a hello for its own name (ours)
+// is answered here, as on a laptop; anything else goes to its own 443 untouched, or is reset when it serves no 443 or
+// cannot be reached, so a browser's upgraded https attempt falls back to http at once
 // (chromium https_upgrades_interceptor.cc: every net error but a few transient ones falls back).
-func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID string, serves func() bool, reset func()) {
+func (g *gateway) serveNamedTLS(ctx context.Context, conn net.Conn, ours func(serverName string) bool, serves func() bool, dial func() (net.Conn, error), reset func()) {
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var seen bytes.Buffer
 	serverName := helloServerName(io.TeeReader(conn, &seen))
 	_ = conn.SetReadDeadline(time.Time{})
 	replay := &replayConn{Conn: conn, prefix: seen.Bytes()}
-	domain := g.core.inventory.localDomain()
-	if m, ok := g.core.inventory.machineNamed(strings.TrimSuffix(serverName, "."+domain)); ok && m.ID == machineID && domain != "" && strings.HasSuffix(serverName, "."+domain) {
+	if ours(serverName) {
 		g.serve(replay, true)
 		return
 	}
@@ -212,7 +237,7 @@ func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID 
 		reset()
 		return
 	}
-	remote, err := g.guard.dial(ctx, g.dialMachine, machineID, 443)
+	remote, err := dial()
 	if err != nil {
 		reset()
 		return
@@ -220,6 +245,13 @@ func (g *gateway) serveMachineTLS(ctx context.Context, conn net.Conn, machineID 
 	defer remote.Close()
 	defer replay.Close()
 	bridge(ctx, replay, remote)
+}
+
+// isMachineName says whether serverName is the machine's <alias>.<domain>.
+func (g *gateway) isMachineName(machineID, serverName string) bool {
+	alias, found := strings.CutSuffix(serverName, "."+g.core.inventory.localDomain())
+	m, ok := g.core.inventory.machineNamed(alias)
+	return found && ok && m.ID == machineID
 }
 
 // helloServerName reads a TLS ClientHello and returns its SNI ("" when it is not TLS or names nothing). The handshake is

@@ -20,7 +20,16 @@ import 'terminal_settings_screen.dart';
 import 'terminal_themes.dart';
 import 'terminal_view.dart';
 
-enum _Action { selectAll, links, larger, smaller, settings, close, end }
+enum _Action {
+  newTab,
+  selectAll,
+  links,
+  larger,
+  smaller,
+  settings,
+  detach,
+  end,
+}
 
 /// A machine's terminals: tabs, the native terminal, a state overlay and the extra-keys row.
 /// Sessions stay open in [TerminalHub] when this screen closes.
@@ -29,6 +38,7 @@ class TerminalScreen extends StatefulWidget {
     super.key,
     required this.machineId,
     this.sessionId,
+    this.name = '',
     this.newSession = false,
   });
 
@@ -37,6 +47,9 @@ class TerminalScreen extends StatefulWidget {
 
   final String machineId;
   final String? sessionId;
+
+  /// The name of [sessionId], when the caller knows it.
+  final String name;
   final bool newSession;
 
   @override
@@ -51,6 +64,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _ctrlLock = false;
   bool _altLock = false;
   String? _latchHandle;
+  bool _typed = false;
   bool _opening = false;
   String? _openError;
 
@@ -80,16 +94,23 @@ class _TerminalScreenState extends State<TerminalScreen> {
     String? error;
     try {
       if (machine == null) throw StateError('machine missing');
-      // Tapping a machine resumes its newest running session, as Termius reconnects; "New terminal" starts one.
-      final chosen = widget.newSession ? null : widget.sessionId;
-      await models.terminals.open(
-        machine,
-        sessionId:
-            chosen ??
-            (widget.newSession
-                ? null
-                : await models.terminals.resumable(machine.id)),
-      );
+      // Opening a machine resumes its newest running session, as Termius reconnects; "New terminal" starts one.
+      if (widget.newSession) {
+        await models.terminals.open(machine);
+      } else if (widget.sessionId != null) {
+        await models.terminals.open(
+          machine,
+          sessionId: widget.sessionId,
+          name: widget.name,
+        );
+      } else {
+        final running = await models.terminals.resumable(machine.id);
+        await models.terminals.open(
+          machine,
+          sessionId: running?.id,
+          name: running?.name ?? '',
+        );
+      }
     } catch (e) {
       error = errorText(e);
     }
@@ -128,6 +149,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _ctrlLock = ctrl && (ctrlLock ?? _ctrlLock);
         _altLock = alt && (altLock ?? _altLock);
       });
+
+  /// The view is up: the keyboard opens with the first terminal, as Termux's does; another tab leaves it as it is.
+  void _created(TerminalSurfaceController controller) {
+    _controller = controller;
+    if (_typed) return;
+    _typed = true;
+    _viewCall(controller.focus);
+  }
 
   // The native view encodes the row's keys and sends them; a call to a view that is gone is dropped.
   void _viewCall(Future<void>? Function() call) =>
@@ -173,29 +202,32 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
-  Future<void> _confirmEnd(TerminalTab tab) async {
-    final sure = await showAppDialog<bool>(
+  Future<void> _detach(TerminalTab tab, String machine) async {
+    showMessage(
       context,
-      builder: (context) => AlertDialog(
-        title: const Text('End this session?'),
-        content: const Text('Programs running in it stop.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('End session'),
-          ),
-        ],
-      ),
+      '${tab.name.isEmpty ? 'The terminal' : tab.name} keeps running on $machine',
     );
-    if (sure == true && mounted) await _closeTab(tab, end: true);
+    await _closeTab(tab, end: false);
+  }
+
+  Future<void> _confirmEnd(TerminalTab tab, String machine) async {
+    final sure = await confirm(
+      context,
+      title: 'Close ${tab.name.isEmpty ? 'this terminal' : tab.name}?',
+      body:
+          'The shell on $machine ends for everyone, along with anything running in it.',
+      action: 'Close terminal',
+    );
+    if (sure && mounted) await _closeTab(tab, end: true);
   }
 
   void _menu(_Action action, TerminalTab tab, Settings settings) {
+    final machine =
+        AppScope.of(context).machines.byId(widget.machineId)?.alias ??
+        'the machine';
     switch (action) {
+      case _Action.newTab:
+        _newTab();
       case _Action.selectAll:
         _controller?.selectAll();
       case _Action.links:
@@ -214,10 +246,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
         settings.setFontSize(
           Settings.steppedFontSize(settings.fontSize, larger: false),
         );
-      case _Action.close:
-        _closeTab(tab, end: false);
+      case _Action.detach:
+        tab.phase == TerminalPhase.ended
+            ? _closeTab(tab, end: false)
+            : _detach(tab, machine);
       case _Action.end:
-        _confirmEnd(tab);
+        _confirmEnd(tab, machine);
     }
   }
 
@@ -238,15 +272,21 @@ class _TerminalScreenState extends State<TerminalScreen> {
         builder: (context, _) {
           final machine = models.machines.byId(widget.machineId);
           final tab = models.terminals.selectedFor(widget.machineId);
+          // A phone on its side has little height: the terminal gets all of it that the bars can spare.
+          final low = MediaQuery.sizeOf(context).height < 480;
           return Scaffold(
             appBar: AppBar(
+              toolbarHeight: low ? 48 : null,
+              titleSpacing: 0,
               title: _Title(
                 machine?.alias ?? '',
-                tab?.phase == TerminalPhase.attached ? tab?.path : null,
+                tab?.phase == TerminalPhase.attached && !low ? tab?.path : null,
               ),
               actions: tab == null ? null : _actions(tab, models),
             ),
-            body: FocusTraversalGroup(child: _body(context, models, tab)),
+            body: FocusTraversalGroup(
+              child: _body(context, models, tab, low: low),
+            ),
           );
         },
       ),
@@ -272,22 +312,48 @@ class _TerminalScreenState extends State<TerminalScreen> {
     PopupMenuButton<_Action>(
       tooltip: 'More',
       onSelected: (a) => _menu(a, tab, models.settings),
-      itemBuilder: (context) => const [
-        PopupMenuItem(value: _Action.selectAll, child: Text('Select all')),
-        PopupMenuItem(value: _Action.links, child: Text('Links on screen')),
-        PopupMenuItem(value: _Action.larger, child: Text('Larger text')),
-        PopupMenuItem(value: _Action.smaller, child: Text('Smaller text')),
-        PopupMenuItem(
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: _Action.newTab, child: Text('New terminal')),
+        const PopupMenuItem(
+          value: _Action.selectAll,
+          child: Text('Select all'),
+        ),
+        const PopupMenuItem(
+          value: _Action.links,
+          child: Text('Links on screen'),
+        ),
+        const PopupMenuItem(value: _Action.larger, child: Text('Larger text')),
+        const PopupMenuItem(
+          value: _Action.smaller,
+          child: Text('Smaller text'),
+        ),
+        const PopupMenuItem(
           value: _Action.settings,
           child: Text('Terminal settings'),
         ),
-        PopupMenuItem(value: _Action.close, child: Text('Close terminal')),
-        PopupMenuItem(value: _Action.end, child: Text('End session')),
+        const PopupMenuDivider(),
+        if (tab.phase == TerminalPhase.ended)
+          const PopupMenuItem(value: _Action.detach, child: Text('Close tab'))
+        else ...[
+          const PopupMenuItem(value: _Action.detach, child: Text('Detach')),
+          PopupMenuItem(
+            value: _Action.end,
+            child: Text(
+              'Close terminal',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
       ],
     ),
   ];
 
-  Widget _body(BuildContext context, AppModels models, TerminalTab? tab) {
+  Widget _body(
+    BuildContext context,
+    AppModels models,
+    TerminalTab? tab, {
+    required bool low,
+  }) {
     final theme = resolveTerminalTheme(
       models.terminalPrefs.themeId,
       dark: Theme.of(context).brightness == Brightness.dark,
@@ -321,14 +387,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _latchHandle = tab.handle;
       _ctrl = _alt = _ctrlLock = _altLock = false;
     }
+    final tabs = models.terminals.tabsFor(widget.machineId);
     return Column(
       children: [
-        _Tabs(
-          tabs: models.terminals.tabsFor(widget.machineId),
-          selected: tab,
-          onSelect: (h) => models.terminals.select(widget.machineId, h),
-          onNew: _newTab,
-        ),
+        if (!low || tabs.length > 1)
+          _Tabs(
+            tabs: tabs,
+            selected: tab,
+            onSelect: (h) => models.terminals.select(widget.machineId, h),
+            onNew: _newTab,
+          ),
         Expanded(
           child: Container(
             color: theme.backgroundColor,
@@ -349,7 +417,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                               '',
                           bell: models.terminalPrefs.bell,
                           volumeKeys: models.terminalPrefs.volumeKeys,
-                          onCreated: (c) => _controller = c,
+                          onCreated: _created,
                           onFontSize: models.settings.setFontSize,
                           onModifiers: (ctrl, alt) {
                             if (mounted) _showLatch(ctrl, alt);
@@ -531,7 +599,9 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (path == null) return Text(name);
+    if (path == null) {
+      return Text(name, maxLines: 1, overflow: TextOverflow.ellipsis);
+    }
     final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -539,6 +609,8 @@ class _Title extends StatelessWidget {
         Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         Text(
           '${path!.label} · end-to-end encrypted',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: text.bodySmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),

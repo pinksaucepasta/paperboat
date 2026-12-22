@@ -26,6 +26,16 @@ func MachineHost(address netip.Addr) bool {
 	return b[2] >= 1 && b[2] <= 127 && b[3] >= 1 && b[3] <= 254
 }
 
+// ServiceHost reports whether address is a published LAN service's local address: x.y.128.1 .. x.y.255.254, the
+// reserved /17. The guard claims one per (OS user, account, service); the server's address is only preferred.
+func ServiceHost(address netip.Addr) bool {
+	if !address.Is4() {
+		return false
+	}
+	b := address.As4()
+	return b[2] >= 128 && b[3] >= 1 && b[3] <= 254
+}
+
 // NormalizeCIDR accepts one complete, normalized 127.N/16 projection. 127.0/16
 // remains reserved for conventional localhost use and 127.255/16 is excluded
 // so the configurable range has unambiguous inclusive bounds.

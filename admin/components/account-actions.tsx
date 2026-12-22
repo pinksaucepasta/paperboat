@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { SelectField, TextField } from "@/components/fields"
-import { Mono } from "@/components/filters"
+import { Mono } from "@/components/values"
 import { DangerRow, DangerZone, dangerChip } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { operatorAction, useApiQuery, useOperator, type Data } from "@/lib/api"
@@ -65,7 +65,7 @@ function BanRow({ kind, id, label, banned, reason, revision }: { kind: "accounts
         title={`Unban ${label}`}
         description={`${noun === "account" ? "It can sign in again and the teams its ban suspended come back" : "It works again for its members"}. Its machines join again with a new \`pb login\`. Subscriptions that were cancelled stay cancelled, and blocked addresses stay blocked until you lift them.`}
         target={id}
-        confirmWord={id}
+        confirmWord={label}
         submitLabel={`Unban ${noun}`}
         trigger={(open) => chip(`Unban ${noun}`, open, "unban")}
         run={(h) => operatorAction("POST", path("unban"), h, { revision })}
@@ -82,7 +82,7 @@ function BanRow({ kind, id, label, banned, reason, revision }: { kind: "accounts
         }
         target={id}
         destructive
-        confirmWord={id}
+        confirmWord={label}
         submitLabel={`Ban ${noun}`}
         valid={rangeOk}
         trigger={(open) => chip(`Ban ${noun}`, open, "ban")}
@@ -120,7 +120,7 @@ export function UserActions({ id, email, status, reason, version }: { id: string
               description="Ends every browser session, CLI login, API token, recipe and SSH session now. They can sign in again at once."
               target={id}
               destructive
-              confirmWord={id}
+              confirmWord={email}
               submitLabel="Sign out everywhere"
               trigger={(open) => chip("Sign out everywhere", open, "revoke-sessions")}
               run={(h) => operatorAction("POST", `/v1/admin/accounts/${encodeURIComponent(id)}/sessions/revoke`, h, { revision: version })}
@@ -133,7 +133,7 @@ export function UserActions({ id, email, status, reason, version }: { id: string
             description="A new CA becomes pending, then active; the old one retires. Machines pick it up on their next sync."
             target={id}
             destructive
-            confirmWord={id}
+            confirmWord={email}
             submitLabel="Rotate SSH user CA"
             trigger={(open) => chip("Rotate SSH user CA", open)}
             run={(h) => operatorAction<{ id: string; state: string; public_key: string }[]>("POST", `/v1/admin/managed-ssh/accounts/${encodeURIComponent(id)}/rotate-user-ca`, h)}

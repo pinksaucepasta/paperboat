@@ -11,7 +11,7 @@ from e2e.core import runner, verdict as V
 def record(test_id, platform, copy, verdict, build='abc123', leftovers=()):
     return {'id': test_id, 'platform': platform, 'copy': copy, 'verdict': verdict, 'step': 's', 'reason': 'r',
             'failed_steps': [], 'notes': {'build_sha': build}, 'support_refs': [], 'leftovers': list(leftovers),
-            'directory': f'/x/{test_id}/{platform}/{copy}', 'seconds': 1.0, 'blacksmith': []}
+            'directory': f'/x/{test_id}/{platform}/{copy}', 'seconds': 1.0}
 
 
 class Shards(unittest.TestCase):

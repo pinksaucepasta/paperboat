@@ -310,7 +310,7 @@ func readyFeed(t *testing.T) (*trayFeed, *feedFake, *syncBuffer) {
 	f, fake, out := newTestFeed(t, false)
 	f.update(func(s *tray.State) {
 		s.Service, s.SignedIn, s.Controls, s.MachinesKnown = tray.ServiceReady, true, true, true
-		s.Snapshot = localapi.Snapshot{DaemonState: "ready", SSHDomain: "pb.example.test"}
+		s.Snapshot = localapi.Snapshot{DaemonState: "ready", SSHDomain: "pb.example.test", SSHEndings: []string{"pb.example.test"}}
 		s.Account, s.OpenAtLogin, s.ThisMachine = "dev@example.test", true, "laptop"
 	})
 	return f, fake, out
@@ -583,12 +583,12 @@ func TestTrayFeedCopyActionsPutTheRightTextOnTheClipboard(t *testing.T) {
 			{ID: "m1", Alias: "Build-Box", SSHUser: "dev", SSHPort: 2222},
 			{ID: "m2", Alias: "Plain"},
 		}
-		s.Snapshot.SSHDomain = "PB.Example.Test"
+		s.Snapshot.SSHDomain, s.Snapshot.SSHEndings = "pb.example.test", []string{"box.test", "pb.example.test"}
 	})
 	f.do(t.Context(), tray.ActionCopyMachine)
 	f.do(t.Context(), tray.ActionCopySSH+":m1")
 	f.do(t.Context(), tray.ActionCopySSH+":m2")
-	want := []string{"laptop", "ssh -p 2222 dev@build-box.pb.example.test", "ssh plain.pb.example.test"}
+	want := []string{"laptop", "ssh -p 2222 dev@build-box.box.test", "ssh plain.box.test"}
 	if got := out.copies(t); !slices.Equal(got, want) {
 		t.Fatalf("clipboard messages %q, want %q", got, want)
 	}

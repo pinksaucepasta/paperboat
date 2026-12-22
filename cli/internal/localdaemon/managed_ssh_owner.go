@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // managedSSHInstallTimeout bounds the first managed SSH configuration install, which asks the server.
@@ -53,18 +54,18 @@ func (o *managedSSHOwner) settle(err error) {
 	o.failures++
 }
 
-// refresh starts managed SSH when it is not running, else rewrites its aliases for machines (the
-// inventory's latest list). A failed start is reported through report, not returned.
-// domain is the running managed SSH's alias domain, or "" before it starts.
-func (o *managedSSHOwner) domain() string {
+// names are the running managed SSH's endings, the zero value before it starts.
+func (o *managedSSHOwner) names() sshnames.Endings {
 	if o == nil {
-		return ""
+		return sshnames.Endings{}
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.runtime.Domain()
+	return o.runtime.Names()
 }
 
+// refresh starts managed SSH when it is not running, else rewrites its aliases for machines (the
+// inventory's latest list). A failed start is reported through report, not returned.
 func (o *managedSSHOwner) refresh(ctx context.Context, machines []api.UserMachine) error {
 	if o == nil {
 		return nil
@@ -111,9 +112,9 @@ func (o *managedSSHOwner) close() error {
 	return err
 }
 
-// publishSSHDomain puts the managed SSH alias domain in the local snapshot, so the CLI's SSH helpers ask no server.
-func publishSSHDomain(store *localapi.SnapshotStore, domain string) {
-	if domain == "" {
+// publishSSHNames puts the managed SSH endings in the local snapshot, so the CLI's SSH helpers ask no server.
+func publishSSHNames(store *localapi.SnapshotStore, names sshnames.Endings) {
+	if names.Canonical() == "" {
 		return
 	}
 	_, _ = store.Update(time.Now(), func(current *localapi.Snapshot) (localapi.Snapshot, error) {
@@ -121,7 +122,7 @@ func publishSSHDomain(store *localapi.SnapshotStore, domain string) {
 			return localapi.Snapshot{}, localapi.ErrSnapshotUnavailable
 		}
 		next := *current
-		next.SSHDomain = domain
+		next.SSHDomain, next.SSHEndings = names.Canonical(), names.All()
 		return next, nil
 	})
 }

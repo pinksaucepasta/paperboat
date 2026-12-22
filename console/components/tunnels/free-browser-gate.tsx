@@ -1,18 +1,46 @@
 "use client"
 
+import { CaretDownIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { useShellState } from "@/lib/use-shell-state"
 
-/**
- * On the Free plan a public preview or HTTP tunnel on a Paperboat edge is public for APIs, webhooks and WebSockets,
- * but a browser page load signs in first (the owner or an allowed viewer). The console says that plainly instead of
- * "Anyone with the address", like ngrok's free tier names its browser interstitial up front.
+/*
+ * Who can open a preview or tunnel. On the Free plan a public link on a Paperboat edge lets APIs, webhooks and
+ * WebSockets through, but a browser page load signs in first and admits only the owner until people are added
+ * (server browseraccess, applyNavigationGate). So the same `public` mode reads differently there, and the fully
+ * open choice is listed as what Pro adds.
  */
-export const publicLabel = (gated: boolean) => (gated ? "Anyone, browsers sign in" : "Anyone with the address")
 
-export const gatedNote =
-  "On Free, browser visitors sign in first; APIs and webhooks still pass. Fully public on Pro or on your own edge."
+export type Audience = "public" | "private"
+/** `team` is set from pb; the console shows it and can change it to one of the other two. */
+type Mode = Audience | "team"
+
+const anyone = { label: "Anyone with the link", detail: "Nobody signs in. Only the app’s own login protects it." }
+
+/** Each choice's name and what it means, as the menu compares them. */
+export const audiences = (gated: boolean): Record<Mode, { label: string; detail: string }> => ({
+  public: gated
+    ? {
+        label: "You, plus webhooks and APIs",
+        detail: "You sign in to open it in a browser. Webhooks and APIs get through without signing in.",
+      }
+    : anyone,
+  private: {
+    label: "Only people you choose",
+    detail: "You and the people you add sign in. APIs and webhooks have to as well.",
+  },
+  team: { label: "Your team", detail: "Team members sign in to open it." },
+})
 
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {
@@ -24,15 +52,60 @@ export function useBrowserGated(): boolean {
 /** A resource the server marked signin_required_free (effective_access on read and list). */
 export const isGated = (resource: { effective_access?: string }) => resource.effective_access === "signin_required_free"
 
-/** The one line under a Free public choice, with the way to lift it. */
-export function GatedNote({ upgradeHref = "/billing" }: { upgradeHref?: string }) {
+/** Who can open it, changed in place: the menu compares the choices, and names what Pro adds where the plan lacks it. */
+export function AudienceChoice({
+  name,
+  value,
+  gated,
+  onChange,
+  disabled,
+  upgradeUrl,
+}: {
+  /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
+  name: string
+  value: Mode
+  gated: boolean
+  onChange: (value: Audience) => void
+  disabled?: boolean
+  upgradeUrl?: string
+}) {
+  const [open, setOpen] = useShellState(`free-browser-gate.tsx:open:${name}`, false)
+  const options = audiences(gated)
   return (
-    <p className="text-xs text-muted-foreground">
-      {gatedNote}{" "}
-      <Link href={upgradeHref} className="font-medium text-foreground underline-offset-4 hover:underline">
-        Upgrade
-      </Link>
-    </p>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        disabled={disabled}
+        aria-label={`Who can open it: ${options[value].label}`}
+        className="inline-flex items-center gap-1 rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+      >
+        {options[value].label}
+        <CaretDownIcon className="size-3 shrink-0 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
+        {gated && (
+          <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="items-start gap-3 pr-2">
+            <Option label={anyone.label} detail="Nobody signs in. Included in Pro, or free on your own edge." />
+            <span className="shrink-0 font-medium text-foreground">Upgrade</span>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as Audience)}>
+          {(["public", "private"] as const).map((entry) => (
+            <DropdownMenuRadioItem key={entry} value={entry} closeOnClick>
+              <Option {...options[entry]} />
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function Option({ label, detail }: { label: string; detail: string }) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="text-sm">{label}</span>
+      <span className="text-muted-foreground">{detail}</span>
+    </span>
   )
 }
 

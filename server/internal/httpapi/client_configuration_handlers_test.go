@@ -53,6 +53,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.CLIAuth.VerificationURL = "https://console." + base + "/cli/authorize"
 			cfg.CLIAuth.MachinesURL = "https://console." + base + "/machines"
 			cfg.LocalAccessBaseDomain = "local." + base
+			cfg.SSHEndings = []string{"box." + base}
 			cfg.Preview.BaseDomain = "public." + base
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
@@ -81,6 +82,9 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 					t.Errorf("%s=%q, want %q", field, response.Data[field], want)
 				}
 			}
+			if endings, _ := json.Marshal(response.Data["ssh_endings"]); string(endings) != `["box.`+base+`","local.`+base+`"]` {
+				t.Errorf("ssh_endings=%s", endings)
+			}
 			if c, _ := response.Data["purchase_consent"].(map[string]any); c["version"] != legalconsent.Version || c["text"] != legalconsent.Text {
 				t.Errorf("purchase_consent=%v", response.Data["purchase_consent"])
 			}
@@ -104,6 +108,7 @@ func TestClientConfigurationRejectsMissingOrInvalidDeployment(t *testing.T) {
 	for name, mutate := range map[string]func(*config.Config){
 		"missing local domain":    func(c *config.Config) { c.LocalAccessBaseDomain = "" },
 		"invalid local domain":    func(c *config.Config) { c.LocalAccessBaseDomain = "https://local.example.test" },
+		"unsafe ssh ending":       func(c *config.Config) { c.SSHEndings = []string{"com"} },
 		"missing installer":       func(c *config.Config) { c.ReleaseBaseURL = "" },
 		"credential in installer": func(c *config.Config) { c.ReleaseBaseURL = "https://private:secret@get.example.test" },
 		"invalid preview":         func(c *config.Config) { c.Preview.BaseDomain = "*.public.example.test" },

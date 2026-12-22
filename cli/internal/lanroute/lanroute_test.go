@@ -1,0 +1,218 @@
+package lanroute
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+type testExit struct{}
+
+func (testExit) MachineID() string { return "machine_exit" }
+func (testExit) Routes(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	return err != nil || !addr.IsPrivate()
+}
+func (testExit) PAC() string     { return "  return proxy;\n" }
+func (testExit) Unusable() error { return nil }
+
+func testRouter() *Router {
+	r := NewRouter(nil)
+	r.SetServices([]Service{
+		{ID: "svc_nas", MachineID: "machine_home", Machine: "home", Host: "NAS.home.example.test.", Kind: "host", Target: "192.168.1.5"},
+		{ID: "svc_new", MachineID: "machine_home", Host: "new.home.example.test", Kind: "host", Target: "printer.lan.example.test"},
+		{ID: "svc_lan", MachineID: "machine_home", Machine: "home", Host: "home.example.test", Kind: "subnet", Target: "192.168.0.0/16"},
+		{ID: "svc_cams", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "192.168.7.0/24"},
+		{ID: "svc_v6", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "fd00:1::/48"},
+		{ID: "svc_office", MachineID: "machine_office", Machine: "office", Host: "office.example.test", Kind: "subnet", Target: "192.168.0.0/16"},
+		{ID: "svc_unnamed", MachineID: "machine_twin", Machine: "twin", Kind: "subnet", Target: "10.9.0.0/24"},
+		// Left out: a range that is not canonical or blocked, a host with no target, a name a browser would refuse, a
+		// numeric name, no ID.
+		{ID: "svc_loop", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "127.0.0.0/16"},
+		{ID: "svc_ll", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "169.254.0.0/16"},
+		{ID: "svc_bad1", MachineID: "machine_home", Host: "home.example.test", Kind: "subnet", Target: "10.1.2.3/16"},
+		{ID: "svc_under", MachineID: "machine_home", Host: "my_db.home.example.test", Kind: "host", Target: "10.0.0.9"},
+		{ID: "svc_num", MachineID: "machine_home", Host: "2130706433", Kind: "host", Target: "10.0.0.9"},
+		{ID: "svc_bad2", MachineID: "machine_home", Host: "bad.home.example.test", Kind: "host"},
+		{MachineID: "machine_home", Host: "noid.home.example.test", Kind: "host", Target: "10.0.0.9"},
+	})
+	return r
+}
+
+func TestResolveTakesPublishedNamesAndNeverABareAddress(t *testing.T) {
+	r := testRouter()
+	cases := []struct {
+		host string
+		port uint16
+		want Target
+		err  error
+	}{
+		{"nas.home.example.test", 8080, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:8080"}, nil},
+		{"NAS.home.example.test.", 61000, Target{KindLANService, "machine_home", "svc_nas", "192.168.1.5:61000"}, nil}, // any port
+		{"new.home.example.test", 80, Target{KindLANService, "machine_home", "svc_new", "printer.lan.example.test:80"}, nil},
+		{"192.168.3.4.home.example.test", 22, Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"}, nil},
+		{"192.168.7.9.home.example.test", 554, Target{KindLANService, "machine_home", "svc_cams", "192.168.7.9:554"}, nil}, // most specific
+		{"192.168.3.4.office.example.test", 22, Target{KindLANService, "machine_office", "svc_office", "192.168.3.4:22"}, nil},
+		{"fd00-0001-0000-0000-0000-0000-0000-0005.home.example.test", 22, Target{KindLANService, "machine_home", "svc_v6", "[fd00:1::5]:22"}, nil},
+		{"192.168.3.4", 443, Target{}, ErrNotRouted}, // the same address can exist on this computer's own network
+		{"fd00:1::5", 22, Target{}, ErrNotRouted},
+		{"10.9.0.4.home.example.test", 22, Target{}, ErrNotRouted}, // another machine's range
+		{"127.0.0.1.home.example.test", 22, Target{}, ErrNotRouted},
+		{"169.254.169.254.home.example.test", 80, Target{}, ErrNotRouted},
+		{"127.0.0.1", 5432, Target{}, ErrNotRouted},
+		{"my_db.home.example.test", 22, Target{}, ErrNotRouted},
+		{"2130706433", 22, Target{}, ErrNotRouted},
+		{"other.home.example.test", 22, Target{}, ErrNotRouted},
+		{"bad.home.example.test", 22, Target{}, ErrNotRouted},
+		{"nas home", 22, Target{}, ErrNotRouted},
+	}
+	for _, c := range cases {
+		got, err := r.Resolve(c.host, c.port)
+		if !errors.Is(err, c.err) || got != c.want {
+			t.Errorf("Resolve(%q, %d) = %+v, %v; want %+v, %v", c.host, c.port, got, err, c.want, c.err)
+		}
+	}
+}
+
+// The snapshot leaves out what an offline machine publishes and what a rule blocks; their names say so.
+func TestResolveSaysOfflineAndBlocked(t *testing.T) {
+	r := testRouter()
+	r.SetExit(testExit{})
+	r.SetRefused(map[string]string{"attic.example.test": "Attic"}, map[string]bool{"secret.home.example.test": true})
+	for host, want := range map[string]error{"nas.attic.example.test": ErrOffline, "192.168.1.50.attic.example.test": ErrOffline, "secret.home.example.test": ErrBlocked, "nas.home.example.test": nil} {
+		if _, err := r.Resolve(host, 22); !errors.Is(err, want) {
+			t.Errorf("%s = %v, want %v", host, err, want)
+		}
+	}
+}
+
+func TestResolveFallsThroughToExitOnlyWhereTheRuleSays(t *testing.T) {
+	r := testRouter()
+	if _, err := r.Resolve("example.org", 443); !errors.Is(err, ErrNotRouted) {
+		t.Fatalf("no exit node: %v", err)
+	}
+	r.SetExit(testExit{})
+	got, err := r.Resolve("Example.org", 443)
+	if err != nil || got != (Target{Kind: KindExit, MachineID: "machine_exit", Address: "example.org:443"}) {
+		t.Fatalf("exit = %+v, %v", got, err)
+	}
+	if _, err := r.Resolve("172.16.0.1", 80); !errors.Is(err, ErrNotRouted) {
+		t.Fatalf("the exit rule refuses private addresses: %v", err)
+	}
+	// A published service still wins over the exit node.
+	if got, _ := r.Resolve("nas.home.example.test", 80); got.Kind != KindLANService {
+		t.Fatalf("service = %+v", got)
+	}
+	r.SetExit(nil)
+	if _, err := r.Resolve("example.org", 443); !errors.Is(err, ErrNotRouted) {
+		t.Fatalf("exit off: %v", err)
+	}
+}
+
+func TestOpenServiceTakesAServiceOrASubnetHost(t *testing.T) {
+	r := testRouter()
+	var got Target
+	r.dial = func(_ context.Context, target Target) (net.Conn, error) {
+		got = target
+		return nil, errors.Join(ErrNotAnswering, errors.New("remote: connection refused"))
+	}
+	for id, want := range map[string]Target{
+		"svc_nas": {KindLANService, "machine_home", "svc_nas", "192.168.1.5:22"},
+		HostID("svc_lan", netip.MustParseAddr("192.168.3.4")):   {KindLANService, "machine_home", "svc_lan", "192.168.3.4:22"},
+		HostID("svc_unnamed", netip.MustParseAddr("10.9.0.7")):  {KindLANService, "machine_twin", "svc_unnamed", "10.9.0.7:22"}, // machines sharing a name
+		HostID("svc_unnamed", netip.MustParseAddr("10.9.1.7")):  {},                                                             // outside the range
+		HostID("svc_loop", netip.MustParseAddr("127.0.0.1")):    {},
+		HostID("svc_nas", netip.MustParseAddr("192.168.1.200")): {}, // a host service is one host
+		"svc_lan": {}, "svc_lan/": {}, "svc_gone": {},
+	} {
+		got = Target{}
+		_, err := r.OpenService(t.Context(), id, 22)
+		if got != want || want == (Target{}) && !errors.Is(err, ErrNotPublished) || want != (Target{}) && !errors.Is(err, ErrNotAnswering) {
+			t.Errorf("%s: dialed %+v, %v; want %+v", id, got, err, want)
+		}
+	}
+}
+
+func TestOpenLANDialsTheResolvedTarget(t *testing.T) {
+	r := testRouter()
+	if _, err := r.OpenLAN(context.Background(), "nas.home.example.test", 22); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no dialer: %v", err)
+	}
+	var got Target
+	r.dial = func(_ context.Context, target Target) (net.Conn, error) {
+		got = target
+		client, server := net.Pipe()
+		_ = server.Close()
+		return client, nil
+	}
+	conn, err := r.OpenLAN(context.Background(), "192.168.3.4.home.example.test", 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if got != (Target{KindLANService, "machine_home", "svc_lan", "192.168.3.4:80"}) {
+		t.Fatalf("target = %+v", got)
+	}
+	got = Target{}
+	if _, err := r.OpenLAN(context.Background(), "172.16.0.1", 80); !errors.Is(err, ErrNotRouted) || got != (Target{}) {
+		t.Fatalf("unrouted dialed %+v: %v", got, err)
+	}
+}
+
+func TestOpenLANNamesThePortAndHostWhenRefusedOrUnanswered(t *testing.T) {
+	r := testRouter()
+	r.dial = func(_ context.Context, target Target) (net.Conn, error) {
+		if strings.HasSuffix(target.Address, ":5432") {
+			return nil, errors.Join(ErrNoAccess, errors.New("server: 403"))
+		}
+		return nil, errors.Join(ErrNotAnswering, errors.New("remote: connection refused"))
+	}
+	_, err := r.OpenLAN(context.Background(), "NAS.home.example.test.", 5432)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrNoAccess) || !strings.HasPrefix(refusal.Message, "You don't have access to port 5432 of nas.home.example.test.") {
+		t.Fatalf("no access = %v", err)
+	}
+	_, err = r.OpenLAN(context.Background(), "192.168.3.4.home.example.test", 8080)
+	if !errors.As(err, &refusal) || !errors.Is(err, ErrNotAnswering) || !strings.HasPrefix(refusal.Message, "Nothing is answering on port 8080 of 192.168.3.4.home.example.test (through home).") {
+		t.Fatalf("not answering = %v", err)
+	}
+}
+
+func TestLocalPrefixesReadsThisComputer(t *testing.T) {
+	prefixes, ok := LocalPrefixes()
+	if !ok {
+		t.Fatal("interfaces unreadable")
+	}
+	for _, prefix := range prefixes {
+		if prefix.Addr().IsLoopback() || prefix.Addr().IsLinkLocalUnicast() || prefix != prefix.Masked() {
+			t.Fatalf("unexpected local prefix %v", prefix)
+		}
+	}
+}
+
+// A deny reads the same on every route: the name, the address on this computer, the subnet and the exit node.
+func TestEveryRouteSaysAnAccessRuleBlocksIt(t *testing.T) {
+	r := testRouter()
+	r.SetExit(testExit{})
+	r.dial = func(context.Context, Target) (net.Conn, error) {
+		return nil, errors.Join(ErrBlocked, errors.New("denied"))
+	}
+	open := map[string]func() (net.Conn, error){
+		"name":        func() (net.Conn, error) { return r.OpenLAN(t.Context(), "nas.home.example.test", 443) },
+		"address":     func() (net.Conn, error) { return r.OpenService(t.Context(), "svc_nas", 443) },
+		"subnet name": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "192.168.1.5.home.example.test", 443) },
+		"subnet's own": func() (net.Conn, error) {
+			return r.OpenService(t.Context(), HostID("svc_lan", netip.MustParseAddr("192.168.1.5")), 443)
+		},
+		"exit node": func() (net.Conn, error) { return r.OpenLAN(t.Context(), "example.org", 443) },
+	}
+	for route, open := range open {
+		var refusal *Refusal
+		if _, err := open(); !errors.As(err, &refusal) || refusal.Err != ErrBlocked || !strings.HasPrefix(refusal.Message, "An access rule blocks port 443 of ") {
+			t.Errorf("%s: %v", route, err)
+		}
+	}
+}

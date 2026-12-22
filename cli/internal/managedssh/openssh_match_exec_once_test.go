@@ -27,11 +27,11 @@ func TestOpenSSHRunsTheCertificateHelperOncePerConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	owned := ownedOpenSSH{
-		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "true",
+		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "true", LANKnownHostsCommand: "true",
 		CertificateCommand: "/bin/sh " + script,
 		Targets:            []OpenSSHAliasTarget{{Alias: "linux", User: "deploy", Port: 22}},
 	}
-	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
+	rendered, err := formatOwnedOpenSSH(testEndings, owned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,11 +69,11 @@ func TestOpenSSHSkipsTheCertificateHelperOnlyForPbSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	owned := ownedOpenSSH{
-		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "true",
+		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "true", LANKnownHostsCommand: "true",
 		CertificateCommand: "/bin/sh " + script,
 		Targets:            []OpenSSHAliasTarget{{Alias: "linux-box", User: "deploy", Port: 22}, {Alias: "other", User: "deploy", Port: 22}},
 	}
-	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
+	rendered, err := formatOwnedOpenSSH(testEndings, owned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +122,10 @@ func TestOpenSSHReadsPbSSHsKnownHostsFileInsteadOfTheCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	owned := ownedOpenSSH{
-		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "/bin/false known-hosts-helper",
+		Agent: filepath.Join(dir, "agent.sock"), Identity: filepath.Join(dir, "pb.pub"), ProxyCommand: "true", KnownHostsCommand: "/bin/false known-hosts-helper", LANKnownHostsCommand: "true",
 		CertificateCommand: "true", Targets: []OpenSSHAliasTarget{{Alias: "box", User: "deploy", Port: 2222}},
 	}
-	rendered, err := formatOwnedOpenSSH("machines.example.test", owned)
+	rendered, err := formatOwnedOpenSSH(testEndings, owned)
 	if err != nil {
 		t.Fatal(err)
 	}

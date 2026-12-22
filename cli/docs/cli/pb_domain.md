@@ -34,7 +34,7 @@ pb domain [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb domain add](pb_domain_add.md)	 - Add a domain and show its DNS records
 * [pb domain list](pb_domain_list.md)	 - List the workspace's domains
 * [pb domain remove](pb_domain_remove.md)	 - Remove a domain no tunnel or preview uses

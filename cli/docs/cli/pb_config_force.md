@@ -13,7 +13,14 @@ Configuration commands distinguish local CLI settings from synchronized reposito
 JSON output is supported with --json.
 
 ```
-pb config force <pull|push> <environment> [path] [flags]
+pb config force <pull|push> <machine> [path] [flags]
+```
+
+### Examples
+
+```
+  pb config force pull homelab
+  pb config force push homelab .zshrc --yes
 ```
 
 ### Options
@@ -35,5 +42,5 @@ pb config force <pull|push> <environment> [path] [flags]
 
 ### SEE ALSO
 
-* [pb config](pb_config.md)	 - Inspect the local CLI config
+* [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
 

@@ -61,14 +61,13 @@ func toNamedWraps(wraps []api.EnvVaultWrap) []env.NamedVaultWrap {
 }
 
 func addNamedVaultCommands(root *cobra.Command) {
-	vault := &cobra.Command{Use: "vault", Short: "Create, list and delete named ENV vaults that recipes read", Long: `A named vault is a set of ENV values with its own key, for example canary-env. Members
-of the workspace read it with their ENV keys, and machines paired from a recipe whose
-[env] vaults lists it read it with the recipe's token, with nobody online. Set values
-with pb env set <name> --vault <vault>.`, Args: commandArgs(cobra.NoArgs)}
+	vault := &cobra.Command{Use: "vault", Short: "Manage vaults: sets of variables for machines made from a recipe", Long: `A vault is a separate set of variables, for example canary-env. Machines made from a recipe
+that lists it under env.vaults get them, even with nobody online; your other machines don't.
+On a recipe machine, a variable set for you or the machine wins over the vault's.
+Add variables with pb env set <name> --vault <vault> or pb env import .env --vault <vault>.`, Args: commandArgs(cobra.NoArgs)}
 
-	create := &cobra.Command{Use: "create <vault>", Short: "Create a named ENV vault", Long: `Create a named vault in the active workspace. Its key is made on this computer and
-wrapped with your ENV keys (and the team's, in a team workspace), so unlock them first
-with pb env unlock. Names use lowercase letters, digits and -, up to 63 characters.`, Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	create := &cobra.Command{Use: "create <vault>", Short: "Create a vault", Long: `Create a vault in the active workspace. Its key is made on this computer, so unlock your
+variables first with pb env unlock. Names use lowercase letters, digits and -, up to 63 characters.`, Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		name := args[0]
 		if !recipe.ValidName(name) {
 			return localArgumentError("a vault name uses lowercase letters, digits and -, up to 63 characters, like canary-env")
@@ -105,9 +104,7 @@ with pb env unlock. Names use lowercase letters, digits and -, up to 63 characte
 	}}
 	create.Flags().Bool("json", false, "print JSON")
 
-	list := &cobra.Command{Use: "list", Short: "List the workspace's named ENV vaults", Long: `List the named vaults of the active workspace with their key epoch, value revision and
-the recipes that read them. Values are never printed; pb env run shows them to a
-command on a machine that may read them.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
+	list := &cobra.Command{Use: "list", Short: "List the workspace's vaults", Long: `List the vaults of the active workspace and the recipes that read each. A vault holds variables that only machines set up by a recipe that lists it get. Values are never printed.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, args []string) error {
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
 			return err
@@ -124,16 +121,16 @@ command on a machine that may read them.`, Args: commandArgs(cobra.NoArgs), RunE
 			return err
 		}
 		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 3, ' ', 0)
-		fmt.Fprintln(writer, "VAULT\tKEY\tREVISION\tRECIPES")
+		fmt.Fprintln(writer, "VAULT\tREAD BY RECIPES")
 		for _, v := range vaults {
-			fmt.Fprintf(writer, "%s\t%d\t%d\t%s\n", v.Name, v.KeyEpoch, v.Revision, firstNonEmpty(strings.Join(v.Recipes, ","), "-"))
+			fmt.Fprintf(writer, "%s\t%s\n", v.Name, firstNonEmpty(strings.Join(v.Recipes, ","), "-"))
 		}
 		return writer.Flush()
 	}}
 	list.Flags().Bool("json", false, "print JSON")
 
-	remove := &cobra.Command{Use: "delete <vault>", Short: "Delete a named ENV vault and its values", Long: `Delete a named vault and its values. A vault a recipe still reads cannot be deleted:
-remove it from the recipe's [env] vaults and run pb recipe update first.`, Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
+	remove := &cobra.Command{Use: "delete <vault>", Short: "Delete a vault and its variables", Long: `Delete a vault and its variables. A vault a recipe still reads cannot be deleted:
+remove it from the recipe's env.vaults and run pb recipe update first.`, Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		client, workspace, err := policyClient(command, args)
 		if err != nil {
 			return err
@@ -153,15 +150,9 @@ remove it from the recipe's [env] vaults and run pb recipe update first.`, Args:
 	root.AddCommand(vault)
 }
 
-// changeNamedVaultValue sets (value != nil) or removes one name in a named vault: the vault key is
-// opened with this account's keys, the values are decrypted, changed and sealed again here.
-func changeNamedVaultValue(command *cobra.Command, vaultName, name string, value []byte) error {
-	// A name already in the vault can always be removed, as in the browser; only a name being set is checked.
-	if value != nil {
-		if err := environmentVariableNameError(name); err != nil {
-			return err
-		}
-	}
+// changeNamedVaultValues sets or removes names in a named vault: the vault key is opened with this
+// account's keys, the values are decrypted, changed and sealed again here.
+func changeNamedVaultValues(command *cobra.Command, vaultName string, changes map[string][]byte, remove bool) error {
 	s, err := envDependenciesOf(command.Context()).namedVaultSession(command)
 	if err != nil {
 		return err
@@ -181,10 +172,12 @@ func changeNamedVaultValue(command *cobra.Command, vaultName, name string, value
 		if err != nil {
 			return err
 		}
-		if value == nil {
-			delete(values, name)
-		} else {
-			values[name] = string(value)
+		for name, value := range changes {
+			if remove {
+				delete(values, name)
+			} else {
+				values[name] = string(value)
+			}
 		}
 		envelope, err = recipe.SealValues(key, vaultName, v.KeyEpoch, values)
 		return err

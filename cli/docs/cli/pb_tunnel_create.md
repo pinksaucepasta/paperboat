@@ -6,8 +6,9 @@ Create a durable tunnel
 
 Create a durable tunnel that serves a service on this machine. The machine must be enrolled
 first (pb pair). Give the tunnel a name of 1 to 63 letters, digits, ".", "_" or "-",
-not starting with punctuation, and its origin with --port (a local TCP port) or --from (an
-origin URL: http, https, h2c, tcp or unix).
+not starting with punctuation, then what it serves: a local port, or an origin URL (http,
+https, h2c, tcp or unix). --port and --from say the same as flags. Without a name one is made
+up; without anything, a terminal opens the share screen.
 
 Access defaults to public. --private requires authenticated private access and --team requires an explicit team grant; they cannot be combined. --domain adds
 a custom hostname after creation. By default the tunnel never expires; --duration sets a
@@ -20,16 +21,16 @@ status.
 JSON output is supported with --json.
 
 ```
-pb tunnel create [name] [flags]
+pb tunnel create [name] [port|url] [flags]
 ```
 
 ### Examples
 
 ```
-  pb tunnel create web --port 8080
-  pb tunnel create api --from http://127.0.0.1:9000 --private
-  pb tunnel create docs --port 3000 --domain docs.example.com --wait
-  pb tunnel create temp --port 8080 --duration 24h
+  pb tunnel create web 8080
+  pb tunnel create api http://127.0.0.1:9000 --private
+  pb tunnel create docs 3000 --domain docs.example.com --wait
+  pb tunnel create temp 8080 --duration 24h
 ```
 
 ### Options
@@ -60,5 +61,5 @@ pb tunnel create [name] [flags]
 
 ### SEE ALSO
 
-* [pb tunnel](pb_tunnel.md)	 - Manage durable tunnels or start an ephemeral tunnel
+* [pb tunnel](pb_tunnel.md)	 - Share a port on an address that stays the same
 

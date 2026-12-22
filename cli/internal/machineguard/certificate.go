@@ -8,13 +8,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
@@ -36,7 +37,16 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	// The bare domain carries the local access page; it names no machine, so its certificate covers only itself.
 	bare := hostname == domain
 	alias, cacheKey, names := "", domain, []string{domain}
-	if !bare {
+	// <port>.<service>.<machine>: the service's own wildcard covers its ports; its name must be this connection's
+	// alias like any machine name.
+	service, _, servicePort := splitdns.ParseServicePortHostname(hostname, domain)
+	if servicePort {
+		alias, _, err = splitdns.ParseBrowserHostname(service, domain)
+		if err != nil {
+			return nil, err
+		}
+		cacheKey, names, hostname = service, []string{"*." + domain, "*." + alias + "." + domain, "*." + service}, service
+	} else if !bare {
 		alias, _, err = splitdns.ParseBrowserHostname(hostname, domain)
 		if err != nil {
 			return nil, err
@@ -170,8 +180,8 @@ func (g *guardServer) certificateAlias(conn controlConn, name, domain string) (s
 	if err != nil {
 		return "", false
 	}
-	numeric := numericBrowserLabel(label) && g.aliases[conn][name] == splitdns.BrowserGatewayHostname
-	return machine, numeric || label == "" && browserAliasTarget(g.aliases[conn], name, domain) != ""
+	gatewayTarget := label != "" && g.aliases[conn][name] == splitdns.BrowserGatewayHostname // a port or a LAN service
+	return machine, gatewayTarget || label == "" && browserAliasTarget(g.aliases[conn], name, domain) != ""
 }
 func prepareNamespaceCA(state, domain string, existingOnly bool) (*splitdns.CA, error) {
 	directory := filepath.Join(state, "certificates", domain)

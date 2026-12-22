@@ -57,6 +57,10 @@ type commandTimings struct {
 	windowsHandoff time.Duration
 	// tunnelDoctorProbe bounds the one loopback health request of `pb tunnel doctor`.
 	tunnelDoctorProbe time.Duration
+	// How long pb discover waits for the machine's scan, and its first and longest pause between reads.
+	discoverWait, discoverPollInitial, discoverPollMaximum time.Duration
+	// How long pb service publish waits for the machine's check of a new host's common ports, and how often it asks.
+	portCheckWait, portCheckPoll time.Duration
 }
 
 func defaultCommandTimings() commandTimings {
@@ -78,6 +82,11 @@ func defaultCommandTimings() commandTimings {
 		sendQueuePoll:           3 * time.Second,
 		windowsHandoff:          30 * time.Second,
 		tunnelDoctorProbe:       2 * time.Second,
+		discoverWait:            30 * time.Second,
+		discoverPollInitial:     500 * time.Millisecond,
+		discoverPollMaximum:     3 * time.Second,
+		portCheckWait:           10 * time.Second,
+		portCheckPoll:           500 * time.Millisecond,
 	}
 }
 

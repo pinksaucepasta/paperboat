@@ -37,7 +37,7 @@ func DemoStates() map[string]State {
 		Machines: machines, MachinesKnown: true, ThisMachine: "apple", Controls: true, OpenAtLogin: true,
 		Update:  &Update{Version: "2026.12.17.0", Automatic: true, Supported: true},
 		Version: "2026.12.17.0", Now: demoNow,
-		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test"},
+		Snapshot: localapi.Snapshot{DaemonState: "ready", SSHDomain: "ssh.example.test", SSHEndings: []string{"ssh.example.test"}},
 	}
 	with := func(change func(*State)) State {
 		s := connected

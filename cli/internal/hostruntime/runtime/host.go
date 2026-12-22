@@ -21,7 +21,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	typedhealth "github.com/pinksaucepasta/paperboat/shared/health"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
@@ -50,7 +49,6 @@ import (
 	hosttelemetry "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/telemetry"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
-	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/systemenv"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -118,7 +116,9 @@ type HostDependencies struct {
 	NativeWorkerEpoch uint64
 	Capabilities      server.CapabilityGate
 	// RecordingControl builds the team recordings controller over the host's sessions.
-	StoredFiles      func(*filetransfer.Service) (Service, error)
+	StoredFiles func(*filetransfer.Service) (Service, error)
+	// FileTransfers is given the host's transfers once they exist.
+	FileTransfers    func(*filetransfer.Service)
 	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
 }
 
@@ -149,6 +149,7 @@ type Host struct {
 	cleanupUnstarted    func() error
 	updateGate          hostdproto.UpdateGateHandler
 	terminals           interface{ DrainBrowserTerminals(context.Context) error }
+	localProxy          interface{ StopAccepting(context.Context) error }
 }
 
 func (h *Host) UpdateGate() hostdproto.UpdateGateHandler {
@@ -332,6 +333,9 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if err != nil {
 		return nil, err
 	}
+	if dependencies.FileTransfers != nil {
+		dependencies.FileTransfers(transferService)
+	}
 	var storedControl Service
 	if dependencies.StoredFiles != nil {
 		storedControl, err = dependencies.StoredFiles(transferService)
@@ -382,7 +386,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	var nativeTransferHandler http.Handler = transferHandler
 	var inboxHandler http.Handler
 	if config.InboxPath != nil {
-		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Capabilities: dependencies.Capabilities})
+		inboxHandler, err = server.NewInboxHandler(server.InboxHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, InboxPath: config.InboxPath, Transfers: transferService, Capabilities: dependencies.Capabilities})
 		if err != nil {
 			return nil, err
 		}
@@ -523,16 +527,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 				if dispatchConfig.Current == nil || dispatchConfig.DialPrivate == nil {
 					return server.ErrNativePrivateBinding
 				}
-				binding, err := nativeprivate.Decode([]byte(header.Target), serverclock.Now().UTC())
-				if err != nil {
-					return err
-				}
-				return server.ServeNativePrivateTCP(streamCtx, header, conn, dispatchConfig.Current, func(ctx context.Context, network, address string) (net.Conn, error) {
-					if network != "tcp" || address != binding.TargetAddress {
-						return nil, server.ErrNativePrivateBinding
-					}
-					return dispatchConfig.DialPrivate(ctx, binding)
-				})
+				return server.ServeNativePrivateTCP(streamCtx, header, conn, dispatchConfig.Current, bindingTCPDial(header, dispatchConfig.DialPrivate))
 			default:
 				return ErrHostInvalid
 			}
@@ -716,6 +711,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	}
 	host.managedSSHSelection, _ = dependencies.ManagedSSHService.(interface{ Disable(context.Context) error })
 	host.terminals, _ = dependencies.RuntimeAttachmentService.(interface{ DrainBrowserTerminals(context.Context) error })
+	host.localProxy, _ = dependencies.PreviewRecovery.(interface{ StopAccepting(context.Context) error })
 	host.updateGate, err = newStandaloneUpdateGate(standaloneUpdateGateConfig{MachineID: config.MachineID, StatePath: filepath.Join(config.Runtime.StateRoot, "updates", "standalone-deployment-gate.json"), Health: mux, BeginUpdate: host.beginTransferUpdate, EndUpdate: host.endTransferUpdate})
 	if err != nil {
 		return nil, errors.Join(ErrHostInvalid, err)
@@ -962,6 +958,10 @@ func (h *Host) BindControlPlane(ctx context.Context) error { return h.http.Bind(
 // open streams (previews) its runtime carriers hold. A retiring worker generation calls it before
 // Shutdown while the next generation already serves the same socket.
 func (h *Host) DrainLocal(ctx context.Context) error {
+	var proxyErr error
+	if h.localProxy != nil { // the next generation takes the browser proxy's port and system setting over
+		proxyErr = h.localProxy.StopAccepting(ctx)
+	}
 	transfers, terminals := make(chan error, 1), make(chan error, 1)
 	go func() {
 		if h.nativeDispatch == nil {
@@ -983,7 +983,7 @@ func (h *Host) DrainLocal(ctx context.Context) error {
 	// cancel one (managedssh.Host.Disable). Wait for them like for transfers, bounded by ctx.
 	ssh := make(chan error, 1)
 	go func() { ssh <- waitNoneOpen(ctx, h.OpenSSHStreams) }()
-	err := errors.Join(h.http.Shutdown(ctx), <-transfers, <-terminals, <-ssh)
+	err := errors.Join(proxyErr, h.http.Shutdown(ctx), <-transfers, <-terminals, <-ssh)
 	// New streams reach this worker through its peer connection until it exits: refuse them only once none is open,
 	// and finish those admitted until then, so the exit cuts none (L15).
 	if h.nativePeer != nil {

@@ -62,27 +62,18 @@ export const terminalsPageQuery = (options: { closed: boolean; q: string; page: 
     refetchInterval: 15_000,
   })
 
-/** How many open and closed terminals there are, from the server's totals. */
-export const terminalCountsQuery = (machine?: string) =>
+/** How many open, or closed, terminals there are, from the server's total. */
+export const terminalTotalQuery = (closed: boolean, machine?: string) =>
   queryOptions({
-    queryKey: [...terminalKeys.list, "counts", machine ?? ""],
-    queryFn: async ({ signal }) => {
-      const total = async (closed: boolean) =>
-        (
-          await api<TerminalPage>(
-            terminalsPath({
-              limit: "1",
-              closed: String(closed),
-              live: "false",
-              ...(machine && { machine_id: machine }),
-            }),
-            { signal },
-          )
-        ).pagination.total
-      const [open, closed] = await Promise.all([total(false), total(true)])
-      return { open, closed }
-    },
-    refetchInterval: 15_000,
+    queryKey: [...terminalKeys.list, "total", closed, machine ?? ""] as readonly unknown[],
+    queryFn: async ({ signal }) =>
+      (
+        await api<TerminalPage>(
+          terminalsPath({ limit: "1", closed: String(closed), live: "false", ...(machine && { machine_id: machine }) }),
+          { signal },
+        )
+      ).pagination.total,
+    refetchInterval: 30_000,
   })
 
 /**

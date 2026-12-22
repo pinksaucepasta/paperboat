@@ -456,6 +456,7 @@ var credentialPolicies = map[string]struct {
 	"inbox_read":                  {audience: "paperboat-machine", scopes: []string{"inbox:read"}, maxTTL: 2 * time.Minute},
 	"inbox_delete":                {audience: "paperboat-machine", scopes: []string{"inbox:delete"}, maxTTL: 2 * time.Minute},
 	"inbox_list":                  {audience: "paperboat-machine", scopes: []string{"inbox:list"}, maxTTL: 2 * time.Minute},
+	"inbox_hold":                  {audience: "paperboat-machine", scopes: []string{"inbox:hold"}, maxTTL: 2 * time.Minute},
 	"private_access":              {audience: "paperboat-edge", scopes: []string{"private:access"}, maxTTL: 2 * time.Minute},
 	"native_private":              {audience: "paperboat-machine", scopes: []string{"private:native"}, maxTTL: 5 * time.Minute},
 	"file_transfer":               {audience: "paperboat-machine", scopes: []string{"file:transfer"}, maxTTL: 5 * time.Minute},
@@ -779,7 +780,7 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		if input.AssignmentID != "" {
 			claims["assignment_id"] = input.AssignmentID
 		}
-	case "inbox_read", "inbox_delete", "inbox_list":
+	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
 		if err := validateInboxInput(input.CredentialClass, input.AccountID, input.MachineID, input.UserID, input.ActorID, input.Subject, input.OperationID, input.ResourceKind, input.ResourceID, input.IdempotencyKey, input.RequestID, input.CorrelationID); err != nil {
 			return "", errors.New("inbox bindings are required")
 		}
@@ -788,6 +789,13 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["request_id"], claims["correlation_id"] = input.RequestID, input.CorrelationID
 		if input.CredentialClass == "inbox_delete" {
 			claims["idempotency_key"] = input.IdempotencyKey
+		}
+		if input.CredentialClass == "inbox_hold" {
+			if !validInboxHold(input.SessionID, input.DeliveryClientID, input.TransferMode, input.MaxBytes) {
+				return "", errors.New("inbox hold bindings are required")
+			}
+			claims["session_id"], claims["delivery_client_id"] = input.SessionID, input.DeliveryClientID
+			claims["transfer_mode"], claims["max_bytes"] = input.TransferMode, input.MaxBytes
 		}
 	case "preview_launch":
 		if err := validatePreviewLaunchInput(input); err != nil {
@@ -820,7 +828,7 @@ func (p *Provider) SignCredential(input CredentialInput) (string, error) {
 		claims["idempotency_key"], claims["request_id"], claims["correlation_id"] = input.IdempotencyKey, input.RequestID, input.CorrelationID
 		claims["access_mode"], claims["request_hash"] = input.AccessMode, input.RequestHash
 	case "native_private":
-		if input.ResourceKind == "machine_service" {
+		if nativeFencedKind(input.ResourceKind) {
 			claims["installation_generation"], claims["boot_id"], claims["policy_generation"], claims["announcement_generation"] = input.InstallationGeneration, input.BootID, input.PolicyGeneration, input.AnnouncementGeneration
 		}
 		if validateNativePrivateInput(input) != nil {
@@ -1006,8 +1014,8 @@ func (p *Provider) verifyCredential(token, expectedIssuer, expectedClass string,
 		if claims.MachineID == "" || claims.SourceMachineID == "" || claims.UserID == "" || claims.CLIClientSessionID == "" || !ValidOperationID(claims.OperationID) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
-	case "inbox_read", "inbox_delete", "inbox_list":
-		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil {
+	case "inbox_read", "inbox_delete", "inbox_list", "inbox_hold":
+		if err := validateInboxInput(claims.CredentialClass, claims.AccountID, claims.MachineID, claims.UserID, claims.ActorID, claims.Subject, claims.OperationID, claims.ResourceKind, claims.ResourceID, claims.IdempotencyKey, claims.RequestID, claims.CorrelationID); err != nil || claims.CredentialClass == "inbox_hold" && !validInboxHold(claims.SessionID, claims.DeliveryClientID, claims.TransferMode, claims.MaxBytes) {
 			return CredentialClaims{}, CredentialVerificationError{Code: CredentialClaimsInvalid}
 		}
 	case "preview_launch":
@@ -1113,14 +1121,20 @@ func validatePreviewLaunchInput(input CredentialInput) error {
 	return nil
 }
 
-// InboxResourceKind is the resource_kind claim of the credentials that read or delete one Inbox file;
+// InboxResourceKind is the resource_kind claim of the credentials that read, delete or hold one Inbox file;
 // InboxListResourceKind is the one of a listing, whose resource_id is the machine.
 const (
 	InboxResourceKind     = "inbox_file"
 	InboxListResourceKind = "inbox"
 )
 
-// validateInboxInput checks the bindings of an inbox_read, inbox_delete or inbox_list credential: one
+// validInboxHold: an inbox_hold credential names the delivery the machine keeps the file under, the one app that may
+// collect it, and the largest file it may keep (an Automatic send, like every send without a chosen mode).
+func validInboxHold(deliveryID, appID, mode string, maxBytes int64) bool {
+	return validCredentialBindingID(deliveryID) && validCredentialBindingID(appID) && mode == TransferModeAutomatic && validTransferMode(mode, maxBytes)
+}
+
+// validateInboxInput checks the bindings every inbox credential shares (inbox_read, inbox_delete, inbox_list, inbox_hold): one
 // machine, one actor on one account, one operation, one file (the machine itself for a listing);
 // deletes also carry the caller's idempotency key.
 func validateInboxInput(class, accountID, machineID, userID, actorID, subject, operationID, resourceKind, resourceID, idempotencyKey, requestID, correlationID string) error {
@@ -1265,10 +1279,8 @@ func validateNativePrivateClaims(claims CredentialClaims) error {
 }
 
 func validateNativePrivateValues(account, machine, user, operation, resourceKind, resourceID, routeID, protocol, scheme, address string, resourceGeneration, routeGeneration, targetGeneration int64) error {
-	host, port, err := net.SplitHostPort(address)
-	parsedPort, portErr := strconv.ParseUint(port, 10, 16)
 	validScheme := protocol == "http" && (scheme == "http" || scheme == "https" || scheme == "h2c") || protocol == "tcp" && scheme == "tcp"
-	if account == "" || machine == "" || user == "" || !ValidOperationID(operation) || resourceKind != "machine_service" || protocol != "tcp" || resourceID == "" || routeID == "" || resourceGeneration < 1 || routeGeneration < 1 || targetGeneration < 1 || !validScheme || err != nil || portErr != nil || parsedPort == 0 || strconv.FormatUint(parsedPort, 10) != port || host != "127.0.0.1" && host != "::1" {
+	if account == "" || machine == "" || user == "" || !ValidOperationID(operation) || !nativeFencedKind(resourceKind) || protocol != "tcp" || resourceID == "" || routeID == "" || resourceGeneration < 1 || routeGeneration < 1 || targetGeneration < 1 || !validScheme || !ValidNativeTarget(resourceKind, address) {
 		return errors.New("native private target is invalid")
 	}
 	return nil
@@ -1454,7 +1466,7 @@ func (p *Provider) ActivePublicKeyPEM() (string, error) {
 func encode(value []byte) string { return base64.RawURLEncoding.EncodeToString(value) }
 
 func validateMachineServiceFields(kind, machine, resource, route, protocol, address string, installation int64, boot string, policy, announcement int64) error {
-	if kind != "machine_service" {
+	if !nativeFencedKind(kind) {
 		if installation != 0 || boot != "" || policy != 0 || announcement != 0 {
 			return errors.New("unexpected machine service fields")
 		}

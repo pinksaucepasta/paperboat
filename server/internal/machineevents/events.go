@@ -40,9 +40,12 @@ const (
 	// TopicTeamInbox moves when a Team Inbox request arrives for the machine's account or changes state (trigger
 	// 579): the daemon reads its Inbox counts again for the menu bar app.
 	TopicTeamInbox = "team_inbox"
+	// TopicLANRequests moves when the machine has a LAN discovery to run or a Wake-on-LAN packet to send
+	// (GET /v1/runtime-lan-requests).
+	TopicLANRequests = "lan_requests"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }

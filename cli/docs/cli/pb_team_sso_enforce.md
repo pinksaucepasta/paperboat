@@ -12,6 +12,12 @@ JSON output is supported with --json.
 pb team sso enforce <team> <on|off> [flags]
 ```
 
+### Examples
+
+```
+  pb team sso enforce acme on
+```
+
 ### Options
 
 ```

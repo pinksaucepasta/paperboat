@@ -16,6 +16,12 @@ JSON output is supported with --json.
 pb session participants <session-id> [flags]
 ```
 
+### Examples
+
+```
+  pb session participants session_abc123
+```
+
 ### Options
 
 ```
@@ -34,5 +40,5 @@ pb session participants <session-id> [flags]
 
 ### SEE ALSO
 
-* [pb session](pb_session.md)	 - Manage environment terminal sessions
+* [pb session](pb_session.md)	 - List, reopen, share and close terminal sessions
 

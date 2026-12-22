@@ -93,17 +93,18 @@ func inboxRequestsCommand(c *command.Context) error {
 		fmt.Fprintln(c.Writer, "No team file requests.")
 		return nil
 	}
+	sender := inboxSenders(c.Context, client, requests)
 	w := tabwriter.NewWriter(c.Writer, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "REQUEST\tSENDER\tFILES\tSTATUS\tEXPIRES")
 	for _, request := range requests {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n", request.RequestID, request.SenderAccount, teamInboxFileCount(request), request.Status, relativeTimestamp(request.ExpiresAt))
+		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n", request.RequestID, sender(request), teamInboxFileCount(request), request.Status, relativeTimestamp(request.ExpiresAt))
 	}
 	return w.Flush()
 }
 
 func inboxDecisionCommand(c *command.Context, action string) error {
 	if c.Args().Len() != 1 {
-		return localArgumentError("usage: pb inbox approve|decline <request-id> --generation <generation>")
+		return localArgumentError("usage: pb inbox approve|decline <request-id>")
 	}
 	client, err := backendClient(c)
 	if err != nil {
@@ -134,8 +135,12 @@ func inboxDecisionCommand(c *command.Context, action string) error {
 	if c.Bool("json") {
 		return json.NewEncoder(c.Writer).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": request})
 	}
-	fmt.Fprintf(c.Writer, "%s: %s\n", request.RequestID, request.Status)
-	return nil
+	message := "Declined. Nothing is received."
+	if action == "approve" {
+		message = "Accepted. The files arrive in the Inbox of " + firstNonEmpty(request.DestinationMachineName, "this computer") + "."
+	}
+	_, err = fmt.Fprintln(c.Writer, message)
+	return err
 }
 
 func inboxPolicyCommand(c *command.Context) error {

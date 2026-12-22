@@ -34,7 +34,8 @@
     window.next.router.push(`/machines/${id}`)
     // a machine without tags offers "Add tags"
     const open = await until(() => {
-      const line = document.querySelector("[data-machine-tags]")
+      // a page left earlier stays in the document, hidden
+      const line = [...document.querySelectorAll("[data-machine-tags]")].find((l) => l.offsetParent)
       return line && (button(line, "Edit tags") ?? button(line, "Add tags"))
     })
     open?.click()

@@ -1,6 +1,6 @@
 ## pb machine
 
-Manage machines
+List, add, rename and remove machines
 
 ### Synopsis
 
@@ -45,7 +45,7 @@ pb machine [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb machine add](pb_machine_add.md)	 - Print Linux/macOS and Windows machine enrollment commands
 * [pb machine availability](pb_machine_availability.md)	 - Set machine sleep availability
 * [pb machine list](pb_machine_list.md)	 - List enrolled machines

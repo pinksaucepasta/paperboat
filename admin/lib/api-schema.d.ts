@@ -3059,7 +3059,7 @@ export interface paths {
         };
         /**
          * List the account's signed-in Paperboat apps as devices
-         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes; a send to an offline app is refused with app_offline.
+         * @description Devices signed in to this account with the Paperboat app, last seen first, one page at a time. online means Paperboat was open on it in the last three minutes. A send to a closed app waits on the machine that holds the files until Paperboat is opened.
          */
         get: operations["list_apps"];
         put?: never;
@@ -3081,7 +3081,7 @@ export interface paths {
         put?: never;
         /**
          * Send files to an app through this machine
-         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's and online (409 app_offline). Repeating the call for the same batch renews its descriptor and keeps its delivery.
+         * @description An app never listens, so the files are held on the sender's own machine (source_machine_id, which must receive files) until the app collects them. Mints the upload into that machine's spool, keyed by delivery_id: send the batch with session_id set to delivery_id. The app must be this account's; it may be closed. Repeating the call for the same batch renews its descriptor and keeps its delivery.
          */
         post: operations["create_app_send_descriptor"];
         delete?: never;
@@ -3101,9 +3101,49 @@ export interface paths {
         put?: never;
         /**
          * Hold files for an app that the console uploads through a terminal session
-         * @description The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's and online (409 app_offline). Repeating the call for the same terminal session renews the delivery.
+         * @description The console has no machine to hold files for an app, so it uploads them over the end-to-end encrypted connection of one of the caller's own terminal sessions into that session's machine (which must receive files and be online). The delivery takes the terminal session's id; send the browser upload's create request with app_id set to the app. The app must be this account's; it may be closed. Repeating the call for the same terminal session renews the delivery.
          */
         post: operations["create_app_browser_delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}/deliveries/{delivery_id}/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say the machine has every file of a delivery
+         * @description Called once the upload is complete: the files then wait on the machine until the app collects them, for as long as machines keep transfers (the file-transfer policy's retention). Without it the delivery is forgotten after 30 minutes. Answers 204 for a delivery already collected.
+         */
+        post: operations["hold_app_delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Report what the calling app runs on
+         * @description The Paperboat app sends this for its own session each time it starts; the console shows it on the device's page. 404 app_not_found for any other session.
+         */
+        put: operations["set_app_device"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4807,7 +4847,7 @@ export interface paths {
         put?: never;
         /**
          * Renew admitted machine-service stream authority
-         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead.
+         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact request body. Revalidates the existing caller access session, policy source, installation, boot and announcement. Never creates sessions or probes an origin. Returns data.expires_at at most 30 seconds ahead and, for machine_lan_service, the published service.
          */
         post: operations["post_v1_runtime_machine_services_authorize"];
         delete?: never;
@@ -7069,6 +7109,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/environment/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the live encrypted ENV records this account may read in a workspace
+         * @description The team's records when this account may read them, its own for all its machines and its own for single machines, each naming its scope. Deleted records are left out. No other member's private records are ever included.
+         */
+        get: operations["list_environment_workspace_records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/environment/scopes/{owner_kind}/{owner_id}/records": {
         parameters: {
             query?: never;
@@ -7590,6 +7650,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/machines/{machine_id}/inbox/{file_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one Paperboat Inbox file to an app
+         * @description The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.
+         */
+        post: operations["send_inbox_file_to_app"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/inbox/{file_id}": {
         parameters: {
             query?: never;
@@ -7701,7 +7784,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/policy/schema": {
+    "/v1/schemas/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -7709,10 +7792,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Workspace policy JSON Schema
-         * @description Public; the policy file schema of this server's release, the same as pb policy schema prints.
+         * JSON Schema of a file users write
+         * @description Public, for editors and AI agents; the policy, recipe or config sync file schema of this server's release, the same as pb policy schema, pb recipe schema and pb config sync schema print.
          */
-        get: operations["get_v1_policy_schema"];
+        get: operations["get_v1_file_schema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search everything the reader can open in a workspace
+         * @description One search across machines, phones, running terminals, active previews, tunnels, domains, port names, recordings, recipes, active API tokens and team members: a few of each type, under the same access rules as each type's own list. A type the reader has no part in is absent. An account that searches too often gets 429 with Retry-After. Ask again with type and a larger limit for more of one type.
+         */
+        get: operations["get_v1_search"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8565,50 +8668,6 @@ export interface paths {
          */
         post: operations["post_v1_domains_domain_id_check"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/port-names": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List port names
-         * @description Machine names of the workspace machines, its all-machines names and its top-level names. Names never grant access.
-         */
-        get: operations["get_v1_port_names"];
-        put?: never;
-        /**
-         * Set a port name
-         * @description Creates a name or moves it to another port. Machine names need machine management; all-machines and top-level names need a workspace owner or admin. 409 name_is_machine: a top-level name equal to a machine name.
-         */
-        post: operations["post_v1_port_names"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/port-names/{name_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove a port name
-         * @description Same permission rule as setting it.
-         */
-        delete: operations["delete_v1_port_names_name_id"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9827,6 +9886,202 @@ export interface paths {
         patch: operations["rename_app"];
         trace?: never;
     };
+    "/v1/runtime-lan-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a machine's LAN requests
+         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the empty body. The machine reads this when its lan_requests topic moves: a pending discovery, common-port checks of its host services, and wake requests (handed over once).
+         */
+        get: operations["get_v1_runtime_lan_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/runtime-discoveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report a LAN scan or common-port check
+         * @description Requires the current runtime bearer identity and X-Paperboat-Machine-Proof over the exact body. A discovery result must carry the request's requested_at; a probe result adds the open ports to the host service and ends its check.
+         */
+        post: operations["post_v1_runtime_discoveries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List services
+         * @description The selected workspace's services: its machines' port, host and subnet services, its all-machines names and its top-level names.
+         */
+        get: operations["get_v1_services"];
+        put?: never;
+        /**
+         * Publish a service
+         * @description Publishes a port, host or subnet service on a machine (machine managers; workspace owners and admins for all-machines and top-level port names). Publishing the same name, kind and target again moves a port service or adds ports; another kind or target under a taken name is refused. A host service gets a client address and a common-port check by the publishing machine (ports_checking). Only the publisher can reach a new service until a policy rule allows others.
+         */
+        post: operations["post_v1_services"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/services/{service_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unpublish a service
+         * @description Same permission rule as publishing it.
+         */
+        delete: operations["delete_v1_services_service_id"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a service or change its ports
+         * @description Same permission rule as publishing it. A rename keeps the address; add_ports and remove_ports apply to host and subnet services.
+         */
+        patch: operations["patch_v1_services_service_id"];
+        trace?: never;
+    };
+    "/v1/services/{service_id}/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a subnet's hosts
+         * @description The hosts of a subnet service that have an address, in IP order: found by a scan, added, or used once. Whoever may reach the service, or manages its machine.
+         */
+        get: operations["get_v1_services_service_id_hosts"];
+        put?: never;
+        /**
+         * Give a subnet's host an address
+         * @description For a host a scan does not see. A host that has one is returned as it is; its common ports are then checked (ports_checking). Whoever may reach the service, or manages its machine.
+         */
+        post: operations["post_v1_services_service_id_hosts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/services/{service_id}/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wake a host service
+         * @description The publishing machine sends a Wake-on-LAN magic packet to the service's MAC. Whoever may reach the service, or manages its machine.
+         */
+        post: operations["post_v1_services_service_id_wake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan a machine's LAN
+         * @description Machine managers. The machine lists its ARP/neighbour table and mDNS answers (warm also pings its /24 first); never a port sweep. A new request replaces the pending one.
+         */
+        post: operations["post_v1_machines_machine_id_discover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/discovered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a machine's LAN scan
+         * @description Machine managers. idle before the first scan.
+         */
+        get: operations["get_v1_machines_machine_id_discovered"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/machines/{machine_id}/exit-node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a machine's exit node offer
+         * @description Machine managers.
+         */
+        get: operations["get_v1_machines_machine_id_exit_node"];
+        /**
+         * Offer a machine as an exit node
+         * @description Machine managers. Policy action exit_node decides who may use it (the machine owner always). On a computer, browsers and apps that follow the system proxy use it; other apps can be pointed at the local SOCKS5 proxy.
+         */
+        put: operations["put_v1_machines_machine_id_exit_node"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10651,6 +10906,8 @@ export interface components {
             console_url: string;
             /** Format: hostname */
             local_access_base_domain: string;
+            /** @description The endings a machine's SSH name works under (ssh user@<machine>.<ending>), all equivalent; show the first. For ssh only: browser addresses use local_access_base_domain, which is always one of them. */
+            ssh_endings: string[];
             /** Format: hostname */
             preview_base_domain: string;
             /** Format: hostname */
@@ -10934,7 +11191,7 @@ export interface components {
             owner_session_kind: "local_lease" | "foreground" | "lazy_runtime";
             target: components["schemas"]["PreviewTunnelTarget"];
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** @constant */
             persistent: false;
             /** @description Projected public HTTPS URL. Empty only when endpoint_state is custom_domain_not_ready. */
@@ -10962,6 +11219,8 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -11026,7 +11285,7 @@ export interface components {
             /** @enum {string} */
             desired_state: "active" | "paused" | "deleted";
             /** @enum {string} */
-            access_mode: "public" | "private";
+            access_mode: "public" | "private" | "team";
             /** Format: int64 */
             generation: number;
             etag: string;
@@ -11043,6 +11302,8 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
+            attached_team_ids?: string[];
             /**
              * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
              * @enum {string}
@@ -12643,6 +12904,12 @@ export interface components {
             /** @description <name>.<domain> names of listed ports of this machine. A machine named <name> wins. */
             top_level_names: components["schemas"]["PortName"][];
             front_desk: components["schemas"]["MachineFrontDesk"];
+            /** @description Names of the machine's host and subnet services an access rule keeps the caller from. */
+            blocked_services?: string[];
+            /** @description The machine's host and subnet services the viewer may reach; a name never grants anything. */
+            lan_services: components["schemas"]["LANService"][];
+            /** @description The machine is offered as an exit node and the viewer may use it. */
+            exit_node: boolean;
         };
         MachineServiceNativeBinding: {
             /** @constant */
@@ -13889,6 +14156,13 @@ export interface components {
         VaultRecordsPageResponse: {
             data: components["schemas"]["VaultRecordsPage"];
         };
+        VaultWorkspaceRecords: {
+            records: components["schemas"]["VaultRecordState"][];
+            next_cursor?: string;
+        };
+        VaultWorkspaceRecordsResponse: {
+            data: components["schemas"]["VaultWorkspaceRecords"];
+        };
         EnvironmentVaultRecordReplacement: {
             expected_sequence: number;
             document_ids: string[];
@@ -14005,6 +14279,8 @@ export interface components {
             tags?: string[];
             /** @description The name of the recipe the machine was paired from. Present only in GET /v1/machines items, and only for a recipe machine. */
             recipe?: string;
+            /** @description A machine manager offers the machine as an exit node (PUT /v1/machines/{machine_id}/exit-node). */
+            exit_node_offered: boolean;
         };
         MeResponse: {
             data: components["schemas"]["Me"];
@@ -14500,26 +14776,6 @@ export interface components {
             port: number;
             /** @enum {string} */
             scheme: "http" | "https";
-        };
-        PortNameRecord: {
-            id: string;
-            /** @enum {string} */
-            scope: "machine" | "all_machines" | "top_level";
-            name: string;
-            port: number;
-            machine_id?: string;
-            machine_alias?: string;
-            /** @description A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine. */
-            shadowed: boolean;
-        };
-        PortNameSet: {
-            /** @enum {string} */
-            scope: "machine" | "all_machines" | "top_level";
-            /** @description One lowercase DNS label that is not a number. */
-            name: string;
-            port: number;
-            /** @description Required for machine and top_level; absent for all_machines. */
-            machine_id?: string;
         };
         PolicyNames: {
             users: string[];
@@ -15919,6 +16175,185 @@ export interface components {
             /** Format: date-time */
             last_seen_at: string | null;
             capabilities: "file_receive"[];
+            /** Format: date-time */
+            signed_in_at: string;
+            /** @description Files held on the account's machines until this app collects them. */
+            waiting_files: number;
+            /** Format: int64 */
+            waiting_bytes: number;
+            /** @description The device's model as the app reported it ("Google Pixel 6a"); absent until it has. */
+            model?: string;
+            /** @description The version of platform ("16"); absent until the app reported it. */
+            os_version?: string;
+            /** @description The Paperboat app's version; absent until the app reported it. */
+            app_version?: string;
+            /** @description Names of the machines that hold them; each must be online for the app to collect. */
+            waiting_on: string[];
+        };
+        /** @description A name on a machine: one of its ports (kind port), a LAN host and ports reached through it (host) or a LAN range (subnet). */
+        Service: {
+            id: string;
+            /** @description Absent for an all-machines name. */
+            machine_id?: string;
+            machine_alias?: string;
+            name: string;
+            /** @description <name>.<machine>.<domain>; <name>.<domain> for a top-level name; <name>.*.<domain> for an all-machines name. */
+            fqdn: string;
+            /** @enum {string} */
+            kind: "port" | "host" | "subnet";
+            /** @enum {string} */
+            scope: "machine" | "all_machines" | "top_level";
+            /** @description kind port only. */
+            port?: number;
+            /** @description host: an IP address or DNS name; subnet: a CIDR. */
+            target?: string;
+            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            ports?: string;
+            /** @description The publishing machine is checking the host's common ports; open ones join ports. */
+            ports_checking: boolean;
+            /** @description host: the server's preferred client address (127.100.128.1-127.100.255.254), unique in the workspace. */
+            address?: string;
+            /** @description host: the MAC address discovery saw (Wake-on-LAN). */
+            mac?: string;
+            created_by: {
+                id: string;
+                display_name: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+            /** @description A top-level name whose label is also a machine name in the workspace: <name>.<domain> opens the machine. */
+            shadowed: boolean;
+            can_manage: boolean;
+            /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
+            reachable_by_you: boolean;
+            /** @description subnet: how many of its hosts have an address (GET /v1/services/{service_id}/hosts); absent when none. */
+            host_count?: number;
+        };
+        /** @description A host of a published subnet, reached at address in every app and over ssh as <ip>.<machine>.<domain>. */
+        SubnetHost: {
+            /** @description Its address on the publishing machine's network: information, never a way to connect. */
+            ip: string;
+            /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
+            address: string;
+            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            ports: string;
+            /** @description A hint from the last scan, for display only; absent when there is none. */
+            name?: string;
+            /** @description The publishing machine is checking the host's common ports; open ones join ports. */
+            ports_checking: boolean;
+        };
+        ServicePublish: {
+            /** @description Required except for an all-machines name. */
+            machine_id?: string;
+            /** @description One lowercase DNS label that is not a number (letters, digits and -, at most 63). */
+            name: string;
+            /** @enum {string} */
+            kind: "port" | "host" | "subnet";
+            /** @description kind port only. */
+            port?: number;
+            /** @description host: an IP address or DNS name of two or more labels; subnet: a canonical CIDR, IPv4 /16-/32 or IPv6 /48-/128. */
+            target?: string;
+            /** @description host and subnet: ports and ranges like 22,80,8000-8100; may be left out (a host's common ports are checked). */
+            ports?: string;
+            /**
+             * @description Default machine; host and subnet are machine scope only.
+             * @enum {string}
+             */
+            scope?: "machine" | "all_machines" | "top_level";
+        };
+        /** @description At least one field. */
+        ServiceChange: {
+            /** @description One lowercase DNS label that is not a number (letters, digits and -, at most 63). */
+            name?: string;
+            /** @description Ports or ranges ("5498", "8000-8100") to add to a host or subnet service. */
+            add_ports?: string[];
+            /** @description Ports or ranges to remove. */
+            remove_ports?: string[];
+        };
+        LANService: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "host" | "subnet";
+            target: string;
+            /** @description Canonical ports and ranges, sorted and merged, like 22,80,8000-8100 (at most 32 ranges and 1024 ports); empty until known. There is no all. */
+            ports: string;
+            /** @description host: the server's preferred client address. */
+            address?: string;
+            /** @description subnet: its hosts that have an address. */
+            hosts?: components["schemas"]["SubnetHost"][];
+        };
+        MDNSService: {
+            type: string;
+            port: number;
+        };
+        LANNeighbor: {
+            ip: string;
+            mac?: string;
+            vendor?: string;
+            /** @description Name hints (mDNS, reverse lookups); never a publish target. */
+            names: string[];
+            sources: ("arp" | "mdns")[];
+            mdns_services: components["schemas"]["MDNSService"][];
+            /** @description Set by the server when a host service of the machine targets this address; ignored in reports. */
+            published_service_id?: string;
+            /** Format: date-time */
+            last_seen: string;
+        };
+        MachineDiscovery: {
+            /**
+             * @description idle before the first scan; a scan the machine did not answer within 2 minutes reads failed.
+             * @enum {string}
+             */
+            state: "idle" | "pending" | "done" | "failed";
+            /** Format: date-time */
+            requested_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            error?: string;
+            warm: boolean;
+            /** @description Neighbours of the last finished scan, kept 24 hours. */
+            items: components["schemas"]["LANNeighbor"][];
+        };
+        ExitNode: {
+            offered: boolean;
+        };
+        RuntimeLANRequests: {
+            /** @description The pending discovery to run (answer with the same requested_at), or null. */
+            discovery: null | {
+                /** Format: date-time */
+                requested_at: string;
+                warm: boolean;
+            };
+            /** @description probe_host: host services whose target to check for a fixed short list of common TCP ports (one host, never a range). Listed until answered or 2 minutes. */
+            probes: {
+                service_id: string;
+                target: string;
+                /** Format: date-time */
+                requested_at: string;
+            }[];
+            /** @description Wake-on-LAN packets to send; fetching hands them over. */
+            wakes: {
+                service_id: string;
+                mac: string;
+                target: string;
+            }[];
+        };
+        /** @description A discovery result (requested_at with items, or error), or a common-port check result (probe alone). Body at most 256 KiB. */
+        RuntimeDiscoveryReport: {
+            /** Format: date-time */
+            requested_at?: string;
+            items?: components["schemas"]["LANNeighbor"][];
+            error?: string;
+            probe?: {
+                service_id: string;
+                /** Format: date-time */
+                requested_at: string;
+                /** @description The probed target, telling a subnet's hosts apart. */
+                target: string;
+                open_ports: number[];
+                error?: string;
+            };
         };
     };
     responses: {
@@ -16480,6 +16915,8 @@ export interface operations {
                 offset?: number;
                 /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
                 q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
                 capability?: "relay" | "tunnel";
                 enrollment_state?: "pending" | "enrolled";
                 /** @description Literal true or false; observed complete claim and live node readiness. */
@@ -22695,19 +23132,7 @@ export interface operations {
                             total: number;
                             /** @description Present when more apps follow this page. */
                             next_cursor?: string;
-                            items: {
-                                /** @description The app's signed-in session id: the send destination. */
-                                id: string;
-                                label: string;
-                                /** @description The app's operating system as it signed in ("android"); empty when unknown. */
-                                platform: string;
-                                /** @description Seen in the last three minutes: Paperboat is open on it. */
-                                online: boolean;
-                                /** Format: date-time */
-                                last_seen_at: string | null;
-                                /** @description What the device supports, as a machine's capabilities: file_receive means files can be sent to its Inbox. */
-                                capabilities: "file_receive"[];
-                            }[];
+                            items: components["schemas"]["PaperboatApp"][];
                         };
                     };
                 };
@@ -22811,6 +23236,66 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
+        };
+    };
+    hold_app_delivery: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+                delivery_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kept. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    set_app_device: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model?: string;
+                    os_version?: string;
+                    app_version?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     list_app_deliveries: {
@@ -26599,6 +27084,15 @@ export interface operations {
                         data: {
                             /** Format: date-time */
                             expires_at: string;
+                            /** @description Targets (IP address, DNS name or CIDR) a deny rule closes to this grant: the machine refuses an address it resolved that is one of them. */
+                            denied?: string[];
+                            /** @description machine_lan_service only: what is published, which the machine checks the target against before it dials. */
+                            service?: {
+                                /** @enum {string} */
+                                kind: "host" | "subnet";
+                                /** @description An IP address, DNS name or CIDR. */
+                                target: string;
+                            };
                         };
                     };
                 };
@@ -31992,6 +32486,8 @@ export interface operations {
                 offset?: number;
                 /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
                 q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
                 capability?: "relay" | "tunnel";
                 enrollment_state?: "pending" | "enrolled";
                 /** @description Literal true or false; observed complete claim and live node readiness. */
@@ -32991,6 +33487,36 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             412: components["responses"]["Error"];
+        };
+    };
+    list_environment_workspace_records: {
+        parameters: {
+            query?: {
+                workspace?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live encrypted records, a page at a time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultWorkspaceRecordsResponse"];
+                };
+            };
+            /** @description Not a member of this workspace. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     list_environment_vault_records: {
@@ -34286,6 +34812,50 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    send_inbox_file_to_app: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    app_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The delivery the app will collect. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            delivery_id: string;
+                            machine_id: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     delete_v1_user_machines_machine_id_inbox_file_id: {
         parameters: {
             query?: {
@@ -34529,22 +35099,84 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_policy_schema: {
+    get_v1_file_schema: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                name: "policy" | "recipe" | "config-sync";
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description JSON Schema 2020-12 of the policy file (application/schema+json). */
+            /** @description The JSON Schema 2020-12 document itself (application/json), without the data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            404: components["responses"]["Error"];
+        };
+    };
+    get_v1_search: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes, ignoring case. Required unless type is given. */
+                q?: string;
+                /** @description Only these types, comma-separated. */
+                type?: string;
+                /** @description Items of each type. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matches, grouped by type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            groups: {
+                                /** @enum {string} */
+                                type: "machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member";
+                                items: {
+                                    id: string;
+                                    name: string;
+                                    /** @description What tells namesakes apart: a terminal's machine, a preview's target, a member's email. */
+                                    detail?: string;
+                                    machine_id?: string;
+                                    /** @description What a person copies: a machine's IP, a preview's or tunnel's URL, a port name's host. */
+                                    address?: string;
+                                    online?: boolean;
+                                    /**
+                                     * Format: date-time
+                                     * @description When a recording started.
+                                     */
+                                    at?: string;
+                                }[];
+                                /** @description More of this type match. */
+                                more: boolean;
+                            }[];
+                            /** @description Types that could not be searched this time. */
+                            failed: ("machine" | "phone" | "terminal" | "preview" | "tunnel" | "domain" | "port_name" | "recording" | "recipe" | "api_token" | "member")[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     get_v1_workspace_policy: {
@@ -34820,6 +35452,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Only live tokens (active) or only revoked and expired ones (ended). Omitted lists every token. A cursor works only with the state it came from. */
                 state?: "active" | "ended";
+                /** @description Search text, at most 160 UTF-8 bytes. Matches the token's name, ignoring case; the totals count matches. */
+                q?: string;
             };
             header?: never;
             path: {
@@ -36495,106 +37129,6 @@ export interface operations {
             };
             /** @description domain_not_found. */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    get_v1_port_names: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            items: components["schemas"]["PortNameRecord"][];
-                        };
-                    };
-                };
-            };
-            /** @description Exact resource access denied */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    post_v1_port_names: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PortNameSet"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["PortNameRecord"];
-                    };
-                };
-            };
-            /** @description Exact resource access denied */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    delete_v1_port_names_name_id: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path: {
-                name_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Exact resource access denied */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -39833,6 +40367,632 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    get_v1_runtime_lan_requests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RuntimeLANRequests"];
+                    };
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_runtime_discoveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeDiscoveryReport"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_requested: no pending request matches requested_at. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_v1_services: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+                /** @description Only this machine's services. */
+                machine_id?: string;
+                /** @description Search text, at most 160 UTF-8 bytes: matches the name, fqdn, target or machine alias. */
+                q?: string;
+                limit?: number;
+                /** @description Not with cursor. */
+                offset?: number;
+                /** @description Keyset position from next_cursor (machine alias, name, scope order). Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["Service"][];
+                            /** @description Every service the filters select (the same on every page). */
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                            /** @description Present when services follow this page; pass it as cursor. */
+                            next_cursor?: string;
+                        };
+                    };
+                };
+            };
+            /** @description invalid_inventory_query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_services: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServicePublish"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Service"];
+                    };
+                };
+            };
+            /** @description invalid: a field breaks its rule; the message restates the rules. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names). publish_denied: a policy rule with action publish_service denies it. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description target_refused: loopback, link-local, cloud metadata, unspecified, multicast or broadcast addresses, and .local, .lan, localhost or single-label names. Syntax and blocked ranges only; reachability is not checked. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_v1_services_service_id: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unpublished */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    patch_v1_services_service_id: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceChange"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Service"];
+                    };
+                };
+            };
+            /** @description invalid: a field breaks its rule; the message restates the rules. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden: not a manager of the machine (or a workspace owner or admin for all-machines and top-level names), or a policy rule with action publish_service denies it; the message says which. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description name_taken (the message names the service holding the name), name_is_machine (a top-level name equal to a machine name) or limit_reached. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_v1_services_service_id_hosts: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes: matches the IP, address or name. */
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["SubnetHost"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
+                    };
+                };
+            };
+            /** @description invalid_inventory_query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_in_subnet: the service is not a subnet. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_services_service_id_hosts: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description An address inside the subnet. */
+                    ip: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SubnetHost"];
+                    };
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description limit_reached */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_in_subnet: the address is outside the published range, or the service is not a subnet; target_refused: loopback, link-local, cloud metadata, multicast or broadcast addresses. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_services_service_id_wake: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued for the publishing machine. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "pending";
+                        };
+                    };
+                };
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no_mac: only a host service with a MAC address from discovery can be woken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    post_v1_machines_machine_id_discover: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    warm?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The machine was asked. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "pending";
+                        };
+                    };
+                };
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description machine_offline */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description rate_limited: at most one scan per machine every 30 seconds (Retry-After). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_v1_machines_machine_id_discovered: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MachineDiscovery"];
+                    };
+                };
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_v1_machines_machine_id_exit_node: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ExitNode"];
+                    };
+                };
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    put_v1_machines_machine_id_exit_node: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitNode"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ExitNode"];
+                    };
+                };
+            };
+            /** @description invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exact resource access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }

@@ -58,6 +58,10 @@
   }
  },
  "local_access_base_domain": "local-example.test",
+ "ssh_endings": [
+  "box-example.test",
+  "exampleboat"
+ ],
  "runtime_base_domain": "runtime.example.test",
  "regional_domain": "",
  "regional_dns_zone_id": "",
@@ -208,6 +212,8 @@
   "browser_begin_max_live": 20000,
   "tunnel_address_per_minute": 6,
   "tunnel_address_burst": 10,
+  "search_per_minute": 300,
+  "search_burst": 60,
   "selfhost_port_probe_per_minute": 6,
   "selfhost_port_probe_burst": 12,
   "max_clients": 100000

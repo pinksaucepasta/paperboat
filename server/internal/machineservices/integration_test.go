@@ -92,8 +92,8 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	if e = store.SQL().QueryRowContext(ctx, `SELECT helper_terminal_session_id FROM paperboat.user_machine_access_sessions WHERE id=$1`, target.AccessSessionID).Scan(&helper); e != nil || helper != nil {
 		t.Fatalf("private access fabricated terminal: %v %v", helper, e)
 	}
-	if expiry, e := resolver.MachineServiceCurrent(ctx, request(owner, 5432), target.AccessSessionID, target); e != nil || !expiry.After(time.Now()) {
-		t.Fatalf("current %v %v", expiry, e)
+	if current, e := resolver.MachineServiceCurrent(ctx, request(owner, 5432), target.AccessSessionID, target); e != nil || !current.ExpiresAt.After(time.Now()) {
+		t.Fatalf("current %v %v", current, e)
 	}
 	if items, e := s.List(ctx, other); e != nil || len(items) != 0 {
 		t.Fatalf("outsider list %v %v", items, e)
@@ -142,7 +142,7 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	var wakes int
-	if e = store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='machine_services'`, machine).Scan(&wakes); e != nil {
+	if e = store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='config'`, machine).Scan(&wakes); e != nil {
 		t.Fatal(e)
 	}
 	_, e = s.UpdatePolicy(ctx, owner, machine, wire.PolicyUpdate{ExpectedGeneration: 2, PersonalAutoEnabled: true})
@@ -150,7 +150,7 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 		t.Fatal(e)
 	}
 	var after int
-	if e = store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='machine_services'`, machine).Scan(&after); e != nil || after <= wakes {
+	if e = store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='config'`, machine).Scan(&after); e != nil || after <= wakes {
 		t.Fatalf("the automatic-listing toggle did not wake the host: %d -> %d (%v)", wakes, after, e)
 	}
 	if _, e = resolver.MachineServiceCurrent(ctx, request(owner, 22), explicit.AccessSessionID, explicit); e != nil {

@@ -45,5 +45,5 @@ pb machine revoke <machine> [flags]
 
 ### SEE ALSO
 
-* [pb machine](pb_machine.md)	 - Manage machines
+* [pb machine](pb_machine.md)	 - List, add, rename and remove machines
 

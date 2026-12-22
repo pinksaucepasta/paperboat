@@ -10,11 +10,13 @@ import (
 // ClientConfiguration contains server-owned URLs used by Paperboat clients.
 type ClientConfiguration struct {
 	LocalAccessBaseDomain string `json:"local_access_base_domain"`
-	Version               string `json:"version"`
-	InstallerBaseURL      string `json:"installer_base_url"`
-	CLIVerificationURL    string `json:"cli_verification_url"`
-	MachinesURL           string `json:"machines_url"`
-	ConsoleURL            string `json:"console_url"`
+	// SSHEndings are the endings a machine's SSH name works under, the one to show first (sshnames.New checks them).
+	SSHEndings         []string `json:"ssh_endings"`
+	Version            string   `json:"version"`
+	InstallerBaseURL   string   `json:"installer_base_url"`
+	CLIVerificationURL string   `json:"cli_verification_url"`
+	MachinesURL        string   `json:"machines_url"`
+	ConsoleURL         string   `json:"console_url"`
 	// PrivacyURL is the privacy policy page; empty when the server has no marketing site address.
 	PrivacyURL string `json:"privacy_url"`
 	// PurchaseConsent is the no-refund wording a buyer accepts before paying, and its version.

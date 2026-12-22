@@ -15,6 +15,7 @@ type environmentVaultRecordsAPI interface {
 	PutVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsPut) (environment.VaultRecordsPage, error)
 	ListVaultRecords(context.Context, string, environment.VaultLayerCoordinate, environment.VaultRecordsQuery) (environment.VaultRecordsPage, error)
 	GetVaultRecord(context.Context, string, environment.VaultLayerCoordinate, string) (environment.VaultRecordState, error)
+	ListVaultWorkspaceRecords(context.Context, string, string, string) (environment.VaultWorkspaceRecords, error)
 	ListVaultHostRecords(context.Context, string, string, string, string, environment.VaultLayerCoordinate, environment.VaultRecordsQuery) (environment.VaultRecordsPage, error)
 }
 
@@ -111,6 +112,24 @@ func registerEnvironmentVaultRecordRoutes(mux *http.ServeMux, service environmen
 			}
 		}
 	}
+	mux.Handle("GET /v1/environment/records", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		account, ok := vaultScopePrincipal(w, r)
+		if !ok {
+			return
+		}
+		ws, ok := vaultLayerWorkspace(w, r)
+		if !ok {
+			return
+		}
+		for key, values := range r.URL.Query() {
+			if len(values) != 1 || key != "workspace" && key != "cursor" || len(values[0]) > 4096 {
+				writeError(w, r, 400, "invalid_record_query", "Use workspace and cursor once each.")
+				return
+			}
+		}
+		out, err := service.ListVaultWorkspaceRecords(r.Context(), account, ws, r.URL.Query().Get("cursor"))
+		writeVaultRecordResult(w, r, out, err)
+	})))
 	mux.Handle("GET /v1/environment/scopes/{owner_kind}/{owner_id}/records", read(handler(false, false)))
 	mux.Handle("PUT /v1/environment/scopes/{owner_kind}/{owner_id}/records", write(handler(true, false)))
 	mux.Handle("GET /v1/environment/scopes/{owner_kind}/{owner_id}/records/{record_id}", read(handler(false, true)))

@@ -500,6 +500,8 @@ type UserMachine struct {
 	RuntimeDiagnostics       RuntimeDiagnostics  `json:"runtime_diagnostics"`
 	Installation             *ClientInstallation `json:"installation,omitempty"`
 	SSH                      *MachineSSH         `json:"ssh,omitempty"`
+	// ExitNodeOffered: a machine manager offers the machine as an exit node (PUT /v1/machines/{id}/exit-node).
+	ExitNodeOffered bool `json:"exit_node_offered"`
 }
 
 type ClientInstallation struct {

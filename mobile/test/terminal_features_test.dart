@@ -16,6 +16,8 @@ Future<AppModels> openTerminal(WidgetTester tester) async {
   await settle(tester);
   await tester.tap(find.text('New terminal'));
   await settle(tester);
+  // It opened with the keyboard; the tests look at what comes after.
+  terminalControllers['h1']!.calls.clear();
   return models;
 }
 
@@ -262,10 +264,10 @@ void main() {
   group('extra keys on the terminal screen', () {
     testWidgets('two rows of keys, side by side in each row', (tester) async {
       await openTerminal(tester);
-      final top = tester.getTopLeft(find.text('Esc')).dy;
-      final bottom = tester.getTopLeft(find.text('Tab')).dy;
+      final top = tester.getCenter(find.text('Esc')).dy;
+      final bottom = tester.getCenter(find.text('Tab')).dy;
       expect(bottom, greaterThan(top + 20));
-      expect(tester.getTopLeft(find.text('Home')).dy, top);
+      expect(tester.getCenter(find.text('Home')).dy, closeTo(top, 0.01));
     });
 
     testWidgets('a held arrow repeats until it is let go', (tester) async {
@@ -513,6 +515,8 @@ void main() {
     ) async {
       final models = await openTerminal(tester);
       await openMenu(tester, 'Terminal settings');
+      await tester.ensureVisible(find.byType(Slider).last);
+      await settle(tester);
       await tester.drag(find.byType(Slider).last, const Offset(400, 0));
       await settle(tester);
       expect(models.terminalPrefs.keyScale, TerminalPrefs.maxKeyScale);

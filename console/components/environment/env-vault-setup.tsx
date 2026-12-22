@@ -4,7 +4,7 @@ import { KeyIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { newRecoveryCode, setUpVault } from "@/lib/envvault/protection"
 import { PasswordForm, RecoveryCodeStep } from "@/components/environment/env-recovery-code"
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** No vault yet: a password and a recovery code create one in this browser, the same vault `pb env init` makes. */
@@ -29,13 +29,18 @@ export function EnvVaultSetup() {
         <EmptyMedia variant="icon">
           <KeyIcon />
         </EmptyMedia>
-        <EmptyTitle>Create your vault</EmptyTitle>
+        <EmptyTitle>{made ? "Save your recovery code" : "Choose an environment password"}</EmptyTitle>
+        <EmptyDescription>
+          {made
+            ? "It opens your variables if you forget the password."
+            : "It encrypts your variables. Paperboat can’t read them or reset it."}
+        </EmptyDescription>
       </EmptyHeader>
       <div className="mx-auto flex w-full max-w-md flex-col gap-2 text-left">
         {made ? (
           <RecoveryCodeStep
             code={made.code}
-            confirmLabel="Create vault"
+            confirmLabel="Finish"
             pending={create.isPending}
             error={create.error}
             onConfirm={() => create.mutate()}

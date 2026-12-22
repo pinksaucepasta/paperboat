@@ -91,7 +91,7 @@ func TestPostgresTeamPagesEqualTheFullRead(t *testing.T) {
 		}
 	}
 	same("members", walk("members", 100, func(c string) (any, int, string, error) {
-		p, err := f.service.Members(f.ctx, f.owner, f.team, c, 100)
+		p, err := f.service.Members(f.ctx, f.owner, f.team, "", c, 100)
 		return p.Items, p.Total, p.NextCursor, err
 	}), full.Members)
 	same("machines", walk("machines", 3, func(c string) (any, int, string, error) {
@@ -104,17 +104,17 @@ func TestPostgresTeamPagesEqualTheFullRead(t *testing.T) {
 			return p.Items, p.Total, p.NextCursor, err
 		}), full.Grants)
 	}
-	first, err := f.service.Members(f.ctx, f.owner, f.team, "", 1)
+	first, err := f.service.Members(f.ctx, f.owner, f.team, "", "", 1)
 	if err != nil || first.NextCursor == "" || first.Total != len(full.Members) {
 		t.Fatalf("first member page %+v, %v", first, err)
 	}
 	if _, err := f.service.Machines(f.ctx, f.owner, f.team, first.NextCursor, 1); err != ErrInvalid {
 		t.Fatalf("a members cursor paged machines: %v", err)
 	}
-	if _, err := f.service.Members(f.ctx, f.owner, f.team, "", MaximumPageLimit+1); err != ErrInvalid {
+	if _, err := f.service.Members(f.ctx, f.owner, f.team, "", "", MaximumPageLimit+1); err != ErrInvalid {
 		t.Fatalf("limit over the maximum: %v", err)
 	}
-	if _, err := f.service.Members(f.ctx, "stranger_"+f.team, f.team, "", 0); err != ErrForbidden {
+	if _, err := f.service.Members(f.ctx, "stranger_"+f.team, f.team, "", "", 0); err != ErrForbidden {
 		t.Fatalf("a stranger read members: %v", err)
 	}
 }

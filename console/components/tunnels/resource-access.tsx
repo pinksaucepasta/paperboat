@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import { grantPermissions, memberEmails, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
+import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/ui/button"
@@ -14,9 +15,6 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 
 type Kind = "preview" | "tunnel"
-const select =
-  "h-9 rounded-md border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-
 /**
  * Who in the team may open or manage this preview or tunnel: one row per member with their permissions
  * together, granted and revoked here by the team's owners and admins (the team page lists members and roles only).
@@ -119,9 +117,8 @@ function GiveAccess({
         >
           <Field className="gap-1.5">
             <FieldLabel htmlFor="resource-access-member">Member</FieldLabel>
-            <select
+            <NativeSelect
               id="resource-access-member"
-              className={select}
               value={account}
               onChange={(event) => setAccount(event.target.value)}
             >
@@ -133,7 +130,7 @@ function GiveAccess({
                     {emails.get(member.account_id) ?? member.display_name ?? member.account_id}
                   </option>
                 ))}
-            </select>
+            </NativeSelect>
           </Field>
           <ul className="flex flex-col gap-2.5">
             {grantPermissions[kind].map((entry) => (

@@ -194,6 +194,8 @@ type Preview struct {
 	// signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
+	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 }
 
 // PreviewDomainSummary is the bounded alias projection embedded in a preview
@@ -589,6 +591,7 @@ func (s *Service) Get(ctx context.Context, request previewtunnelapi.RequestConte
 	if strings.TrimSpace(previewID) == "" {
 		return PreviewResult{}, fmt.Errorf("%w: preview ID is required", ErrInvalidInput)
 	}
+	viewer := request.Actor.AccountID
 	request, accountErr := s.managementLeaseRequest(ctx, request, previewID)
 	if accountErr != nil {
 		return PreviewResult{}, accountErr
@@ -601,6 +604,13 @@ func (s *Service) Get(ctx context.Context, request previewtunnelapi.RequestConte
 	view, err := s.previewView(ctx, lease)
 	if err != nil {
 		return PreviewResult{}, err
+	}
+	if reader, ok := s.repository.(interface {
+		AttachedTeams(context.Context, string, string) ([]string, error)
+	}); ok && lease.AccountID == viewer {
+		if view.AttachedTeamIDs, err = reader.AttachedTeams(ctx, viewer, previewID); err != nil {
+			return PreviewResult{}, err
+		}
 	}
 	return PreviewResult{Preview: view, ETag: previewtunnelapi.ETag(Kind, lease.ID, lease.Generation)}, nil
 }

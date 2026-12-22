@@ -56,7 +56,7 @@ func Default() Document {
 	}}
 }
 
-var homeIDs = []string{"machines", "sessions", "previews", "environment-variables", "inbox", "team", "send", "settings", "doctor"}
+var homeIDs = []string{"sessions", "machines", "previews", "send", "services", "exit-node", "all-sessions", "environment-variables", "transfers", "inbox", "team", "doctor", "settings"}
 var columnIDs = map[string][]string{"machines": {"status", "platform", "id"}, "sessions": {"machine", "state", "id"}, "previews": {"state", "access", "id"}, "tunnels": {"state", "access", "endpoint"}}
 var previewPanelIDs = []string{"target", "access", "expiry", "domains"}
 

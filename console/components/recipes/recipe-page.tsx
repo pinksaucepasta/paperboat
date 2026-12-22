@@ -13,6 +13,7 @@ import { DangerZone, Row, Section, SectionHeading } from "@/components/section"
 import { ListSkeleton, SectionSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
+import { useRemember } from "@/lib/recents"
 import { useShellState } from "@/lib/use-shell-state"
 
 const base = sections.recipes.href
@@ -23,6 +24,7 @@ export function RecipePage({ name }: { name: string }) {
   const router = useRouter()
   const [dialog, setDialog] = useShellState<"rotate" | "revoke">("recipes/recipe-page.tsx:dialog")
   const query = useQuery(recipeQuery(workspace?.id ?? "", name))
+  useRemember(query.data && { type: "recipe", id: name, name, href: `${base}/${encodeURIComponent(name)}` })
   if (query.isError) return <LoadError what={name} error={query.error} retry={() => query.refetch()} />
   if (!query.data || !workspace) {
     return (

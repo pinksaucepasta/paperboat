@@ -66,7 +66,11 @@ def run_verdict(repo, sha, fetch=gh):
     """(done, ok, message) of the test.yml push runs of the inherited commit."""
     runs = [r for page in pages(fetch(f"repos/{repo}/actions/workflows/test.yml/runs?head_sha={sha}&event=push&per_page=100"))
             for r in page.get("workflow_runs", [])]
-    if any(r.get("conclusion") == "success" for r in runs):
+    def ci_passed(run):  # a job GitHub had no machine for stays cancelled, and the run with it, when it passed on the second account
+        return run.get("conclusion") == "cancelled" and any(
+            j.get("name") == "CI" and j.get("conclusion") == "success"
+            for page in pages(fetch(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")) for j in page.get("jobs", []))
+    if any(r.get("conclusion") == "success" or ci_passed(r) for r in runs):
         return True, True, f"the run of {sha} passed"
     if any(r.get("status") != "completed" for r in runs):
         return False, False, f"waiting for the run of {sha}"

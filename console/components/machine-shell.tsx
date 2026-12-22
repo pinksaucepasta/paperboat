@@ -4,14 +4,16 @@ import { PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
-import { meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
+import { useRemember } from "@/lib/recents"
 import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
-import { cn } from "@/lib/utils"
+import { LoadError } from "@/components/load-error"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
 import { MachineTags } from "@/components/machine-tags"
 import { CrumbLink, PageHeader } from "@/components/page-header"
+import { PageTabs } from "@/components/page-tabs"
 import { TeamsUpgradeDialog } from "@/components/team/teams-upgrade"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/ui/button"
@@ -35,11 +37,13 @@ export function useCurrentMachine(): Machine {
 export function MachineShell({ machineId, children }: { machineId: string; children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const { data: machine, isPending, isError, refetch } = useMachine(machineId)
+  const { data: machine, isPending, isError, error, refetch } = useMachine(machineId)
   // In Personal, sharing your machine with people is a Teams feature: the button explains it.
   const [sharing, setSharing] = useShellState("machine-shell.tsx:sharing", false)
   const me = useApiQuery(meQuery).data
   const personalOwner = useWorkspaceId() === "personal" && Boolean(me) && machine?.owner_account === me?.id
+
+  useRemember(machine && { type: "machine", id: machine.id, name: machine.alias, href: `/machines/${machine.id}` })
 
   const base = `/machines/${machineId}`
   const tab = pathname.slice(base.length).replace(/^\//, "").split("/")[0] ?? ""
@@ -61,22 +65,24 @@ export function MachineShell({ machineId, children }: { machineId: string; child
       </>
     )
   }
-  if (isError || !machine) {
+  // Removed (410), or never here or no longer shared (404). Any other failure keeps showing what was loaded.
+  const gone = error instanceof ApiError && (error.status === 404 || error.status === 410)
+  if (gone || !machine) {
     return (
       <>
         {header}
-        <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
-          {isError ? "Couldn’t load this machine." : "This machine doesn’t exist or isn’t shared with you."}
-          {isError ? (
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
-              Retry
-            </Button>
-          ) : (
+        {gone || !isError ? (
+          <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
+            {gone && error.status === 410
+              ? "This machine was removed."
+              : "This machine doesn’t exist or isn’t shared with you."}
             <Button variant="outline" size="sm" render={<Link href="/" />}>
               All machines
             </Button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <LoadError what="this machine" error={error} retry={() => refetch()} className="py-24" />
+        )}
       </>
     )
   }
@@ -85,17 +91,19 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
             <MachineTitle machine={machine} />
             <MachineTags machine={machine} />
           </div>
-          {personalOwner && (
-            <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
-              <ShareNetworkIcon data-icon="inline-start" />
-              Share
-            </Button>
-          )}
-          <NewTerminalButton machine={machine} variant="secondary" />
+          <div className="flex gap-4">
+            {personalOwner && (
+              <Button variant="outline" size="lg" onClick={() => setSharing(true)}>
+                <ShareNetworkIcon data-icon="inline-start" />
+                Share
+              </Button>
+            )}
+            <NewTerminalButton machine={machine} variant="secondary" />
+          </div>
         </div>
         <MachineTabs base={base} tab={tab} />
       </div>
@@ -112,39 +120,18 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   )
 }
 
-/* The machine page's tabs; the Network page passes its own `tabs`. The divider is on a wrapper and the row overlaps it by 1px, so the active underline sits on the
-   line without the tabs overflowing (which, with sideways scrolling on, made the row scroll vertically too). */
-export function MachineTabs({
-  base,
-  tab,
-  tabs = machineTabs,
-}: {
-  base?: string
-  tab?: string
-  tabs?: { slug: string; title: string }[]
-}) {
-  const tabClass = (slug: string) =>
-    cn(
-      "shrink-0 border-b-2 border-transparent px-2.5 pb-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground",
-      tab === slug && "border-foreground text-foreground",
-    )
+/** The machine page's tabs. Without a machine yet (the prerendered shell) they keep their place as labels. */
+function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
-    <div className="border-b border-divider">
-      <nav className="-mb-px no-scrollbar flex gap-1 overflow-x-auto overflow-y-hidden">
-        {tabs.map(({ slug, title }) =>
-          // Without a machine yet (the prerendered shell) the tabs keep their place as labels.
-          base === undefined ? (
-            <span key={slug} className={tabClass(slug)}>
-              {title}
-            </span>
-          ) : (
-            <Link key={slug} href={slug ? `${base}/${slug}` : base} className={tabClass(slug)}>
-              {title}
-            </Link>
-          ),
-        )}
-      </nav>
-    </div>
+    <PageTabs
+      label="Machine"
+      value={tab}
+      tabs={machineTabs.map(({ slug, title }) => ({
+        id: slug,
+        title,
+        href: base && (slug ? `${base}/${slug}` : base),
+      }))}
+    />
   )
 }
 
@@ -168,24 +155,26 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
     <>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
             {alias ? (
-              <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{alias}</h1>
+              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{alias}</h1>
             ) : (
               <Skeleton className="my-1 h-6 w-48" />
             )}
           </div>
-          {/* Share is there for your own machines in Personal, the usual case. */}
-          {personal && (
-            <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-              <ShareNetworkIcon data-icon="inline-start" />
-              Share
+          <div className="flex gap-4">
+            {/* Share is there for your own machines in Personal, the usual case. */}
+            {personal && (
+              <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+                <ShareNetworkIcon data-icon="inline-start" />
+                Share
+              </Button>
+            )}
+            <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+              <PlusIcon data-icon="inline-start" />
+              New terminal
             </Button>
-          )}
-          <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-            <PlusIcon data-icon="inline-start" />
-            New terminal
-          </Button>
+          </div>
         </div>
         <MachineTabs base={machineId && `/machines/${machineId}`} tab={tab} />
       </div>

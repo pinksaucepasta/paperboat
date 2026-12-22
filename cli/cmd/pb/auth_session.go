@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/command"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/shared/peertransport/endpointidentity"
 )
 
@@ -150,6 +151,12 @@ func authLogoutSessions(c *command.Context, cfg *config.Config, store config.Pro
 	}
 	if cancellationErr != nil {
 		observe(cancellationErr)
+	}
+	// The exit node belongs to the account that signs out: kept, it would only block web browsing.
+	if path, err := exitSelectionPath(c.Context); err == nil {
+		if _, err := exitnode.Clear(path); err != nil {
+			fmt.Fprintf(c.ErrWriter, "The exit node is still selected and blocks web browsing (%v). Run `pb exit off`.\n", err)
+		}
 	}
 	// The running daemon reports the sign-out now, not at its next refresh: until then pb status and the updater's
 	// pre-swap baseline saw a signed-in machine, and the update rolled back once the new version reported signed out.

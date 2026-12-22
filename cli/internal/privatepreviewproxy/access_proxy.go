@@ -12,11 +12,11 @@ import (
 	"net/http"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -37,6 +37,8 @@ const (
 	defaultAccessIdleTimeout        = 2 * time.Minute
 	defaultAccessOpenTimeout        = 15 * time.Second
 	maximumAccessHeaderBytes        = 32 << 10
+	maximumLANPACBytes              = 24 << 10
+	maximumPACBytes                 = 32 << 10 // what macOS's guard takes, in all
 )
 
 var (
@@ -44,6 +46,9 @@ var (
 	ErrAccessAuthentication         = errors.New("Paperboat authentication is required")
 	ErrAccessForbidden              = errors.New("Paperboat private access is not allowed")
 	ErrAccessTemporarilyUnavailable = errors.New("Paperboat private access is temporarily unavailable")
+
+	// errAccessPort: private previews are served on port 443 only.
+	errAccessPort = errors.New("this name is served on port 443 only")
 )
 
 // AccessRoute is safe local routing metadata. A snapshot contains only routes
@@ -64,8 +69,12 @@ type AccessSource interface {
 }
 
 type AccessProxyConfig struct {
-	ListenPort         uint16
-	Source             AccessSource
+	ListenPort uint16
+	// AddressFile, when set and ListenPort is 0, records the address and keeps the port across restarts.
+	AddressFile string
+	Source      AccessSource
+	// LAN, when set, routes published LAN services, subnets and the exit node through this same proxy and PAC.
+	LAN                LANSource
 	MaximumConnections int
 	gate               *peerGate // tests inject a fake owner lookup
 	HeaderTimeout      time.Duration
@@ -73,7 +82,7 @@ type AccessProxyConfig struct {
 	OpenTimeout        time.Duration
 }
 
-// AccessProxy is a literal-loopback HTTP CONNECT proxy and PAC endpoint. It
+// AccessProxy is a literal-loopback HTTP CONNECT and SOCKS5 proxy (one port) and PAC endpoint. It
 // never terminates browser TLS and never reads browser cookies or credentials.
 type AccessProxy struct {
 	ProxyAddress string
@@ -82,6 +91,11 @@ type AccessProxy struct {
 	listener   net.Listener
 	server     *http.Server
 	source     AccessSource
+	lan        LANSource
+	lanFailing bool            // guarded by mu: one report per LAN route failure streak
+	lanKnown   lanroute.Routes // guarded by mu: the daemon's last answer
+	exitFile   string          // its exit rule, kept for the next start
+	exitKept   string          // guarded by mu: the rule in exitFile
 	openWait   time.Duration
 	runContext context.Context
 	cancel     context.CancelFunc
@@ -91,6 +105,8 @@ type AccessProxy struct {
 	gate         *peerGate
 	pacMu        sync.RWMutex
 	pacBodies    map[string][]byte
+	pacRoutes    []AccessRoute // guarded by pacMu: the last list read, and the exit rule published with it
+	pacExit      string
 	mu           sync.Mutex
 	active       map[io.Closer]struct{}
 	once         sync.Once
@@ -128,7 +144,12 @@ func (o *accessRequestFailureOwner) writeFailure(writer http.ResponseWriter, res
 	if err != nil && !quietAccessFailure(err) {
 		reference = supportref.FromContext(o.ctx)
 	}
-	if writeErr := writeAccessProxyErrorWithReference(writer, responseStatus, reference); writeErr != nil {
+	message := ""
+	var answer *lanAnswer
+	if errors.As(err, &answer) {
+		message = "Paperboat: " + answer.message + "\n"
+	}
+	if writeErr := writeAccessProxyMessage(writer, responseStatus, reference, message); writeErr != nil {
 		o.fail(writeErr)
 	}
 }
@@ -149,7 +170,7 @@ func (o *accessRequestFailureOwner) finish() {
 
 func quietAccessFailure(err error) bool {
 	return onlyAccessLeavesMatch(err, func(current error) bool {
-		if current == ErrAccessAuthentication || current == ErrAccessForbidden || current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed {
+		if current == ErrAccessAuthentication || current == ErrAccessForbidden || current == errAccessPort || current == errLANNotAnswering || current == context.Canceled || current == io.EOF || current == io.ErrClosedPipe || current == net.ErrClosed {
 			return true
 		}
 		remote, ok := current.(interface{ GRPCStatus() *status.Status })
@@ -175,33 +196,38 @@ func StartAccessProxy(ctx context.Context, config AccessProxyConfig) (*AccessPro
 	if ctx == nil || config.Source == nil || config.MaximumConnections < 1 || config.MaximumConnections > 4096 || config.HeaderTimeout <= 0 || config.HeaderTimeout > time.Minute || config.IdleTimeout <= 0 || config.IdleTimeout > time.Hour || config.OpenTimeout <= 0 || config.OpenTimeout > time.Minute {
 		return nil, ErrAccessProxyInvalid
 	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(config.ListenPort))))
+	listener, err := listenAccess(ctx, config.ListenPort, config.AddressFile)
 	if err != nil {
 		return nil, err
 	}
 	runContext, cancel := context.WithCancel(ctx)
 	proxy := &AccessProxy{
-		listener: listener, source: config.Source,
+		listener: listener, source: config.Source, lan: config.LAN,
 		openWait: config.OpenTimeout, runContext: runContext, cancel: cancel, done: make(chan error, 1),
 		active: make(map[io.Closer]struct{}), snapshotGate: make(chan struct{}, 1),
 	}
 	if proxy.gate = config.gate; proxy.gate == nil {
 		proxy.gate = newPeerGate()
 	}
+	if config.LAN != nil && config.AddressFile != "" {
+		proxy.exitFile = exitRulePath(config.AddressFile)
+		proxy.exitKept = readExitRule(proxy.exitFile)
+		proxy.lanKnown.Exit = proxy.exitKept
+	}
 	address := listener.Addr().String()
 	proxy.ProxyAddress = address
 	proxy.PACURL = "http://" + address + "/proxy.pac"
 	proxy.server = &http.Server{
 		Handler:           httpaccess.Wrap(httpaccess.Options{Server: "private_access_proxy", FailuresOnly: true}, proxy),
-		ConnContext:       peerConnContext,
 		ReadHeaderTimeout: config.HeaderTimeout,
 		IdleTimeout:       config.IdleTimeout,
 		MaxHeaderBytes:    maximumAccessHeaderBytes,
 	}
-	limited := netutil.LimitListener(listener, config.MaximumConnections)
+	split := newProtocolListener(netutil.LimitListener(newOwnerListener(listener, proxy.gate), config.MaximumConnections), proxy, config.HeaderTimeout)
+	proxy.listener = split
 	go func() {
 		defer safego.Report()
-		err := proxy.server.Serve(limited)
+		err := proxy.server.Serve(split)
 		if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
 			err = nil
 		}
@@ -220,13 +246,9 @@ func (p *AccessProxy) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		writeAccessProxyError(writer, http.StatusServiceUnavailable)
 		return
 	}
-	if !p.peerAllowed(request) {
-		writer.Header().Set("Connection", "close")
-		_ = writeAccessProxyError(writer, http.StatusForbidden)
-		return
-	}
-	servesPAC := request.Method == http.MethodGet && (request.URL.Path == "/proxy.pac" || strings.HasPrefix(request.URL.Path, "/proxy-"))
-	if request.Method != http.MethodConnect && !servesPAC {
+	servesPAC := request.Method == http.MethodGet && !request.URL.IsAbs() && (request.URL.Path == "/proxy.pac" || strings.HasPrefix(request.URL.Path, "/proxy-"))
+	forwards := request.Method != http.MethodConnect && request.URL.IsAbs() && p.lan != nil
+	if request.Method != http.MethodConnect && !servesPAC && !forwards {
 		writer.Header().Set("Allow", http.MethodConnect+", "+http.MethodGet)
 		_ = writeAccessProxyError(writer, http.StatusMethodNotAllowed)
 		return
@@ -241,6 +263,10 @@ func (p *AccessProxy) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	}()
 	if servesPAC {
 		p.servePAC(writer, request, owner)
+		return
+	}
+	if forwards {
+		p.serveForward(writer, request, owner)
 		return
 	}
 	handedOff = p.serveConnect(writer, request, owner)
@@ -274,7 +300,7 @@ func (p *AccessProxy) servePAC(writer http.ResponseWriter, request *http.Request
 		owner.writeFailure(writer, http.StatusServiceUnavailable, err)
 		return
 	}
-	payload, err := renderPAC(p.ProxyAddress, normalized)
+	payload, err := renderPAC(p.ProxyAddress, normalized, p.lanRoutes(request.Context()))
 	if err != nil {
 		owner.writeFailure(writer, http.StatusServiceUnavailable, err)
 		return
@@ -289,57 +315,22 @@ func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Req
 		_ = writeAccessProxyError(writer, http.StatusBadRequest)
 		return false
 	}
-	host, port, err := normalizeConnectAuthority(request.Host)
-	if err != nil || port != "443" {
+	host, port, err := normalizeLANAuthority(request.Host)
+	if err != nil || request.URL.User != nil {
 		_ = writeAccessProxyError(writer, http.StatusBadRequest)
 		return false
 	}
-	routes, err := p.snapshot(request.Context())
+	remote, cancel, err := p.openRoute(request.Context(), host, port)
 	if err != nil {
 		owner.writeFailure(writer, accessHTTPStatus(err), err)
 		return false
 	}
-	normalized, err := normalizeAccessRoutes(routes)
-	if err != nil {
-		owner.writeFailure(writer, http.StatusServiceUnavailable, err)
-		return false
-	}
-	if !accessHostAllowed(host, normalized) {
-		_ = writeAccessProxyError(writer, http.StatusForbidden)
-		return false
-	}
-	// Opening is bounded, but the admitted stream belongs to this CONNECT
-	// connection until client disconnect, grant expiry or daemon shutdown.
-	connectionContext, cancel := context.WithCancelCause(p.runContext)
 	handedOff := false
 	defer func() {
 		if !handedOff {
 			cancel(context.Canceled)
 		}
 	}()
-	stopRequest := context.AfterFunc(request.Context(), func() { cancel(context.Cause(request.Context())) })
-	openingTimer := time.AfterFunc(p.openWait, func() { cancel(context.DeadlineExceeded) })
-	remote, err := p.source.Open(connectionContext, host)
-	if !openingTimer.Stop() {
-		cancel(context.DeadlineExceeded)
-		err = errors.Join(err, context.DeadlineExceeded)
-	}
-	if !stopRequest() {
-		cancel(context.Cause(request.Context()))
-	}
-	if err == nil {
-		err = context.Cause(connectionContext)
-	}
-	if remote == nil && err == nil {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil || remote == nil {
-		if remote != nil {
-			err = errors.Join(err, remote.Close())
-		}
-		owner.writeFailure(writer, accessHTTPStatus(err), err)
-		return false
-	}
 	hijacker, ok := writer.(http.Hijacker)
 	if !ok {
 		err = errors.Join(errors.New("CONNECT response writer cannot hijack"), remote.Close())
@@ -356,19 +347,67 @@ func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Req
 		owner.fail(errors.Join(err, local.Close(), remote.Close()))
 		return false
 	}
-	p.track(local, true)
-	p.track(remote, true)
 	handedOff = true
-	go func() {
-		defer safego.Report()
-		defer owner.finish()
-		defer cancel(context.Canceled)
-		copyErr := copyBoth(local, remote)
-		p.track(local, false)
-		p.track(remote, false)
-		owner.fail(errors.Join(copyErr, local.Close(), remote.Close()))
-	}()
+	p.track(local, true)
+	go p.relay(owner, cancel, local, remote)
 	return true
+}
+
+// openRoute decides and opens host:port for CONNECT and SOCKS5 alike. Preview hosts keep their rule: port 443 only, by
+// name. Any other host goes to the daemon's route table, which decides it (exit node) on any port. The stream lives
+// until the caller calls the returned cancel or the proxy stops; ctx and the open bound only limit the opening.
+func (p *AccessProxy) openRoute(ctx context.Context, host string, port uint16) (io.ReadWriteCloser, context.CancelCauseFunc, error) {
+	preview, err := p.previewHost(ctx, host)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case preview && port != 443, !preview && p.lan == nil && port != 443:
+		return nil, nil, errAccessPort
+	case !preview && p.lan == nil:
+		return nil, nil, ErrAccessForbidden
+	}
+	connection, cancel := context.WithCancelCause(p.runContext)
+	stopRequest := context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
+	openingTimer := time.AfterFunc(p.openWait, func() { cancel(context.DeadlineExceeded) })
+	var remote io.ReadWriteCloser
+	if preview {
+		remote, err = p.source.Open(connection, host)
+	} else {
+		remote, err = p.openLAN(connection, host, port)
+	}
+	if !openingTimer.Stop() {
+		cancel(context.DeadlineExceeded)
+		err = errors.Join(err, context.DeadlineExceeded)
+	}
+	if !stopRequest() {
+		cancel(context.Cause(ctx))
+	}
+	if err == nil {
+		err = context.Cause(connection)
+	}
+	if remote == nil && err == nil {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
+		if remote != nil {
+			err = errors.Join(err, remote.Close())
+		}
+		cancel(context.Canceled)
+		return nil, nil, err
+	}
+	return remote, cancel, nil
+}
+
+// relay copies between an accepted, tracked connection and its opened stream until both ends are done.
+func (p *AccessProxy) relay(owner *accessRequestFailureOwner, cancel context.CancelCauseFunc, local net.Conn, remote io.ReadWriteCloser) {
+	defer safego.Report()
+	defer owner.finish()
+	defer cancel(context.Canceled)
+	p.track(remote, true)
+	copyErr := copyBoth(local, remote)
+	p.track(local, false)
+	p.track(remote, false)
+	owner.fail(errors.Join(copyErr, local.Close(), remote.Close()))
 }
 
 func writeConnectEstablished(writer *bufio.ReadWriter) error {
@@ -399,6 +438,9 @@ func (p *AccessProxy) Wait() error {
 	}
 	return <-p.done
 }
+
+// StopAccepting gives the port up to the hostd that takes over; running streams go on until Close.
+func (p *AccessProxy) StopAccepting() error { return p.listener.Close() }
 
 func (p *AccessProxy) Close() error {
 	if p == nil {
@@ -494,21 +536,6 @@ func normalizeAccessHost(value string) (string, error) {
 	return strings.ToLower(ascii), nil
 }
 
-func normalizeConnectAuthority(authority string) (string, string, error) {
-	if strings.TrimSpace(authority) != authority || strings.ContainsAny(authority, "\r\n\x00/@") {
-		return "", "", ErrAccessProxyInvalid
-	}
-	host, port, err := net.SplitHostPort(authority)
-	if err != nil {
-		return "", "", ErrAccessProxyInvalid
-	}
-	host, err = normalizeAccessHost(host)
-	if err != nil {
-		return "", "", err
-	}
-	return host, port, nil
-}
-
 func accessHostAllowed(host string, routes []AccessRoute) bool {
 	for _, route := range routes {
 		switch route.MatchType {
@@ -528,15 +555,17 @@ func accessHostAllowed(host string, routes []AccessRoute) bool {
 	return false
 }
 
-func renderPAC(proxyAddress string, routes []AccessRoute) ([]byte, error) {
+func renderPAC(proxyAddress string, routes []AccessRoute, lan lanroute.Routes) ([]byte, error) {
 	encodedProxy, err := json.Marshal("PROXY " + proxyAddress)
 	if err != nil {
 		return nil, err
 	}
 	var builder strings.Builder
 	builder.WriteString("function FindProxyForURL(url, host) {\n")
-	builder.WriteString("  host = host.toLowerCase().replace(/\\.$/, '');\n")
+	builder.WriteString("  host = host.toLowerCase().replace(/\\.$/, '').replace(/^\\[|\\]$/g, '');\n")
+	fmt.Fprintf(&builder, "  var proxy = %s;\n", encodedProxy)
 	const trailer = "  return 'DIRECT';\n}\n"
+	header := builder.Len()
 	for _, route := range routes {
 		switch route.MatchType {
 		case AccessMatchExact, AccessMatchManagedExact:
@@ -550,12 +579,23 @@ func renderPAC(proxyAddress string, routes []AccessRoute) ([]byte, error) {
 			return nil, ErrAccessProxyInvalid
 		}
 	}
-	builder.WriteString(trailer)
-	return []byte(builder.String()), nil
+	exit := lan.Exit
+	if len(exit) > maximumLANPACBytes {
+		exit = everythingToProxy
+	}
+	previews := builder.String()
+	if exit != "" && len(previews)+len(exit)+len(trailer) > maximumPACBytes {
+		previews = previews[:header] // the exit rule sends their names to the proxy too
+	}
+	return []byte(previews + exit + trailer), nil
 }
 
 func accessHTTPStatus(err error) int {
 	switch {
+	case onlyAccessCause(err, errAccessPort):
+		return http.StatusBadRequest
+	case onlyAccessCause(err, errLANNotAnswering):
+		return http.StatusBadGateway
 	case onlyAccessCause(err, ErrAccessAuthentication):
 		return http.StatusUnauthorized
 	case onlyAccessCause(err, ErrAccessForbidden):
@@ -623,6 +663,11 @@ func writeAccessProxyError(writer http.ResponseWriter, status int) error {
 }
 
 func writeAccessProxyErrorWithReference(writer http.ResponseWriter, status int, reference string) error {
+	return writeAccessProxyMessage(writer, status, reference, "")
+}
+
+// writeAccessProxyMessage writes the status's standard text, or message when one is given.
+func writeAccessProxyMessage(writer http.ResponseWriter, status int, reference, override string) error {
 	message := "Paperboat private access is unavailable.\n"
 	switch status {
 	case http.StatusUnauthorized:
@@ -633,6 +678,9 @@ func writeAccessProxyErrorWithReference(writer http.ResponseWriter, status int, 
 		message = "Invalid proxy request.\n"
 	case http.StatusMethodNotAllowed:
 		message = "Proxy method is not allowed.\n"
+	}
+	if override != "" {
+		message = override
 	}
 	if supportref.Valid(reference) {
 		writer.Header().Set(supportref.Header, reference)
@@ -660,22 +708,53 @@ func (p *AccessProxy) snapshot(ctx context.Context) ([]AccessRoute, error) {
 	return p.source.Snapshot(ctx)
 }
 
+// exitChanged reports whether the exit rule is another one than the published PAC has.
+func (p *AccessProxy) exitChanged(ctx context.Context) bool {
+	reading, done := context.WithTimeout(ctx, publishReadTimeout)
+	defer done()
+	exit := p.lanRoutes(reading).Exit
+	p.pacMu.RLock()
+	defer p.pacMu.RUnlock()
+	return exit != p.pacExit
+}
+
+// publishReadTimeout bounds each of the two reads of publishPAC, whose callers give it 15 s.
+const publishReadTimeout = 5 * time.Second
+
 // publishPAC retains the installed and candidate revisions for refresh rollback.
 // Its digest covers only sorted routing tuples, never authority or expiration.
 func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string, error) {
-	routes, err := p.snapshot(ctx)
+	reading, done := context.WithTimeout(ctx, publishReadTimeout)
+	lan := p.lanRoutes(reading)
+	done()
+	// A list that hangs must not use up the caller's time: the exit rule is published without it (below).
+	listing, cancel := context.WithTimeout(ctx, publishReadTimeout)
+	routes, err := p.snapshot(listing)
+	cancel()
+	p.pacMu.RLock()
+	unchanged := lan.Exit == p.pacExit && (installed != "" || lan.Exit == "")
 	if err != nil {
+		routes = p.pacRoutes
+	}
+	p.pacMu.RUnlock()
+	if err != nil && (unchanged || ctx.Err() != nil) {
 		return "", err
 	}
+	// An exit node chosen or turned off takes effect at once, also while the preview list cannot be read: browsers would go
+	// direct until it can. The last list stands in, and a preview host is refused meanwhile (openRoute).
 	normalized, err := normalizeAccessRoutes(routes)
 	if err != nil {
 		return "", err
 	}
-	payload, err := renderPAC(p.ProxyAddress, normalized)
+	payload, err := renderPAC(p.ProxyAddress, normalized, lan)
 	if err != nil {
 		return "", err
 	}
-	tuples, err := json.Marshal(normalized)
+	// The LAN table is in the digest, so an exit switch or a network change republishes.
+	tuples, err := json.Marshal(struct {
+		Routes []AccessRoute
+		LAN    lanroute.Routes
+	}{normalized, lan})
 	if err != nil {
 		return "", err
 	}
@@ -686,6 +765,7 @@ func (p *AccessProxy) publishPAC(ctx context.Context, installed string) (string,
 	if p.pacBodies == nil {
 		p.pacBodies = make(map[string][]byte)
 	}
+	p.pacRoutes, p.pacExit = routes, lan.Exit
 	if _, exists := p.pacBodies[path]; !exists {
 		p.pacBodies[path] = payload
 	}

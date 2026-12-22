@@ -236,13 +236,14 @@ try {
     world.hold = new Promise((resolve) => (release = resolve)) // the server's Activity render waits for this: no sleeping
     await page.getByRole("link", { name: "Logs", exact: true }).first().click()
     // The static shell shows the filters at once; the server render is held, so this choice is made on it.
-    await page.getByRole("button", { name: "All results" }).click({ timeout: 30000 })
-    await page.getByRole("menuitemradio", { name: "Only denied" }).click()
-    await page.getByRole("button", { name: "Only denied" }).waitFor({ timeout: 5000 }).catch(() => expect(false, "the choice is not shown on the static shell"))
+    await page.getByRole("button", { name: "Filter", exact: true }).click({ timeout: 30000 })
+    await page.getByRole("menuitem", { name: "Result" }).click()
+    await page.getByRole("menuitemradio", { name: "Denied" }).click()
+    await page.locator('[data-filter="result"]').waitFor({ timeout: 5000 }).catch(() => expect(false, "the choice is not shown on the static shell"))
     expect(await page.locator(".shell-delay").count() > 0, "the server page had already replaced the shell: the choice was not made on the shell")
     release() // the server page now arrives and replaces the shell
     await page.waitForFunction(() => !document.querySelector(".shell-delay"), null, { timeout: 30000 })
-    await page.getByRole("button", { name: "Only denied" }).waitFor({ timeout: 5000 }).catch(() => expect(false, "the filter was reset when the server page replaced the shell"))
+    await page.locator('[data-filter="result"]').waitFor({ timeout: 5000 }).catch(() => expect(false, "the filter was reset when the server page replaced the shell"))
     expect(page.url().includes("result=denied"), `the filter is not in the address: ${page.url()}`)
   })
   await step("control: a paid plan shows Manage billing, Renews and top-ups, so the checks above can fail", async () => {

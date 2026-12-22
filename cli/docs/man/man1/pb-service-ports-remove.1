@@ -1,0 +1,52 @@
+.nh
+.TH "PB-SERVICE-PORTS-REMOVE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-ports-remove - Stop a published service opening these ports
+
+
+.SH SYNOPSIS
+\fBpb service ports remove <service> <port>\&... [flags]\fP
+
+
+.SH DESCRIPTION
+Stop a published service opening these ports. Ports are numbers from 1 to 65535; the service keeps its other ports. <service> is <name>\&.<machine> or its id, and it must be a LAN host or network service.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for remove
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb service ports remove nas.homelab 5000 8080
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service-ports(1)\fP

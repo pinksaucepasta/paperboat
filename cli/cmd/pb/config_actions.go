@@ -364,9 +364,9 @@ func configConflictCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "conflict", Short: "Inspect and resolve configuration conflicts"}
 	list := &cobra.Command{Use: "list [environment]", Short: "List current path conflicts", Args: commandArgs(cobra.MaximumNArgs(1)), RunE: actionRun(configConflictList)}
 	list.Flags().Bool("json", false, "print JSON")
-	show := &cobra.Command{Use: "show <environment> <path>", Short: "Show a current path conflict", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictShow)}
+	show := &cobra.Command{Use: "show <machine> <path>", Short: "Show a current path conflict", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictShow)}
 	show.Flags().Bool("json", false, "print JSON")
-	resolve := &cobra.Command{Use: "resolve <environment> <path>", Short: "Choose the machine or repository version", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictResolve)}
+	resolve := &cobra.Command{Use: "resolve <machine> <path>", Short: "Choose the machine or repository version", Args: commandArgs(cobra.ExactArgs(2)), RunE: actionRun(configConflictResolve)}
 	resolve.Flags().String("keep", "", "version to keep: machine or repository")
 	resolve.Flags().Bool("json", false, "print JSON")
 	root.AddCommand(list, show, resolve)
@@ -375,7 +375,7 @@ func configConflictCobraCommand() *cobra.Command {
 
 func configForceCobraCommand() *cobra.Command {
 	command := &cobra.Command{
-		Use: "force <pull|push> <environment> [path]", Short: "Force a scoped configuration direction",
+		Use: "force <pull|push> <machine> [path]", Short: "Force a scoped configuration direction",
 		Args: commandArgs(cobra.RangeArgs(2, 3)), RunE: actionRun(configForce),
 	}
 	addYesFlag(command)
@@ -581,7 +581,7 @@ func loadSelectedConfigStatus(c *command.Context, requested string) (api.ConfigS
 	if err != nil {
 		return api.ConfigSyncStatus{}, nil, friendlyCommandError(err)
 	}
-	items, err := selectConfigEnvironments(status.Environments, requested)
+	items, err := selectConfigEnvironments(status.Environments, bareMachineName(c.Context, client, requested))
 	return status, items, err
 }
 

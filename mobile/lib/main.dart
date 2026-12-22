@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -20,8 +22,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerLicences();
   final store = PrefsSettingsStore();
-  final settings = await Settings.load(store);
-  final terminalPrefs = await TerminalPrefs.load(store);
+  final (settings, terminalPrefs) = await (
+    Settings.load(store),
+    TerminalPrefs.load(store),
+  ).wait;
   // Reporting starts only when the person has not turned it off (Settings, Error reports).
   await followReporting(
     dsn: _reportingDsn,
@@ -29,7 +33,7 @@ Future<void> main() async {
     enabled: () => settings.errorReports,
     changes: settings,
   );
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   runApp(
     PaperboatApp(
       models: AppModels(

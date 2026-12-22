@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"io"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/clip"
 	"github.com/pinksaucepasta/paperboat/cli/internal/prompt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
@@ -14,15 +16,16 @@ type homeDependencies struct {
 	newRoot    func() *cobra.Command                      // a fresh command tree for each action the menu runs
 	showText   func(*cobra.Command, string, string) error // the full-screen viewer for a result
 	choose     func(*cobra.Command, string, []selector.Item) (selector.Item, error)
-	chooseItem func(selector.Options) (selector.Item, error)
+	menu       func(selector.Options) (selector.Result, error) // a menu with its own rows, keys and refresh
 	backend    func(*cobra.Command) (*api.Client, error)
 	confirm    func(prompt.ConfirmOptions) (bool, error)
 	promptText func(prompt.TextOptions) (string, error)
+	copy       func(io.Writer, string) bool // clip.Copy: the clipboard of the person at the terminal
 	loading    func(*cobra.Command, string, string, func(context.Context) error) error
 }
 
 func defaultHomeDependencies() homeDependencies {
-	return homeDependencies{newRoot: newRootCommand, showText: renderHomeText, choose: defaultChooseHomeAction, chooseItem: selector.Choose, backend: backendForCommand, confirm: prompt.Confirm, promptText: prompt.Text, loading: defaultHomeLoading}
+	return homeDependencies{newRoot: newRootCommand, showText: renderHomeText, choose: defaultChooseHomeAction, menu: selector.ChooseWithAction, backend: backendForCommand, confirm: prompt.Confirm, promptText: prompt.Text, copy: clip.Copy, loading: defaultHomeLoading}
 }
 
 func homeDependenciesOf(ctx context.Context) homeDependencies {

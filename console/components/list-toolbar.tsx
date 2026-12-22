@@ -3,8 +3,8 @@
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { createContext, Suspense, useContext, useState } from "react"
-import { useMachines, type Machine } from "@/lib/api"
+import { createContext, Suspense, useContext, useEffect, useEffectEvent, useState } from "react"
+import { useMachine, useMachines, type Machine } from "@/lib/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,13 +18,14 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
+import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
 
 /*
  * Pieces shared by the machine-scoped lists (Terminals, Previews, Tunnels), so they look and
- * behave the same: the search field, the view toggle with counts, the machine scope, and the
+ * behave the same: the toolbar (search, filters, actions), the machine scope, and the
  * confirmation for destructive row actions.
  */
 
@@ -61,25 +62,23 @@ function FromUrl({ children }: { children: React.ReactNode }) {
   )
 }
 
+const urlOpened = "pb:url-opened"
+
+/** Search (⌘K) opened another view of the page you are on: the filters kept in the URL take their values from `href`. */
+export function openedUrl(href: string) {
+  window.dispatchEvent(new CustomEvent(urlOpened, { detail: new URL(href, window.location.href).search }))
+}
+
 /**
  * A filter that lives in the URL (`?key=value`, absent at its default). Next shows the static shell
  * of a page first on a client navigation and swaps in the server-rendered page a second or two
  * later, which remounts it: plain state chosen meanwhile would be lost, the URL is not. Needs `UrlScope`.
  */
 export function useUrlFilter(key: string, initial: string): [string, (value: string) => void] {
-  const params = useContext(UrlParams)
-  const [value, setValue] = useState(params?.get(key) ?? initial)
-  return [
-    value,
-    (next) => {
-      setValue(next)
-      if (!params) return
-      const url = new URL(window.location.href)
-      if (next === initial) url.searchParams.delete(key)
-      else url.searchParams.set(key, next)
-      window.history.replaceState(null, "", url)
-    },
-  ]
+  return useUrlState(
+    (params) => params.get(key) ?? initial,
+    (value, params) => (value === initial ? params.delete(key) : params.set(key, value)),
+  )
 }
 
 /**
@@ -92,6 +91,16 @@ export function useUrlState<T>(
 ): [T, (value: T) => void] {
   const params = useContext(UrlParams)
   const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
+  const open = useEffectEvent((event: Event) =>
+    setValue(read(new URLSearchParams((event as CustomEvent<string>).detail))),
+  )
+  const inUrl = params !== null
+  useEffect(() => {
+    if (!inUrl) return
+    const listener = (event: Event) => open(event)
+    window.addEventListener(urlOpened, listener)
+    return () => window.removeEventListener(urlOpened, listener)
+  }, [inUrl])
   return [
     value,
     (next) => {
@@ -111,11 +120,17 @@ export function useUrlState<T>(
  */
 export function useListScope(tabMachine?: Machine) {
   const picked = useContext(PickedMachine)
+  const found = useMachine(tabMachine ? null : picked).data
+  return { scope: tabMachine?.id ?? picked, machine: tabMachine ?? found }
+}
+
+/** Names the machine of a row that carries only its id (tunnels, previews); a placeholder until the machines are in. */
+export function useMachineAlias() {
   const machines = useMachines()
-  const scope = tabMachine?.id ?? picked
-  const machine = tabMachine ?? machines.data?.find((entry) => entry.id === picked)
-  const aliasOf = (id: string) => machines.data?.find((entry) => entry.id === id)?.alias
-  return { scope, machine, aliasOf }
+  return function aliasOf(id: string): React.ReactNode {
+    if (machines.isPending) return <Skeleton className="inline-block h-2.5 w-16 align-middle" />
+    return machines.data?.find((entry) => entry.id === id)?.alias
+  }
 }
 
 export function SearchField({
@@ -155,35 +170,45 @@ export function SearchField({
   )
 }
 
-/** Two or three views of one list (Open / Closed, Live / Ended) with their counts. */
-export function ViewToggle<View extends string>({
-  value,
-  onChange,
-  views,
+/**
+ * The row above every list (DESIGN.md, Tabs and filters): search, Filter, and the list's actions on the right;
+ * the applied filters are chips on the line below, with `summary` after them ("12 machines"). On a phone the
+ * search takes its own line when the controls beside it need the room.
+ */
+export function ListToolbar({
+  search,
+  filters = [],
+  summary,
+  children,
 }: {
-  value: View
-  onChange: (view: View) => void
-  views: { value: View; label: string; count?: number }[]
+  search?: { value: string; onChange: (value: string) => void; placeholder: string }
+  filters?: ListFilter[]
+  summary?: React.ReactNode
+  /** The list's actions, at the right end. */
+  children?: React.ReactNode
 }) {
+  const applied = filters.filter((filter) => filter.value)
+  const menu = filters.some((filter) => !filter.required)
   return (
-    <ToggleGroup
-      value={[value]}
-      onValueChange={(next) => next[0] && onChange(next[0] as View)}
-      variant="outline"
-      spacing={0}
-    >
-      {views.map((view) => (
-        <ToggleGroupItem key={view.value} value={view.value} className="gap-1.5">
-          {view.label}{" "}
-          {"count" in view && view.count === undefined ? (
-            // The count is coming: hold its place so the toggle doesn't widen when it lands.
-            <Skeleton className="h-2.5 w-3" />
-          ) : (
-            <span className="text-muted-foreground tabular-nums">{view.count ?? ""}</span>
-          )}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {search && (
+          <div className={cn("sm:w-auto sm:max-w-sm sm:flex-1", menu && children ? "w-full" : "min-w-0 flex-1 basis-40")}>
+            <SearchField {...search} />
+          </div>
+        )}
+        {menu && <FilterMenu filters={filters} />}
+        {children && <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div>}
+      </div>
+      {applied.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" data-applied-filters>
+          {applied.map((filter) => (
+            <FilterChip key={filter.key} filter={filter} />
+          ))}
+          {summary && <span className="px-1 text-xs text-muted-foreground tabular-nums">{summary}</span>}
+        </div>
+      )}
+    </div>
   )
 }
 

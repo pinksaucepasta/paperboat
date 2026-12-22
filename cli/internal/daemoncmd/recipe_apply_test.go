@@ -3,11 +3,13 @@ package daemoncmd
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -79,6 +81,49 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	r.Preview = nil
 	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json\nenv hook --install --system" {
 		t.Fatalf("removed preview: ran %v (%v)", ran, err)
+	}
+}
+
+// The recipe's services are published from the joining machine and its exit-node offer follows the
+// recipe; both are ensured once, undone when the recipe drops them, and decoded from the recipe JSON.
+func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
+	var ran []string
+	run := func(_ context.Context, args ...string) ([]byte, error) {
+		ran = append(ran, strings.Join(args, " "))
+		if args[0] == "service" && args[1] == "publish" {
+			return []byte(`{"id":"svc_` + args[6] + `","name":"` + args[6] + `"}`), nil
+		}
+		return []byte(`{"ok":true,"data":{}}`), nil
+	}
+	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, run: run}
+	var r recipe.Recipe
+	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":"22,80"},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	sections, err := a.apply(context.Background(), 1, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"service", "exit_node"} {
+		if v, ok := sections[s].(map[string]any); !ok || v["ok"] != true {
+			t.Fatalf("section %s = %v", s, sections[s])
+		}
+	}
+	sort.Strings(ran[:2]) // services come from a map: their order is not promised
+	want := "service publish runner-7 192.168.1.20 --json --name nas --ports 22,80\nservice publish runner-7 3000 --json --name app\nexit offer runner-7 --json\nenv hook --install --system"
+	if strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+
+	ran = nil
+	if _, err := a.apply(context.Background(), 1, r); err != nil || len(ran) != 1 || ran[0] != "env hook --install --system" {
+		t.Fatalf("re-apply ran %v (%v)", ran, err)
+	}
+
+	ran = nil
+	r.Services, r.ExitNode = r.Services[:1], false
+	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "service unpublish app.runner-7 --json\nexit stop runner-7 --json\nenv hook --install --system" {
+		t.Fatalf("dropped blocks: ran %v (%v)", ran, err)
 	}
 }
 

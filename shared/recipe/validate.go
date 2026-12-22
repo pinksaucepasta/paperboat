@@ -2,6 +2,7 @@ package recipe
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
 	"math"
@@ -11,17 +12,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
 var (
-	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "preview", "tunnel"}
+	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "preview", "tunnel", "services", "exit_node"}
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
 	configKeys  = []string{"repository"}
 	previewKeys = []string{"port", "ttl", "private", "team", "host_header", "domain"}
 	tunnelKeys  = []string{"name", "port", "from", "private", "team", "domain", "duration"}
+	serviceKeys = []string{"target", "name", "ports"}
 )
+
+// MaxServices bounds a recipe's services block.
+const MaxServices = 16
 
 type checker struct {
 	file string
@@ -101,6 +107,17 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 	for i, t := range c.objects(raw, "tunnel", clientcaps.Current().RecipeTunnels) {
 		r.Tunnel = append(r.Tunnel, c.tunnel([]string{"tunnel", strconv.Itoa(i)}, t))
 	}
+	names := map[string]bool{}
+	for i, t := range c.objects(raw, "services", MaxServices) {
+		path := []string{"services", strconv.Itoa(i)}
+		svc := c.service(path, t)
+		if svc.Name != "" && names[svc.Name] {
+			c.at(append(path, "name"), true, "two services are named %q; each name is used once per machine.", svc.Name)
+		}
+		names[svc.Name] = true
+		r.Services = append(r.Services, svc)
+	}
+	r.ExitNode = c.boolean(raw, nil, "exit_node")
 	if len(c.errs) > 0 {
 		sort.SliceStable(c.errs, func(i, j int) bool { return c.errs[i].Line < c.errs[j].Line })
 		return Recipe{}, c.errs
@@ -191,6 +208,44 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	x.Private, x.Team = c.boolean(t, path, "private"), c.boolean(t, path, "team")
 	x.Domain = c.str(t, path, "domain")
 	x.Duration, _ = c.duration(t, path, "duration", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
+	return x
+}
+
+// service checks one services entry with the same rules as pb service publish and stores it canonical, with the
+// name filled in: a recipe that parses publishes on every machine.
+func (c *checker) service(path []string, t map[string]any) Service {
+	c.unknown(path, t, serviceKeys)
+	x := Service{Target: c.str(t, path, "target"), Name: c.str(t, path, "name"), Ports: c.str(t, path, "ports")}
+	if _, ok := t["target"]; !ok {
+		c.at(path, false, "a service needs \"target\": a port, a LAN address or name, or a LAN range, like \"target\": \"192.168.1.10\".")
+		return x
+	}
+	kind, _, target, err := machineservices.ParseTarget(x.Target)
+	switch {
+	case errors.Is(err, machineservices.ErrTargetRefused):
+		c.at(append(path, "target"), true, "target %q is never a LAN service: loopback, link-local, cloud metadata, multicast and broadcast addresses and .local, .lan or single-label names are refused.", x.Target)
+		return x
+	case err != nil:
+		c.at(append(path, "target"), true, "target is a port (3000), an IP address, a DNS name like nas.home.example, or a range like 10.0.0.0/24 (IPv4 /16 to /32, IPv6 /48 to /128).")
+		return x
+	}
+	if kind != machineservices.KindPort {
+		x.Target = target
+		if x.Ports, err = machineservices.CanonicalPorts(x.Ports); err != nil {
+			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100\" (at most 32 ranges and 1024 ports); there is no \"all\".")
+		}
+	} else if x.Ports != "" {
+		c.at(append(path, "ports"), true, "ports apply to a LAN host or range; a port service has no ports.")
+	}
+	if x.Name == "" {
+		x.Name = machineservices.DefaultName(kind, target, nil)
+	}
+	switch {
+	case x.Name == "":
+		c.at(path, false, "a port service needs \"name\", like \"name\": \"app\".")
+	case !machineservices.ValidPortName(x.Name):
+		c.at(append(path, "name"), true, "a service name is one lowercase DNS label that is not a number: letters, digits and -, at most 63.")
+	}
 	return x
 }
 

@@ -130,6 +130,12 @@ func TestScopedInstallationInventoryPaginationOnPostgres(t *testing.T) {
 			t.Fatalf("cursor walk (newest=%v) reached %d of 300", newest, len(walked))
 		}
 	}
+	// One region's machines are counted and paged on their own (the console's region page).
+	exec(`UPDATE paperboat.control_tunnel_nodes SET region='lab' WHERE left(id,length($1))=$1 AND right(id,1)='7'`, prefix)
+	lab, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 20, Q: "Registry", Region: "lab"})
+	if err != nil || lab.Pagination.Total != 30 || len(lab.Installations) != 20 || lab.Installations[0].Region != "lab" || lab.Installations[19].Region != "lab" {
+		t.Fatalf("one region: %+v %v", lab.Pagination, err)
+	}
 	ready := true
 	filtered, err := service.ListScopedInventory(ctx, owner, Scope{}, false, InventoryOptions{Limit: 1, Q: "Registry", Capability: "relay", EnrollmentState: "enrolled", Ready: &ready})
 	if err != nil || filtered.Pagination.Total != 100 || filtered.Counts.Ready != 100 || len(filtered.Installations) != 1 {

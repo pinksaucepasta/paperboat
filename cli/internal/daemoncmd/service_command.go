@@ -27,8 +27,9 @@ var (
 // service manager for that, and the installer registers the one unit.
 func ServiceCommand() *cobra.Command { return serviceCommand() }
 func serviceCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "service", Short: "Take this machine online or offline, or show the Paperboat service's state",
-		Long: "Asks the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its " +
+	cmd := &cobra.Command{Use: "service", Short: "Publish Services, or take this machine online or offline and show the Paperboat service's state",
+		Long: "Publish and manage Services (names for ports and LAN hosts of a machine) with publish, ls, rename and unpublish. " +
+			"start, stop, restart and status ask the Paperboat service (paperboatd) to take this machine online or offline, restart its host, or report its " +
 			"state. These are administrator commands: the computer's Paperboat user runs them directly, and an administrator " +
 			"runs them with sudo (or from an administrator terminal on Windows), as itself. Other accounts can only read the status."}
 	cmd.AddCommand(

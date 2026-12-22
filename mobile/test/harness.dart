@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/app.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/state/settings.dart';
+import 'package:paperboat/ui/machine_row.dart';
 import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 
@@ -119,4 +122,29 @@ Future<void> openDrawerTo(WidgetTester tester, String label) async {
     find.descendant(of: find.byType(Drawer), matching: find.text(label)),
   );
   await settle(tester);
+}
+
+/// [name] in the machine list: the cards of its open terminals above the list say it too.
+Finder machineNamed(String name) =>
+    find.descendant(of: find.byType(MachineRow), matching: find.text(name));
+
+/// Scrolls until [finder] is on screen: on a short screen, or with large text, a lazy list has not built it yet.
+Future<void> reach(WidgetTester tester, Finder finder, {Finder? within}) async {
+  if (finder.evaluate().isEmpty) {
+    final lists = within == null
+        ? find.byType(Scrollable)
+        : find.descendant(of: within, matching: find.byType(Scrollable));
+    final list = tester
+        .stateList<ScrollableState>(lists)
+        .where((s) => s.position.axis == Axis.vertical)
+        .last
+        .position;
+    for (var at = 0.0; finder.evaluate().isEmpty; at += 200) {
+      if (at > list.maxScrollExtent + 200) break;
+      list.jumpTo(min(at, list.maxScrollExtent));
+      await tester.pump();
+    }
+  }
+  await tester.ensureVisible(finder.first);
+  await tester.pump();
 }

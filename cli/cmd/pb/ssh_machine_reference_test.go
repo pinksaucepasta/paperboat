@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 const referenceTestMachineID = "machine_0247b287-39ae-4033-b870-1893b378d0c9"
@@ -14,15 +15,17 @@ const referenceTestMachineID = "machine_0247b287-39ae-4033-b870-1893b378d0c9"
 // pb ssh and pb sftp resolved it. Every managed SSH command accepts the same machine references: the machine
 // name, its namespaced alias, and the stable machine ID.
 func TestManagedSSHCommandsAcceptSameMachineReferences(t *testing.T) {
-	domain := func() string { return managedToolTestDomain }
+	names := func() sshnames.Endings { return managedToolTestNames }
 	for _, test := range []struct{ name, operand, target string }{
 		{"name", "studio", "studio"},
 		{"name in another case", "Studio", "studio"},
 		{"namespaced alias", "studio." + managedToolTestDomain, "studio"},
+		{"shown ending", "Studio.box.test", "studio"},
+		{"single label ending", "studio.exampleboat", "studio"},
 		{"machine id", referenceTestMachineID, referenceTestMachineID},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			target, user, err := parseSSHMachineOperand("bob@"+test.operand, domain)
+			target, user, err := parseSSHMachineOperand("bob@"+test.operand, names)
 			if err != nil || target != test.target || user != "bob" {
 				t.Fatalf("ssh: target=%q user=%q err=%v, want %q", target, user, err, test.target)
 			}
@@ -37,7 +40,7 @@ func TestManagedSSHCommandsAcceptSameMachineReferences(t *testing.T) {
 				{"sftp", []string{"-o", "ConnectTimeout=5", test.operand}, []string{"-o", "ConnectTimeout=5", host}},
 			} {
 				var calls []string
-				got, err := rewriteManagedToolArguments(managedToolTestContext(), tool.name, tool.arguments, managedToolTestDomain, managedToolTestResolver(&calls), nil)
+				got, err := rewriteManagedToolArguments(managedToolTestContext(), tool.name, tool.arguments, managedToolTestNames, managedToolTestResolver(&calls), nil)
 				if err != nil || !reflect.DeepEqual(got, tool.want) || !reflect.DeepEqual(calls, []string{test.target + "@"}) {
 					t.Fatalf("%s: rewrite=%q calls=%q err=%v, want %q", tool.name, got, calls, err, tool.want)
 				}
@@ -47,7 +50,7 @@ func TestManagedSSHCommandsAcceptSameMachineReferences(t *testing.T) {
 }
 
 func TestManagedSSHCommandsRefuseNonMachineReferences(t *testing.T) {
-	domain := func() string { return managedToolTestDomain }
+	names := func() sshnames.Endings { return managedToolTestNames }
 	for _, operand := range []string{
 		"-oProxyCommand=touch /tmp/pwned",
 		"--",
@@ -60,21 +63,25 @@ func TestManagedSSHCommandsRefuseNonMachineReferences(t *testing.T) {
 		"other_name",
 		"-studio",
 		"studio.other.example",
+		"studio.box.test.evil.test",
+		"studio.evil.test",
+		"$(id).exampleboat",
+		"-oProxyCommand=x.exampleboat",
 		"a@b@studio",
 		"bad\nname",
 	} {
 		t.Run(operand, func(t *testing.T) {
-			if target, _, err := parseSSHMachineOperand(operand, domain); err == nil {
+			if target, _, err := parseSSHMachineOperand(operand, names); err == nil {
 				t.Fatalf("ssh accepted %q as %q", operand, target)
 			}
 			var calls []string
 			// sftp refuses the operand; scp and rsync leave it to the tool unresolved and, with no machine operand
 			// left, refuse the command.
-			if got, err := rewriteManagedToolArguments(managedToolTestContext(), "sftp", []string{"--", operand}, managedToolTestDomain, managedToolTestResolver(&calls), nil); err == nil {
+			if got, err := rewriteManagedToolArguments(managedToolTestContext(), "sftp", []string{"--", operand}, managedToolTestNames, managedToolTestResolver(&calls), nil); err == nil {
 				t.Fatalf("sftp accepted %q: %q", operand, got)
 			}
 			for _, tool := range []string{"scp", "rsync"} {
-				if got, err := rewriteManagedToolArguments(managedToolTestContext(), tool, []string{"./local", operand + ":/tmp/x"}, managedToolTestDomain, managedToolTestResolver(&calls), nil); err == nil {
+				if got, err := rewriteManagedToolArguments(managedToolTestContext(), tool, []string{"./local", operand + ":/tmp/x"}, managedToolTestNames, managedToolTestResolver(&calls), nil); err == nil {
 					t.Fatalf("%s accepted %q: %q", tool, operand, got)
 				}
 			}
@@ -83,7 +90,7 @@ func TestManagedSSHCommandsRefuseNonMachineReferences(t *testing.T) {
 			}
 		})
 	}
-	if _, _, err := parseSSHMachineOperand("other_name", domain); !errors.Is(err, managedssh.ErrMachineReferenceInvalid) {
+	if _, _, err := parseSSHMachineOperand("other_name", names); !errors.Is(err, managedssh.ErrMachineReferenceInvalid) {
 		t.Fatalf("err=%v, want ErrMachineReferenceInvalid", err)
 	}
 }

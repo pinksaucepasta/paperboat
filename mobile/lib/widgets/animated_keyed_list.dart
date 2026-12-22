@@ -52,14 +52,15 @@ class _AnimatedKeyedSliverState<T> extends State<AnimatedKeyedSliver<T>> {
         duration: Motion.of(context, Motion.short4),
       );
     }
+    final present = {for (final item in _items) widget.idOf(item)};
     for (var i = 0; i < next.length; i++) {
       final id = widget.idOf(next[i]);
       if (i < _items.length && widget.idOf(_items[i]) == id) {
         _items[i] = next[i];
         continue;
       }
-      final moved = _items.indexWhere((e) => widget.idOf(e) == id);
-      if (moved >= 0) {
+      if (present.contains(id)) {
+        final moved = _items.indexWhere((e) => widget.idOf(e) == id);
         _items.removeAt(moved);
         list.removeItem(
           moved,

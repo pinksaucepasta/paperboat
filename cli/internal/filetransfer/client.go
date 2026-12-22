@@ -158,6 +158,9 @@ type Client struct {
 	RefreshAuth     func(context.Context) (Auth, error)
 	MaxConcurrent   int
 	DeliveryTimeout time.Duration
+	// Held leaves a batch for another client in the machine's spool once it is uploaded: SendBatch does not wait for
+	// the receipts (WaitReceipt does), and the machine keeps the files until they are collected or its retention ends.
+	Held bool
 	// Waiting is told when a transfer pauses: an Unlimited one for a direct connection or the account's own relay,
 	// any one for a machine the server calls offline (DestinationName names it in the message).
 	Waiting         func(message string)
@@ -199,6 +202,7 @@ func (c *Client) WithTransport(transport http.RoundTripper) *Client {
 	clone.RefreshAuth = c.RefreshAuth
 	clone.MaxConcurrent = c.MaxConcurrent
 	clone.DeliveryTimeout = c.DeliveryTimeout
+	clone.Held = c.Held
 	clone.retryWait = c.retryWait
 	clone.renewDelay = c.renewDelay
 	clone.native = c.native
@@ -360,7 +364,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 		}
 		batch.Transfers[i] = completed.Transfer
 		batch.Paths[i] = completed.Result.Path
-		if completed.Result.Code == "pending" {
+		if completed.Result.Code == "pending" && !c.Held {
 			waitDuration := c.DeliveryTimeout
 			if waitDuration <= 0 {
 				waitDuration = 10 * time.Minute

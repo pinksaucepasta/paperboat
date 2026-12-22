@@ -1,8 +1,6 @@
 package main
 
 import (
-	"errors"
-	"fmt"
 	"net/netip"
 	"strings"
 
@@ -23,11 +21,11 @@ func ipRulesCommand(kind string) *cobra.Command {
 			clear, _ := command.Flags().GetBool("clear")
 			setAllow, setDeny := command.Flags().Changed("allow"), command.Flags().Changed("deny")
 			if clear && (setAllow || setDeny) {
-				return invocationError(errors.New("--clear cannot be combined with --allow or --deny"))
+				return localArgumentError("--clear cannot be combined with --allow or --deny")
 			}
 			for _, entry := range append(append([]string{}, allow...), deny...) {
 				if !validIPRuleEntry(entry) {
-					return invocationError(fmt.Errorf("%q is not an IP address or CIDR", entry))
+					return localArgumentError("--allow and --deny take an IP address or CIDR, such as 203.0.113.0/24")
 				}
 			}
 			client, err := tunnelDependenciesOf(command.Context()).client(command)

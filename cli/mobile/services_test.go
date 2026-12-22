@@ -1,0 +1,83 @@
+//go:build linux
+
+package mobile
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+)
+
+// A published LAN host, and a host of a published subnet, answer at their own address and name on any port; the
+// connection goes to that service, never to a port of the machine.
+func TestPublishedHostsAnswerEveryApp(t *testing.T) {
+	x := newVPNTest(t, nil)
+	x.c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7", InstallationGeneration: 1}},
+		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", InstallationGeneration: 1, ExpiresAt: time.Now().Add(time.Hour), LANServices: []api.LANService{
+			{ID: "svc_nas", Name: "nas", Kind: "host", Target: "192.168.1.20", Ports: "22", Address: "127.100.128.5"},
+			{ID: "svc_net", Name: "lan", Kind: "subnet", Target: "192.168.1.0/24", Hosts: []api.SubnetHost{{IP: "192.168.1.50", Address: "127.100.128.6"}}},
+		}}}, "example.test")
+	var mu sync.Mutex
+	var dialed []string
+	x.v.gateway.dialService = func(_ context.Context, id string, port int) (net.Conn, error) {
+		mu.Lock()
+		dialed = append(dialed, id+" "+strconv.Itoa(port))
+		mu.Unlock()
+		if port != 22 {
+			return nil, errors.New("nothing is answering")
+		}
+		app, host := net.Pipe()
+		go func() { _, _ = io.WriteString(host, id); _ = host.Close() }()
+		return app, nil
+	}
+	dial := func(last byte, port uint16) (string, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		conn, err := gonet.DialContextTCP(ctx, x.app, tcpip.FullAddress{NIC: 1, Addr: tcpip.AddrFrom4([4]byte{100, 127, 128, last}), Port: port}, ipv4.ProtocolNumber)
+		if err != nil {
+			return "", err
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		got, _ := io.ReadAll(conn)
+		return string(got), nil
+	}
+	for last, want := range map[byte]string{5: "svc_nas", 6: "svc_net/192.168.1.50"} {
+		if got, err := dial(last, 22); err != nil || got != want {
+			t.Errorf("100.127.128.%d:22 answered %q, %v; want %q", last, got, err, want)
+		}
+	}
+	if _, err := dial(5, 5432); err == nil {
+		t.Error("a port nothing answers on connected")
+	}
+	mu.Lock()
+	before := len(dialed)
+	mu.Unlock()
+	if _, err := dial(9, 22); err == nil {
+		t.Error("an address no service has connected")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(dialed) != before || len(x.dials()) != 0 {
+		t.Errorf("an unknown address was dialed, or a service was dialed as a machine port: %v", dialed)
+	}
+	for name, want := range map[string]string{"nas.homelab": "100.127.128.5", "192.168.1.50.homelab": "100.127.128.6", "8080.nas.homelab": "100.127.0.1", "homelab": "100.127.1.7"} {
+		if got, ok := x.v.dns.lookup(t.Context(), name); !ok || got != netip.MustParseAddr(want) {
+			t.Errorf("%s is %v, want %s", name, got, want)
+		}
+	}
+	if _, route, _ := x.c.inventory.routeSnapshot(); route["nas.homelab.example.test"].ServiceID != "svc_nas" {
+		t.Errorf("the gateway has no route for the service's name: %v", route)
+	}
+}

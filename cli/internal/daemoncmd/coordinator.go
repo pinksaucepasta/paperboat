@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -268,6 +269,9 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 		return err
 	}
 	c.inventoryMachines, c.inventoryNames = slices.Clone(machines), names
+	if c.cfg.ObserveServices != nil {
+		c.cfg.ObserveServices(machines, services, names, c.localDomain())
+	}
 	claimMachines := make([]string, 0, len(machines))
 	for _, m := range machines {
 		if m.ID != "" {
@@ -280,6 +284,11 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 	for _, service := range services {
 		if service.ExpiresAt.After(serverclock.Now()) {
 			byID[service.MachineID] = service
+		}
+	}
+	for _, service := range byID { // a published LAN host holds a claim like a machine
+		for _, lan := range servedLANHosts(service.LANServices) {
+			claimMachines = append(claimMachines, machineguard.ServiceClaimPrefix+lan.ID)
 		}
 	}
 	machineAliases := make(map[string]int, len(machines))
@@ -307,7 +316,7 @@ func (c *Coordinator) ApplyNamedMachines(ctx context.Context, machines []api.Use
 			}
 		}
 		peers = append(peers, &daemonrpc.PeerUpdate{PeerId: m.ID, Alias: m.Alias,
-			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports})
+			AssignedIp: m.AssignedIP, Approved: m.NetworkApproved, Online: m.Online, ExportedPorts: ports, Services: servedLANHosts(service.LANServices)})
 	}
 	c.inventoryRevision++
 	revision := c.inventoryRevision

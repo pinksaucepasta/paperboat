@@ -2,11 +2,11 @@
 .TH "PB-CONNECT" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-connect - Create and attach to an environment terminal session
+pb-connect - Open a terminal on a machine
 
 
 .SH SYNOPSIS
-\fBpb connect <environment> [new] [flags]\fP
+\fBpb connect <machine> [new] [flags]\fP
 
 
 .SH DESCRIPTION
@@ -15,7 +15,7 @@ it. Without --session it always creates a fresh session, optionally named with -
 session keeps running when you disconnect. Attach to an existing one with --session (its name
 or ID), or with pb session attach. --name and --session cannot be combined. A second argument
 new is accepted and means the same as leaving --session out; it cannot be combined with
---session.
+--session. In a terminal, pb connect without a machine asks which one.
 
 .PP
 The status bar shows connection and recording state: --status-bar auto, on or off,

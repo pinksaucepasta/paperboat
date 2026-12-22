@@ -41,7 +41,7 @@ export function RequestFileName({ request }: { request: InboxRequest }) {
       {encrypted && (
         <Tooltip>
           <TooltipTrigger
-            render={<span className="inline-flex shrink-0 text-muted-foreground" />}
+            className="inline-flex shrink-0 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
             aria-label="The name is end-to-end encrypted"
           >
             <LockSimpleIcon aria-hidden className="size-3.5" />

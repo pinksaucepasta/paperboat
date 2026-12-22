@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"golang.org/x/term"
 )
 
@@ -54,7 +55,7 @@ func selectEnvironment(ctx context.Context, client *api.Client, title string) (s
 		if !machine.Capabilities.TerminalHost.Configured || !machine.Capabilities.TerminalHost.Observed || machine.PolicyOff("terminal") {
 			continue
 		}
-		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine " + machineStatusSearch(machine)})
+		items = append(items, selector.Item{ID: machine.ID, Title: machine.Alias, Description: preferenceDetails(ctx, "machines", map[string]string{"status": machineStatusSummary(machine), "platform": machine.Platform, "id": machine.ID}), Search: "machine"})
 	}
 	selected, err := selector.Choose(selector.Options{Context: ctx, Title: title, Subtitle: "Terminal-capable machines", Items: items, Empty: "no terminal-capable machines are available; run `pb setup` or `pb machine add`", Stdin: os.Stdin, Output: os.Stderr})
 	return selected.ID, err
@@ -114,7 +115,7 @@ func defaultEnvironmentFrom(machines []api.UserMachine, rememberedID, workspace 
 	for _, machine := range machines {
 		choices = append(choices, fmt.Sprintf("%s (%s)", machine.Alias, machine.ID))
 	}
-	return "", fmt.Errorf("multiple environments are available: %s; choose one with `pb <environment>`", strings.Join(choices, ", "))
+	return "", fmt.Errorf("multiple environments are available: %s; choose one with `pb <machine>`", strings.Join(choices, ", "))
 }
 
 func defaultWorkspaceEnvironment(ctx context.Context, commandContext *command.Context, client *api.Client, cfg *config.Config) (string, error) {
@@ -181,7 +182,7 @@ func resolveTerminalTargetOrDefault(ctx context.Context, commandContext *command
 			return environmentTarget{}, err
 		}
 	}
-	machine, err := resolveUserMachineIn(machines, requested)
+	machine, err := resolveUserMachineIn(machines, bareMachineName(ctx, client, requested))
 	if err != nil {
 		return environmentTarget{}, err
 	}
@@ -258,6 +259,7 @@ func resolveEnvironmentTargetWithMachine(ctx context.Context, client *api.Client
 }
 
 func resolveUserMachine(ctx context.Context, client *api.Client, requested string) (api.UserMachine, error) {
+	requested = bareMachineName(ctx, client, requested)
 	// The server filters by a case-insensitive substring of name and ID, so a machine named or
 	// identified exactly by requested is always in this page; the account is not listed in full
 	// (audit A2: ~50 serial pages at 10,000 machines).
@@ -270,6 +272,25 @@ func resolveUserMachine(ctx context.Context, client *api.Client, requested strin
 		return resolveInOtherWorkspaces(ctx, client, requested, err)
 	}
 	return machine, nil
+}
+
+// bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name
+// ssh takes. Only a dotted value costs a lookup: the daemon's snapshot, else the server when client is set.
+func bareMachineName(ctx context.Context, client *api.Client, requested string) string {
+	if !strings.Contains(requested, ".") {
+		return requested
+	}
+	var names sshnames.Endings
+	if snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx); err == nil {
+		names = snapshot.SSHNames()
+	}
+	if names.Canonical() == "" && client != nil {
+		names, _ = managedSSHNames(ctx, client)
+	}
+	if name, ok := names.Cut(requested); ok {
+		return name
+	}
+	return requested
 }
 
 // resolveUserMachineIn finds the one machine a user named, by ID or by name, among machines already fetched.
@@ -348,7 +369,7 @@ func warmUserMachine(ctx context.Context, requested string, anyState bool) (api.
 		return api.UserMachine{}, false
 	}
 	candidates, _ := workspaceSnapshotMachines(ctx, snapshot.Machines)
-	status, err := localwait.ResolveMachine(candidates, requested)
+	status, err := localwait.ResolveMachine(candidates, bareMachineName(ctx, nil, requested))
 	// Only a machine the snapshot sees ready is taken from it. Presence in the snapshot can lag (a just-paired
 	// peer stays cached offline until the daemon's next refresh), so anything else is resolved on the server:
 	// a cached "offline" never refuses a command.
@@ -477,7 +498,7 @@ func resolveTerminalSession(ctx context.Context, client *api.Client, target envi
 	if len(suggestions) > 0 {
 		message += "; did you mean " + strings.Join(suggestions, ", ") + "?"
 	}
-	message += "; list them with `pb session list`, or create one with `pb <environment> new`"
+	message += "; list them with `pb session list`, or create one with `pb <machine> new`"
 	return api.TerminalSession{}, localArgumentError(message)
 }
 
@@ -501,29 +522,11 @@ func validateSessionName(name string) error {
 // status, attempt ownership and support references intact.
 func friendlyCommandError(err error) error { return err }
 
-func refreshSessionIdentification(ctx context.Context, client *api.Client, sessions []machineSession) ([]machineSession, error) {
-	targets := make(map[string]environmentTarget)
-	for _, entry := range sessions {
-		targets[entry.target.id] = entry.target
-	}
-	var fresh []machineSession
-	for _, target := range targets {
-		listed, err := listTerminalSessionsForTarget(ctx, client, target)
-		if err != nil {
-			return nil, err
-		}
-		for _, entry := range listed {
-			fresh = append(fresh, machineSession{target: target, session: entry})
-		}
-	}
-	return fresh, nil
-}
-
 func machineSessionIdentificationItem(ctx context.Context, entry machineSession, favorites favoriteSet) selector.Item {
-	attached := "no attachments"
-	if entry.session.AttachedCount != nil {
-		attached = fmt.Sprintf("%d attached", *entry.session.AttachedCount)
+	state := entry.session.State
+	if count := entry.session.AttachedCount; count != nil && *count > 0 { // nil: the machine was not asked
+		state += fmt.Sprintf(" · %d attached", *count)
 	}
-	details := preferenceDetails(ctx, "sessions", map[string]string{"machine": entry.target.name, "state": entry.session.State + " · " + attached + " · last active " + relativeTime(entry.session.LastActiveAt), "id": entry.session.ID})
+	details := preferenceDetails(ctx, "sessions", map[string]string{"machine": entry.target.name, "state": state + " · " + relativeTime(entry.session.LastActiveAt), "id": entry.session.ID})
 	return selector.Item{ID: entry.target.id + ":" + entry.session.ID, Title: entry.session.Name, Description: sessionIdentificationDetails(entry.session, details), Search: entry.target.name + " " + sessionIdentificationSearch(entry.session) + " favorite starred", Favorite: favorites.IsFavorite("session", machineSessionFavoriteID(entry))}
 }

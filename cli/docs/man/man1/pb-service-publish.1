@@ -1,0 +1,81 @@
+.nh
+.TH "PB-SERVICE-PUBLISH" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-service-publish - Publish a port, a host or a subnet through a machine
+
+
+.SH SYNOPSIS
+\fBpb service publish <machine> <port|ip|host|subnet> [flags]\fP
+
+
+.SH DESCRIPTION
+Publish something a machine can reach, so you can use it from your other machines.
+
+.PP
+A port number names one of the machine's own ports (--name is required). An IP address or a
+DNS name publishes one host on the machine's network. A subnet such as 192.168.1.0/24 publishes
+every host in it: pb scans it, and each host gets its own address when it is found or first used.
+
+.PP
+Every published host gets a 127.100.128.x address that works in every app on your computers:
+browsers, ssh, databases. pb prints it with ready commands for the ports it finds; add a port
+with --ports or pb service ports add. A host also has the name <name>\&.<machine>\&.<domain> for
+browsers (https) and ssh.
+
+.PP
+Only you can reach a new service until an access rule allows others. pb discover lists the hosts
+a machine sees.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for publish
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+.PP
+\fB--name\fP=""
+	the service name (a DNS label)
+
+.PP
+\fB--ports\fP=""
+	ports of a LAN service, such as 22,80,8000-8100; common ports found on the host are added
+
+.PP
+\fB--scope\fP="machine"
+	port services only: machine, all-machines or top-level
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb service publish homelab 3000 --name app
+  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443
+  pb service publish homelab 192.168.1.0/24
+.EE
+
+
+.SH SEE ALSO
+\fBpb-service(1)\fP

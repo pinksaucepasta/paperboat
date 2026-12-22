@@ -6,25 +6,24 @@ import (
 	"time"
 )
 
-func TestMeterQueuesSignedAbsoluteReportsAndPersists(t *testing.T) {
+func TestMeterQueuesSignedAbsoluteReports(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(nil)
 	queue, _ := NewQueue(8, 1<<20)
-	persisted := 0
-	meter := &Meter{Node: "edge", Epoch: "epoch", Counters: NewCounters(), Queue: queue, KeyID: "usage-key", PrivateKey: private, Persist: func() error { persisted++; return nil }, Now: func() time.Time { return time.Unix(100, 0) }}
+	meter := &Meter{Node: "edge", Epoch: "epoch", Counters: NewCounters(), Queue: queue, KeyID: "usage-key", PrivateKey: private, Now: func() time.Time { return time.Unix(100, 0) }}
 	if err := meter.Record("env", "route", 2, 10, 20, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := meter.Record("env", "route", 2, 5, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	if persisted != 0 || queue.Len() != 0 {
-		t.Fatalf("persisted=%d queued=%d", persisted, queue.Len())
+	if queue.Len() != 0 {
+		t.Fatalf("queued=%d", queue.Len())
 	}
 	if err := meter.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if persisted != 1 || queue.Len() != 2 {
-		t.Fatalf("persisted=%d queued=%d", persisted, queue.Len())
+	if queue.Len() != 2 {
+		t.Fatalf("queued=%d", queue.Len())
 	}
 	for queue.Len() > 0 {
 		report, _ := queue.Next()
@@ -46,7 +45,7 @@ func TestMeterFlushesRestoredCountersWithoutPriorRecord(t *testing.T) {
 	observedAt := time.Unix(100, 0).UTC()
 	counters.addAt(key, 42, observedAt)
 	queue, _ := NewQueue(2, 1<<20)
-	meter := &Meter{Node: "edge", Epoch: "new-epoch", Counters: counters, Queue: queue, KeyID: "usage-key", PrivateKey: private, Persist: func() error { return nil }, Now: func() time.Time { return time.Unix(200, 0).UTC() }}
+	meter := &Meter{Node: "edge", Epoch: "new-epoch", Counters: counters, Queue: queue, KeyID: "usage-key", PrivateKey: private, Now: func() time.Time { return time.Unix(200, 0).UTC() }}
 	if err := meter.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -56,20 +55,47 @@ func TestMeterFlushesRestoredCountersWithoutPriorRecord(t *testing.T) {
 	}
 }
 
-func TestMeterRestoreBaselineDoesNotRegenerateAcknowledgedReport(t *testing.T) {
+// A route that moves a few bytes every ten seconds is reported once a minute, one that moves a lot at once, and no byte
+// is left out.
+func TestMeterReportsTricklesOnceAMinute(t *testing.T) {
 	_, private, _ := ed25519.GenerateKey(nil)
-	key := Key{Node: "edge", Epoch: "restored-epoch", Environment: "env", Route: "route", Revision: 1, Direction: "egress"}
-	counters := NewCounters()
-	counters.Observe(key, 42)
-	queue, _ := NewQueue(2, 1<<20)
-	meter := &Meter{Node: "edge", Epoch: "new-epoch", Counters: counters, Queue: queue, KeyID: "usage-key", PrivateKey: private, Persist: func() error { return nil }, Now: func() time.Time { return time.Unix(200, 0).UTC() }}
-	if err := meter.RestoreBaseline(); err != nil {
-		t.Fatal(err)
+	queue, _ := NewQueue(8, 1<<20)
+	now := time.Unix(1000, 0)
+	meter := &Meter{Node: "edge", Epoch: "epoch", Counters: NewCounters(), Queue: queue, KeyID: "k", PrivateKey: private, Now: func() time.Time { return now }}
+	reports, total := 0, uint64(0)
+	second := func(n uint64) {
+		t.Helper()
+		if n > 0 {
+			if err := meter.Record("env", "route", 1, n, 0, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := meter.FlushDue(); err != nil {
+			t.Fatal(err)
+		}
+		for report, ok := queue.Next(); ok; report, ok = queue.Next() {
+			reports, total = reports+1, report.Bytes
+			queue.Ack(report.OperationID)
+		}
+		now = now.Add(time.Second)
 	}
-	if err := meter.Flush(); err != nil {
-		t.Fatal(err)
+	for i := range 600 {
+		if i%10 == 0 {
+			second(200)
+		} else {
+			second(0)
+		}
 	}
-	if queue.Len() != 0 {
-		t.Fatalf("restored acknowledged counter was regenerated: %d reports", queue.Len())
+	if reports != 10 {
+		t.Fatalf("%d reports in ten minutes, want one a minute", reports)
+	}
+	if second(ReportBytes); reports != 11 {
+		t.Fatalf("a large transfer waited for the minute: %d reports", reports)
+	}
+	for range 60 {
+		second(0)
+	}
+	if total != 60*200+ReportBytes {
+		t.Fatalf("reported %d bytes", total)
 	}
 }

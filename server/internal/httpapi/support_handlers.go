@@ -311,7 +311,7 @@ func supportOperation(path string) string {
 		return "http_terminal"
 	case "environments", "env", "environment-variables", "environment-scopes", "environment-vaults", "environment-vault":
 		return "http_environment"
-	case "config", "configuration", "sync", "machine-services", "runtime-machine-services", "config-repositories", "config-sync", "client-configuration", "helper-runtime-policies":
+	case "config", "configuration", "sync", "machine-services", "services", "runtime-lan-requests", "runtime-discoveries", "runtime-machine-services", "config-repositories", "config-sync", "client-configuration", "helper-runtime-policies":
 		return "http_config"
 	case "files", "transfers", "transfer-destination-default":
 		return "http_files"

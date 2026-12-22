@@ -15,6 +15,7 @@ import 'package:paperboat/theme/app_theme.dart';
 import 'app_icon_preview.dart';
 import 'motion_strips.dart';
 import 'screens_flow.dart';
+import 'sizes_flow.dart';
 
 /// Renders every redesigned screen to a PNG in light and dark, on the fake core, at a phone's size, with the app's own
 /// fonts: a design round in minutes, without gomobile, the APK or an emulator. CI uploads `build/screens`
@@ -102,6 +103,32 @@ void main() {
         wallpaper: false,
         wrap: (app) => RepaintBoundary(key: key, child: app),
         capture: (name) async => save(tester, key, '$name-$mode'),
+      );
+      expect(failures, isEmpty);
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  }
+
+  for (final (name, size, scale) in [
+    ('small', const Size(320, 568), 1.0),
+    ('large-text', _phone, 2.0),
+    ('side', const Size(800, 360), 1.0),
+    ('tablet', const Size(1280, 800), 1.0),
+  ]) {
+    testWidgets('the main screens render at size $name', (tester) async {
+      tester.view.physicalSize = size * _ratio;
+      tester.view.devicePixelRatio = _ratio;
+      // The status bar and Android's three buttons, which the app draws under.
+      const bars = FakeViewPadding(top: 24 * _ratio, bottom: 48 * _ratio);
+      tester.view.padding = bars;
+      tester.view.viewPadding = bars;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      final key = GlobalKey();
+      final failures = await sizesFlow(
+        tester,
+        wrap: (app) => RepaintBoundary(key: key, child: app),
+        capture: (screen) => save(tester, key, 's-$name-$screen'),
       );
       expect(failures, isEmpty);
     }, timeout: const Timeout(Duration(minutes: 10)));

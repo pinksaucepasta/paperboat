@@ -32,8 +32,9 @@ export function RemoveMachineDialog({
         mutationFn: () => removeMachine(machine.id),
         onSuccess: async () => {
           toast.success(`${machine.alias} removed`)
-          await queryClient.invalidateQueries({ queryKey: ["machines"] })
+          // Leave its page first: the machine is gone.
           onRemoved?.()
+          await queryClient.invalidateQueries({ queryKey: ["machines"] })
         },
       }}
     />

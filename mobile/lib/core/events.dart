@@ -23,6 +23,7 @@ sealed class CoreEvent {
       'share' => ShareEvent([
         for (final f in asJsonList(j['files'])) LocalFile.fromJson(f),
       ]),
+      'open' when j['page'] == 'files' => const OpenFilesEvent(),
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'update' => UpdateEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
@@ -78,6 +79,11 @@ final class InboxEvent extends CoreEvent {
 final class ShareEvent extends CoreEvent {
   const ShareEvent(this.files);
   final List<LocalFile> files;
+}
+
+/// A file notification was tapped: show the Files page.
+final class OpenFilesEvent extends CoreEvent {
+  const OpenFilesEvent();
 }
 
 /// The server revoked this device; go back to sign-in.

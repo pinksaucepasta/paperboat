@@ -517,19 +517,27 @@ func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]
 
 const listWorkspaceDomains = `-- name: ListWorkspaceDomains :many
 SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_state, dns_failure_code, observed_records, dns_last_checked_at, dns_next_check_at, verification_attempts, verified_at, certificate_state, certificate_failure_code, certificate_attempts, certificate_retry_at, master_key_reference, certificate_ciphertext, private_key_ciphertext, certificate_fingerprint, certificate_expires_at, created_by_actor_id, created_at, updated_at, certificate_renewal_at, certificate_renewal_check_at FROM workspace_domains
-WHERE ($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2)
-   OR ($1::text IS NOT NULL AND owner_team_id = $1::text)
+WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2)
+   OR ($1::text IS NOT NULL AND owner_team_id = $1::text))
+  AND strpos(lower(hostname), lower($3::text)) > 0
 ORDER BY hostname
-LIMIT 500
+LIMIT $4
 `
 
 type ListWorkspaceDomainsParams struct {
 	TeamID    sql.NullString
 	AccountID string
+	Q         string
+	RowLimit  int32
 }
 
 func (q *Queries) ListWorkspaceDomains(ctx context.Context, arg ListWorkspaceDomainsParams) ([]WorkspaceDomain, error) {
-	rows, err := q.db.Query(ctx, listWorkspaceDomains, arg.TeamID, arg.AccountID)
+	rows, err := q.db.Query(ctx, listWorkspaceDomains,
+		arg.TeamID,
+		arg.AccountID,
+		arg.Q,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

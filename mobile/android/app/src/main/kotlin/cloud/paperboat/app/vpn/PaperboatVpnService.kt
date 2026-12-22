@@ -18,7 +18,8 @@ import java.util.concurrent.Executors
 
 /**
  * The VPN: one TUN that routes only 100.127.0.0/16 (the device's view of machines) with DNS at 100.127.0.1, so other apps
- * reach machines while the device's own traffic keeps its normal path. This app is excluded from its own VPN, so the
+ * reach machines while the device's own traffic keeps its normal path; with an exit node chosen it takes every public
+ * address too (the core's vpn.routes). This app is excluded from its own VPN, so the
  * core's peer sockets and DNS forwarding never loop through it (the effect of protect(), as in
  * ~/ref/tailscale-android/libtailscale/backend.go:256-269, for every socket at once). Lifecycle follows
  * ~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/IPNService.kt:48-131: foreground first, stop on revoke.
@@ -32,6 +33,8 @@ class PaperboatVpnService : VpnService() {
         if (VpnStatus.onEvent(line) && foreground) {
             if (VpnStatus.phase == "off" || VpnStatus.phase == "error") worker.execute { stoppedByCore() } else refresh()
         }
+        // Another exit node, or none: the TUN is made again with its routes; Android swaps them without a gap.
+        if (foreground && exitChanged(line)) worker.execute { if (foreground) bringUp() }
         // The server revoked this device: nothing the VPN serves answers any more (the account notice says why).
         if (foreground && revoked(line)) worker.execute { if (foreground) shutDown(quiet = true) }
     }
@@ -77,11 +80,15 @@ class PaperboatVpnService : VpnService() {
         }.getOrDefault("")
         refresh()
         val tun: ParcelFileDescriptor? = try {
+            val routes = JSONObject(core.call("vpn.routes", "{}")).getJSONArray("routes")
             Builder()
                 .setSession("Paperboat")
                 .setMtu(MTU)
                 .addAddress(DEVICE_ADDRESS, 32)
-                .addRoute(ROUTE, 16)
+                .apply {
+                    if (routes.length() > 1) addAddress(DEVICE_ADDRESS6, 128)
+                    for (i in 0 until routes.length()) routes.getString(i).split('/').let { addRoute(it[0], it[1].toInt()) }
+                }
                 .addDnsServer(GATEWAY)
                 .addDisallowedApplication(packageName)
                 .setBlocking(false)
@@ -244,7 +251,7 @@ class PaperboatVpnService : VpnService() {
         private const val MTU = 1280
         private const val DEVICE_ADDRESS = "100.127.0.2"
         private const val GATEWAY = "100.127.0.1"
-        private const val ROUTE = "100.127.0.0"
+        private const val DEVICE_ADDRESS6 = "fd64:7f00::2" // so that IPv6 can be routed here, and refused, too
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, PaperboatVpnService::class.java))
 
@@ -293,6 +300,8 @@ class PaperboatVpnService : VpnService() {
             if (consent) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE
 
         /** A `session` event that says this device is signed out (CONTRACT.md §1 Events). */
+        fun exitChanged(line: String): Boolean = runCatching { JSONObject(line).optString("type") == "exit" }.getOrDefault(false)
+
         fun revoked(line: String): Boolean = runCatching {
             JSONObject(line).let { it.optString("type") == "session" && !it.optBoolean("signedIn", true) }
         }.getOrDefault(false)

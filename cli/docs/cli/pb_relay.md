@@ -1,6 +1,6 @@
 ## pb relay
 
-Inspect hosted and self-hosted relays
+List the relays your connections may use
 
 ### Synopsis
 
@@ -40,6 +40,6 @@ pb relay [flags]
 
 ### SEE ALSO
 
-* [pb](pb.md)	 - Open Paperboat or connect to an environment terminal
+* [pb](pb.md)	 - Your machines, terminals, links and files
 * [pb relay list](pb_relay_list.md)	 - List Paperboat relay regions and self-hosted relays
 

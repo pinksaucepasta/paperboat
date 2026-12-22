@@ -39,5 +39,5 @@ pb port front-desk <machine> [<port> [http|https]] [flags]
 
 ### SEE ALSO
 
-* [pb port](pb_port.md)	 - Name machine ports and set a machine's front desk
+* [pb port](pb_port.md)	 - Set a machine's front desk
 

@@ -97,7 +97,7 @@ func selectWorkspace(command *cobra.Command, args []string) (bool, error) {
 	}
 	selection, err := workspaceDependenciesOf(command.Context()).choose(selector.Options{
 		Context: command.Context(), Title: "Switch workspace", Subtitle: "Resource discovery and new operations use this workspace",
-		Items: items, Empty: "No workspaces are available", Footer: "↑/↓ move  enter switch  esc cancel",
+		Items: items, Empty: "No workspaces are available", Select: "switch", Selected: selectedWorkspace,
 		Stdin: os.Stdin, Output: command.ErrOrStderr(),
 	})
 	if err != nil {
@@ -206,7 +206,9 @@ func workspaceIndependentCommand(command *cobra.Command) bool {
 		return false
 	}
 	switch parts[1] {
-	case "login", "auth", "daemon", "doctor", "fresh", "install", "manual-install", "pair", "relay", "service", "setup", "uninstall", "update", "version":
+	case "service":
+		return !isServicesCommand(command) // the unit's commands are local; Services belong to the workspace
+	case "login", "auth", "daemon", "doctor", "fresh", "install", "manual-install", "pair", "relay", "setup", "uninstall", "update", "version":
 		return true
 	case "machine":
 		return len(parts) > 2 && parts[2] == "add"
@@ -267,7 +269,7 @@ func effectiveWorkspace(command *cobra.Command) (string, error) {
 func validateWorkspaceSelection(value, source string) (string, error) {
 	value = strings.TrimSpace(value)
 	if err := api.ValidateWorkspaceSelector(value); err != nil {
-		return "", invocationError(fmt.Errorf("invalid %s: %w", source, err))
+		return "", usageError{err: fmt.Errorf("invalid %s: %w", source, err), publicMessage: source + " is not a valid workspace name or ID."}
 	}
 	return value, nil
 }

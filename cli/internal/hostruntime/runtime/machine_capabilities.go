@@ -145,7 +145,7 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 		return desired.Exec
 	case "ssh.v1":
 		return desired.ManagedSSH
-	case "file-transfer.v1", "inbox.list.v1", "inbox.read.v1", "inbox.delete.v1":
+	case "file-transfer.v1", "inbox.list.v1", "inbox.read.v1", "inbox.delete.v1", "inbox.hold.v1":
 		return desired.Files
 	case "preview.launch.v1":
 		return desired.PreviewManage

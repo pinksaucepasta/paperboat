@@ -1,12 +1,16 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
+import { DataTable } from "@/components/data-table"
 import { ActionDialog } from "@/components/action-dialog"
 import { TextField } from "@/components/fields"
-import { Mono, StatusBadge } from "@/components/filters"
+import { Mono, StatusBadge } from "@/components/values"
+import { ListToolbar } from "@/components/list-toolbar"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { operatorAction, type Data } from "@/lib/api"
+import { operatorAction, useOperator, type Data } from "@/lib/api"
+import { useCursorList } from "@/lib/paging"
+import { useUrlParam } from "@/lib/url-state"
 import { useNow } from "@/lib/use-now"
 
 export type IPBlock = Data<"/v1/admin/ip-blocks">["blocks"][number]
@@ -74,3 +78,32 @@ export function IPBlockState({ block }: { block: IPBlock }) {
 
 export const blockEnd = (b: IPBlock) => (b.expires_at ? <Time iso={b.expires_at} /> : "Until lifted")
 export const blockRange = (b: IPBlock) => <Mono>{b.cidr}</Mono>
+
+/** Networks refused at sign-up, sign-in and CLI login. */
+export function IPBlockList() {
+  const admin = useOperator()?.role === "admin"
+  const [state, setState] = useUrlParam("state")
+  const filters = useMemo(() => ({ state }), [state])
+  const list = useCursorList<Data<"/v1/admin/ip-blocks">>("/v1/admin/ip-blocks", filters)
+  return (
+    <div className="flex flex-col gap-3">
+      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["running", "Running"], ["ended", "Lifted or expired"]] }]}>
+        {admin && <BlockNetwork />}
+      </ListToolbar>
+      <DataTable
+        what="IP blocks"
+        list={list}
+        rows={(d) => d.blocks}
+        rowKey={(b) => b.id}
+        empty="No networks are blocked."
+        columns={[
+          { header: "Network", cell: (b) => blockRange(b) },
+          { header: "Reference", cell: (b) => <Mono>{b.reason}</Mono> },
+          { header: "Ends", className: "hidden md:table-cell", cell: (b) => blockEnd(b) },
+          { header: "Added", className: "hidden lg:table-cell", cell: (b) => <span className="text-muted-foreground"><Time iso={b.created_at} relative /> · {b.created_by}</span> },
+          { header: "State", cell: (b) => <IPBlockState block={b} /> },
+        ]}
+      />
+    </div>
+  )
+}

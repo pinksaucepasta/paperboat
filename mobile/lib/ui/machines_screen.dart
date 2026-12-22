@@ -10,20 +10,33 @@ import '../widgets/animated_keyed_list.dart';
 import '../widgets/async_content.dart';
 import '../widgets/row_skeletons.dart';
 import '../widgets/section_header.dart';
+import '../widgets/shown.dart';
 import '../widgets/states.dart';
+import 'exit_node.dart';
+import 'format.dart';
 import 'machine_actions.dart';
 import 'machine_row.dart';
+import 'open_terminals.dart';
+import 'open_url.dart';
+import 'private_dns_notice.dart';
 import 'vpn_card.dart';
 
-/// The machine list under the VPN switch: pull to refresh, and its empty, loading and error states. The search text
-/// lives in the app bar ([search]), which is the search field. As Tailscale's (PeerHelper.kt nodeSort: by lower-case
+/// Home: the VPN switch, the terminals that are running, then the machines: pull to refresh, and its empty, loading and
+/// error states. The search text lives in the app bar ([search]), which is the search field. As Tailscale's (PeerHelper.kt nodeSort: by lower-case
 /// name, grouped by owner) the list is by name, your machines first and machines shared with you under their own
 /// heading; with more than [_filterAbove] machines a row of status filters and the count appear. This device is not a
 /// machine in the account's list, so there is no "this device" row to put first.
 class MachinesScreen extends StatefulWidget {
-  const MachinesScreen({super.key, required this.search});
+  const MachinesScreen({
+    super.key,
+    required this.search,
+    required this.onAllTerminals,
+  });
 
   final TextEditingController search;
+
+  /// Shows the Terminals page.
+  final VoidCallback onAllTerminals;
 
   @override
   State<MachinesScreen> createState() => _MachinesScreenState();
@@ -35,27 +48,27 @@ enum _Status { all, online, offline }
 const _filterAbove = 8;
 
 class _MachinesScreenState extends State<MachinesScreen> {
-  Timer? _refresh;
   _Status _status = _Status.all;
 
   @override
   void initState() {
     super.initState();
     widget.search.addListener(_changed);
-    _refresh = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => AppScope.of(context).machines.load(silent: true),
-    );
   }
 
   @override
   void dispose() {
-    _refresh?.cancel();
     widget.search.removeListener(_changed);
     super.dispose();
   }
 
   void _changed() => setState(() {});
+
+  /// The core says when one of the account's own machines moves, so those are not polled for. It cannot say it for a
+  /// team's machines or ones shared with you (cli/mobile/account_events.go), so only they are.
+  bool _polls(AppModels models) =>
+      models.workspace.current?.kind == 'team' ||
+      models.machines.machines.any((m) => m.shared);
 
   /// The machines to show: the status and search filters, then by name with the shared ones last, and a heading before
   /// each group when both groups have rows.
@@ -102,14 +115,47 @@ class _MachinesScreenState extends State<MachinesScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([machines, models.terminals]),
       builder: (context, _) {
-        return RefreshIndicator(
-          onRefresh: machines.load,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              const SliverToBoxAdapter(child: VpnCard()),
-              ..._slivers(models),
-            ],
+        final searching = widget.search.text.trim().isNotEmpty;
+        return PollWhileShown(
+          onTick: () {
+            if (_polls(models)) unawaited(machines.load(silent: true));
+          },
+          child: RefreshIndicator(
+            onRefresh: () {
+              models.lists.refresh({'terminals'});
+              return machines.load();
+            },
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                // While searching only the matches show; the rest is kept, not built again.
+                SliverToBoxAdapter(
+                  child: Offstage(
+                    offstage: searching,
+                    child: Column(
+                      children: [
+                        ListenableBuilder(
+                          listenable: models.vpn,
+                          builder: (context, _) =>
+                              models.vpn.state.privateDns == null
+                              ? const SizedBox(width: double.infinity)
+                              : PrivateDnsNotice(
+                                  host: models.vpn.state.privateDns!,
+                                ),
+                        ),
+                        const VpnCard(),
+                        const ExitNodeRow(),
+                        OpenTerminals(onAll: widget.onAllTerminals),
+                      ],
+                    ),
+                  ),
+                ),
+                ..._slivers(models),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: Space.list(context).bottom),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -144,10 +190,22 @@ class _MachinesScreenState extends State<MachinesScreen> {
               child: EmptyState(
                 icon: Icons.computer_outlined,
                 title: 'Add your first machine',
-                detail: 'Run one command on a computer to add it.',
-                action: OutlinedButton(
-                  onPressed: machines.load,
-                  child: const Text('Refresh'),
+                detail:
+                    'Open the console on the computer and choose Add machine. '
+                    'It shows up here by itself.',
+                action: Wrap(
+                  spacing: Space.x2,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton(
+                      onPressed: () => openConsole(context),
+                      child: const Text('Open console'),
+                    ),
+                    OutlinedButton(
+                      onPressed: machines.load,
+                      child: const Text('Refresh'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -158,13 +216,18 @@ class _MachinesScreenState extends State<MachinesScreen> {
         final filters =
             machines.machines.length > _filterAbove || _status != _Status.all;
         if (count == 0) {
+          final q = widget.search.text.trim();
           return [
             if (filters) _filterBar(machines.machines.length, count),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(Space.x6),
                 child: Text(
-                  'No machines match these filters',
+                  q.isNotEmpty
+                      ? 'No machines match “$q”'
+                      : _status == _Status.online
+                      ? 'No machine is online'
+                      : 'No machine is offline',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -219,9 +282,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: Space.x1),
               child: Text(
-                shown == total
-                    ? '$total machines'
-                    : 'Showing $shown of $total machines',
+                shownOf(shown, total, 'machines'),
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: cs.onSurfaceVariant),
               ),

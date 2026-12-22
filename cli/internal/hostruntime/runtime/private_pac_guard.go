@@ -12,8 +12,8 @@ import (
 )
 
 // guardPACRefresh is how often hostd re-sends its PAC (plus up to a sixth of jitter): a restarted guard has lost
-// every registration, so previews are back within guardPACRefresh * 7/6.
-const guardPACRefresh = 60 * time.Second
+// every registration and refuses this user's previews and exit node until hostd is back, within guardPACRefresh * 7/6.
+const guardPACRefresh = 10 * time.Second
 
 // ErrMachineGuardUnavailable is why private previews are degraded when the root machine guard cannot be reached.
 // It names the repair; the host reports it as the preview_recovery component's reason and pb doctor shows it.
@@ -24,6 +24,7 @@ var ErrMachineGuardUnavailable = errors.New("private previews need the machine g
 type guardPAC struct {
 	// set registers body with the guard (empty withdraws); after an error the next call reconnects.
 	set      func(ctx context.Context, body string) error
+	leave    func() error // closes the connection without withdrawing
 	fetch    func(ctx context.Context, url string) (string, error)
 	interval time.Duration // zero means guardPACRefresh
 	state    *guardPACState
@@ -36,8 +37,8 @@ type guardPACState struct {
 	done   chan struct{}
 }
 
-func newGuardPAC(set func(context.Context, string) error, interval time.Duration) guardPAC {
-	return guardPAC{set: set, fetch: fetchLoopbackPAC, interval: interval, state: &guardPACState{}}
+func newGuardPAC(set func(context.Context, string) error, leave func() error, interval time.Duration) guardPAC {
+	return guardPAC{set: set, leave: leave, fetch: fetchLoopbackPAC, interval: interval, state: &guardPACState{}}
 }
 
 // send registers body, reconnecting once: a guard restart closes the connection, and the first send on it fails.
@@ -49,7 +50,7 @@ func (g guardPAC) send(ctx context.Context, body string) error {
 	return err
 }
 
-func (g guardPAC) Recover(context.Context) error { return nil } // the guard drops the PAC when hostd's connection closes
+func (g guardPAC) Recover(context.Context) error { return nil } // the setting is the guard's
 
 func (g guardPAC) Install(ctx context.Context, pacURL string) error {
 	body, err := g.fetch(ctx, pacURL)
@@ -97,6 +98,11 @@ func (g guardPAC) refreshLoop(ctx context.Context, done chan struct{}) {
 func (g guardPAC) Refresh(ctx context.Context, pacURL string) error { return g.Install(ctx, pacURL) }
 
 func (g guardPAC) Remove(ctx context.Context) error {
+	g.stopRefresh()
+	return g.send(ctx, "")
+}
+
+func (g guardPAC) stopRefresh() {
 	g.state.mu.Lock()
 	cancel, done := g.state.cancel, g.state.done
 	g.state.cancel = nil
@@ -105,7 +111,13 @@ func (g guardPAC) Remove(ctx context.Context) error {
 		cancel()
 		<-done
 	}
-	return g.send(ctx, "")
+}
+
+// Release ends this hostd's registration for the one that takes over. The PAC is not withdrawn: until the new hostd
+// registers, the guard refuses what it routes instead of letting browsers go direct.
+func (g guardPAC) Release(context.Context) error {
+	g.stopRefresh()
+	return g.leave()
 }
 
 // fetchLoopbackPAC reads the PAC hostd's own proxy serves; the URL is hostd's loopback listener.

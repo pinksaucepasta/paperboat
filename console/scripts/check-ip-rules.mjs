@@ -30,12 +30,18 @@ const add = async (name, value) => {
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 // The IP rules section's own Save: the viewer-access panel has a Save too, so the button is found inside its section by heading.
-const ipRulesSave = () =>
-  page.locator("section").filter({ has: page.getByRole("heading", { name: "IP rules", exact: true }) }).getByRole("button", { name: "Save", exact: true })
+const ipRules = () => page.locator("section").filter({ has: page.getByRole("heading", { name: "IP rules", exact: true }) })
+const ipRulesSave = () => ipRules().getByRole("button", { name: "Save", exact: true })
+// The section is one line until Edit opens its two lists.
+const openRules = async () => {
+  const edit = ipRules().getByRole("button", { name: "Edit", exact: true })
+  if (await edit.waitFor({ timeout: 30000 }).then(() => true, () => false)) await edit.click()
+}
 
 async function rules(kind, id) {
   const base = `${kind}s/${encodeURIComponent(id)}/ip-rules`
   const original = (await api(base)).data
+  await openRules()
   const shown = await page.locator("#ip-rules-allow").waitFor({ timeout: 30000 }).then(() => true, () => false)
   log(shown, `${kind}: IP rules section shows Allow and Deny`)
   if (!shown) return
@@ -56,6 +62,8 @@ async function rules(kind, id) {
   log(stored.allow.includes("203.0.113.0/24") && stored.deny.includes("198.51.100.7/32"), `${kind}: both lists saved in one request`)
 
   await page.reload({ waitUntil: "networkidle" })
+  log(/203\.0\.113\.0\/24/.test(await ipRules().innerText()), `${kind}: the closed section names the saved rules`)
+  await openRules()
   await page.locator("#ip-rules-allow").waitFor({ timeout: 30000 })
   log((await chips("allow")).includes("203.0.113.0/24") && (await chips("deny")).includes("198.51.100.7/32"), `${kind}: reload shows the saved chips`)
 

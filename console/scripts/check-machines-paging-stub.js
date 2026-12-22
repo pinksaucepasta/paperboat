@@ -88,8 +88,9 @@
     const deep = await until(() => range() === "101–130 of 130" && range())
     pass("?page=3 opens page 3", Boolean(deep), range() ?? "none")
 
-    const input = document.querySelector('#machines-table input[placeholder="Search machines"]')
     const type = (text) => {
+      // Looked up per use: the server's page replaces the static shell's box after a navigation.
+      const input = document.querySelector('#machines-table input[placeholder="Search devices"]')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text)
       input.dispatchEvent(new Event("input", { bubbles: true }))
     }
