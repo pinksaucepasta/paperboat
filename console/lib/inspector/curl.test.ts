@@ -37,13 +37,13 @@ test("each shell gets its own quoting", () => {
   --data-raw $'one\ntwo\x21'`,
   })
   expect(curlOf(record(), "powershell")).toEqual({
-    command: String.raw`& { $OutputEncoding = [Text.UTF8Encoding]::new($false); @'
+    command: String.raw`& { $f = (New-TemporaryFile).FullName; try { [IO.File]::WriteAllText($f, @'
 globoff
 request = "POST"
 url = "https://app.example.test/?a=1&b=2"
 header = "X-Hostile: a\"b\\\" & %PATH% 'x"
 data-raw = "one\ntwo!"
-'@ | curl.exe -K - }`,
+'@); curl.exe -K $f } finally { [IO.File]::Delete($f) } }`,
   })
   expect(curlOf(record({ request_body: "x\\" }), "cmd")).toEqual({
     command: String.raw`curl -g ^

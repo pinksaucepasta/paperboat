@@ -72,9 +72,10 @@ func captureCurl(record inspectorCapture, shell string) (string, error) {
 	}
 	command := strings.Join(parts, next)
 	if shell == "powershell" {
-		// The request goes to curl as its config file on stdin: Windows PowerShell drops quotes from arguments. Nothing in a
+		// The request goes to curl as a config file: Windows PowerShell drops quotes from arguments, and on a UTF-8 console
+		// starts what it pipes with a byte order mark that curl refuses. Nothing in a
 		// here-string is special but a line that starts with '@, and every line here starts with an option's name.
-		return "& { $OutputEncoding = [Text.UTF8Encoding]::new($false); @'\n" + command + "\n'@ | curl.exe -K - }", nil
+		return "& { $f = (New-TemporaryFile).FullName; try { [IO.File]::WriteAllText($f, @'\n" + command + "\n'@); curl.exe -K $f } finally { [IO.File]::Delete($f) } }", nil
 	}
 	if shell == "cmd" && len(command) > 8000 {
 		return "", errors.New("this request is too long for cmd; use --shell powershell")

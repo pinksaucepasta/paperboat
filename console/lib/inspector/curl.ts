@@ -64,11 +64,12 @@ export function curlOf(record: Capture, shell: Shell): Result {
   if (record.request_body) options.push(["--data-raw ", "data-raw", record.request_body])
   try {
     if (shell === "powershell") {
-      // The request goes to curl as its config file on stdin: Windows PowerShell drops quotes from arguments. Nothing in
-      // a here-string is special but a line that starts with '@, and every line here starts with an option's name.
+      // The request goes to curl as a config file: Windows PowerShell drops quotes from arguments, and on a UTF-8 console
+      // starts what it pipes with a byte order mark that curl refuses. Nothing in a here-string is special but a line
+      // that starts with '@, and every line here starts with an option's name.
       const config = ["globoff", ...options.map(([, name, value]) => `${name} = ${configQuote(value)}`)].join("\n")
       return {
-        command: `& { $OutputEncoding = [Text.UTF8Encoding]::new($false); @'\n${config}\n'@ | curl.exe -K - }`,
+        command: `& { $f = (New-TemporaryFile).FullName; try { [IO.File]::WriteAllText($f, @'\n${config}\n'@); curl.exe -K $f } finally { [IO.File]::Delete($f) } }`,
       }
     }
     const quote = shell === "cmd" ? cmdQuote : bashQuote

@@ -35,47 +35,49 @@ func TestCaptureCurlInRealShells(t *testing.T) {
 		shells = map[string]string{"powershell": "powershell.exe", "cmd": "cmd.exe"}
 	}
 	for shell, program := range shells {
-		if _, err := exec.LookPath(program); err != nil {
-			t.Skip(err)
-		}
-		for _, value := range hostileValues {
-			for _, body := range []string{value, "two\r\nlines\n'@\n\ttab \x1b[201~ " + value} {
-				if shell == "powershell" {
-					body = strings.ReplaceAll(body, "\x1b", "")
-				}
-				got.header, got.body, got.target = "", "", ""
-				command, err := captureCurl(hostileCapture(server.URL+"/a?q=[1-3]&x=%25PATH%25", value, body), shell)
-				if err != nil {
-					if shell == "cmd" && strings.Contains(err.Error(), "powershell") {
-						continue
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(program); err != nil {
+				t.Skip(err)
+			}
+			for _, value := range hostileValues {
+				for _, body := range []string{value, "two\r\nlines\n'@\n\ttab \x1b[201~ " + value} {
+					if shell == "powershell" {
+						body = strings.ReplaceAll(body, "\x1b", "")
 					}
-					t.Fatal(err)
-				}
-				dir := t.TempDir()
-				run := exec.Command(program)
-				switch shell {
-				case "powershell":
-					script := filepath.Join(dir, "run.ps1")
-					if err := os.WriteFile(script, []byte("\ufeff"+command+"\r\n"), 0o600); err != nil {
+					got.header, got.body, got.target = "", "", ""
+					command, err := captureCurl(hostileCapture(server.URL+"/a?q=[1-3]&x=%25PATH%25", value, body), shell)
+					if err != nil {
+						if shell == "cmd" && strings.Contains(err.Error(), "powershell") {
+							continue
+						}
 						t.Fatal(err)
 					}
-					run = exec.Command(program, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script)
-				default: // typed at the prompt, as a paste is
-					run.Stdin = strings.NewReader(command + "\n")
-				}
-				run.Dir = dir
-				output, err := run.CombinedOutput()
-				if err != nil {
-					t.Fatalf("%s: %v\n%s\n%s", shell, err, command, output)
-				}
-				if got.header != strings.TrimSpace(value) || got.body != body || got.target != "/a?q=[1-3]&x=%25PATH%25" {
-					t.Fatalf("%s sent %q\nwant header %q\nbody %q\n%s\n%s", shell, got, value, body, command, output)
-				}
-				if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
-					t.Fatalf("%s ran the visitor's command:\n%s", shell, command)
+					dir := t.TempDir()
+					run := exec.Command(program)
+					switch shell {
+					case "powershell":
+						script := filepath.Join(dir, "run.ps1")
+						if err := os.WriteFile(script, []byte("\ufeff"+command+"\r\n"), 0o600); err != nil {
+							t.Fatal(err)
+						}
+						run = exec.Command(program, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script)
+					default: // typed at the prompt, as a paste is
+						run.Stdin = strings.NewReader(command + "\n")
+					}
+					run.Dir = dir
+					output, err := run.CombinedOutput()
+					if err != nil {
+						t.Fatalf("%s: %v\n%s\n%s", shell, err, command, output)
+					}
+					if got.header != strings.TrimSpace(value) || got.body != body || got.target != "/a?q=[1-3]&x=%25PATH%25" {
+						t.Fatalf("%s sent %q\nwant header %q\nbody %q\n%s\n%s", shell, got, value, body, command, output)
+					}
+					if _, err := os.Stat(filepath.Join(dir, "pwned")); err == nil {
+						t.Fatalf("%s ran the visitor's command:\n%s", shell, command)
+					}
 				}
 			}
-		}
+		})
 	}
 }
 
@@ -84,8 +86,8 @@ func TestCaptureCurlQuotesPerShell(t *testing.T) {
 	capture := hostileCapture("https://app.example.test/?a=1&b=2", `a"b\" & %PATH% 'x`, "one\ntwo!")
 	for shell, want := range map[string]string{
 		"bash": "curl -g \\\n  -X 'POST' \\\n  'https://app.example.test/?a=1&b=2' \\\n  -H 'X-Hostile: a\"b\\\" & %PATH% '\\''x' \\\n  --data-raw $'one\\ntwo\\x21'",
-		"powershell": "& { $OutputEncoding = [Text.UTF8Encoding]::new($false); @'\ngloboff\nrequest = \"POST\"\nurl = \"https://app.example.test/?a=1&b=2\"\n" +
-			"header = \"X-Hostile: a\\\"b\\\\\\\" & %PATH% 'x\"\ndata-raw = \"one\\ntwo!\"\n'@ | curl.exe -K - }",
+		"powershell": "& { $f = (New-TemporaryFile).FullName; try { [IO.File]::WriteAllText($f, @'\ngloboff\nrequest = \"POST\"\nurl = \"https://app.example.test/?a=1&b=2\"\n" +
+			"header = \"X-Hostile: a\\\"b\\\\\\\" & %PATH% 'x\"\ndata-raw = \"one\\ntwo!\"\n'@); curl.exe -K $f } finally { [IO.File]::Delete($f) } }",
 	} {
 		if got, err := captureCurl(capture, shell); err != nil || got != want {
 			t.Fatalf("%s:\n%s\nwant\n%s\n%v", shell, got, want, err)
