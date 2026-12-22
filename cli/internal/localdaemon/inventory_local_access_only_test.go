@@ -24,7 +24,7 @@ func TestInventoryRefreshSucceedsWhenOnlyLocalAccessFails(t *testing.T) {
 				Store:           store,
 				RefreshInterval: time.Second,
 				RequestTimeout:  time.Second,
-				ReconcileMachines: func(context.Context, []api.UserMachine) error {
+				ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error {
 					return stepCause{step: step, cause: errors.New("not_found")}
 				},
 			})
@@ -54,7 +54,7 @@ func TestInventoryRefreshStillFailsOnOtherReconcileFailures(t *testing.T) {
 		Store:             store,
 		RefreshInterval:   time.Second,
 		RequestTimeout:    time.Second,
-		ReconcileMachines: func(context.Context, []api.UserMachine) error { return stepFailure{step: "native_listener"} },
+		ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error { return stepFailure{step: "native_listener"} },
 	})
 	if err != nil {
 		t.Fatal(err)
