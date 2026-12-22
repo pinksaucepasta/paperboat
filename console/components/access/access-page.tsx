@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyQuery } from "@/lib/policy"
+import { ApiTokens } from "@/components/access/api-tokens"
 import { PolicyEditor } from "@/components/access/policy-editor"
 import { PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
@@ -19,17 +20,23 @@ const tabs = [
   { id: "file", title: "Policy file" },
   { id: "test", title: "Test" },
   { id: "history", title: "History" },
+  { id: "tokens", title: "API tokens" },
 ] as const
 
 export type AccessTab = (typeof tabs)[number]["id"]
 
-/** Workspace → Access: one policy per workspace: the file, a tester and its history. */
+/**
+ * Workspace → Access: who and what gets in. One policy per workspace (the file, a tester and its history), and the API
+ * tokens. Tokens need no right to see the policy: without it the page has only their tab.
+ */
 export function AccessPage() {
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
-  const tab: AccessTab = tabs.find((entry) => entry.id === wanted)?.id ?? "file"
+  const refused = policy.error instanceof PolicyError && policy.error.status === 403
+  const shown = refused ? tabs.filter((entry) => entry.id === "tokens") : tabs
+  const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
   // "Allow others" beside a service opens this page with its rule written, unsaved, until it is saved or discarded.
   const [allow, allowDone] = useUrlRequest("allow")
   // The unsaved file lives here so Test can try it and switching tabs keeps it.
@@ -38,7 +45,6 @@ export function AccessPage() {
     null,
   )
 
-  if (policy.isError) return <PolicyUnavailable error={policy.error} />
   const data = policy.data
   const kept = data && draft?.workspace === workspace?.id && draft?.base === data.version ? draft : undefined
   const edited = kept?.text ?? data?.policy
@@ -59,7 +65,7 @@ export function AccessPage() {
         label="Access"
         value={tab}
         onChange={setTab}
-        tabs={tabs.map((entry) => ({
+        tabs={shown.map((entry) => ({
           ...entry,
           mark: entry.id === "file" && data && text !== data.policy && (
             <span aria-label="Unsaved changes" className="size-1.5 rounded-full bg-primary" role="img" />
@@ -67,7 +73,11 @@ export function AccessPage() {
         }))}
       />
       <div {...tabPanelProps(tab)}>
-        {!workspace || !data || text === undefined ? (
+        {tab === "tokens" ? (
+          <ApiTokens />
+        ) : policy.isError ? (
+          <PolicyUnavailable error={policy.error} />
+        ) : !workspace || !data || text === undefined ? (
           <Skeleton className="h-[32rem] rounded-lg" />
         ) : tab === "file" ? (
           <PolicyEditor
@@ -95,7 +105,6 @@ export function AccessPage() {
 
 function PolicyUnavailable({ error }: { error: Error }) {
   const missing = error instanceof PolicyError && error.code === notOnServer
-  const forbidden = error instanceof PolicyError && error.status === 403
   return (
     <Empty className="py-16">
       <EmptyHeader>
@@ -103,11 +112,7 @@ function PolicyUnavailable({ error }: { error: Error }) {
           <ShieldCheckIcon />
         </EmptyMedia>
         <EmptyTitle>
-          {missing
-            ? "Access policy isn’t available on this server yet"
-            : forbidden
-              ? "No access"
-              : "Couldn’t load access"}
+          {missing ? "Access policy isn’t available on this server yet" : "Couldn’t load access"}
         </EmptyTitle>
         {!missing && (
           <EmptyDescription>
