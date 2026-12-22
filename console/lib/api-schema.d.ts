@@ -25940,6 +25940,7 @@ export interface operations {
                 };
             };
             412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     list_team_invitations_for_team: {
@@ -26179,6 +26180,7 @@ export interface operations {
                 };
             };
             412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     browser_access_viewer_policy_get: {
@@ -35174,6 +35176,7 @@ export interface operations {
                 };
             };
             412: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     inspector_browser_ticket_issue: {
