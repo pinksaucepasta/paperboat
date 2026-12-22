@@ -67,6 +67,7 @@ type Service struct {
 	// made not ready, in its own transaction after the report commits, so the console stops showing Healthy within one report
 	// instead of waiting for the next route observation (tunnelv1.RefreshHealth; injected to avoid an import cycle).
 	CarrierDown func(ctx context.Context, tx *db.Tx, accountID string, tunnelIDs []string) error
+	pulls       heldPulls
 }
 
 func validRequest(p previewattachment.MachineProof, r runtimewire.Request) bool {
@@ -479,19 +480,25 @@ func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattac
 	return nil
 }
 
+// beginPull checks a carrier pull and records what the edge serves.
+func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) error {
+	if !runtimewire.ValidEdgeCapabilities(capabilities) {
+		return ErrInvalid
+	}
+	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
+		return err
+	}
+	if len(capabilities) == 0 {
+		return nil
+	}
+	return endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
+}
+
 // Pull returns the edge's complete runtime snapshot: the runtime route admissions and, for an edge
 // that advertised runtimewire.CapabilityEndpoints, the endpoint routes riding on those carriers.
 func (s *Service) Pull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) ([]runtimewire.Admission, error) {
-	if !runtimewire.ValidEdgeCapabilities(capabilities) {
-		return nil, ErrInvalid
-	}
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
+	if err := s.beginPull(ctx, edge, capabilities); err != nil {
 		return nil, err
-	}
-	if len(capabilities) != 0 {
-		if err := endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints)); err != nil {
-			return nil, err
-		}
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT admission FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false)) ORDER BY route_id`, edge.NodeID, edge.ProcessEpoch)
 	if err != nil {

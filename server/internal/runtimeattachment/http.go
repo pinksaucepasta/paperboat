@@ -251,12 +251,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, 400, "invalid_request")
 			return
 		}
-		admissions, err := h.Service.Pull(r.Context(), edge, request.Capabilities)
+		answer, err := h.Service.PullSince(r.Context(), edge, request.Capabilities, request.Since)
 		if err != nil {
 			serviceError(w, r, err)
 			return
 		}
-		encoded, err := json.Marshal(runtimewire.Snapshot{Schema: runtimewire.Schema, Complete: true, Admissions: &admissions})
+		encoded, err := json.Marshal(answer)
 		if err != nil {
 			serviceError(w, r, err)
 			return
