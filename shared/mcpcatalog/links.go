@@ -129,11 +129,16 @@ func linkTools() []Tool {
 					changes = append(changes, "let "+audience(in.Access)+" open it")
 				}
 				if len(in.AddPeople) > 0 {
-					// As it is stored: a look-alike domain shows its real letters. An invalid list is refused when it runs.
-					if exact, err := viewerallow.Canonical(in.AddPeople); err == nil {
-						in.AddPeople = exact
+					// As it is stored: a look-alike domain shows its real letters. An invalid list is refused when it runs;
+					// until then it is quoted, so no text in it reads as ours.
+					people, err := viewerallow.Canonical(in.AddPeople)
+					if err != nil {
+						people = nil
+						for _, entry := range in.AddPeople {
+							people = append(people, strconv.Quote(entry))
+						}
 					}
-					changes = append(changes, "let these people open it after signing in: "+strings.Join(in.AddPeople, ", "))
+					changes = append(changes, "let these people open it after signing in: "+strings.Join(people, ", "))
 				}
 				if len(changes) == 0 {
 					return ""

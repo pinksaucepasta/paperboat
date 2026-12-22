@@ -87,19 +87,21 @@ func (n Names) link(in linkInput) string {
 	out := called("preview", in.Link, text(preview, "id"), strings.TrimPrefix(text(preview, "endpoint"), "https://"), nil)
 	if target := text(sub(preview, "target"), "address"); target != "" {
 		out += " of " + strconv.Quote(target)
-		if machine, err := n.c.machine(n.ctx, text(preview, "owner_machine_id")); err == nil {
-			out += " on the machine " + strconv.Quote(text(machine, "alias"))
+		if owner := text(preview, "owner_machine_id"); owner != "" {
+			machine, err := n.c.machine(n.ctx, owner)
+			if name := text(machine, "alias"); err == nil && name != "" {
+				out += " on the machine " + strconv.Quote(name)
+			} else {
+				out += " on a machine whose name could not be found (" + strconv.Quote(owner) + ")"
+			}
 		}
 	}
 	return out
 }
 
 func (n Names) route(tunnel, ref string) string {
-	var page struct {
-		Items []row `json:"items"`
-	}
-	err := n.c.get(n.ctx, &page, nil, "tunnels", tunnel, "routes")
-	for _, r := range page.Items {
+	routes, err := n.c.routes(n.ctx, tunnel)
+	for _, r := range routes {
 		if text(r, "id") == ref || text(r, "name") == ref {
 			return called("route", ref, text(r, "id"), text(r, "name"), err)
 		}

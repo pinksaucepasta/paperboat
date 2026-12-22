@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -94,13 +95,11 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 		return linkAccess{}, err
 	}
 	a := linkAccess{kind: "tunnel", id: text(tunnel, "id"), mode: text(tunnel, "access_mode"), signIn: text(tunnel, "effective_access") == signInFree, tunnel: tunnel}
-	var page struct {
-		Items []row `json:"items"`
-	}
-	if err := c.get(ctx, &page, nil, "tunnels", a.id, "routes"); err != nil {
+	all, err := c.routes(ctx, a.id)
+	if err != nil {
 		return a, err
 	}
-	a.routes = slices.DeleteFunc(page.Items, func(r row) bool { return text(r, "protocol") != "http" })
+	a.routes = slices.DeleteFunc(all, func(r row) bool { return text(r, "protocol") != "http" })
 	routes := slices.DeleteFunc(slices.Clone(a.routes), func(r row) bool {
 		return in.Route != "" && text(r, "id") != in.Route && text(r, "name") != in.Route
 	})
@@ -111,6 +110,27 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 		a.route = text(routes[0], "id")
 	}
 	return a, c.readPolicy(ctx, &a)
+}
+
+// routes reads every route of a tunnel. It fails rather than leave some out: who a change lets in depends on all of them.
+func (c *Caller) routes(ctx context.Context, tunnel string) ([]row, error) {
+	var all []row
+	query := url.Values{"limit": {"200"}}
+	for range 25 {
+		var page struct {
+			Items      []row  `json:"items"`
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := c.get(ctx, &page, query, "tunnels", tunnel, "routes"); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Items...)
+		if page.NextCursor == "" {
+			return all, nil
+		}
+		query.Set("cursor", page.NextCursor)
+	}
+	return nil, errors.New("this tunnel has too many routes to check here; ask the person to change it in the console")
 }
 
 func (a linkAccess) policyPath() string {

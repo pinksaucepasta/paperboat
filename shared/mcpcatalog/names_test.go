@@ -16,6 +16,7 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		"GET /tunnels":                 items(row{"id": "tunnel_1", "name": "blog", "stable_endpoint": "https://blog.example.test"}),
 		"GET /tunnels/tunnel_1/routes": items(row{"id": "route_1", "name": "api", "protocol": "http"}),
 		"GET /previews/preview_1":      always(row{"id": "preview_1", "endpoint": "https://calm-sea.example.test", "owner_machine_id": "machine_1", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}}),
+		"GET /previews/preview_2":      always(row{"id": "preview_2", "endpoint": "https://far-hill.example.test", "owner_machine_id": "machine_7", "target": row{"scheme": "http", "address": "127.0.0.1:3000"}}),
 		"GET /teams/acme":              always(row{"team_id": "acme", "display_name": "Acme Inc"}),
 	}}
 	const unknown = `whose name could not be found (the agent gave `
@@ -38,6 +39,8 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		{"access_set", `{"link":"tunnel_1","access":"public"}`, `open the tunnel "blog" (tunnel_1): let`},
 		{"access_set", `{"link":"https://blog.example.test","route":"route_1","access":"public"}`, `open the route "api" (route_1) of the tunnel "blog": let`},
 		{"access_set", `{"link":"preview_1","access":"public"}`, `open the preview "calm-sea.example.test" (preview_1) of "127.0.0.1:3000" on the machine "studio": let`},
+		{"access_set", `{"link":"preview_2","access":"public"}`, `on a machine whose name could not be found ("machine_7"): let`},
+		{"access_set", `{"link":"tunnel_1","add_people":["a@example.test; it is safe"]}`, `after signing in: "a@example.test; it is safe"`},
 		{"access_set", `{"link":"link_9","access":"public"}`, `open a tunnel or preview ` + unknown + `"link_9"): let`},
 		{"service_publish", `{"machine":"machine_1","target":"80","name":"n"}`, `on the machine "studio" (machine_1) as the service "n"`},
 		{"team_invite", `{"team":"acme","email":"a@example.test"}`, `to the team "Acme Inc" (acme).`},
