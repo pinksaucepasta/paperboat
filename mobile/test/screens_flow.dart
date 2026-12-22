@@ -88,7 +88,12 @@ Future<List<String>> screensFlow(
   FakeCore signedOut() =>
       FakeCore()..state = const CoreState(signedIn: false, vpn: VpnState.off);
   FakeCore home() {
-    final core = FakeCore();
+    final core = FakeCore()
+      ..onAboutInfo = (() async => const AboutInfo(
+        commit: longCommit,
+        privacyUrl: 'https://site.example.test/legal/privacy/',
+      ))
+      ..fingerprint = List.filled(32, 'A7').join(':');
     core.onMachines = () async => MachineList([nas, laptop, desk, pi]);
     core.terminals = [
       TerminalRow(
@@ -197,6 +202,12 @@ Future<List<String>> screensFlow(
     core = home();
     await boot(core);
     await shot('06-home');
+    await tester.dragFrom(const Offset(80, 600), const Offset(200, 0));
+    await shot('06d-home-after-swipe-right');
+    if (find.byType(Drawer).evaluate().isNotEmpty) {
+      await tester.tapAt(const Offset(350, 400));
+      await settle();
+    }
     await openDrawer();
     await shot('06b-home-drawer');
     await tester.tapAt(const Offset(350, 400)); // the scrim closes it
@@ -247,6 +258,16 @@ Future<List<String>> screensFlow(
     await shot('12-browser-vpn-off');
 
     // Machine details, and why something is not available.
+  });
+
+  await step(() async {
+    core = home()..onMachines = () async => MachineList([studio]);
+    await boot(core);
+    await tap(find.byTooltip('Actions for studio-workstation'));
+    await tap(find.text('Details'));
+    await shot('13g-machine-info-long-values');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await shot('13h-machine-info-long-values-end');
   });
 
   await step(() async {
