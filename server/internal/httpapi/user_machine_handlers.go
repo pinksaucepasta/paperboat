@@ -615,7 +615,7 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 			return
 		}
 		if deviceType != nil && *deviceType != "" && !devicetype.Valid(*deviceType) {
-			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
 			return
 		}
 		id := r.PathValue("machine_id")
@@ -637,13 +637,13 @@ func userMachineRename(service *usermachines.Service, devices *auth.DeviceServic
 		case errors.Is(err, usermachines.ErrInvalidMachineName):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_name", "Use a valid lowercase machine alias of 1–63 characters.")
 		case errors.Is(err, usermachines.ErrInvalidDeviceType):
-			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed device types, or an empty string for Automatic.")
+			writeError(w, r, http.StatusBadRequest, "invalid_device_type", "Use one of the listed machine types, or an empty string for Automatic.")
 		case errors.Is(err, usermachines.ErrMachineNameConflict):
 			writeError(w, r, http.StatusConflict, "machine_name_conflict", "A machine with this alias already exists in this ownership scope. Choose another alias.")
 		case errors.Is(err, usermachines.ErrNotFound):
 			writeError(w, r, http.StatusNotFound, "user_machine_not_found", "Machine was not found.")
 		case err != nil && alias == nil:
-			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's device type.", err)
+			writeError(w, r, http.StatusInternalServerError, "machine_device_type_failed", "Unable to set this machine's type.", err)
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "machine_rename_failed", "Unable to rename this machine.", err)
 		default:

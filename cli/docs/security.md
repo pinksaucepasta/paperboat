@@ -10,7 +10,7 @@ design, and [SECURITY.md](../../SECURITY.md) says how to report a vulnerability.
 |---|---|
 | Terminals, remote commands, SSH, file transfers, private previews | The two machines. The content is end-to-end encrypted between the `pb` endpoint that starts it and the machine it reaches. A relay, when one is used, forwards ciphertext only. |
 | Terminals in the web console | Your browser and the machine; the encryption runs in the browser. |
-| ENV values | Your own devices and the machines you send them to. Values are encrypted on your device before upload. |
+| ENV values | The machine you set them on and the machines you send them to. Values are encrypted on your machine before upload. |
 | Public previews and tunnels | The visitor, the Paperboat edge and your machine. HTTPS ends at the edge, which reads each request to route it, then forwards it to your machine encrypted. This is **not** end-to-end. A `tls` route is the exception: the edge forwards the encrypted bytes without ending TLS. |
 | Config sync files | Whoever can read your Git repository. Paperboat adds no encryption there. |
 
@@ -52,7 +52,7 @@ the machine's own `sshd`.
 
 ## ENV values
 
-The master password and the optional recovery code unlock your keys on your own devices. Neither is sent
+The master password and the optional recovery code unlock your keys on your own machines. Neither is sent
 to Paperboat, so Paperboat cannot decrypt your values and cannot reset your password. A machine that
 should receive a value has its own key and receives only the selected values, encrypted to that key,
 never your personal or team keys. Unlocked keys live in the operating system's credential store (on

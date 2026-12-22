@@ -545,7 +545,7 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultTeamTooLarge) }):
 		return envCommandError(err, environmentmanager.ErrVaultTeamTooLarge.Error())
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVaultChanged) }):
-		return envCommandError(err, "Your variables changed on another device; run `pb env unlock`, then try again")
+		return envCommandError(err, "Your variables changed on another machine; run `pb env unlock`, then try again")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrVariableNotConfigured) }):
 		return envCommandError(err, "that variable is not set there; pb env list shows where each one is set")
 	case onlyEnvironmentFailureLeaves(err, func(leaf error) bool { return errors.Is(leaf, environmentmanager.ErrAuthorityFork) }):
@@ -561,7 +561,7 @@ func safeEnvironmentVariableCommandError(ctx context.Context, err error) error {
 		case "version_conflict", "precondition_failed":
 			return envCommandError(err, "These variables changed meanwhile; nothing was changed. Run the command again.")
 		case "vault_conflict":
-			return envCommandError(err, "Your variables changed on another device; run `pb env unlock`, then try again")
+			return envCommandError(err, "Your variables changed on another machine; run `pb env unlock`, then try again")
 		case "vault_team_too_large":
 			return envCommandError(err, environmentmanager.ErrVaultTeamTooLarge.Error())
 		case "rotation_required":

@@ -218,7 +218,7 @@ func cliClientSessionsRevokeOthers(service *auth.DeviceService) http.HandlerFunc
 		}
 		revoked, err := service.RevokeOtherClients(r.Context(), p.User.ID, keep)
 		if err != nil {
-			writeError(w, r, http.StatusInternalServerError, "internal_error", "Other devices could not be signed out. Retry.", err)
+			writeError(w, r, http.StatusInternalServerError, "internal_error", "Other machines could not be signed out. Retry.", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"revoked": revoked}})
@@ -306,7 +306,7 @@ func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 		status = http.StatusForbidden
 		message = "You cannot add machines to that workspace."
 	case "workspace_required":
-		message = "Choose the workspace this device joins."
+		message = "Choose the workspace this machine joins."
 	case "device_request_not_pending":
 		status = http.StatusConflict
 		message = "Authorization request is not pending."

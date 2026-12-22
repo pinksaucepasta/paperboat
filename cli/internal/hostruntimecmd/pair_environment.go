@@ -24,5 +24,5 @@ func namedReadyMessage(paired, alias string) string {
 	if paired != pairedReadyMessage || alias == "" {
 		return paired
 	}
-	return "Ready: this machine is " + alias + ". Open it from any device with: pb connect " + alias
+	return "Ready: this machine is " + alias + ". Open it from any machine with: pb connect " + alias
 }

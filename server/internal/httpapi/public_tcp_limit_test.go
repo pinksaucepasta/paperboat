@@ -56,7 +56,7 @@ func TestPublicTCPOnFreeNeedsPro(t *testing.T) {
 	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.PublicTCP) {
 		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
-	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own devices, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address).") || strings.Contains(body.Error.Message, "limit of 0") {
+	if body.Error.Code != "public_tcp_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address).") || strings.Contains(body.Error.Message, "limit of 0") {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }

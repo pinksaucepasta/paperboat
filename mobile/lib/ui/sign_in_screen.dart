@@ -38,7 +38,7 @@ class _SignInScreenState extends State<SignInScreen> {
   /// The page opened in this device's browser. Where it could not (a TV), the way through another device shows at once.
   bool _browser = true;
 
-  /// What this device is called in the console's devices list: the model name until the person types another.
+  /// What this device is called in the console's machine list: the model name until the person types another.
   final _name = TextEditingController();
 
   AppModels get _models => AppScope.of(context);
@@ -303,7 +303,7 @@ class _IdleActions extends StatelessWidget {
     required this.onChooseServer,
   });
 
-  /// The device's name, filled with the model name; shown in the console's devices list.
+  /// The device's name, filled with the model name; shown in the console's machine list.
   final TextEditingController name;
   final VoidCallback onSignIn;
   final String server;

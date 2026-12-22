@@ -229,7 +229,7 @@ export const tailscale: Product = {
     },
     {
       q: "Is Paperboat end-to-end encrypted like WireGuard?",
-      a: "Yes, between your own devices, and direct when the network allows. Public links end TLS at Paperboat's edge, or pass through to your machine.",
+      a: "Yes, between your own machines, and direct when the network allows. Public links end TLS at Paperboat's edge, or pass through to your machine.",
     },
     {
       q: "What about session recording?",

@@ -100,7 +100,7 @@ const lock = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke
     </div>
 
     <div class="rows">
-      <Row id="names-title" title="Short names for every app" points={["Real HTTPS, no certificate warnings", "Only your own devices can reach them", "Encrypted end to end"]}>
+      <Row id="names-title" title="Short names for every app" points={["Real HTTPS, no certificate warnings", "Only your own machines can reach them", "Encrypted end to end"]}>
         <p>Name an app once and it opens at <code>jellyfin.{localDomain}</code> on all your machines.</p>
         <Fragment slot="stage">
           <div class="back dark">
@@ -245,7 +245,7 @@ $ pb config status</pre>
         <span class="pill private">Private</span>
         <h3>Short names</h3>
         <ul>
-          <li>Only your own devices can open them</li>
+          <li>Only your own machines can open them</li>
           <li>Encrypted end to end, including the HTTPS names</li>
           <li>We can't read the traffic</li>
         </ul>

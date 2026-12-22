@@ -348,6 +348,6 @@ func (e *LayerRefreshConflict) Error() string {
 	if e.AuthorityRevoked {
 		return "ENV delivery authority was revoked; the saved source remains unchanged"
 	}
-	return "ENV delivery changed; resume to refresh current authorized devices from the saved source"
+	return "ENV delivery changed; resume to refresh the machines authorized now from the saved source"
 }
 func (e *LayerRefreshConflict) Unwrap() error { return e.Cause }

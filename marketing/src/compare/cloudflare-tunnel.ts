@@ -227,7 +227,7 @@ export const cloudflare: Product = {
     },
     {
       q: "Is traffic end-to-end encrypted?",
-      a: "Between your own devices, yes, and direct when possible. Public links end HTTPS at Paperboat's edge, or pass through to a server you run.",
+      a: "Between your own machines, yes, and direct when possible. Public links end HTTPS at Paperboat's edge, or pass through to a server you run.",
     },
   ],
 }
