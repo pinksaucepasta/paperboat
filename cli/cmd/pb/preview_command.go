@@ -77,10 +77,10 @@ func previewTargetArgs(command *cobra.Command, args []string) error {
 		return nil
 	}
 	if len(args) == 0 {
-		return localArgumentError("Name the port, address or folder to share. For example: `" + command.CommandPath() + " 3000`")
+		return localArgumentError("Name the port or address to share. For example: `" + command.CommandPath() + " 3000`")
 	}
 	if len(args) != 1 {
-		return localArgumentError("Share one port, address or folder at a time. For example: `" + command.CommandPath() + " 3000`")
+		return localArgumentError("Share one port or address at a time. For example: `" + command.CommandPath() + " 3000`")
 	}
 	_, err := parsePreviewTarget(args[0])
 	return err
