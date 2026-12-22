@@ -98,7 +98,7 @@ test("a tool reads in plain words; one this console doesn't know reads as its na
 test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
   const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
   expect(phrase("mcp.authorization.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
-    "Connected Claude Code",
+    "Connected Claude Code (claude.ai)",
   )
   expect(phrase("mcp.authorization.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
   expect(phrase("mcp.authorization.expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")
