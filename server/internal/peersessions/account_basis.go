@@ -69,9 +69,9 @@ func (s *NetworkService) sharedDoc(ctx context.Context, key string, now time.Tim
 }
 
 // teamHosts is teamHostPeers for the account, shared by its CLI endpoints. The hosts are other accounts' machines, so
-// no change signal covers them: the notifications of the hosts, their accounts and this account do.
-func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlement, now time.Time) ([]offlinePeer, error) {
-	doc, err := s.sharedDoc(ctx, "hosts:"+account, now, func(*policyDoc) bool { return true }, func() (*policyDoc, error) {
+// the account's own mesh signal does not cover them: the signals and notifications of their accounts do too.
+func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlement, now time.Time) (*policyDoc, error) {
+	return s.sharedDoc(ctx, "hosts:"+account, now, func(d *policyDoc) bool { return s.current(ctx, d) }, func() (*policyDoc, error) {
 		tx, err := s.store.SQL().BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return nil, err
@@ -81,6 +81,7 @@ func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlem
 		if err != nil {
 			return nil, err
 		}
+		accounts := []string{account}
 		keys, ends := []string{"account:" + account}, []time.Time{entitlement}
 		// Every machine a team shares with the account is a key, in the answer or not: what makes a left-out host
 		// valid (its machine, environment, identity, certificate or owner) names the machine or its owner's account.
@@ -97,6 +98,7 @@ func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlem
 				return nil, err
 			}
 			keys = append(keys, machine, "account:"+owner)
+			accounts = append(accounts, owner)
 		}
 		if err = shared.Err(); err != nil {
 			return nil, err
@@ -115,12 +117,14 @@ func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlem
 			keys = append(keys, h.binding.EndpointID, h.binding.MachineID, "account:"+h.binding.AccountID)
 			ends = append(ends, h.certExpiry)
 		}
-		return sharedEntry(&policyDoc{hosts: hosts, validUntil: now.Add(meshMaxAge)}, keys, ends), tx.Commit()
+		slices.Sort(accounts)
+		accounts = slices.Compact(accounts)
+		signal, err := meshSignal(ctx, tx, accounts...) // the snapshot the hosts were read from
+		if err != nil {
+			return nil, err
+		}
+		return sharedEntry(&policyDoc{hosts: hosts, validUntil: now.Add(meshMaxAge), signals: []accountSignal{{accounts, signal}}}, keys, ends), tx.Commit()
 	})
-	if err != nil {
-		return nil, err
-	}
-	return doc.hosts, nil
 }
 
 // maximumSharedHostKeys bounds the machines one stored host list depends on.

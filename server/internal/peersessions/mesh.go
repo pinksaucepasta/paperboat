@@ -99,17 +99,17 @@ func buildMesh(ctx context.Context, tx *sql.Tx, account string, now time.Time) (
 	return out, earliest, rows.Err()
 }
 
-// meshSignal is the account's change signal: its peer_network and inventory topic generations (migration 150) plus
-// the relay revocation generations of its identities, which only the peer-network triggers advance (a reinstall,
+// meshSignal is the accounts' change signal: their peer_network and inventory topic generations (migration 150) plus
+// the relay revocation generations of their identities, which only the peer-network triggers advance (a reinstall,
 // certificate issuance, a CLI session or environment ending publish no topic). Read-only: no hot row is written
 // in the triggers' transactions, and the identities' part is an index-only scan (migration 152).
 func meshSignal(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, account string) (int64, error) {
+}, accounts ...string) (int64, error) {
 	var signal int64
 	err := q.QueryRowContext(ctx, `SELECT
- coalesce((SELECT sum(generation) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ('peer_network','inventory')),0)::bigint
- + coalesce((SELECT sum(relay_revocation_generation) FROM paperboat.peer_network_identities WHERE user_id=$1),0)::bigint`, account).Scan(&signal)
+ coalesce((SELECT sum(generation) FROM paperboat.account_topic_generations WHERE account_id=ANY($1::text[]) AND topic IN ('peer_network','inventory')),0)::bigint
+ + coalesce((SELECT sum(relay_revocation_generation) FROM paperboat.peer_network_identities WHERE user_id=ANY($1::text[])),0)::bigint`, accounts).Scan(&signal)
 	return signal, err
 }
 
