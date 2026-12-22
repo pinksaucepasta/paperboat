@@ -33,8 +33,8 @@ func fakeLinuxTray(t *testing.T, payload []byte, desktop bool) (root string) {
 	})
 	trayLinuxBinary = filepath.Join(root, "usr/lib/paperboat/pb-tray")
 	trayLinuxIcon = filepath.Join(root, "usr/lib/paperboat/paperboat.png")
-	trayLinuxAutostart = filepath.Join(root, "etc/xdg/autostart/paperboat-menu.desktop")
-	trayLinuxLauncher = filepath.Join(root, "usr/share/applications/paperboat-menu.desktop")
+	trayLinuxAutostart = filepath.Join(root, "etc/xdg/autostart/paperboat.menubar.desktop")
+	trayLinuxLauncher = filepath.Join(root, "usr/share/applications/paperboat.menubar.desktop")
 	sessions := filepath.Join(root, "usr/share/wayland-sessions")
 	traySessionDirs = []string{filepath.Join(root, "usr/share/xsessions"), sessions}
 	trayPayload = func() []byte { return payload }
@@ -54,8 +54,8 @@ func fakeLinuxTray(t *testing.T, payload []byte, desktop bool) (root string) {
 func isolateTray(dir string) {
 	trayLinuxBinary = filepath.Join(dir, "tray/usr/lib/paperboat/pb-tray")
 	trayLinuxIcon = filepath.Join(dir, "tray/usr/lib/paperboat/paperboat.png")
-	trayLinuxAutostart = filepath.Join(dir, "tray/etc/xdg/autostart/paperboat-menu.desktop")
-	trayLinuxLauncher = filepath.Join(dir, "tray/usr/share/applications/paperboat-menu.desktop")
+	trayLinuxAutostart = filepath.Join(dir, "tray/etc/xdg/autostart/paperboat.menubar.desktop")
+	trayLinuxLauncher = filepath.Join(dir, "tray/usr/share/applications/paperboat.menubar.desktop")
 	traySessionDirs = []string{filepath.Join(dir, "tray/sessions")}
 }
 
@@ -277,7 +277,7 @@ func TestRemoveTrayRemovesTheRestAndNamesTheFileItCouldNotRemove(t *testing.T) {
 	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	trayLinuxAutostart = filepath.Join(blocker, "paperboat-menu.desktop") // removing below a regular file: ENOTDIR
+	trayLinuxAutostart = filepath.Join(blocker, "paperboat.menubar.desktop") // removing below a regular file: ENOTDIR
 	err := removeTray(context.Background())
 	if !errors.Is(err, syscall.ENOTDIR) || !strings.Contains(err.Error(), trayLinuxAutostart) {
 		t.Fatalf("removal error = %v, want ENOTDIR naming %s", err, trayLinuxAutostart)

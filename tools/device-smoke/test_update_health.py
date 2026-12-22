@@ -28,9 +28,9 @@ class UpdateHealth(unittest.TestCase):
             self.assertTrue(any(want in w for w in h.problems('B', report, status, version, parts)), want)
 
     def test_parses_the_component_listing_and_never_drops_an_unread_one(self):
-        out = 'cli %s\npaperboatd %s\ncom.pinksaucepasta.paperboatd STALE\nguard\nshort 12ab\n' % (A, A)
+        out = 'cli %s\npaperboatd %s\npaperboat.menubar STALE\nguard\nshort 12ab\n' % (A, A)
         self.assertEqual(h.components(lambda script: out), {'cli': A, 'paperboatd': A,
-                         'com.pinksaucepasta.paperboatd': 'STALE', 'guard': 'MISSING', 'short': 'MISSING'})
+                         'paperboat.menubar': 'STALE', 'guard': 'MISSING', 'short': 'MISSING'})
 
     def test_a_stale_or_unreadable_component_fails(self):
         for value in ('STALE', 'MISSING'):

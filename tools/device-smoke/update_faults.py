@@ -21,6 +21,8 @@ import subprocess
 import sys
 import time
 
+import mac_names
+
 SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=20']
 PB = '/usr/local/bin/pb'
 SLOT = '/Library/PrivilegedHelperTools/Paperboat/bin/pb'
@@ -71,7 +73,7 @@ class Device:
         return self.sh('sudo ls /Library/PrivilegedHelperTools/Paperboat/releases/pins')[1].split()
 
     def jobs(self):
-        return sorted(line.split()[-1] for line in self.sh('sudo launchctl list | grep com.pinksaucepasta')[1].splitlines() if line.strip())
+        return sorted(line.split()[-1] for line in self.sh('sudo launchctl list | grep -w ' + mac_names.DAEMON)[1].splitlines() if line.strip())
 
 
 def step(name, ok, **detail):

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.pinksaucepasta.paperboatd</string>
+	<string>paperboatd</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/Library/Application Support/Paperboat/bin/pb</string>

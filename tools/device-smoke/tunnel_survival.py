@@ -68,7 +68,7 @@ def host_service(action, name=None):
         device.service(action, name)
     elif platform.system() == 'Darwin':
         assert action == 'restart', action
-        name = 'com.pinksaucepasta.paperboatd'
+        name = 'paperboatd'
         sudo('launchctl', 'kickstart', '-k', 'system/' + name)
     else:
         name = name or 'paperboatd.service'

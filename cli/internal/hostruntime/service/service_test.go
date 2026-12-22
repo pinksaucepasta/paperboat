@@ -37,7 +37,7 @@ func executable(t *testing.T) string {
 }
 
 func TestServiceDefinitionRejectsControlCharacters(t *testing.T) {
-	_, err := New(Config{Kind: DaemonKind, Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"run\nExecStart=/tmp/other"}, Environment: map[string]string{"HOME": "/home/test"}, Controller: &controller{}})
+	_, err := New(Config{Platform: "linux", ConfigRoot: t.TempDir(), Executable: executable(t), User: "test", Group: "test", Arguments: []string{"run\nExecStart=/tmp/other"}, Environment: map[string]string{"HOME": "/home/test"}, Controller: &controller{}})
 	if !errors.Is(err, ErrInvalidDefinition) {
 		t.Fatalf("error=%v", err)
 	}
@@ -96,7 +96,7 @@ func TestNativeControllerCommandSequences(t *testing.T) {
 	if err := launchd.Apply(context.Background(), "/tmp/helper.plist", true); err != nil {
 		t.Fatal(err)
 	}
-	if len(runner.calls) != 5 || strings.Join(runner.calls[0], " ") != "launchctl bootout system/"+Label || strings.Join(runner.calls[2], " ") != "launchctl bootstrap system /tmp/helper.plist" || strings.Join(runner.calls[4], " ") != "launchctl print system/"+Label {
+	if len(runner.calls) != 5 || strings.Join(runner.calls[0], " ") != "launchctl bootout system/"+DaemonLabel || strings.Join(runner.calls[2], " ") != "launchctl bootstrap system /tmp/helper.plist" || strings.Join(runner.calls[4], " ") != "launchctl print system/"+DaemonLabel {
 		t.Fatalf("calls=%v", runner.calls)
 	}
 	runner = &commandRunner{errAt: 3}
@@ -135,7 +135,7 @@ func TestLaunchdControllerHandlesBootstrapTransition(t *testing.T) {
 	if err := controller.Apply(context.Background(), "/tmp/helper.plist", false); err != nil {
 		t.Fatal(err)
 	}
-	if len(loadedAfterError.calls) != 4 || strings.Join(loadedAfterError.calls[1], " ") != "launchctl print system/"+Label {
+	if len(loadedAfterError.calls) != 4 || strings.Join(loadedAfterError.calls[1], " ") != "launchctl print system/"+DaemonLabel {
 		t.Fatalf("loaded-after-error calls=%v", loadedAfterError.calls)
 	}
 

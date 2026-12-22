@@ -68,7 +68,7 @@ func TestDarwinPurgeSharedManualCustodyNeverBlocksTheUsersData(t *testing.T) {
 func darwinHostWithManuals(t *testing.T) (unixHost, string) {
 	t.Helper()
 	h, _ := testHost(t, "darwin")
-	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "com.pinksaucepasta.paperboatd.plist")
+	h.unitPath = filepath.Join(filepath.Dir(h.unitPath), "paperboatd.plist")
 	installed(t, h)
 	share := filepath.Join(t.TempDir(), "usr", "local", "share")
 	h.manDir = filepath.Join(share, "man")

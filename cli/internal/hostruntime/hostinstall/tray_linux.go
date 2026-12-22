@@ -18,8 +18,8 @@ import (
 var (
 	trayLinuxBinary    = "/usr/lib/paperboat/pb-tray"
 	trayLinuxIcon      = "/usr/lib/paperboat/paperboat.png"
-	trayLinuxAutostart = "/etc/xdg/autostart/paperboat-menu.desktop"
-	trayLinuxLauncher  = "/usr/share/applications/paperboat-menu.desktop"
+	trayLinuxAutostart = "/etc/xdg/autostart/paperboat.menubar.desktop"
+	trayLinuxLauncher  = "/usr/share/applications/paperboat.menubar.desktop"
 	traySessionDirs    = []string{"/usr/share/xsessions", "/usr/share/wayland-sessions"}
 )
 
