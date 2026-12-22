@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
@@ -404,6 +405,9 @@ func TestPostgresStoredBucketCannotBeRemovedBeforeCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := teambucket.New(f.db, "test-bucket-custody-key")
+	if _, err := service.Put(f.ctx, f.recipient, f.team, bucket.Input{Endpoint: "https://elsewhere.example.test", Region: "test-region", Bucket: "test-bucket", AccessKeyID: "test-access"}); !errors.Is(err, secrets.ErrAddressChanged) {
+		t.Fatalf("the stored key was used at a new host: %v", err)
+	}
 	if err := service.Delete(f.ctx, f.recipient, f.team); !errors.Is(err, teambucket.ErrInUse) {
 		t.Fatalf("pending files lost bucket custody: %v", err)
 	}

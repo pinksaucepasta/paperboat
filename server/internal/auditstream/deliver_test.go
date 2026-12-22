@@ -29,7 +29,10 @@ func TestSignatureIsHMACOfTimestampAndBody(t *testing.T) {
 
 func TestDestinationsOnlyOnThePublicInternet(t *testing.T) {
 	for ip, public := range map[string]bool{"8.8.8.8": true, "2606:4700::1111": true, "10.0.0.1": false, "127.0.0.1": false, "169.254.169.254": false,
-		"100.64.12.10": false, "192.168.1.1": false, "::1": false, "fd7a:115c:a1e0::1": false} {
+		"100.64.12.10": false, "192.168.1.1": false, "::1": false, "fd7a:115c:a1e0::1": false,
+		// Forms that end at a private IPv4 address: IPv4-mapped, IPv4-compatible, NAT64 (well-known and local) and 6to4.
+		"::ffff:10.0.0.1": false, "::10.0.0.1": false, "64:ff9b::10.0.0.1": false, "64:ff9b::169.254.169.254": false,
+		"64:ff9b:1::a00:1": false, "2002:a00:1::1": false, "fec0::1": false, "0.0.0.0": false, "64:ff9b::8.8.8.8": true} {
 		if publicIP(net.ParseIP(ip)) != public {
 			t.Errorf("%s public=%v", ip, !public)
 		}

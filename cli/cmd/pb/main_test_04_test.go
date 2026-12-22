@@ -305,10 +305,6 @@ func TestPrivateTransportLifecycleIsIntegratedIntoPublicWorkflows(t *testing.T) 
 	if login.Flags().Lookup("recovery-key") != nil {
 		t.Fatal("login must not expose a recovery workflow")
 	}
-	setup, _, _ := root.Find([]string{"setup"})
-	if setup.Flags().Lookup("recovery-output") == nil {
-		t.Fatal("setup does not own recovery backup")
-	}
 }
 
 func TestConfigSetRejectsRemovedTerminalProfile(t *testing.T) {

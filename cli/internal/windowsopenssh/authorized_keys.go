@@ -40,7 +40,8 @@ func ReconcileAuthorizedKeysContext(ctx context.Context, stateRoot string, caKey
 		if err != nil || key == nil || key.Type() != ssh.KeyAlgoED25519 || len(options) != 0 || len(bytes.TrimSpace(rest)) != 0 || strings.ContainsAny(comment, "\x00\r\n") {
 			return false, ErrQualificationEnrollment
 		}
-		line := wire.CATrustOptions(principal) + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+		// PaperboatSshd listens on 127.0.0.1 and Windows routes all of 127/8, so the bridge always has its own sources.
+		line := wire.CATrustOptions(principal, true) + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 		if !slices.Contains(lines, line) {
 			lines = append(lines, line)
 			blobs = append(blobs, key.Marshal())

@@ -4,7 +4,6 @@
 package apitokens
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -136,17 +135,4 @@ func newID() (string, error) {
 		return "", err
 	}
 	return "apitok_" + hex.EncodeToString(b), nil
-}
-
-type contextKey struct{}
-
-// WithPrincipal marks ctx as authenticated by the token.
-func WithPrincipal(ctx context.Context, p Principal) context.Context {
-	return context.WithValue(ctx, contextKey{}, p)
-}
-
-// FromContext returns the token principal of a request authenticated by an API token.
-func FromContext(ctx context.Context) (Principal, bool) {
-	p, ok := ctx.Value(contextKey{}).(Principal)
-	return p, ok
 }

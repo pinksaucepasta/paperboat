@@ -13,16 +13,23 @@ import (
 const MaxHostKeys = 8
 
 // CATrustOptions are the options of a host's line trusting a user CA: certificates carrying principal (the machine's
-// principal "pb:<machine>"), and only on the loopback connections the host's own bridge makes (BridgeSSH dials from
-// LoopbackSource or ::1), so a certificate never opens a session that bypasses the stream (direct sshd over LAN or
-// tailnet is refused at login). Callers check ValidCAPrincipal first.
-func CATrustOptions(principal string) string {
-	return `cert-authority,principals="` + principal + `",` + CATrustFrom
+// principal "pb:<machine>"), and only on the loopback connections the host's own bridge makes, so a certificate never
+// opens a session that bypasses the bridge and its revocation check: not directly over LAN or tailnet, nor (bridgeOnly)
+// through a tunnel to sshd, which connects from 127.0.0.1 or ::1. bridgeOnly is false only where the bridge itself has to
+// connect from there. Callers check ValidCAPrincipal first.
+func CATrustOptions(principal string, bridgeOnly bool) string {
+	from := CATrustFromLoopback
+	if bridgeOnly {
+		from = CATrustFromBridge
+	}
+	return `cert-authority,principals="` + principal + `",` + from
 }
 
-// CATrustFrom is the from= option of CATrustOptions; CertificateSourceAddress is the same range in every certificate.
+// The from= options of CATrustOptions. CATrustFromBridge is LoopbackSources as sshd's wildcard pattern.
+// CertificateSourceAddress is the loopback range in every certificate: the server does not know which one a host uses.
 const (
-	CATrustFrom              = `from="127.0.0.0/8,::1"`
+	CATrustFromBridge        = `from="127.0.*.200"`
+	CATrustFromLoopback      = `from="127.0.0.0/8,::1"`
 	CertificateSourceAddress = "127.0.0.0/8,::1/128"
 )
 

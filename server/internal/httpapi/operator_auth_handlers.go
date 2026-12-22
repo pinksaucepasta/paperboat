@@ -44,7 +44,7 @@ func operatorCredentialRequest(w http.ResponseWriter, r *http.Request) (string, 
 	return email, password, ok
 }
 
-// operatorSetupRequest also reads the invitation token, which only the setup route accepts.
+// operatorSetupRequest also reads the setup token, which only the setup route accepts.
 func operatorSetupRequest(w http.ResponseWriter, r *http.Request, withToken bool) (email, password, token string, ok bool) {
 	var body struct {
 		Email    string `json:"email"`
@@ -102,20 +102,13 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 		if !ok {
 			return
 		}
-		// With a token this is an invited operator choosing a password; without, the first operator's setup.
-		var session operatorauth.Session
-		var err error
-		if token != "" {
-			session, err = service.SetupInvited(r.Context(), email, token, password)
-		} else {
-			session, err = service.Setup(r.Context(), email, password)
-		}
+		session, err := service.Setup(r.Context(), email, token, password)
 		if expectedHTTPErrorOnly(err, operatorauth.ErrBootstrapConsumed) {
 			writeError(w, r, 409, "setup_complete", "The first operator is already set up.")
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
-			writeError(w, r, 400, "invalid_request", "Operator setup was rejected.")
+			writeError(w, r, 400, "invalid_request", "Operator setup was rejected. Check the setup token, the email and the password (12 or more characters).")
 			return
 		}
 		if err != nil {

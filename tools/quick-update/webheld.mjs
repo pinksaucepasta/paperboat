@@ -46,7 +46,8 @@ try {
   await page.keyboard.press("Control+C").catch(() => {})
   ev({ f: "term_web_end", ok: true, last })
 } catch (e) {
-  ev({ f: "term_web", ok: false, why: String(e).slice(0, 160) })
+  // The first line only: Playwright's call log below it can hold the join code, and the job's output is public.
+  ev({ f: "term_web", ok: false, why: String(e).split("\n")[0].slice(0, 160) })
   process.exitCode = 1
 } finally {
   await browser.close()

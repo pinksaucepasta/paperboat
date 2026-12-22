@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -679,7 +680,7 @@ func (s *Service) TerminalSessionTransferDestination(ctx context.Context, userID
 			return ErrNotFound
 		}
 		var destinationID sql.NullString
-		_, teamID := workspaceTeamArgument(ctx)
+		_, teamID := machineaccess.WorkspaceTeam(ctx)
 		if err := tx.QueryRow(ctx, `SELECT transfer_destination_machine_id FROM user_machine_terminal_sessions
 			WHERE id=$1 AND owner_account=$2 AND user_machine_id=$3
 			AND owner_team_id IS NOT DISTINCT FROM $4::text AND deleted_at IS NULL`,
@@ -729,7 +730,7 @@ func (s *Service) SetTerminalSessionTransferDestination(ctx context.Context, use
 		if err != nil {
 			return err
 		}
-		_, teamID := workspaceTeamArgument(ctx)
+		_, teamID := machineaccess.WorkspaceTeam(ctx)
 		updated, err := tx.Exec(ctx, `UPDATE user_machine_terminal_sessions
 			SET transfer_destination_machine_id=$1, version=version+1, updated_at=now()
 			WHERE id=$2 AND owner_account=$3 AND user_machine_id=$4
@@ -760,7 +761,7 @@ func (s *Service) ClearTerminalSessionTransferDestination(ctx context.Context, u
 		if err != nil {
 			return ErrNotFound
 		}
-		_, teamID := workspaceTeamArgument(ctx)
+		_, teamID := machineaccess.WorkspaceTeam(ctx)
 		updated, err := tx.Exec(ctx, `UPDATE user_machine_terminal_sessions
 			SET transfer_destination_machine_id=NULL, version=version+1, updated_at=now()
 			WHERE id=$1 AND owner_account=$2 AND user_machine_id=$3

@@ -15,7 +15,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * Your GitHub account link, which lets you pick your GitHub repositories under Repositories:
- * connect (GitHub returns to /github/done and back here) or disconnect. It names no repository.
+ * connect (GitHub returns to /github/callback and back here) or disconnect. It names no repository.
  */
 export function GitHubConnection() {
   const queryClient = useQueryClient()

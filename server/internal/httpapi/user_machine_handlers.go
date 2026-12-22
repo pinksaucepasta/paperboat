@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -189,6 +190,13 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 				writeError(w, r, http.StatusBadRequest, "validation_failed", "Request body accepts only the destination workspace.")
 				return
 			}
+		}
+		if pin, pinned := workspace.Pinned(r.Context()); pinned {
+			if body.Workspace != "" && body.Workspace != pin.ID {
+				writeOtherWorkspace(w, r, pin)
+				return
+			}
+			body.Workspace = pin.ID
 		}
 		team := body.Workspace
 		if team == "personal" {

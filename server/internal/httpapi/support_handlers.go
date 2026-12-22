@@ -323,7 +323,7 @@ func supportOperation(path string) string {
 		return "http_releases"
 	case "edge", "nodes", "control":
 		return "http_edge"
-	case "network", "peers", "p2p", "selfhost", "native-private-access", "peer-network", "machine-peer-identity", "machine-peer-network", "e2ee":
+	case "network", "peers", "p2p", "selfhost", "native-private-access", "peer-network", "peer-keys", "machine-peer-identity", "machine-peer-network", "e2ee":
 		return "http_network"
 	case "support", "diagnostic-upload-intents", "inspector":
 		return "http_support"

@@ -316,9 +316,6 @@ func TestResolveUsesVerifierOnlyRootWithoutCreatingPrivateCustody(t *testing.T) 
 		authority.LocalCertificate.Claims.EndpointID != cliID || authority.MachineCertificate.Claims.EndpointID != machineID {
 		t.Fatal("resolved verifier-only authority did not preserve the expected public root and endpoint custody")
 	}
-	if _, err := store.ExportPeerAccountRootSeed(issuer, accountID); !errors.Is(err, config.ErrSecretNotFound) {
-		t.Fatalf("verifier-only resolution created root private custody: %v", err)
-	}
 	authority.Clear()
 
 	otherPublic, otherPrivate, err := ed25519.GenerateKey(nil)

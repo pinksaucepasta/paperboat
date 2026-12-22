@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -66,5 +67,24 @@ func TestLoginLockoutWithThePasswordCheckedOutsideTheLock(t *testing.T) {
 	}
 	if _, err := s.Login(ctx, email, password); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked account accepted the right password: %v", err)
+	}
+
+	// Every refusal hashes the password (19 MiB of argon2 memory), so its time does not tell which emails are
+	// operators.
+	invited := "invited-" + email
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,role,password_hash,status) VALUES($1,$2,'admin',$3,'active')`, id+"_invited", invited, unsetPassword); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.operator_accounts WHERE id=$1`, id+"_invited")
+	})
+	for name, address := range map[string]string{"locked": email, "unknown": "nobody-" + email, "invited": invited} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := s.Login(ctx, address, "wrong password")
+		runtime.ReadMemStats(&after)
+		if err == nil || after.TotalAlloc-before.TotalAlloc < 19<<20 {
+			t.Errorf("%s account: refused without hashing the password (%d bytes, %v)", name, after.TotalAlloc-before.TotalAlloc, err)
+		}
 	}
 }

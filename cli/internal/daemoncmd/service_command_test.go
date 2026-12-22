@@ -40,7 +40,6 @@ func TestDaemonCommandRegistration(t *testing.T) {
 func TestRPCCommandsRegistration(t *testing.T) {
 	commands := map[string]*cobra.Command{
 		"resolve": ResolveCommand(),
-		"approve": ApproveCommand(),
 	}
 	for name, cmd := range commands {
 		if cmd == nil || cmd.Name() != name && !strings.HasPrefix(cmd.Use, name) {

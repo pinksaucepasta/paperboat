@@ -12,6 +12,7 @@ import {
   type AuditStreamInput,
   type StreamKind,
 } from "@/lib/audit-streams"
+import { sameHost } from "@/lib/same-host"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { CopyRow } from "@/components/copy-button"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -227,7 +228,9 @@ function StreamDialog({
   }
   const [draft, setDraft] = useShellState("logs/audit-streams.tsx:draft", blank)
   const [secret, setSecret] = useState<string>()
-  const keepsHeader = Boolean(stream?.header_name) && draft.header_name.trim() === stream?.header_name
+  // The server uses a stored secret only at the host it was saved for.
+  const keepsSecret = stream !== undefined && sameHost(stream.url, draft.url)
+  const keepsHeader = keepsSecret && Boolean(stream.header_name) && draft.header_name.trim() === stream.header_name
   const save = useMutation({
     mutationFn: () => {
       // PUT replaces the stream: send the stored flow setting back (the switch owns it), so a save never turns it off.
@@ -347,10 +350,10 @@ function StreamDialog({
                 {field("access_key_id", "Access key ID", { required: true })}
                 {field(
                   "secret_access_key",
-                  stream ? "Secret access key (leave empty to keep the current one)" : "Secret access key",
+                  keepsSecret ? "Secret access key (leave empty to keep the current one)" : "Secret access key",
                   {
                     type: "password",
-                    required: !stream,
+                    required: !keepsSecret,
                   },
                 )}
                 <p className="text-xs text-muted-foreground">

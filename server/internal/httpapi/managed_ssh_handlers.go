@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 )
@@ -355,6 +356,12 @@ func managedSSHError(w http.ResponseWriter, r *http.Request, err error) bool {
 		status, code = http.StatusConflict, "operation_conflict"
 	case expectedHTTPErrorOnly(err, managedssh.ErrUnavailable):
 		status, code = http.StatusNotFound, "not_found"
+	case errors.Is(err, auth.ErrOutsideTokenScope):
+		writeError(w, r, http.StatusForbidden, "outside_token_scope", "This API token's scope does not cover SSH to this machine.")
+		return true
+	case errors.Is(err, auth.ErrOutsideReach):
+		writeError(w, r, http.StatusForbidden, "outside_recipe_reach", "This machine's recipe does not reach that machine with SSH. Add it to [[reach]] and run pb recipe update.")
+		return true
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "managed_ssh_unavailable", "Managed SSH is temporarily unavailable. Retry shortly.", err)
 		return true
