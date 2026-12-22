@@ -14,6 +14,7 @@ const group = (title: string): Group => ({
   items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
 })
 const [work, online, setup] = featureGroups.map(group)
+setup.items.push({ href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" })
 const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
 // The short "Put things online" column goes last, with the newest blog post under it.
 const [latest] = await posts()

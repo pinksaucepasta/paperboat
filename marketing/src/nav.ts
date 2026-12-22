@@ -11,7 +11,6 @@ export const compareLinks: NavLink[] = compares.map((item) => ({ href: `/compare
 
 /** The header's plain links, after the Features menu. */
 export const topLinks: NavLink[] = [
-  { href: "/apps/", label: "Apps" },
   { href: "/compare/", label: "Compare" },
   { href: "/pricing/", label: "Pricing" },
   { href: "/security/", label: "Security" },
