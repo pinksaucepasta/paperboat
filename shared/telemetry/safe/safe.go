@@ -78,7 +78,9 @@ func BoundedString(value string, maximum int, required bool) (string, error) {
 	if maximum <= 0 || !utf8.ValidString(value) {
 		return "", NewError(ErrorInvalidString, "construct telemetry")
 	}
-	value, _ = redact.Apply(value, safeStringRedactions)
+	if !plainWords(value) {
+		value, _ = redact.Apply(value, safeStringRedactions)
+	}
 	value = strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\r' || r == '\t':
@@ -100,6 +102,21 @@ func BoundedString(value string, maximum int, required bool) (string, error) {
 		}
 	}
 	return value, nil
+}
+
+// plainWords reports text no rule of safeStringRedactions can match: ASCII letters, digits and spaces, with one full stop at the
+// end. Every rule needs another character, except the Bearer/Basic and AWS key ones, whose words are ruled out here. The fixed
+// sentences programs log pass it: running all fifteen rules on them was 29% of an edge's CPU per request.
+func plainWords(value string) bool {
+	value = strings.TrimSuffix(value, ".")
+	for i := range len(value) {
+		c := value[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == ' ') {
+			return false
+		}
+	}
+	lower := strings.ToLower(value)
+	return !containsAny(lower, "bearer", "basic", "akia", "asia")
 }
 
 // OpaqueID validates bounded identity fields without interpreting their

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/shared/redact"
 )
 
 func TestBoundedStringRedactsBoundsAndRejectsEmpty(t *testing.T) {
@@ -95,6 +97,41 @@ func TestRulesBeforeFirstTokenRuleNeedCharactersOutsideTheAlphabet(t *testing.T)
 				t.Fatalf("rule %s matches %q, a value of OpaqueID's alphabet", rule.Pattern, p)
 			}
 		}
+	}
+}
+
+// Text plainWords lets past the rules must be text the rules would have left alone: checked on random sentences built from the words
+// the rules look for, so a new rule that matches plain words fails here.
+func TestPlainWordsAgreesWithEveryRule(t *testing.T) {
+	words := []string{"request", "completed", "Bearer", "BASIC", "token", "password", "Authorization", "cookie", "secret", "BEGIN", "PRIVATE", "KEY", "eyJ", "AKIA",
+		"AKIA" + strings.Repeat("A", 16), "ASIA" + strings.Repeat("9", 16), "com", "home", "Users", "machine", "session", "http", "ghp", "xoxb", "sk", "live", "a", "7", "", "x.yz", ".", "a_b"}
+	seed, plain := uint64(1), 0
+	next := func(n int) int {
+		seed = seed*6364136223846793005 + 1442695040888963407
+		return int((seed >> 33) % uint64(n))
+	}
+	for range 20000 {
+		var parts []string
+		for n := 1 + next(5); n > 0; n-- {
+			parts = append(parts, words[next(len(words))])
+		}
+		text := strings.Join(parts, []string{" ", "", "."}[next(3)]) + []string{"", "."}[next(2)]
+		if !plainWords(text) {
+			continue
+		}
+		plain++
+		if got, matches := redact.Apply(text, safeStringRedactions); matches != 0 {
+			t.Fatalf("plainWords(%q) skips the rules, which redact it to %q", text, got)
+		}
+	}
+	if plain < 1000 {
+		t.Fatalf("only %d plain sentences were checked", plain)
+	}
+}
+
+func BenchmarkBoundedStringFixedMessage(b *testing.B) {
+	for b.Loop() {
+		_, _ = BoundedString("Route generation activated.", MaximumMessageBytes, true)
 	}
 }
 
