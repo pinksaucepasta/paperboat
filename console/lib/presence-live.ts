@@ -11,14 +11,25 @@ const pause = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true })
   })
 
+/**
+ * Until the page's own reads and files are done for a moment, at most 10 s. A request held from the start would compete
+ * with them, and a page that is never quiet keeps every browser check that waits for "networkidle". Nothing is missed
+ * meanwhile: the wait then names the generation read with the page.
+ */
+async function quiet(client: QueryClient, signal: AbortSignal) {
+  for (let tries = 0; tries < 20 && !signal.aborted; tries++) {
+    await pause(second / 2, signal)
+    const last = Math.max(0, ...performance.getEntriesByType("resource").map((file) => (file as PerformanceResourceTiming).responseEnd))
+    if (document.readyState === "complete" && !client.isFetching() && performance.now() - last > second) return
+  }
+}
+
 /** Holds one request at the server, which answers when a machine the account can see changed, or after 25 s. */
 async function follow(client: QueryClient, signal: AbortSignal) {
   // Read with the page, then what the tab last heard, also from before it was hidden: a change since is answered at once.
   let generation = client.getQueryData<string>(queryKeys.presence) ?? ""
   if (generation) setPresenceLive(true)
-  // The page's own reads and files go first. Nothing is missed meanwhile: the wait names the generation read with them.
-  do await pause(second, signal)
-  while (!signal.aborted && (document.readyState !== "complete" || client.isFetching() > 0))
+  await quiet(client, signal)
   for (let failures = 0; !signal.aborted; ) {
     const asked = Date.now()
     try {
