@@ -20,7 +20,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 )
 
@@ -154,11 +153,11 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 // account's computers, but a team member with no standing right on it only while a session of theirs lasts: without the
 // peer_network topic, the one its signed network renews on, it kept closing their connections once the first had expired.
 func (r *SQLResolver) announceSession(ctx context.Context, machineID, teamID string) error {
-	machines := "{" + machineID + "}"
-	if _, err := r.database.ExecContext(ctx, `SELECT paperboat.publish_access_session_topic($1::text[])`, machines); err != nil || teamID == "" {
-		return err
+	publish := `SELECT paperboat.publish_access_session_topic($1::text[])`
+	if teamID != "" {
+		publish = `SELECT paperboat.publish_team_access_session_topics($1::text[])`
 	}
-	_, err := r.database.ExecContext(ctx, `SELECT paperboat.publish_machine_topic($1::text[],$2)`, machines, machineevents.TopicPeerNetwork)
+	_, err := r.database.ExecContext(ctx, publish, "{"+machineID+"}")
 	return err
 }
 
