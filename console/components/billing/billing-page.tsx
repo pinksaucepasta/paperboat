@@ -237,8 +237,13 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
           verb={subscribe ? "Subscribe" : "Upgrade"}
         />
       ))}
+      {billing.can_manage ? (
+        <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
+      ) : (
+        <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
+      )}
       {workspace.kind === "personal" && (
-        <div className="flex items-center justify-between gap-6 border-b border-divider py-3 text-sm">
+        <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
           <span className="flex flex-col gap-1">
             <span className="font-medium">Teams</span>
             <span className="text-muted-foreground">
@@ -249,11 +254,6 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
             Create team
           </Button>
         </div>
-      )}
-      {billing.can_manage ? (
-        <CheckoutConsent terms={terms} onChange={setTerms} asked={asked} />
-      ) : (
-        <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
       )}
     </Section>
   )
