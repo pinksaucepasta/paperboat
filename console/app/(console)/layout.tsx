@@ -30,8 +30,8 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
         <Suspense>
           <AnalyticsPageviews />
         </Suspense>
-        <QuotaBanner />
         <WithSession>
+          <QuotaBanner />
           <AnnouncementBanner />
           {children}
         </WithSession>
