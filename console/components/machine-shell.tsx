@@ -91,7 +91,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
             <MachineTitle machine={machine} />
             <MachineTags machine={machine} />
           </div>
@@ -153,9 +153,9 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
     <>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
             {alias ? (
-              <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{alias}</h1>
+              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{alias}</h1>
             ) : (
               <Skeleton className="my-1 h-6 w-48" />
             )}

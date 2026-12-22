@@ -150,7 +150,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{name}</h1>
+          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <span>
               {members.length} {members.length === 1 ? "member" : "members"}

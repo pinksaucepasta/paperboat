@@ -28,7 +28,7 @@ export function LoadError({
       {isFinalRefusal(error) ? (
         <span className="text-center">{error.message}</span>
       ) : (
-        <span className="flex items-center gap-3">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           Couldn’t load {what}.
           <Button variant="outline" size="sm" onClick={retry}>
             Retry

@@ -113,6 +113,8 @@ try {
   const open = async () => {
     await page.goto(origin + "/", { timeout: 120_000 })
     await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
+    // The server's page then replaces the static shell, and a menu opened in the shell closes with it.
+    await page.waitForLoadState("networkidle")
   }
   const edit = async (id) => {
     await page.getByRole("button", { name: `Actions for box-${id}` }).click()

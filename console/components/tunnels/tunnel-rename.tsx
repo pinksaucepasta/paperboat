@@ -55,7 +55,7 @@ export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
   if (editing) return <TitleEditor tunnel={tunnel} onDone={() => setEditing(false)} />
   return (
     <div className="group/title flex min-w-0 items-center gap-1">
-      <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{tunnel.name}</h1>
+      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{tunnel.name}</h1>
       <Button
         variant="ghost"
         size="icon-sm"
