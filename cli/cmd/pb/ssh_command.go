@@ -50,7 +50,7 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return missingOperand(command, nil)
 	}
 	if dash > 1 || dash < 0 && len(args) != 1 {
-		return localArgumentError("pb ssh takes one machine, and OpenSSH arguments after --. For example: `pb ssh homelab -- -L 8080:127.0.0.1:80`")
+		return localArgumentError("pb ssh takes one machine, and OpenSSH arguments after --." + commandExample(command))
 	}
 	ctx := actionContext(command, args)
 	// Every stage up to the opened stream shares one deadline, the proxy OpenSSH starts included (sshConnectBudget).

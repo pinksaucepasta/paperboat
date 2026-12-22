@@ -972,16 +972,19 @@ func TestInboxCredentialsBindOneFileOneOperationAndAreNotInterchangeable(t *test
 	}
 	hold := read
 	hold.CredentialClass, hold.Scopes, hold.JTI, hold.SessionID, hold.DeliveryClientID = "inbox_hold", []string{"inbox:hold"}, "jti_inbox_4", "delivery_1", "app_1"
+	hold.TransferMode, hold.MaxBytes = TransferModeAutomatic, 2000
 	holdToken, err := provider.SignCredential(hold)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims, err := provider.VerifyCredential(holdToken, hold.Issuer, "inbox_hold", now); err != nil || claims.SessionID != "delivery_1" || claims.DeliveryClientID != "app_1" || claims.ResourceID != read.ResourceID {
+	if claims, err := provider.VerifyCredential(holdToken, hold.Issuer, "inbox_hold", now); err != nil || claims.SessionID != "delivery_1" || claims.DeliveryClientID != "app_1" || claims.MaxBytes != 2000 || claims.ResourceID != read.ResourceID {
 		t.Fatalf("hold claims = %#v err=%v", claims, err)
 	}
 	for name, mutate := range map[string]func(*CredentialInput){
 		"hold for no app":        func(in *CredentialInput) { in.DeliveryClientID = "" },
 		"hold under no delivery": func(in *CredentialInput) { in.SessionID = "" },
+		"hold without a limit":   func(in *CredentialInput) { in.TransferMode, in.MaxBytes = "", 0 },
+		"unlimited hold":         func(in *CredentialInput) { in.TransferMode, in.MaxBytes = TransferModeUnlimited, 0 },
 	} {
 		invalid := hold
 		mutate(&invalid)

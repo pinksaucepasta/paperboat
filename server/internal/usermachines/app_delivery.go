@@ -71,10 +71,14 @@ type AppDevice struct {
 const appColumns = `s.id,s.client_label,s.os,s.last_used_at,s.approved_at,coalesce(s.app_model,''),coalesce(s.app_os_version,''),coalesce(s.app_version,''),
  coalesce(w.files,0),coalesce(w.bytes,0),coalesce(w.machines,'')`
 
+// appDeliveryAllowed: the person may still use files on the machine that holds delivery d. Whoever lost that access is
+// told neither the machine's name nor that something waits there.
+const appDeliveryAllowed = `machine_capability_allowed(d.user_id,d.source_machine_id,'files')`
+
 // appWaiting joins what waits for each app s.
 const appWaiting = ` LEFT JOIN LATERAL (SELECT sum(d.file_count)::bigint AS files,sum(d.total_bytes)::bigint AS bytes,
  string_agg(DISTINCT m.alias,',') AS machines FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.app_session_id=s.id AND d.expires_at>now()) w ON true`
+ WHERE d.app_session_id=s.id AND d.expires_at>now() AND ` + appDeliveryAllowed + `) w ON true`
 
 func (s *Service) scanApp(scan func(...any) error, more ...any) (App, error) {
 	app := App{Capabilities: []string{appCapabilityFileReceive}, WaitingOn: []string{}}
@@ -329,21 +333,24 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 
 // PrepareInboxAppDelivery starts a send of a file already in a machine's Inbox: that machine holds its own copy, so no
 // bytes pass through the browser or the server. It checks the app (this account's) and the
-// machine (receiving files, online), and names the delivery; once the machine holds the file under that id,
-// RecordInboxAppDelivery tells the app where to look.
-func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (string, error) {
+// machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
+// machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
+// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound.
+func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error) {
 	if err := s.requireApp(ctx, userID, appID); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if _, err := s.appDeliveryMachine(ctx, userID, machineID); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return newID("delivery"), nil
+	id := newID("delivery")
+	id, err = s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
+	return id, s.fileTransferPolicy.AutomaticMaxBatchBytes, err
 }
 
-// RecordInboxAppDelivery records the delivery PrepareInboxAppDelivery named, of the one file of size bytes the machine holds.
-func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, machineID, deliveryID string, size int64) error {
-	if _, err := s.holdAppDeliveryAs(ctx, deliveryID, userID, appID, machineID, deliveryID, 1, size, s.now().UTC()); err != nil {
+// RecordInboxAppDelivery says the machine holds the one file, of size bytes, of the delivery PrepareInboxAppDelivery named.
+func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, deliveryID string, size int64) error {
+	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE app_deliveries SET total_bytes=$4 WHERE id=$1 AND user_id=$2 AND app_session_id=$3`, deliveryID, userID, appID, size); err != nil {
 		return err
 	}
 	return s.KeepAppDelivery(ctx, userID, appID, deliveryID)
@@ -357,7 +364,8 @@ func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID
 	return err
 }
 
-// AppDeliveries lists what waits for this app, after dropping its expired deliveries. Those on an online machine come
+// AppDeliveries lists what waits for this app, after dropping its expired deliveries and those on a machine the person
+// may no longer use files on. Those on an online machine come
 // first: the app collects two at a time, and one it cannot reach must not hold up the rest.
 func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]AppDelivery, error) {
 	if app, err := s.appSession(ctx, userID, appID); err != nil {
@@ -366,12 +374,12 @@ func (s *Service) AppDeliveries(ctx context.Context, userID, appID string) ([]Ap
 		return nil, ErrNotFound
 	}
 	now := s.now().UTC()
-	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries WHERE app_session_id=$1 AND expires_at<=$2`, appID, now); err != nil {
+	if _, err := s.db.SQL().ExecContext(ctx, `DELETE FROM app_deliveries d WHERE d.app_session_id=$1 AND (d.expires_at<=$2 OR NOT `+appDeliveryAllowed+`)`, appID, now); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT d.id,d.source_machine_id,m.alias,d.file_count,d.total_bytes,d.expires_at
  FROM app_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
+ WHERE d.app_session_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
 	if err != nil {
 		return nil, err
 	}

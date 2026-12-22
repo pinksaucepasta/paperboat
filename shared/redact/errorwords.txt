@@ -1679,6 +1679,7 @@ delimiter
 deliver
 delivered
 delivered_mbit_total
+deliveries
 delivery
 delivery_client_id
 delivery_generation
@@ -2130,6 +2131,7 @@ end_update
 ended
 ended_announcements
 ended_at
+ended_deliveries
 ended_publications
 ended_sessions
 ended_total
@@ -2816,6 +2818,7 @@ heartbeat_stale
 heartbeats
 held
 held_back
+held_deliveries
 held_since
 hello
 help
@@ -2855,7 +2858,6 @@ holds_copy
 home
 home_kept
 home_not_answering
-homelab
 hook
 hop_label
 hop_source_file
@@ -6611,7 +6613,9 @@ sealed_manifest
 sealed_previous
 sealed_rows_to_reseal
 search
+search_burst
 search_path
+search_per_minute
 seat
 seat_required
 seat_state
@@ -7608,7 +7612,6 @@ to
 to_sequence
 to_sshd
 together
-toggle
 token
 token_ciphertext
 token_claims
@@ -7839,7 +7842,6 @@ udpsocket
 ufw
 uid
 unable
-uname
 unauthenticated
 unauthorized
 unavailable

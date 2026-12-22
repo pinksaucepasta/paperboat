@@ -96,8 +96,10 @@ var policies = []policy{
 	{"control_config_repository_access_operations", batchOf("control_config_repository_access_operations",
 		`expires_at < now()-make_interval(secs=>$2) AND NOT (revoked_at IS NOT NULL AND provider_revoked_at IS NULL AND access_ciphertext IS NOT NULL)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
-	// A send held for an app that never collected it (the app deletes the ones it lists or collects).
-	{"app_deliveries", batchOf("app_deliveries", `expires_at < now()-make_interval(secs=>$2)`),
+	// A send held for an app that never collected it (the app deletes the ones it lists or collects), or whose person
+	// may no longer use files on the machine that holds it.
+	{"app_deliveries", batchOf("app_deliveries", `expires_at < now()-make_interval(secs=>$2)
+ OR NOT paperboat.machine_capability_allowed(user_id,source_machine_id,'files')`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	{"client_refresh_redemptions", batchOf("client_refresh_redemptions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},

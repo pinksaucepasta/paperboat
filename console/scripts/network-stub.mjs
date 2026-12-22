@@ -124,6 +124,9 @@ export async function startNetworkStub() {
       can_manage: true,
       assigned_ip: "100.64.0.9",
       last_seen_at: iso(5_000),
+      runtime_versions: { paperboatd: "1.4.0" },
+      platform: "linux",
+      architecture: "arm64",
     })
   const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online }))
   const regions = () =>

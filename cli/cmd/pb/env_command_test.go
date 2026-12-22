@@ -581,7 +581,7 @@ func TestENVHostHasNoManualProvisionOrSelection(t *testing.T) {
 func TestEnvironmentVariableTeamPickerRoutesExactThreeLevels(t *testing.T) {
 	machines := []api.UserMachine{{ID: "host_1", Alias: "host-one", Capabilities: api.MachineCapabilities{EnvironmentInjection: api.MachineCapability{Configured: true}}}}
 	items := environmentVariableScopePickerItemsFor(machines, "team_1")
-	if len(items) != 3 || items[0].ID != "team-global" || items[1].ID != "workspace" || !strings.Contains(items[2].Description, "Wins on this machine") {
+	if len(items) != 3 || items[0].ID != "team-global" || items[1].ID != "workspace" || !strings.Contains(items[2].Description, "wins on this machine") {
 		t.Fatalf("Team scope picker: %+v", items)
 	}
 	for _, target := range []environmentVariableTarget{{teamID: "team_1"}, {}, {machineID: "host_1"}} {
