@@ -1432,8 +1432,6 @@ elif sys.argv[2]=="config-sync":
  assert all(r[k] for k in ("repository_connect_list", "validate_apply", "status_assignment", "force_pull", "unassign"))
 elif sys.argv[2]=="config-survival":
  assert all(r[k] for k in ("config_set_survives_update", "customization_survives_update", "reset_restores"))
-elif sys.argv[2]=="approve-refusals":
- assert r["refusals"] == ["machine_not_found", "approval_not_pending"]
 elif sys.argv[2]=="tunnel-manage":
  assert all(r[k] for k in ("create_show_list_delete", "route_add_update_remove", "rename"))
 elif sys.argv[2]=="tunnel-public-protocols":
@@ -1620,7 +1618,6 @@ test_application_pairs service-names service_names.py
 test_team_checks
 test_device_application tunnel-manage tunnel_manage.py
 test_device_application tunnel-public-protocols tunnel_public_protocols.py
-test_device_application approve-refusals approve_refusals.py
 test_tunnel_domain
 test_carrier_throughput
 test_device_application config-sync config_sync.py

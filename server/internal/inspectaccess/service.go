@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 const (
@@ -252,6 +253,22 @@ func resolveTeamPrincipal(ctx context.Context, tx *db.Tx, a authority, account, 
 	return a, ErrNotAuthorized
 }
 
+// holdToPin refuses a resource outside the workspace of the API token or recipe the request is made with.
+func holdToPin(ctx context.Context, tx *db.Tx, a authority, account string) error {
+	pin, pinned := workspace.Pinned(ctx)
+	if !pinned {
+		return nil
+	}
+	var here bool
+	if err := tx.QueryRow(ctx, `SELECT workspace_sees_item($1,nullif($2,''),$3,$4)`, account, pin.TeamID, a.kind, a.id).Scan(&here); err != nil {
+		return err
+	}
+	if !here {
+		return ErrNotAuthorized
+	}
+	return nil
+}
+
 // resolvePrincipal binds a principal to the resource for one exact action:
 // direct ownership, or the first team carrying a current grant for that
 // action. Every other path (login, membership alone, viewing, management,
@@ -263,6 +280,9 @@ func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, acti
 	}
 	if !bothActive {
 		return a, ErrNotAuthorized
+	}
+	if err := holdToPin(ctx, tx, a, account); err != nil {
+		return a, err
 	}
 	if account == a.owner {
 		return a, nil
@@ -368,6 +388,9 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Decision,
 			return ErrNotAuthorized
 		}
 		if team != nil {
+			if err := holdToPin(ctx, tx, a, account); err != nil {
+				return err
+			}
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}
@@ -486,6 +509,9 @@ func (s *Service) ResolveBrowserCredential(ctx context.Context, account, credent
 			return ErrNotAuthorized
 		}
 		if team != nil {
+			if err := holdToPin(ctx, tx, a, account); err != nil {
+				return err
+			}
 			if err := teams.Lock(ctx, tx); err != nil {
 				return err
 			}

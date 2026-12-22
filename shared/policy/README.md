@@ -262,12 +262,12 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
 - `name`: same characters as tag names, unique per creator and workspace (409
   `api_token_name_taken`). `expires_in_days`: 1 to the configured maximum (default 90).
   A bad scope is 422 `invalid_api_token_scope` with `details.errors`.
-- Use: `Authorization: Bearer pbat_…` on any API request; the request acts as the creator in
-  the token's workspace only (another workspace is 403 `workspace_unavailable`), and every
+- Use: `Authorization: Bearer pbat_…` on any API request; the request, or one of a pb session made
+  from the token, acts as the creator in the token's workspace only (another workspace in the path,
+  the selector or the body is 403 `workspace_unavailable`), and every
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
-- A scoped token knows of no other workspace: `GET /v1/workspaces` lists its own only, and a pb session made
-  from it is held to that workspace like the token itself.
+- A scoped token knows of no other workspace: `GET /v1/workspaces` lists its own only.
 - A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from

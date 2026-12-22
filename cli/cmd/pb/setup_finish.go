@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -24,16 +23,11 @@ func finishMachineSetup(command *cobra.Command, client *api.Client, identityStor
 	if err := identityStore.SaveRegistration(registration); err != nil {
 		return setupFailure(fmt.Errorf("save machine registration: %w", err))
 	}
-
-	if err := exportSetupRecoveryKey(command); err != nil {
-		return setupFailure(err)
-	}
 	warnings := installedTrustWarnings(command.Context(), command.ErrOrStderr(), true)
 	trustPending := len(warnings) > 0
 	warnings = append(warnings, managedSSHInstallWarnings()...)
 	if jsonOutput {
-		recoveryOutput, _ := command.Flags().GetString("recovery-output")
-		result := map[string]any{"machine": machine, "inbox_path": inboxPath, "recovery_output": strings.TrimSpace(recoveryOutput)}
+		result := map[string]any{"machine": machine, "inbox_path": inboxPath}
 		if trustPending {
 			result["browser_https"] = "trust_pending"
 		}

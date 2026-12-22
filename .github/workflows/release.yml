@@ -2022,7 +2022,7 @@ jobs:
           ORIGIN: ${{ vars.QUICK_UPDATE_CONSOLE_ORIGIN }}
         run: |
           [ -n "$ORIGIN" ] || { echo "set the repository variable QUICK_UPDATE_CONSOLE_ORIGIN or run with web=false" >&2; exit 1; }
-          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1
           node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
           echo "PW_MODULE=$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
           echo "PW_CHROMIUM=$(node -e "import('$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs').then(m => console.log(m.chromium.executablePath()))")" >> "$GITHUB_ENV"
@@ -2126,7 +2126,7 @@ jobs:
 
       - name: Headless browser for the console checks
         run: |
-          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1
           node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
           echo "PW_MODULE=$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
           echo "PW_CHROMIUM=$(node -e "import('$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs').then(m => console.log(m.chromium.executablePath()))")" >> "$GITHUB_ENV"

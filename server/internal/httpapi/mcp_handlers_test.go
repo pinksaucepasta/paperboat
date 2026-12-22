@@ -104,6 +104,34 @@ func TestMCPChallenges(t *testing.T) {
 	}
 }
 
+// verifyOnly refuses every token but one.
+type verifyOnly struct {
+	stubMCPAuth
+	good string
+}
+
+func (v verifyOnly) Verify(ctx context.Context, token string) (mcpauth.Claims, error) {
+	if token != v.good {
+		return mcpauth.Claims{}, mcpauth.ErrInvalidToken
+	}
+	return v.stubMCPAuth.Verify(ctx, token)
+}
+
+// Hosted agents of many people share an address: bad or expired tokens from it must not refuse anyone else there, and
+// an agent with an expired token always gets the 401 that makes it refresh.
+func TestMCPBadTokensDoNotLockOutTheirAddress(t *testing.T) {
+	cfg := mcpTestConfig()
+	handler := mcpTestRouter(cfg, verifyOnly{good: "good"}, stubMCPAuth{})
+	for i := range 3 * (cfg.RateLimits.TokenFailuresBurst + cfg.RateLimits.TokenFailuresPerMinute) {
+		if rec := postMCP(handler, "expired", mcpListToolsBody); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Header().Get("WWW-Authenticate"), `error="invalid_token"`) {
+			t.Fatalf("bad token %d = %d %q, want 401 with a challenge", i+1, rec.Code, rec.Header().Get("WWW-Authenticate"))
+		}
+	}
+	if rec := postMCP(handler, "good", mcpListToolsBody); rec.Code != http.StatusOK {
+		t.Fatalf("a good token from the same address = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestMCPRateLimitsEachAccount(t *testing.T) {
 	cfg := mcpTestConfig()
 	cfg.RateLimits.MCPCallsPerMinute, cfg.RateLimits.MCPCallsBurst = 1, 2

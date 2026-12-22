@@ -4,8 +4,8 @@ import {
   cookieAttributes,
   redirectUri,
   relayCookies,
-  safeReturnPath,
 } from "@/lib/server/control-plane"
+import { safeReturnPath } from "@/lib/return-path"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
 import { outageOver, reportOutage } from "@/lib/outage-report"

@@ -4750,7 +4750,8 @@
           },
           "stable_endpoint": {
             "type": "string",
-            "maxLength": 512
+            "maxLength": 512,
+            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports."
           },
           "created_by_host_id": {
             "type": "string",
@@ -4853,8 +4854,7 @@
                 "stable_endpoint": {
                   "type": "string",
                   "minLength": 1,
-                  "format": "uri",
-                  "pattern": "^https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
+                  "pattern": "^(?:https://[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+:[1-9][0-9]{3,4})$"
                 }
               }
             }
@@ -34387,14 +34387,14 @@
         "summary": "Complete GitHub OAuth from browser redirect",
         "responses": {
           "303": {
-            "description": "Redirect to the console's /github/done?result=connected&login=… or ?result=error&code=github_scope_denied|github_identity_conflict|github_oauth_failed|github_link_expired, plus return_to when set."
+            "description": "Redirect to the console's /github/callback with GitHub's code, state, error and setup_action. The console finishes with POST /v1/github/oauth/callback."
           },
           "401": {
             "$ref": "#/components/responses/Error"
           }
         },
         "operationId": "get_v1_github_oauth_callback",
-        "description": "Browser OAuth uses its existing authenticated session and state cookie. Native-prefixed state instead requires the matching one-use native operation and browser binding; completion revalidates its account and active CLI client."
+        "description": "Where GitHub returns the browser. It changes nothing: the connection is finished by POST /v1/github/oauth/callback, with the console session and state cookie of the browser that started or approved it."
       },
       "post": {
         "summary": "Complete GitHub OAuth",
@@ -34442,7 +34442,8 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "operationId": "post_v1_github_oauth_callback"
+        "operationId": "post_v1_github_oauth_callback",
+        "description": "Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub."
       }
     },
     "/v1/github/config-repositories/provision": {
@@ -39303,7 +39304,7 @@
     },
     "/v1/endpoints/{endpoint_id}/certificates/{generation}": {
       "put": {
-        "summary": "Register an endpoint certificate",
+        "summary": "Register an account-root-signed endpoint certificate",
         "operationId": "put_v1_endpoint_certificate",
         "security": [
           {
@@ -53435,7 +53436,7 @@
     "/v1/operator/setup": {
       "post": {
         "operationId": "operator_setup",
-        "summary": "Set an operator password (first operator, or an invited operator with their setup token)",
+        "summary": "Set an operator password (the first operator, or an invited one) with their setup token",
         "responses": {
           "200": {
             "description": "OK",
@@ -53494,7 +53495,8 @@
                 "additionalProperties": false,
                 "required": [
                   "email",
-                  "password"
+                  "password",
+                  "token"
                 ],
                 "properties": {
                   "email": {
@@ -53506,7 +53508,7 @@
                   },
                   "token": {
                     "type": "string",
-                    "description": "The single-use setup token from an admin's invitation. Without it this is the first operator's setup."
+                    "description": "The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server."
                   }
                 }
               }
@@ -63328,7 +63330,7 @@
     "/v1/github/native-links/{link_id}/approve": {
       "post": {
         "summary": "Approve a CLI's GitHub connection request",
-        "description": "One use; binds the OAuth state server-side.",
+        "description": "One use; sets this browser's OAuth state cookie, which the callback needs.",
         "operationId": "post_github_native_link_approve",
         "parameters": [
           {

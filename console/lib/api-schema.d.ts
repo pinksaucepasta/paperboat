@@ -2585,11 +2585,14 @@ export interface paths {
         };
         /**
          * Complete GitHub OAuth from browser redirect
-         * @description Browser OAuth uses its existing authenticated session and state cookie. Native-prefixed state instead requires the matching one-use native operation and browser binding; completion revalidates its account and active CLI client.
+         * @description Where GitHub returns the browser. It changes nothing: the connection is finished by POST /v1/github/oauth/callback, with the console session and state cookie of the browser that started or approved it.
          */
         get: operations["get_v1_github_oauth_callback"];
         put?: never;
-        /** Complete GitHub OAuth */
+        /**
+         * Complete GitHub OAuth
+         * @description Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub.
+         */
         post: operations["post_v1_github_oauth_callback"];
         delete?: never;
         options?: never;
@@ -3733,7 +3736,7 @@ export interface paths {
         };
         /** Retrieve an active endpoint certificate */
         get: operations["get_v1_endpoint_certificate"];
-        /** Register an endpoint certificate */
+        /** Register an account-root-signed endpoint certificate */
         put: operations["put_v1_endpoint_certificate"];
         post?: never;
         /** Revoke an endpoint certificate */
@@ -6485,7 +6488,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set an operator password (first operator, or an invited operator with their setup token) */
+        /** Set an operator password (the first operator, or an invited one) with their setup token */
         post: operations["operator_setup"];
         delete?: never;
         options?: never;
@@ -8457,7 +8460,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a CLI's GitHub connection request
-         * @description One use; binds the OAuth state server-side.
+         * @description One use; sets this browser's OAuth state cookie, which the callback needs.
          */
         post: operations["post_github_native_link_approve"];
         delete?: never;
@@ -11491,6 +11494,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -22418,7 +22422,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect to the console's /github/done?result=connected&login=… or ?result=error&code=github_scope_denied|github_identity_conflict|github_oauth_failed|github_link_expired, plus return_to when set. */
+            /** @description Redirect to the console's /github/callback with GitHub's code, state, error and setup_action. The console finishes with POST /v1/github/oauth/callback. */
             303: {
                 headers: {
                     [name: string]: unknown;
@@ -32294,8 +32298,8 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     password: string;
-                    /** @description The single-use setup token from an admin's invitation. Without it this is the first operator's setup. */
-                    token?: string;
+                    /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
+                    token: string;
                 };
             };
         };

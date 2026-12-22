@@ -295,7 +295,7 @@ function HostnameDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const managed = hostOf(tunnel.stable_endpoint)
+  const managed = hostOf(tunnel.stable_endpoint).replace(/:\d+$/, "")
   const startOwn = route ? route.host_match.type !== "managed_exact" : false
   const [own, setOwn] = useShellState("tunnels/tunnel-hostnames.tsx:own", startOwn)
   const [hostname, setHostname] = useShellState(

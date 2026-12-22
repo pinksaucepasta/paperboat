@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/updateobservation"
@@ -198,7 +199,7 @@ WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL FOR NO KEY UPDATE`, use
 }
 
 func (s *Service) GetUpdateObservation(ctx context.Context, userID, userMachineID string) (UpdateObservation, error) {
-	workspaceSet, workspaceTeamID := workspaceTeamArgument(ctx)
+	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
 	var row dbsqlc.UserMachine
 	var err error
 	if workspaceSet {
@@ -255,7 +256,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
     WHERE team_machine_capability_allowed($1,$4,m.id,capability)))))
  AND ($2='' OR position(lower($2) in lower(m.id||' '||m.alias))>0)
  AND ($3='' OR coalesce(o.state,'not_reporting')=$3)`
-	_, teamID := workspaceTeamArgument(ctx)
+	_, teamID := machineaccess.WorkspaceTeam(ctx)
 	args := []any{userID, options.Q, options.State, teamID}
 	counts, err := tx.QueryContext(ctx, `SELECT coalesce(o.state,'not_reporting'),count(*)`+predicate+` GROUP BY coalesce(o.state,'not_reporting')`, args...)
 	if err != nil {

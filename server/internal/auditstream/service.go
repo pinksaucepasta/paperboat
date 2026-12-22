@@ -212,7 +212,8 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 			return err
 		}
 		var stored []byte
-		err := tx.QueryRow(ctx, `SELECT secrets FROM audit_stream_destinations WHERE team_id=$1 AND kind=$2 FOR UPDATE`, team, kind).Scan(&stored)
+		var storedURL string
+		err := tx.QueryRow(ctx, `SELECT secrets,url FROM audit_stream_destinations WHERE team_id=$1 AND kind=$2 FOR UPDATE`, team, kind).Scan(&stored, &storedURL)
 		creating := errors.Is(err, pgx.ErrNoRows)
 		if err != nil && !creating {
 			return err
@@ -237,6 +238,10 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 			}
 			sec.SigningSecret = "pbsig_" + base64.RawURLEncoding.EncodeToString(raw)
 			out.SigningSecret = sec.SigningSecret
+		}
+		keepsSecret := in.HeaderName != "" && in.HeaderValue == "" && sec.HeaderValue != "" || kind == "s3" && in.SecretAccessKey == ""
+		if !creating && keepsSecret && !secrets.SameHost(storedURL, in.URL) {
+			return secrets.ErrAddressChanged
 		}
 		if in.HeaderValue != "" || in.HeaderName == "" {
 			sec.HeaderValue = in.HeaderValue

@@ -119,12 +119,6 @@ func (m *mockBackend) ResolveMachine(ctx context.Context, query string) (*pb.Mac
 
 func (m *mockBackend) Account() (string, string) { return "user_test", "tester@example.test" }
 
-func (m *mockBackend) ApprovePeer(ctx context.Context, machineID string, approved bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return nil
-}
-
 func TestDaemonRPCServerAndClient(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	sockPath := testSocket(t)
@@ -266,8 +260,7 @@ func (b *streamRaceBackend) SubscribeStatus(context.Context) (<-chan *pb.StatusR
 func (*streamRaceBackend) ResolveMachine(context.Context, string) (*pb.MachineAddress, error) {
 	return nil, nil
 }
-func (*streamRaceBackend) ApprovePeer(context.Context, string, bool) error { return nil }
-func (*streamRaceBackend) Account() (string, string)                       { return "user_test", "" }
+func (*streamRaceBackend) Account() (string, string) { return "user_test", "" }
 
 func (b *streamRaceBackend) apply(status *pb.StatusResponse) {
 	b.mu.Lock()
@@ -366,8 +359,7 @@ func (b *rpcBoundaryBackend) ResolveMachine(context.Context, string) (*pb.Machin
 	return b.address, b.resolveErr
 }
 
-func (*rpcBoundaryBackend) ApprovePeer(context.Context, string, bool) error { return nil }
-func (*rpcBoundaryBackend) Account() (string, string)                       { return "user_test", "" }
+func (*rpcBoundaryBackend) Account() (string, string) { return "user_test", "" }
 
 func (b *rpcBoundaryBackend) setResolve(err error, address *pb.MachineAddress) {
 	b.mu.Lock()
@@ -590,44 +582,29 @@ func TestDaemonServesOnlyTheAccountItIsSignedInAs(t *testing.T) {
 		if status.Code(err) != codes.PermissionDenied || !strings.Contains(err.Error(), AccountMismatchMessage("tester@example.test")) {
 			t.Fatalf("resolve for account %q: %v", account, err)
 		}
-		_, err = server.ApprovePeer(context.Background(), &pb.ApprovePeerRequest{MachineId: "dev-1", Approved: true, AccountId: account})
-		if status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("approve for account %q: %v", account, err)
-		}
 	}
 	if _, err := server.ResolveMachine(context.Background(), &pb.MachineQuery{Query: "workstation", AccountId: "user_test"}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-type refusingApprovalBackend struct {
+type refusingBackend struct {
 	*mockBackend
 	err error
 }
 
-func (b refusingApprovalBackend) ApprovePeer(context.Context, string, bool) error { return b.err }
+func (b refusingBackend) ResolveMachine(context.Context, string) (*pb.MachineAddress, error) {
+	return nil, b.err
+}
 
-type testRefusal string
-
-func (r testRefusal) Error() string       { return "private detail about " + string(r) }
-func (r testRefusal) RefusalCode() string { return string(r) }
-
-func TestApprovePeerRefusalReachesTheCallerAsACode(t *testing.T) {
-	for _, test := range []struct {
-		code string
-		want codes.Code
-	}{{"approval_not_pending", codes.FailedPrecondition}, {"machine_not_found", codes.NotFound}} {
-		server := NewServer(refusingApprovalBackend{newMockBackend(), fmt.Errorf("wrapped: %w", testRefusal(test.code))})
-		_, err := server.ApprovePeer(context.Background(), &pb.ApprovePeerRequest{MachineId: "dev-1", Approved: true, AccountId: "user_test"})
-		if status.Code(err) != test.want || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "support reference") {
-			t.Fatalf("%s: %v", test.code, err)
-		}
-		if code, ok := RefusalCode(err); !ok || code != test.code {
-			t.Fatalf("%s: received %q %v", test.code, code, ok)
-		}
+func TestResolveRefusalReachesTheCallerAsACode(t *testing.T) {
+	server := NewServer(refusingBackend{newMockBackend(), fmt.Errorf("private detail: %w", ErrMachineNameShared)})
+	_, err := server.ResolveMachine(context.Background(), &pb.MachineQuery{Query: "dev-1", AccountId: "user_test"})
+	if code, ok := RefusalCode(err); !ok || code != RefusalMachineNameShared || status.Code(err) != codes.FailedPrecondition || strings.Contains(err.Error(), "private") {
+		t.Fatalf("shared name: %v", err)
 	}
-	server := NewServer(refusingApprovalBackend{newMockBackend(), errors.New("database exploded")})
-	_, err := server.ApprovePeer(context.Background(), &pb.ApprovePeerRequest{MachineId: "dev-1", Approved: true, AccountId: "user_test"})
+	server = NewServer(refusingBackend{newMockBackend(), errors.New("database exploded")})
+	_, err = server.ResolveMachine(context.Background(), &pb.MachineQuery{Query: "dev-1", AccountId: "user_test"})
 	if _, ok := RefusalCode(err); ok || strings.Contains(err.Error(), "exploded") {
 		t.Fatalf("an ordinary failure must stay masked: %v", err)
 	}

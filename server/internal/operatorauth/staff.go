@@ -185,10 +185,10 @@ func RevokeSessionsTx(ctx context.Context, tx *db.Tx, actor, target, sessionID s
 	return 1, nil
 }
 
-// SetupInvited finishes an invitation: the operator proves the token, chooses a password and gets a pending
+// setupInvited finishes an invitation: the operator proves the token, chooses a password and gets a pending
 // session that must enrol an authenticator. The token is consumed in the same transaction (single use), and every
 // failure is the same ErrInvalid.
-func (s *Service) SetupInvited(ctx context.Context, email, token, password string) (session Session, resultErr error) {
+func (s *Service) setupInvited(ctx context.Context, email, token, password string) (session Session, resultErr error) {
 	email = canonicalEmail(email)
 	// A wrong or expired token is refused before the password hash is computed, so garbage requests stay cheap.
 	var valid bool

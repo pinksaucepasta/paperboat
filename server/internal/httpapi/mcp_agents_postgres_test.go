@@ -483,11 +483,11 @@ func TestHostedMCPDisconnectEndsTheAuthorization(t *testing.T) {
 		t.Fatalf("WorkOS revocations = %v, want %v", f.revoker.calls, want)
 	}
 	for name, token := range map[string]string{"the disconnected authorization": f.mcpToken, "the other of the same client": secondToken} {
-		if rec := postMCPAs(f.handler, token); rec.Code != http.StatusUnauthorized {
+		if rec := postMCPAs(f.server.Config.Handler, token); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s after disconnect = %d, want 401", name, rec.Code)
 		}
 	}
-	if rec := postMCPAs(f.handler, thirdToken); rec.Code != http.StatusOK {
+	if rec := postMCPAs(f.server.Config.Handler, thirdToken); rec.Code != http.StatusOK {
 		t.Errorf("an authorization of another client = %d, want 200", rec.Code)
 	}
 	status, out = f.api(http.MethodGet, "/v1/mcp-clients", "", true, "")
