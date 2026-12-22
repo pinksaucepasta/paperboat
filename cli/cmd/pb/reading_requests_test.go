@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
@@ -43,5 +47,41 @@ func TestStatusOfATeamMachineAsksOnlyForTheTeamsList(t *testing.T) {
 	}, "--workspace", "team-a", "status", "destination")
 	if err != nil || !slices.Equal(machineReads(names), []string{"GET /v1/machines"}) {
 		t.Fatalf("requests=%q err=%v, want the team's list only", names, err)
+	}
+}
+
+// runReading runs one pb command of account_me against serverURL, with what the service holds.
+func runReading(t *testing.T, serverURL string, snapshot localapi.Snapshot, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	root := t.TempDir()
+	configPath := filepath.Join(root, "config.json")
+	writeTestProfileOf(t, root, configPath, serverURL, config.Account{ID: "account_me"})
+	var out, errOut bytes.Buffer
+	command := newRootCommand()
+	command.SetOut(&out)
+	command.SetErr(&errOut)
+	command.SetArgs(append([]string{"--config", configPath, "--no-customization"}, args...))
+	err = command.ExecuteContext(withDaemonSnapshot(t, snapshot))
+	return out.String(), errOut.String(), err
+}
+
+// The service learns by no event that a machine lost its network, so pb ls asks the server, once, while it answers.
+// When it does not, the service's rows are better than an error, but none of them is called online.
+func TestMachineListShowsTheLastKnownRowsOnlyWhileTheServerIsUnreachable(t *testing.T) {
+	snapshot := localapi.Snapshot{Machines: []localapi.MachineStatus{readableMachine()}}
+	gone := httptest.NewServer(listedMachines(t, map[string]any{"id": "machine_destination", "alias": "destination", "state": "offline", "ownership": "personal"}))
+	out, errOut, err := runReading(t, gone.URL, snapshot, "ls")
+	if err != nil || !strings.Contains(out, "offline") || strings.Contains(out, "online") || strings.Contains(errOut, "last known") {
+		t.Fatalf("server answers: err=%v\n%s%s", err, out, errOut)
+	}
+	gone.Close()
+	out, errOut, err = runReading(t, gone.URL, snapshot, "ls")
+	if err != nil || !strings.Contains(out, "destination  was online  Linux   personal  -     machine_destination  terminal,files,manage") || !strings.Contains(errOut, "showing the last known state") {
+		t.Fatalf("server unreachable: err=%v\n%s%s", err, out, errOut)
+	}
+	for _, args := range [][]string{{"ls", "--json"}, {"ls", "--q", "dest"}, {"--workspace", "team-a", "ls"}} {
+		if out, _, err := runReading(t, gone.URL, snapshot, args...); err == nil {
+			t.Errorf("pb %v answered from the service's copy:\n%s", args, out)
+		}
 	}
 }

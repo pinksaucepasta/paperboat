@@ -58,9 +58,20 @@ func machineListCommand() *cobra.Command {
 		if len(tags) > 1 {
 			read = maxListAll()
 		}
-		machines, total, err := client.ListUserMachinesPage(ctx.Context, filters, read)
+		jsonOutput, _ := command.Flags().GetBool("json")
+		machines, total, err := listMachinesPage(ctx.Context, client, filters, read)
+		lastKnown := false
 		if err != nil {
-			return friendlyCommandError(err)
+			// Rows for a person only: --json is the server's record, which the service does not hold in full.
+			if api.Unreachable(err) && ctx.Context.Err() == nil && len(filters) == 0 && !jsonOutput {
+				machines, _, lastKnown = knownMachines(ctx.Context)
+			}
+			if !lastKnown {
+				return friendlyCommandError(err)
+			}
+			total = len(machines)
+			machines = machines[:min(total, maxItems)]
+			fmt.Fprintln(command.ErrOrStderr(), "Couldn't refresh; showing the last known state. Phones are not listed.")
 		}
 		if len(tags) > 1 {
 			if machines, err = machineTagFilter(command, machines); err != nil {
@@ -71,7 +82,6 @@ func machineListCommand() *cobra.Command {
 				machines = machines[:maxItems]
 			}
 		}
-		jsonOutput, _ := command.Flags().GetBool("json")
 		if jsonOutput {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"version": "1", "machines": machines, "total": total})
 		}
@@ -80,6 +90,9 @@ func machineListCommand() *cobra.Command {
 		fmt.Fprintln(writer, "NAME\tSTATE\tSYSTEM\tOWNER\tTAGS\tID\tYOU MAY")
 		for _, item := range machines {
 			state := machineListState(item)
+			if lastKnown && item.Online {
+				state = "was online"
+			}
 			ownership := item.Ownership
 			if item.OwnerTeamID != "" {
 				ownership = "team:" + item.OwnerTeamID
@@ -107,6 +120,20 @@ func machineListCommand() *cobra.Command {
 	inventoryFilterFlags(list)
 	addListPaging(list)
 	return list
+}
+
+// knownOutageAsk is how long pb ls asks a server the running service already found unreachable.
+const knownOutageAsk = 3 * time.Second
+
+// listMachinesPage always asks the server: a machine that vanished without a goodbye moves no event, so the running
+// service can hold it as online for minutes, and it holds no phones.
+func listMachinesPage(ctx context.Context, client *api.Client, filters url.Values, read int) ([]api.UserMachine, int, error) {
+	if daemonReportsControlPlaneUnavailable(ctx) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, knownOutageAsk)
+		defer cancel()
+	}
+	return client.ListUserMachinesPage(ctx, filters, read)
 }
 
 func machineRenameCommand() *cobra.Command {
