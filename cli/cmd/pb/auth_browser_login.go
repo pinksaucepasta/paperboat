@@ -374,6 +374,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				return browserLoginFailure{message: "Sign-in succeeded, but revocation recovery guidance could not be displayed. Run pb logout to retry pending revocation.", cause: errors.Join(err, writeErr)}
 			}
 		}
+		noteAgentSkill(cfg, c.ErrWriter)
 		if c.Bool("json") {
 			result := map[string]any{"signed_in": true, "account": account}
 			if joinedWorkspace != "" {

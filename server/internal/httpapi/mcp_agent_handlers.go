@@ -29,7 +29,7 @@ type MCPAgents interface {
 	Disconnect(ctx context.Context, userID, id string) (mcpauth.Client, error)
 	Approval(ctx context.Context, userID, id string) (mcpauth.Approval, error)
 	Decide(ctx context.Context, userID, id string, approve bool) (mcpauth.Approval, error)
-	Gate(ctx context.Context, g mcpauth.Grant, tool string, arguments json.RawMessage) (mcpauth.GateStatus, string, error)
+	Gate(ctx context.Context, g mcpauth.Grant, tool, question string, arguments json.RawMessage) (mcpauth.GateStatus, string, error)
 	RecordClientName(ctx context.Context, consentID, name string) error
 	RecordToolCall(ctx context.Context, userID string, c mcpauth.ToolCall) error
 }
@@ -94,13 +94,7 @@ func mcpClientView(c mcpauth.Client) map[string]any {
 }
 
 func mcpApprovalView(a mcpauth.Approval) map[string]any {
-	question := ""
-	for _, tool := range mcpcatalog.Shared() {
-		if tool.Name == a.Tool {
-			question = tool.Ask(a.Arguments)
-		}
-	}
-	return map[string]any{"question": question, "id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
+	return map[string]any{"question": a.Question, "id": a.ID, "mcp_client_id": a.ConsentID, "client_id": a.ClientID, "tool": a.Tool, "arguments": a.Arguments,
 		"created_at": a.CreatedAt, "expires_at": a.ExpiresAt, "decided_at": a.DecidedAt, "state": a.State}
 }
 

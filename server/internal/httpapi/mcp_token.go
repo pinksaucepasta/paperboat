@@ -34,11 +34,11 @@ func mcpTokenRoutes(opts Options, routes http.Handler) http.Handler {
 
 // mcpTokenRefusal stops the calls an API token cannot make here whatever its scope: those that need the person's
 // approval, since a token has nobody to ask.
-func mcpTokenRefusal(tool mcpcatalog.Tool, arguments []byte) *refusal {
+func mcpTokenRefusal(ctx context.Context, tool mcpcatalog.Tool, caller *mcpcatalog.Caller, arguments []byte) *refusal {
 	switch {
 	case tool.Scope == "" && !tool.ReadOnly():
 		return &refusal{code: "toolset_not_hosted", message: tool.Name + " is not available on the hosted server."}
-	case tool.Ask(arguments) != "":
+	case tool.Ask(ctx, caller, arguments) != "":
 		return &refusal{code: "approval_needs_sign_in", message: tool.Name + " needs the person's approval, and an agent that uses an API token cannot ask for it. Nothing was changed. " +
 			"The person can do this in the Paperboat console or with pb, or connect you by signing in instead of with a token."}
 	}

@@ -99,6 +99,13 @@ export function agentHost(clientId: string): string {
 export const agentName = (client: { client_id: string; client_name?: string | null }) =>
   client.client_name?.trim() || agentHost(client.client_id)
 
+/** The name an agent gave with where it really is: any agent can call itself Claude. */
+export const agentWithHost = (client: { client_id: string; client_name?: string | null }) => {
+  const name = agentName(client)
+  const host = agentHost(client.client_id)
+  return name === host ? host : `${name} (${host})`
+}
+
 /** The call's arguments exactly as sent, indented; nothing dropped or shortened. */
 export const argumentsText = (args: McpApproval["arguments"]) => JSON.stringify(args, null, 2)
 
@@ -189,7 +196,7 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
   if (!event.action.startsWith("mcp.")) return undefined
   const d = event.details ?? {}
   const clientId = text(d.client_id)
-  const agent = text(d.client_name) ?? (clientId ? agentHost(clientId) : "an AI agent")
+  const agent = clientId ? agentWithHost({ client_id: clientId, client_name: text(d.client_name) }) : (text(d.client_name) ?? "an AI agent")
   const tool = text(d.tool) ? toolTitle(text(d.tool)!) : "a call"
   switch (event.action) {
     case "mcp.authorization.connected":

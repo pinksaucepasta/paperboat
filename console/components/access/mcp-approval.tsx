@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { ApiError, useApiQuery } from "@/lib/api"
 import {
-  agentName,
+  agentWithHost,
   mcpClientsQuery,
   approvalStateText,
   argumentRows,
@@ -62,7 +62,7 @@ export function McpApprovalPage({ id }: { id: string }) {
   const approval = query.data.approval
   const state = approval.state === "pending" && now > 0 && Date.parse(approval.expires_at) < now ? "expired" : approval.state
   // The approval carries the client id only; the name the agent gave is on its connection.
-  const agent = agentName(clients.data?.clients.find((client) => client.id === approval.mcp_client_id) ?? approval)
+  const agent = agentWithHost(clients.data?.clients.find((client) => client.id === approval.mcp_client_id) ?? approval)
   const title = toolTitle(approval.tool)
   return (
     <Panel title={title} subtitle={<>{agent} asked to run <code className="font-mono text-code">{approval.tool}</code>.</>} state={state}>
