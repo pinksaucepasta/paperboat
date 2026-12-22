@@ -41,7 +41,10 @@ type UsageWorker struct {
 	Reporter *reporting.Reporter
 	Queue    *usage.Queue
 	Sink     control.UsageSink
-	Prepare  interface{ Flush() error }
+	Prepare  interface {
+		Flush() error
+		FlushDue() error
+	}
 	Persist  func() error
 	Interval time.Duration
 	Pulse    <-chan time.Time
@@ -50,6 +53,7 @@ type UsageWorker struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	lastErr error
+	saved   *usage.QueueMark // the queue as it is on disk
 }
 
 func (w *UsageWorker) Start(ctx context.Context) error {
@@ -60,6 +64,7 @@ func (w *UsageWorker) Start(ctx context.Context) error {
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	w.cancel, w.done = cancel, make(chan struct{})
+	w.markSaved()
 	go w.run(workerCtx)
 	return nil
 }
@@ -88,7 +93,11 @@ func (w *UsageWorker) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_, _, err := w.deliver(ctx)
+			var err error
+			if w.Prepare != nil {
+				err = w.Prepare.FlushDue()
+			}
+			_, _, err = w.send(ctx, err)
 			w.recordError(ctx, err)
 		}
 	}
@@ -101,16 +110,44 @@ const usageBatchLimit = 2048
 // de-duplicates by operation id, so a resend is safe, only wasteful).
 const usagePersistEvery = 256
 
-// deliver sends queued reports until the queue is empty, a send fails or the batch limit is
-// reached, then persists every usagePersistEvery reports and at the end. One report per tick capped delivery at 1/Interval and let the
-// queue fill, after which the meter refuses new streams.
+// deliver reports everything counted so far.
 func (w *UsageWorker) deliver(ctx context.Context) (control.UsageResult, bool, error) {
-	// A failed flush (queue full for a new key) must not stop draining: delivering is what
-	// makes room again.
+	w.markSaved()
 	var flushErr error
 	if w.Prepare != nil {
 		flushErr = w.Prepare.Flush()
 	}
+	return w.send(ctx, flushErr)
+}
+
+// markSaved: the queue the worker starts with came from disk.
+func (w *UsageWorker) markSaved() {
+	if w.saved == nil {
+		mark := w.Queue.Mark()
+		w.saved = &mark
+	}
+}
+
+// persist writes the queue if a restart would miss something: a report still to deliver, a new refusal, or a delivered
+// report the disk still holds. A queue filled and emptied since the last write needs none, so an edge whose reports
+// arrive writes nothing.
+func (w *UsageWorker) persist() error {
+	mark := w.Queue.Mark()
+	if w.Persist == nil || mark == *w.saved || mark.Reports == 0 && w.saved.Reports == 0 && mark.Refused == w.saved.Refused {
+		return nil
+	}
+	if err := w.Persist(); err != nil {
+		return err
+	}
+	w.saved = &mark
+	return nil
+}
+
+// send sends queued reports until the queue is empty, a send fails or the batch limit is
+// reached, and persists every usagePersistEvery reports and at the end. One report per tick capped delivery at 1/Interval and let the
+// queue fill, after which the meter refuses new streams. A failed flush (queue full for a new key) must not stop
+// draining: delivering is what makes room again.
+func (w *UsageWorker) send(ctx context.Context, flushErr error) (control.UsageResult, bool, error) {
 	var last control.UsageResult
 	var sent bool
 	sendErr := flushErr
@@ -130,17 +167,15 @@ func (w *UsageWorker) deliver(ctx context.Context) (control.UsageResult, bool, e
 			break
 		}
 		last, sent = result, true
-		if unsaved++; unsaved >= usagePersistEvery && w.Persist != nil {
-			if err := w.Persist(); err != nil {
+		if unsaved++; unsaved >= usagePersistEvery {
+			if err := w.persist(); err != nil {
 				return control.UsageResult{}, true, errors.Join(sendErr, err)
 			}
 			unsaved = 0
 		}
 	}
-	if unsaved > 0 && w.Persist != nil {
-		if err := w.Persist(); err != nil {
-			return control.UsageResult{}, true, errors.Join(sendErr, err)
-		}
+	if err := w.persist(); err != nil {
+		return control.UsageResult{}, sent, errors.Join(sendErr, err)
 	}
 	return last, sent, sendErr
 }

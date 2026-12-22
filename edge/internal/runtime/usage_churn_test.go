@@ -18,9 +18,9 @@ func TestUsageChurnNeverRefusesAStreamAndKeepsTheQueueFlat(t *testing.T) {
 	_, private, _ := ed25519.GenerateKey(nil)
 	queue, _ := usage.NewQueue(queueSize, 1<<22)
 	now := time.Unix(1000, 0)
-	meter := &usage.Meter{Node: "edge", Epoch: "epoch", Counters: usage.NewCounters(), Queue: queue, KeyID: "k", PrivateKey: private, MaxCounters: 1000, Persist: func() error { return nil }, Now: func() time.Time { return now }}
+	meter := &usage.Meter{Node: "edge", Epoch: "epoch", Counters: usage.NewCounters(), Queue: queue, KeyID: "k", PrivateKey: private, MaxCounters: 1000, Now: func() time.Time { return now }}
 	sink := &usageSink{}
-	worker := &UsageWorker{Queue: queue, Sink: sink, Prepare: meter, Persist: meter.Persist}
+	worker := &UsageWorker{Queue: queue, Sink: sink, Prepare: meter, Persist: func() error { return nil }}
 	deepest := 0
 	for tick := 0; tick < ticks; tick++ {
 		now = now.Add(time.Second)
