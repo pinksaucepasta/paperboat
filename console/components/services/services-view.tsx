@@ -101,7 +101,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               <table className="w-full table-fixed text-sm">
                 <colgroup>
                   <col />
-                  <col className="w-[49%] sm:w-[34%]" />
+                  <col className="w-[52%] sm:w-[34%]" />
                   <col className="hidden w-[18%] md:table-column" />
                   {!machine && <col className="hidden w-[14%] lg:table-column" />}
                   {team && <col className="hidden w-[14%] lg:table-column" />}
@@ -295,16 +295,16 @@ function Row({
         )}
       </td>
       {!machine && (
-        <td className="hidden truncate lg:table-cell">
+        <td className="hidden truncate text-muted-foreground lg:table-cell">
           {service.machine_id ? (
             <Link
               href={`/machines/${service.machine_id}/services`}
-              className="relative z-10 text-muted-foreground hover:text-foreground hover:underline"
+              className="relative z-10 hover:text-foreground hover:underline"
             >
               {service.machine_alias}
             </Link>
           ) : (
-            <span className="text-muted-foreground">Every machine</span>
+            "Every machine"
           )}
         </td>
       )}
