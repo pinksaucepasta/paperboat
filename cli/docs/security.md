@@ -33,7 +33,8 @@ machines' private keys. The edges read public previews and tunnels, and an Inbox
 the server while the console downloads it.
 
 Your machines accept access that the control plane signs. Someone who controlled it could open a terminal as you
-and read what that terminal can read.
+and read what that terminal can read, or list a false key for a person or a machine and be let in the next time a
+connection is made or ENV values or recordings are shared.
 
 A relay or a network observer can still see that two addresses are talking, when, and roughly how much.
 Encryption does not hide that.
@@ -42,7 +43,8 @@ Encryption does not hide that.
 
 Before a terminal or file connection opens, `pb` checks the machine's descriptor: its scheme, issuer,
 account, endpoint, generation and expiry. The machines verify each other's certificates before traffic
-flows, so a relay or the control plane cannot sit in the middle of a session.
+flows, so a relay cannot sit in the middle of a session. Which key belongs to which machine comes from a
+configuration the control plane signs, so you trust the control plane for that list.
 
 If the preferred path is unavailable, `pb` may use another path with the same encryption. If
 authentication, a certificate, a revocation or an access check fails, the connection ends; `pb` does not
@@ -69,7 +71,8 @@ the machine's own `sshd`.
 ## ENV values
 
 The master password and the optional recovery code unlock your keys on your own devices. Neither is sent
-to Paperboat, so Paperboat cannot decrypt your values and cannot reset your password. A machine that
+to Paperboat, so Paperboat holds no key to your values and cannot reset your password. When you give a person or a
+machine access, your device seals the key to the public key the server lists for them. A machine that
 should receive a value has its own key and receives only the selected values, encrypted to that key,
 never your personal or team keys. Unlocked keys live in the operating system's credential store (on
 macOS, the Keychain holds a small key that wraps an owner-only encrypted file, and a machine's own ENV
