@@ -183,7 +183,7 @@ function WaitForMachine({
         <CheckCircleIcon weight="fill" className="size-10 text-success" />
         <p className="flex items-center gap-2 font-medium">
           {machine.name}
-          <StatusDot online />
+          <StatusDot online letters="small" />
         </p>
         <p className="text-sm text-muted-foreground">
           {roleLabel(machine.capability)} in {region.name}: Ready

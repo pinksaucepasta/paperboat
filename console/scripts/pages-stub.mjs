@@ -428,7 +428,7 @@ function answer(path, url, scenario, wrote) {
       return { total: own.length, by_state: { online, offline: own.length - online, pending: 0 }, by_platform: { linux: on("linux"), macos: on("darwin"), windows: on("windows") } }
     }
     case "apps":
-      return { total: 0, items: [] }
+      return empty ? { total: 0, items: [] } : { total: 1, items: [named("PaperboatApp", { id: "app_1", label: "Pixel 9", platform: "android", online: true, last_seen_at: ago(5_000), capabilities: ["file_receive"], signed_in_at: ago(9 * day) })] }
     case "previews": {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))

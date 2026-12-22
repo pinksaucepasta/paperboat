@@ -120,7 +120,7 @@ export function ShareMachine({ team, onDone }: { team: Workspace; onDone: () => 
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="flex h-[1lh] items-center gap-2 text-sm font-medium">
                   <span className="trim-cap">{machine.alias}</span>
-                  <StatusDot online={machine.online} />
+                  <StatusDot online={machine.online} letters="small" />
                 </span>
                 <span className="truncate font-mono text-xs text-muted-foreground">
                   {primaryDomain ? `${machine.alias}.${primaryDomain}` : machine.alias}

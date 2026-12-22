@@ -317,7 +317,7 @@ function Notices({ notices, unread }: { notices: AnnouncementNotice[]; unread: n
         <div key={notice.id} className={rowClass} data-notice-read={notice.read}>
           <div className="flex min-w-0 items-baseline gap-2">
             {!notice.read && (
-              <span className="dot-beside-text size-2 shrink-0 self-center rounded-full bg-primary">
+              <span className="size-2 shrink-0 self-center rounded-full bg-primary">
                 <span className="sr-only">Unread</span>
               </span>
             )}

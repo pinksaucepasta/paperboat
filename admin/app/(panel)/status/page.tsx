@@ -18,7 +18,7 @@ const view: Record<string, string> = { pass: "passing", fail: "failing", slow: "
 function StateWord({ state }: { state: State | string }) {
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap" data-status-state={state}>
-      <span className={`dot-beside-text size-1.5 shrink-0 rounded-full ${dot(state)}`} aria-hidden />
+      <span className={`size-1.5 shrink-0 rounded-full ${dot(state)}`} aria-hidden />
       {word[state] ?? state}
     </span>
   )

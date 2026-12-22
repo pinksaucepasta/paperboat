@@ -608,7 +608,7 @@ function Label({ name, online }: { name: string; online?: boolean }) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2" title={name}>
       <span className="truncate-x trim-cap">{name}</span>
-      {online !== undefined && <StatusDot online={online} />}
+      {online !== undefined && <StatusDot online={online} letters={/^[a-z]/.test(name) ? "small" : undefined} />}
     </span>
   )
 }

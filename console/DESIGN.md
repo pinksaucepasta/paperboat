@@ -110,8 +110,10 @@ line box's spacing differs by font and browser (Safari sits about 1px off Chrome
   height and baseline), and keep `items-center` on the row.
 - A trimmed text that can overflow uses `truncate-x`, not `truncate`; `overflow: hidden` would cut
   off descenders that now hang outside its box.
-- A status dot beside a name takes `dot-beside-text` (`StatusDot` has it): it sits on the middle of the lowercase
-  letters; on the middle of the capitals it reads as too high. Set it in the text's own font size.
+- A status dot sits on the middle of the letters it is beside. Centred in the row that is a capital's ("Online"); beside a
+  machine's name, always lowercase, `StatusDot` takes `letters="small"`, and in a list that mixes machines with phones
+  ("Pixel 9") `letters="mixed"`, one line between the two. Set it in the text's own font size.
+  `scripts/check-status-dots.mjs` measures the rendered pixels.
 - A row holding trimmed text gets a fixed height, `h-[1lh]`, and every text in it is trimmed.
   Otherwise an optional extra (a status word, a badge) changes the row's height, and the same
   row no longer lines up across cards or list items that lack it.

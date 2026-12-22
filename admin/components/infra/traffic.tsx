@@ -76,7 +76,7 @@ function SplitBar({ totals }: { totals: Total[] }) {
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {totals.map((t) => (
-          <li key={t.category} className="flex items-center gap-1.5"><span className={cn("dot-beside-text size-2 rounded-full", categories[t.category].color)} />{categories[t.category].label} {all > 0 ? `${Math.round((sum(t) / all) * 100)}%` : "—"}</li>
+          <li key={t.category} className="flex items-center gap-1.5"><span className={cn("size-2 rounded-full", categories[t.category].color)} />{categories[t.category].label} {all > 0 ? `${Math.round((sum(t) / all) * 100)}%` : "—"}</li>
         ))}
       </ul>
     </div>

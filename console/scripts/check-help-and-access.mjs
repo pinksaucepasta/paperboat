@@ -1,8 +1,7 @@
-// Help (Docs, Support, Status) in the sidebar and ⌘K, API tokens as a tab of Access, and the status dot on the middle of
-// the lowercase letters beside it, against scripts/pages-stub.mjs (its header says how to start the stub and the console).
+// Help (Docs, Support, Status) in the sidebar and ⌘K, and API tokens as a tab of Access, against scripts/pages-stub.mjs (its header says how to start the stub and the console).
 // The console is built with NEXT_PUBLIC_PAPERBOAT_DOCS_URL and NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL set.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
-//     node scripts/check-help-access-dots.mjs
+//     node scripts/check-help-and-access.mjs
 import { mkdirSync } from "node:fs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
@@ -39,32 +38,6 @@ async function run(name, options, workspace = "personal") {
   await page.goto(origin)
   await page.getByText("homelab").filter({ visible: true }).first().waitFor()
   await shot("home")
-  await step("status dots sit on the middle of the lowercase letters", async () => {
-    // The letters' middle is measured from their ink, the dot's from its box; half a pixel is the grid.
-    const off = await page.evaluate(() => {
-      const canvas = document.createElement("canvas").getContext("2d")
-      return [...document.querySelectorAll("main .bg-success.rounded-full")]
-        .filter((dot) => dot.checkVisibility() && dot.getBoundingClientRect().width === 8)
-        .map((dot) => {
-          let row = dot.parentElement
-          while (!row.textContent.trim()) row = row.parentElement
-          const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode()
-          const style = getComputedStyle(text.parentElement)
-          canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-          const x = canvas.measureText("x")
-          // A zero-height inline block sits on the baseline.
-          const mark = document.createElement("span")
-          mark.style.cssText = "display:inline-block;width:0;height:0"
-          text.parentElement.insertBefore(mark, text)
-          const baseline = mark.getBoundingClientRect().bottom
-          mark.remove()
-          const box = dot.getBoundingClientRect()
-          return [text.data, +((box.top + box.bottom) / 2 - (baseline - x.actualBoundingBoxAscent / 2)).toFixed(2)]
-        })
-    })
-    console.log(`      ${name}: dot below the letters' middle, px: ${JSON.stringify(off)}`)
-    return (off.length > 0 && off.every(([, px]) => Math.abs(px) <= 0.75)) || JSON.stringify(off)
-  })
   const openHelp = async () => {
     if (phone) await page.getByRole("button", { name: /sidebar/i }).first().click()
     await page.getByRole("button", { name: "Help", exact: true }).click()

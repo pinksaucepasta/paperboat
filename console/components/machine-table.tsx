@@ -37,7 +37,7 @@ import { InfoTip } from "@/components/info-tip"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
-import { MachineDot, machineVersion } from "@/components/machine-status"
+import { MachineDot, machineVersion, type Letters } from "@/components/machine-status"
 import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -184,6 +184,7 @@ export function MachineTable() {
               <MachineRow
                 key={machine.id}
                 machine={machine}
+                letters={appRows.length > 0 ? "mixed" : "small"}
                 me={me}
                 showRecipe={recipeTab}
                 running={
@@ -242,11 +243,14 @@ const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
 
 function MachineRow({
   machine,
+  letters,
   me,
   showRecipe,
   running,
 }: {
   machine: Machine
+  /** Phones in the same list have names of their own; the dots keep one line for all of them. */
+  letters: Letters
   me: Me | undefined
   showRecipe: boolean
   /** Undefined while loading, null when the counts could not be loaded. */
@@ -266,7 +270,7 @@ function MachineRow({
               <Link href={`/machines/${machine.id}`} className="min-w-0 font-medium after:absolute after:inset-0">
                 <span className="block truncate-x trim-cap">{machine.alias}</span>
               </Link>
-              <MachineDot machine={machine} />
+              <MachineDot machine={machine} letters={letters} />
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
               <TagChips tags={machine.tags} className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex" />
             </div>

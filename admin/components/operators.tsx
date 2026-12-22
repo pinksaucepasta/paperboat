@@ -130,7 +130,7 @@ export function OperatorRowActions({ op }: { op: OperatorRow }) {
 }
 
 export function OperatorStatus({ op }: { op: OperatorRow }) {
-  if (op.invited && op.status === "active") return <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-state-word="invited"><span className="dot-beside-text size-1.5 rounded-full bg-muted-foreground/35" aria-hidden />Invited</span>
+  if (op.invited && op.status === "active") return <span className="inline-flex items-center gap-1.5 whitespace-nowrap" data-state-word="invited"><span className="size-1.5 rounded-full bg-muted-foreground/35" aria-hidden />Invited</span>
   return <StatusBadge state={op.status} />
 }
 

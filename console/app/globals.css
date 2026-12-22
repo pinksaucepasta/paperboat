@@ -182,11 +182,16 @@
   white-space: nowrap;
 }
 
-/* A dot beside a name or word, on the middle of its lowercase letters. Centred on the line it sits on the middle of the
-   capitals, which reads as too high. In the text's own font size, for trimmed and untrimmed text alike. */
-@utility dot-beside-text {
+/* A dot centred in a row sits on the middle of the capitals, right beside "Online". Beside a name in lowercase that reads
+   as too high: dot-small-letters puts it on the middle of those letters. dot-mixed-letters is half way, for a list whose
+   names are some of each. Both in the text's own font size. */
+@utility dot-small-letters {
   position: relative;
   top: calc((1cap - 1ex) / 2);
+}
+@utility dot-mixed-letters {
+  position: relative;
+  top: calc((1cap - 1ex) / 4);
 }
 
 /* Scrolls without showing a scrollbar (tab rows, the sidebar). */

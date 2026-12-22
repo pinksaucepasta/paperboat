@@ -109,7 +109,7 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
                     >
                       <span className="block truncate-x trim-cap">{machine.alias}</span>
                     </Link>
-                    <StatusDot online={machine.online} />
+                    <StatusDot online={machine.online} letters="small" />
                   </div>
                   {!machine.online && (
                     <div className="truncate text-xs text-muted-foreground">

@@ -177,13 +177,6 @@
   white-space: nowrap;
 }
 
-/* A dot beside a name or word, on the middle of its lowercase letters. Centred on the line it sits on the middle of the
-   capitals, which reads as too high. In the text's own font size, for trimmed and untrimmed text alike. */
-@utility dot-beside-text {
-  position: relative;
-  top: calc((1cap - 1ex) / 2);
-}
-
 /* Scrolls without showing a scrollbar (tab rows, the sidebar). */
 @utility no-scrollbar {
   scrollbar-width: none;
