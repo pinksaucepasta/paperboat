@@ -280,6 +280,7 @@ const paths: { mode: PathMode; label: string; color: string; dot: string }[] = [
   { mode: "direct", label: "Direct", color: "text-path-direct", dot: "bg-path-direct" },
   { mode: "relay", label: "Relay", color: "text-path-relay", dot: "bg-path-relay" },
   { mode: "edge", label: "Edge", color: "text-path-edge", dot: "bg-path-edge" },
+  { mode: "unknown", label: "Unknown", color: "text-muted-foreground", dot: "bg-muted-foreground/50" },
 ]
 
 /**
@@ -290,7 +291,9 @@ function Bandwidth({ usage, source }: { usage: Usage; source: TrafficSource }) {
   const breakdown = trafficBreakdown(usage.totals.by_path, source)
   const up = source === "all" ? usage.totals.upload_bytes : breakdown.upload
   const down = source === "all" ? usage.totals.download_bytes : breakdown.download
-  const shown = paths.filter((path) => source === "all" || path.mode !== "direct")
+  const shown = paths.filter((path) =>
+    path.mode === "unknown" ? breakdown.byPath.unknown > 0 : source === "all" || path.mode !== "direct",
+  )
 
   return (
     <div className="flex flex-1 flex-col gap-3">

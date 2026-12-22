@@ -512,10 +512,11 @@ Invalid filters return 400 `invalid_flows_query`.
 
 `totals.by_path` and each series point's `by_path` contain
 `{mode, hosting, upload_bytes, download_bytes}` aggregates over all matching
-measurements, independently of resource/path pagination. Modes are `direct`,
-`relay`, `edge`; hosting is `managed`, `self_hosted`, `none`. Unknown attribution
-is omitted from these breakdowns and identified in `coverage.note`; combined
-upload/download totals still include it. Empty breakdowns are `[]`. Current
+measurements, independently of resource/path pagination, and add up to the
+combined totals. Modes are `direct`, `relay`, `edge`, and `unknown` for bytes a
+machine sent while it could not tell its path; hosting is `managed`,
+`self_hosted`, `none`, and `unknown` when the relay or edge is not identified.
+Empty breakdowns are `[]`. Current
 machine reporting coverage excludes retired installations and former workspaces.
 
 ## Team invitations
