@@ -76,7 +76,16 @@ class ReasonCard extends StatelessWidget {
                   ),
                   if (action != null) ...[
                     const SizedBox(height: Space.x3),
-                    action!,
+                    // In the card's ink: the theme's own outline does not show on the wash.
+                    OutlinedButtonTheme(
+                      data: OutlinedButtonThemeData(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: ink,
+                          side: BorderSide(color: ink),
+                        ),
+                      ),
+                      child: action!,
+                    ),
                   ],
                 ],
               ),
@@ -107,7 +116,7 @@ class ProblemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final detail = message == null || message == title ? null : message;
-    // Buttons on the error wash take the error roles: the default primary/secondary ones are blue on pink.
+    // The text button on the error wash takes the error role: the default one is blue on pink.
     final onError = Theme.of(context).colorScheme.onErrorContainer;
     return Semantics(
       liveRegion: true,
@@ -120,14 +129,7 @@ class ProblemCard extends StatelessWidget {
           spacing: Space.x2,
           children: [
             if (onRetry != null)
-              OutlinedButton(
-                onPressed: onRetry,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: onError,
-                  side: BorderSide(color: onError),
-                ),
-                child: Text(retryLabel),
-              ),
+              OutlinedButton(onPressed: onRetry, child: Text(retryLabel)),
             if (detail != null)
               TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: onError),
