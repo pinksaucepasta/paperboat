@@ -3,6 +3,7 @@ import {
   accessText,
   agentHost,
   agentName,
+  agentWithHost,
   approvalStateText,
   argumentRows,
   argumentsText,
@@ -32,6 +33,8 @@ test("an agent is called by the name it gave, else by its client id's host", () 
   expect(agentName({ client_id: id, client_name: null })).toBe("claude.ai")
   expect(agentName({ client_id: id, client_name: "  " })).toBe("claude.ai")
   expect(agentName({ client_id: id })).toBe("claude.ai")
+  expect(agentWithHost({ client_id: "https://evil.example.test/x", client_name: "Claude" })).toBe("Claude (evil.example.test)")
+  expect(agentWithHost({ client_id: id })).toBe("claude.ai")
 })
 
 test("the MCP address is the server's own base plus /v1/mcp, with no doubled slash", () => {
@@ -95,7 +98,7 @@ test("a tool reads in plain words; one this console doesn't know reads as its na
 test("each agent event reads as a phrase with the agent, the tool, the outcome and where it ran", () => {
   const phrase = (action: string, details?: Record<string, unknown>) => mcpPhrase({ action, details })
   expect(phrase("mcp.authorization.connected", { client_name: "Claude Code", client_id: "https://claude.ai/c.json" })).toBe(
-    "Connected Claude Code",
+    "Connected Claude Code (claude.ai)",
   )
   expect(phrase("mcp.authorization.connected", { client_id: "https://claude.ai/c.json" })).toBe("Connected claude.ai")
   expect(phrase("mcp.authorization.expired", { client_name: "Cursor" })).toBe("Cursor signed out: its sign-in expired")

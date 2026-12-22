@@ -217,7 +217,7 @@ func (s *mcpServer) handler(tool mcpcatalog.Tool) mcp.ToolHandler {
 		if err != nil {
 			return mcpcatalog.ErrorResult(err.Error()), nil
 		}
-		if why := tool.Ask(arguments); why != "" {
+		if why := tool.Ask(ctx, &s.caller, arguments); why != "" {
 			if answer := s.approve(request, tool.Name, why, arguments); answer != nil {
 				outcome = "denied"
 				if len(answer.InputRequests) > 0 {

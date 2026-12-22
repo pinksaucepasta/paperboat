@@ -7,6 +7,7 @@ import { useApiQuery } from "@/lib/api"
 import {
   accessText,
   agentName,
+  agentWithHost,
   disconnectMcpClient,
   mcpClientsQuery,
   newlyGranted,
@@ -110,7 +111,7 @@ function AgentRow({
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium" title={client.client_id}>
-          {agentName(client)}
+          {agentWithHost(client)}
         </span>
         <span className="block">{accessText(client)}</span>
         <span className="block text-muted-foreground">
@@ -141,7 +142,7 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
   const queryClient = useQueryClient()
   const [held, setHeld] = useState<string[]>(client.write_toolsets)
   const [confirming, setConfirming] = useState(false)
-  const name = agentName(client)
+  const name = agentWithHost(client)
   const sets = toolsetsFor(client)
   const gained = newlyGranted(client.write_toolsets, held)
   const changed = held.length !== client.write_toolsets.length || gained.length > 0
@@ -243,7 +244,7 @@ function Disconnect({ client, onClose }: { client: McpClient; onClose: () => voi
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Disconnect {agentName(client)}?</AlertDialogTitle>
+          <AlertDialogTitle>Disconnect {agentWithHost(client)}?</AlertDialogTitle>
         </AlertDialogHeader>
         <p className="text-sm text-muted-foreground">
           Its next call is refused. To use Paperboat again, connect it again.
