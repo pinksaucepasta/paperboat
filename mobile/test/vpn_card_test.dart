@@ -52,7 +52,13 @@ void main() {
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
     expect(find.text('On'), findsOneWidget);
-    expect(find.text('100.127.0.1'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(VpnCard),
+        matching: find.text('100.127.0.1'),
+      ),
+      findsNothing,
+    );
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
   });
 

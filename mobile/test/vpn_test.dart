@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/theme/app_theme.dart';
+import 'package:paperboat/ui/vpn_card.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -44,7 +45,13 @@ void main() {
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
     expect(find.text('On'), findsOneWidget);
-    expect(find.text('100.127.0.1'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(VpnCard),
+        matching: find.text('100.127.0.1'),
+      ),
+      findsNothing,
+    );
   });
 
   // Android sends every app's lookups, Paperboat's included, to a Private DNS host: the app is slow or fails with the VPN

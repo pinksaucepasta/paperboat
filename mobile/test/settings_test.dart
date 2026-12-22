@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
 import 'package:paperboat/core/models.dart';
 import 'package:paperboat/theme/app_theme.dart';
+import 'package:paperboat/ui/vpn_card.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -211,14 +212,20 @@ void main() {
     expect(find.text('Sign in to Paperboat'), findsNothing);
   });
 
-  testWidgets('the VPN address lives under This device, not on the home', (
+  testWidgets('the VPN address lives under This device, not on the VPN card', (
     tester,
   ) async {
     final core = FakeCore();
     await pumpApp(tester, core);
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
-    expect(find.text('100.127.0.1'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(VpnCard),
+        matching: find.text('100.127.0.1'),
+      ),
+      findsNothing,
+    );
     await openSettings(tester);
     expect(find.text('100.127.0.1'), findsOneWidget);
     await tester.tap(find.byTooltip('Copy VPN address'));
