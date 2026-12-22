@@ -310,3 +310,24 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* Reduced motion: menus, dialogs, sheets and the sidebar fade or appear in place, without sliding or zooming. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    --tw-enter-scale: 1;
+    --tw-exit-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+  }
+
+  [data-slot="sheet-content"] {
+    translate: none;
+  }
+
+  [data-slot^="sidebar"],
+  [data-slot="switch-thumb"] {
+    transition-duration: 0s;
+  }
+}
