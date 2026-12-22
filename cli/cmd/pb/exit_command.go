@@ -48,13 +48,18 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if err != nil {
 				return err
 			}
-			// None of the three answers needs another: asked together, each still decides.
+			// None of the three answers needs another: asked together, each still decides. The machine's lookup has its own
+			// client: it may bind it to another workspace.
+			lookup, err := client.ForWorkspace(client.Workspace())
+			if err != nil {
+				return err
+			}
 			var asked sync.WaitGroup
 			var machine api.UserMachine
 			var services []api.MachineServicesMachine
 			var configuration clientapi.ClientConfiguration
 			var machineErr, servicesErr, configurationErr error
-			asked.Go(func() { machine, machineErr = resolveUserMachine(command.Context(), client, args[0]) })
+			asked.Go(func() { machine, machineErr = resolveUserMachine(command.Context(), lookup, args[0]) })
 			asked.Go(func() { services, servicesErr = client.MachineServices(command.Context()) })
 			asked.Go(func() { configuration, configurationErr = client.ClientConfiguration(command.Context()) })
 			asked.Wait()

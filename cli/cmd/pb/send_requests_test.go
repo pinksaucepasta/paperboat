@@ -255,3 +255,39 @@ func TestATeammatesMachineIsFoundInTwoRoundTrips(t *testing.T) {
 		t.Fatalf("%d in a row (%q), err=%v, want the machine found in 2 and asked how it takes a send", inRow, names, err)
 	}
 }
+
+// The saved destination belongs to the account: a send to it names the machine's own workspace, not the selected one.
+func TestSendToTheSavedDestinationNamesItsWorkspace(t *testing.T) {
+	for name, test := range map[string]struct{ selected, team, want string }{
+		"own machine, a team selected":    {"team-a", "", "personal"},
+		"team machine, personal selected": {"personal", "team-a", "team-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "saved.bin")
+			if err := os.WriteFile(file, []byte("saved"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			asked := make(chan string, 8)
+			names, _, err := runCounted(t, nil, map[string]http.HandlerFunc{
+				"GET /v1/workspaces": func(w http.ResponseWriter, _ *http.Request) {
+					writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "kind": "personal"}, {"id": "team-a", "kind": "team"}}})
+				},
+				"GET /v1/transfer-destination-default": func(w http.ResponseWriter, _ *http.Request) {
+					writeAPIData(t, w, api.TransferDestinationDefault{Configured: true, Machine: &api.UserMachine{ID: "machine_destination", EnvironmentID: "environment_destination", Alias: "destination", OwnerAccount: "account_me", OwnerTeamID: test.team, State: "online", Online: true, Platform: "linux", InstallationGeneration: 1, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true}}}})
+				},
+				"POST /v1/sends/prepare": func(w http.ResponseWriter, r *http.Request) {
+					asked <- r.URL.Query().Get("workspace")
+					http.NotFound(w, r)
+				},
+			}, "--workspace", test.selected, "send", file)
+			select {
+			case got := <-asked:
+				if got != test.want {
+					t.Fatalf("prepared in workspace %q, want %q", got, test.want)
+				}
+			default:
+				t.Fatalf("no prepare call: requests=%q err=%v", names, err)
+			}
+		})
+	}
+}

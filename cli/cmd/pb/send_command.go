@@ -105,7 +105,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 			return friendlyCommandError(defaultErr)
 		}
 		if configured.Configured && configured.Machine != nil {
-			destination = *configured.Machine
+			if destination, err = inItsWorkspace(ctx.Context, client, signedInAccount(cobraCommand).ID, *configured.Machine); err != nil {
+				return friendlyCommandError(err)
+			}
 		} else if sessionID != "" {
 			eligible, eligibleErr := sessionWriterMachines(ctx.Context, client, sessionID)
 			if eligibleErr != nil {
@@ -562,6 +564,18 @@ func destinationRefusal(destination api.UserMachine, sessionID string) error {
 		return &api.APIError{Code: "machine_capability_unavailable", Message: "The access policy does not let you send files to this machine; see pb policy explain."}
 	}
 	return nil
+}
+
+// inItsWorkspace binds client to the workspace of a saved destination, which belongs to the account and not to the
+// selected workspace: its team's, or personal. A teammate's own machine does not say which team shares it, so it is looked up.
+func inItsWorkspace(ctx context.Context, client *api.Client, account string, machine api.UserMachine) (api.UserMachine, error) {
+	switch {
+	case machine.OwnerTeamID != "":
+		return machine, client.SetWorkspace(machine.OwnerTeamID)
+	case account == "" || machine.OwnerAccount == "" || machine.OwnerAccount == account:
+		return machine, client.SetWorkspace("personal")
+	}
+	return resolveMachineOrPhone(ctx, client, machine.ID)
 }
 
 // slowSendNotice is how long a send runs before the plan's reduced speed is looked up.
