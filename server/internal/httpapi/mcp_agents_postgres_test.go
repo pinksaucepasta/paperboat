@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -40,6 +41,7 @@ type mcpFixture struct {
 	server     *httptest.Server
 	issuer     *mcpauthtest.Issuer
 	revoker    *recordingRevoker
+	tokens     *apitokens.Service
 	authorizer *mcpauth.Authorizer
 	cfg        config.Config
 	resource   string
@@ -85,11 +87,12 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	f.revoker = &recordingRevoker{}
 	f.authorizer = &mcpauth.Authorizer{DB: store, Audit: writer, Revoker: f.revoker, MaxAge: f.cfg.MCP.MaxAuthorizationAge,
 		ApprovalTTL: f.cfg.MCP.ApprovalTTL, MaxPendingApprovals: f.cfg.MCP.MaxPendingApprovals}
+	f.tokens = apitokens.New(store, writer, f.cfg.APITokens, "test-encryption-key-0123456789abcdef")
 	const sessionKey = "test-mcp-session-key"
 	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Auth:       auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
 		DeviceAuth: auth.NewDeviceService(store, writer, f.cfg.CLIAuth, []string{sessionKey}),
-		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
+		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
 		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})
 	f.handler = authTestOriginHandler{next: router} // the console
 	f.server = httptest.NewServer(router)           // an agent, which sends no Origin

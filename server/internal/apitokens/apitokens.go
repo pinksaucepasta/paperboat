@@ -66,6 +66,7 @@ type Token struct {
 // means the token is not narrowed.
 type Principal struct {
 	TokenID   string
+	Name      string
 	User      auth.User
 	Workspace workspace.Scope
 	Scope     []policy.ScopeEntry

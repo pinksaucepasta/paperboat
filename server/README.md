@@ -344,6 +344,20 @@ Then set `PAPERBOAT_MCP_AUTHORIZATION_SERVER=https://<authkit domain>` (the Work
 set) and restart. Check: `GET <PAPERBOAT_PUBLIC_BASE_URL>/.well-known/oauth-protected-resource/v1/mcp` names the AuthKit
 domain, and `POST /v1/mcp` without a token answers 401 with a `WWW-Authenticate: Bearer resource_metadata=…` header.
 
+### Agents without a browser
+
+An agent in CI or on a server sends an API token (console: Access → API tokens) instead of signing in:
+
+```
+Authorization: Bearer pbat_…
+```
+
+The token is what it is on the API. Each request a tool makes goes through the API's own token check again
+(`mcpTokenRoutes`), so its workspace, scope, expiry and revocation decide, per request, and never more is allowed than
+with the same token on `/v1`. Routes that take only a browser session stay closed. The toolset switches below belong to a
+sign-in and do not apply. A call that needs the person's approval is refused (`approval_needs_sign_in`), because a token
+has nobody to ask. Activity names the token, and revoking it ends the agent's access with the next request.
+
 ### What an agent may do
 
 - **Machines, previews, tunnels, services, teams and policies** can be read once connected, exactly as far as the person

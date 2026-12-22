@@ -37,8 +37,9 @@ var mcpReplayRefused = []string{mcpPath, "/v1/mcp-clients", "/v1/mcp-approvals",
 const mcpReplayRefusedSegment = "api-tokens"
 
 // mcpReplay is mcpcatalog.API for a hosted call: it serves a tool's requests in-process on routes as the MCP caller p, so
-// the routes' own authorization (requireScope against p's scopes, workspace membership, team SSO) applies unchanged.
-func mcpReplay(routes http.Handler, p principal) mcpcatalog.API {
+// the routes' own authorization (requireScope against p's scopes, workspace membership, team SSO) applies unchanged. With
+// an API token (bearer), routes are mcpTokenRoutes, which authenticate it again and set the principal themselves.
+func mcpReplay(routes http.Handler, p principal, bearer string) mcpcatalog.API {
 	return func(ctx context.Context, workspace string, call mcpcatalog.Request) (mcpcatalog.Answer, error) {
 		switch call.Method {
 		case http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodPut, http.MethodDelete:
@@ -74,6 +75,9 @@ func mcpReplay(routes http.Handler, p principal) mcpcatalog.API {
 		req, err := http.NewRequestWithContext(context.WithValue(ctx, authContextKey{}, p), call.Method, address, body)
 		if err != nil {
 			return mcpcatalog.Answer{}, err
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
 		if call.Body != nil {
 			req.Header.Set("Content-Type", "application/json")

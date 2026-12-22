@@ -244,7 +244,7 @@ func TestMCPReplay(t *testing.T) {
 		w.Header().Set("ETag", `"v2"`)
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]string{"a": "b"}})
 	})
-	call := mcpReplay(routes, principal{MCP: true})
+	call := mcpReplay(routes, principal{MCP: true}, "")
 	answer, err := call(t.Context(), "acme", mcpcatalog.Request{Method: "PATCH", Path: "/v1/tunnels/a%2Fb", Body: map[string]string{"x": "y"}, IfMatch: `"v1"`, IdempotencyKey: "k"})
 	if err != nil || answer.ETag != `"v2"` || string(answer.Data) != `{"a":"b"}` || seen.URL.Query().Get("workspace") != "acme" || seen.Header.Get("If-Match") != `"v1"` || seen.Header.Get("Idempotency-Key") != "k" {
 		t.Fatalf("%+v %v %v", answer, err, seen.URL)

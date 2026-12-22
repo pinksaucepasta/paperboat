@@ -87,7 +87,7 @@ func registerMCPEndpoint(mux *http.ServeMux, opts Options, routes http.Handler) 
 		mux.Handle(route+"/.well-known/oauth-protected-resource"+mcpPath, metadata)
 		mux.Handle(route+"/.well-known/oauth-protected-resource", metadata)
 	}
-	servers := &mcpServers{routes: routes, calls: &mcpCalls{agents: opts.MCPAgents, consoleOrigin: config.NormalizeIssuer(opts.Config.HTTP.BrowserLoginOrigin),
+	servers := &mcpServers{routes: routes, tokenRoutes: mcpTokenRoutes(opts, routes), calls: &mcpCalls{agents: opts.MCPAgents, consoleOrigin: config.NormalizeIssuer(opts.Config.HTTP.BrowserLoginOrigin),
 		maxInFlight: opts.Config.MCP.MaxInFlightCalls, inFlight: map[string]int{}}}
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { server, _ := servers.get(r); return server }, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
@@ -120,9 +120,10 @@ func mcpRefuseWebPages(cfg config.Config, next http.Handler) http.Handler {
 	})
 }
 
-// mcpAuthenticate accepts only an AuthKit access token issued for this endpoint, for an active account whose
-// authorization has not ended. No other credential (browser session, CLI or API token) is accepted here, and the
-// principal it sets exists only inside this request: an MCP token works on /v1/mcp alone.
+// mcpAuthenticate accepts an AuthKit access token issued for this endpoint, for an active account whose authorization
+// has not ended, or an API token, for agents without a browser. No other credential (browser session, CLI) is accepted
+// here. The principal an AuthKit token sets exists only inside this request: that token works on /v1/mcp alone. An API
+// token was checked by apiTokenAuth before routing.
 func mcpAuthenticate(opts Options, rate *ratelimit.Limiter, next http.Handler) http.Handler {
 	challenge := fmt.Sprintf("Bearer resource_metadata=%q", mcpMetadataURL(opts.Config))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +132,14 @@ func mcpAuthenticate(opts Options, rate *ratelimit.Limiter, next http.Handler) h
 			// RFC 6750 §3.1: a request without credentials gets the challenge without an error code.
 			w.Header().Set("WWW-Authenticate", challenge)
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Sign in to Paperboat from your MCP client.")
+			return
+		}
+		if p, ok := apiTokenPrincipal(r); ok {
+			if ok, wait := rate.Allow("mcp-token:" + p.APIToken.TokenID); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpTokenKey{}, &mcpTokenCaller{secret: token})))
 			return
 		}
 		claims, err := opts.MCPVerifier.Verify(r.Context(), token)
@@ -196,6 +205,9 @@ func rejectMCPBatches(agents MCPAgents, next http.Handler) http.Handler {
 				p.MCPGrant.ClientName = name // this request's own copy, so its log line has the name too
 			}
 		}
+		if caller := mcpTokenFrom(r.Context()); caller != nil {
+			caller.clientName = mcpSentClientName(body)
+		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
@@ -227,10 +239,11 @@ func mcpSentClientName(body []byte) string {
 // mcpServers are the tool lists people ask for in the endpoint's address: ?readonly=1, ?toolsets=machines,tunnels,
 // ?tools=tunnel_* and ?tool_search=1. They only ever leave tools out; what an agent may do is decided per call.
 type mcpServers struct {
-	routes http.Handler
-	calls  *mcpCalls
-	mu     sync.Mutex
-	built  map[string]*mcp.Server
+	routes      http.Handler
+	tokenRoutes http.Handler
+	calls       *mcpCalls
+	mu          sync.Mutex
+	built       map[string]*mcp.Server
 }
 
 // maxMCPServers bounds the tool lists kept; another choice is built for its own request.
@@ -258,7 +271,7 @@ func (s *mcpServers) get(r *http.Request) (*mcp.Server, error) {
 		return nil, err
 	}
 	server := mcpcatalog.NewServer(&mcp.Implementation{Name: "paperboat", Title: "Paperboat", Version: buildinfo.Version}, mcpInstructions, tools, search,
-		func(tool mcpcatalog.Tool) mcp.ToolHandler { return s.calls.handler(tool, s.routes) })
+		func(tool mcpcatalog.Tool) mcp.ToolHandler { return s.calls.handler(tool, s.routes, s.tokenRoutes) })
 	if s.built == nil {
 		s.built = map[string]*mcp.Server{}
 	}

@@ -115,6 +115,9 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("mcp.tool.called", { client_name: "Cursor", tool: "machine_list", outcome: "timeout", source: "hosted" })).toBe(
     "Cursor used List machines (timed out, hosted)",
   )
+  expect(phrase("mcp.tool.called", { client_name: "ci-agent", tool: "machine_list", outcome: "ok", source: "hosted", api_token: "ci" })).toBe(
+    "ci-agent used List machines (succeeded, hosted, API token ci)",
+  )
   expect(phrase("mcp.tool.called", { tool: "machine_list" })).toBe("an AI agent used List machines")
 })
 
