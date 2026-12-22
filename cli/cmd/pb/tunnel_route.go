@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -198,11 +197,8 @@ func routeAddCommand() *cobra.Command {
 				if tunnel.StableEndpoint == "" {
 					return fmt.Errorf("public HTTP routes require a verified customer domain; list routes with `pb tunnel route list %s`, add a domain with `pb tunnel domain add %s HOSTNAME --route ROUTE_ID`, then retry", tunnelID, tunnelID)
 				}
-				u, parseErr := url.Parse(tunnel.StableEndpoint)
-				if parseErr != nil || u.Hostname() == "" {
-					return api.ErrUnsafeTunnelResponse
-				}
-				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact", Hostname: u.Hostname()}
+				hostname, _, _ := strings.Cut(strings.TrimPrefix(tunnel.StableEndpoint, "https://"), ":")
+				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact", Hostname: hostname}
 			}
 		}
 		out, e := retryTunnelRead(ctx, func() (api.TunnelRouteMutation, error) {

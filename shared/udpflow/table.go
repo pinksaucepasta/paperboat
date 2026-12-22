@@ -16,7 +16,7 @@ type Limits struct {
 	Packets         Rate          // per second, of one client address
 	Reply           Rate          // reply bytes beyond 3x for one client address in flows that sent once
 	ReplyAgain      Rate          // the same, in flows that sent again after a reply but have not proven themselves
-	ReplyPacket     int           // the most such bytes one packet of the client can earn
+	ReplyPacket     int           // the most such bytes (WireSize, as all reply limits) one packet of the client can earn
 	ReplyAll        Rate          // Reply and ReplyAgain bytes of the whole edge
 	ProofBytes      int           // memory of the whole edge for telling real clients from forged ones
 	Idle            time.Duration // a flow whose client sent again after a reply; NewTable may take another
@@ -38,6 +38,9 @@ func DefaultLimits() Limits {
 		ProofBytes: 256 << 20, Idle: 5 * time.Minute, IdleFirstPacket: 30 * time.Second,
 	}
 }
+
+// WireSize is what a packet costs every limit: its payload and its IPv4 and UDP headers, so that an empty one is not free.
+func WireSize(payload int) int { return payload + 28 }
 
 // amplification is QUIC's bound for an address that has not proven itself (RFC 9000, 8.1).
 const amplification = 3
@@ -273,7 +276,7 @@ func (t *Table) Inbound(address netip.AddrPort, payload []byte, now time.Time) V
 		if f.replied {
 			to = again
 		}
-		f.free = min(f.free+amplification*int64(len(payload)), 16*int64(MaxPacket))
+		f.free = min(f.free+amplification*int64(WireSize(len(payload))), 16*int64(MaxPacket))
 		f.extra = min(f.extra+int64(t.limits.ReplyPacket), 16*int64(t.limits.ReplyPacket))
 		if f.proof == nil && t.shared.holdProof(proofBase) {
 			f.proof = &proof{held: proofBase}
@@ -306,11 +309,12 @@ func (t *Table) Outbound(address netip.AddrPort, payload []byte, now time.Time) 
 		return DropNoFlow
 	}
 	if f.trust != proven {
-		beyond := max(int64(len(payload))-f.free, 0)
+		size := int64(WireSize(len(payload)))
+		beyond := max(size-f.free, 0)
 		if beyond > f.extra || beyond > 0 && !t.shared.allowReply(f, float64(beyond), now) {
 			return DropReplyLimit
 		}
-		f.free -= int64(len(payload)) - beyond
+		f.free -= size - beyond
 		f.extra -= beyond
 		f.replied = true
 		if f.proof != nil {

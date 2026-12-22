@@ -17,7 +17,7 @@ func TestDarwinSocketDescriptorValidation(t *testing.T) {
 	for _, tt := range []struct {
 		kind int
 		want string
-	}{{unix.SOCK_DGRAM, "non-TCP"}, {unix.SOCK_STREAM, "bound"}} {
+	}{{unix.SOCK_DGRAM, "another kind"}, {unix.SOCK_STREAM, "bound"}} {
 		fd, err := unix.Socket(unix.AF_INET, tt.kind, 0)
 		if err != nil {
 			t.Fatal(err)

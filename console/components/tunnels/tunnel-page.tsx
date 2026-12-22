@@ -13,7 +13,16 @@ import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { useApiQuery } from "@/lib/api"
 import { toast } from "sonner"
-import { addressChangeReason, hostOf, originLabel, routesQuery, tunnelHealthQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
+import {
+  addressChangeReason,
+  hostOf,
+  isWebAddress,
+  originLabel,
+  routesQuery,
+  tunnelHealthQuery,
+  tunnelQuery,
+  type Tunnel,
+} from "@/lib/tunnels"
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
@@ -95,7 +104,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
           {paused ? "Resume" : "Pause"}
         </Button>
-        {tunnel.stable_endpoint.startsWith("https://") && (
+        {isWebAddress(tunnel.stable_endpoint) && (
           <Button
             variant="secondary"
             size="lg"

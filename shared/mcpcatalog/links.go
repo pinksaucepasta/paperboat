@@ -39,7 +39,7 @@ type TunnelCreate struct {
 	Workspace
 	Machine   string `json:"machine" jsonschema:"the machine that serves it, by name or ID"`
 	Name      string `json:"name" jsonschema:"1 to 63 letters, digits, dots, dashes or underscores"`
-	Target    string `json:"target" jsonschema:"what it serves on that machine: a port, or a URL such as http://127.0.0.1:8080 or tcp://127.0.0.1:5432"`
+	Target    string `json:"target" jsonschema:"what it serves on that machine: a port, or a URL such as http://127.0.0.1:8080 or tcp://127.0.0.1:5432, or udp://127.0.0.1:19132, which needs access public: anyone can send to a UDP tunnel"`
 	Access    string `json:"access,omitempty" jsonschema:"who can open it: private is only the person (default)"`
 	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"end it after this long, such as 24h; default never"`
 }

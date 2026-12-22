@@ -1016,6 +1016,12 @@ void main() {
             url: 'https://grafana.tunnel.example.test',
             state: 'paused',
           ),
+          const TunnelLink(
+            id: 't3',
+            name: 'game',
+            url: 'game.tunnel.example.test:24567',
+            state: 'active',
+          ),
         ];
       await openDetails(tester, core);
       expect(core.calls, contains('previews.list m1 active "" '));
@@ -1055,6 +1061,12 @@ void main() {
         core.calls,
         isNot(contains('browser.open https://grafana.tunnel.example.test')),
       );
+      // The host and port of a UDP tunnel are copied: no browser opens them.
+      expect(find.text('game.tunnel.example.test:24567'), findsOneWidget);
+      await tester.tap(find.byTooltip('Actions for game'));
+      await settle(tester);
+      expect(find.text('Open in browser'), findsNothing);
+      expect(find.text('Copy address'), findsOneWidget);
     });
 
     testWidgets('each empty list says so', (tester) async {

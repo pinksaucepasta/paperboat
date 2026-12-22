@@ -576,3 +576,27 @@ func TestDefaultAccess(t *testing.T) {
 		}
 	}
 }
+
+// The rules that name a preview apply to the tunnel it was made permanent as, a deny over a broader allow above all.
+func TestPreviewRulesApplyToThePermanentTunnel(t *testing.T) {
+	inv := team()
+	inv.Resources = append(inv.Resources, Resource{Kind: "tunnel", ID: "tn-1", Name: "api", MachineID: "m-web1", Owner: "cy", MadeFrom: "pv-1"},
+		Resource{Kind: "tunnel", ID: "tn-2", Name: "other", MachineID: "m-web1", Owner: "cy"})
+	allow := `{"src": ["user:bo@example.test"], "dst": ["%s"], "allow": ["inspect", "replay"]}`
+	deny := `{"src": ["user:bo@example.test"], "dst": ["preview:p1"], "deny": ["inspect", "replay"]}`
+	for _, action := range []string{"inspect", "replay"} {
+		for _, broad := range []string{"machine:*", "machine:web1", "tunnel:api"} {
+			c := mustCompile(t, `{"rules": [`+strings.Replace(allow, "%s", broad, 1)+`, `+deny+`]}`, inv)
+			if c.Decide("bo", Target{Kind: "tunnel", ID: "tn-1"}, action, 0).Allowed {
+				t.Errorf("%s over %s: the deny on the preview is lost on its tunnel", action, broad)
+			}
+			if broad != "tunnel:api" && !c.Decide("bo", Target{Kind: "tunnel", ID: "tn-2"}, action, 0).Allowed {
+				t.Errorf("%s over %s: the deny reached another tunnel", action, broad)
+			}
+		}
+		c := mustCompile(t, `{"rules": [`+strings.Replace(allow, "%s", "preview:p1", 1)+`]}`, inv)
+		if !c.Decide("bo", Target{Kind: "tunnel", ID: "tn-1"}, action, 0).Allowed || c.Decide("bo", Target{Kind: "tunnel", ID: "tn-2"}, action, 0).Allowed {
+			t.Errorf("%s: an allow on the preview applies to its tunnel and to no other", action)
+		}
+	}
+}

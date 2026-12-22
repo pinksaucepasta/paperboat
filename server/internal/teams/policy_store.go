@@ -267,10 +267,13 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	if err = rows.Err(); err != nil || w.TeamID == "" {
 		return inv, err
 	}
-	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID).
-	rows, err = tx.Query(ctx, `SELECT 'preview',p.id,'',coalesce(p.owner_machine_id,''),p.account_id FROM team_resource_bindings b JOIN preview_leases p ON p.id=b.resource_id
+	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID). A preview made
+	// permanent stays while its tunnel does: the rules that name it apply to the tunnel (migration 667).
+	rows, err = tx.Query(ctx, `SELECT 'preview',p.id,'',coalesce(p.owner_machine_id,''),p.account_id,'' FROM team_resource_bindings b JOIN preview_leases p ON p.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='preview' AND b.active AND p.terminal_state='active'
-	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
+	 UNION SELECT 'preview',h.preview_id,'',coalesce(t.created_by_host_id,''),t.account_id,'' FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id JOIN preview_handovers h ON h.tunnel_id=t.id
+	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL
+	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id,coalesce((SELECT h.preview_id FROM preview_handovers h WHERE h.tunnel_id=t.id),'') FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL ORDER BY 1,2`, w.TeamID)
 	if err != nil {
 		return inv, err
@@ -278,7 +281,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	defer rows.Close()
 	for rows.Next() {
 		var r policy.Resource
-		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner); err != nil {
+		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner, &r.MadeFrom); err != nil {
 			return inv, err
 		}
 		inv.Resources = append(inv.Resources, r)
