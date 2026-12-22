@@ -239,4 +239,8 @@ func TestPostgresScopedTokenSendsOnlyWithinItsScope(t *testing.T) {
 	if _, err := f.s.Create(team, in); !errors.Is(err, auth.ErrOutsideTokenScope) {
 		t.Errorf("a request to a teammate: %v", err)
 	}
+	var requests int
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.team_inbox_requests WHERE sender_account=$1`, f.sender).Scan(&requests); err != nil || requests != 0 {
+		t.Errorf("a scoped token left %d inbox requests (%v)", requests, err)
+	}
 }
