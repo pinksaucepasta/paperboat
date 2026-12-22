@@ -6906,7 +6906,7 @@ export interface paths {
         };
         /**
          * List Personal and currently available team workspaces
-         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work.
+         * @description Active membership permits selection only; resource and machine grants remain required. Switching is client-local and does not move or stop existing work. A scoped API token, and a pb session made from it, gets its own workspace only.
          */
         get: operations["get_v1_workspaces"];
         put?: never;
