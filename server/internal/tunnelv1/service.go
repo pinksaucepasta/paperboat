@@ -699,7 +699,7 @@ func validateOriginRequest(origin OriginRequest) error {
 		return fmt.Errorf("%w: origin.address is not canonical", ErrInvalidInput)
 	}
 	switch origin.Scheme {
-	case "http", "https", "h2c", "tcp":
+	case "http", "https", "h2c", "tcp", "udp":
 		if err := validateHostPort(origin.Address); err != nil {
 			return fmt.Errorf("%w: origin.address: %v", ErrInvalidInput, err)
 		}

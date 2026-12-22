@@ -392,7 +392,10 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
-		if input.Origin.Scheme == "tcp" && input.AccessMode == AccessPublic {
+		if err := checkAbusedService(input.Origin.Scheme, input.Origin.Address, input.Origin.AcknowledgeAbuseRisk); err != nil {
+			return err
+		}
+		if publicPortProtocol(input.Origin.Scheme) && input.AccessMode == AccessPublic {
 			if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.PublicTCP); err != nil {
 				return err
 			}
@@ -497,7 +500,7 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 				return translate(routeErr)
 			}
 			if hasTCPRoute {
-				return fmt.Errorf("%w: remove TCP and catch-all routes before changing tunnel access mode", ErrInvalidInput)
+				return fmt.Errorf("%w: remove TCP, UDP and catch-all routes before changing tunnel access mode", ErrInvalidInput)
 			}
 		}
 		var newHost string
@@ -914,14 +917,18 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 	if input.Origin.Scheme == "https" {
 		tlsVerification = "system"
 	}
-	if input.Origin.Scheme == "tcp" {
+	idleTimeout := int32(90_000)
+	if input.Origin.Scheme == "udp" {
+		idleTimeout = udpIdleTimeoutMS
+	}
+	if publicPortProtocol(input.Origin.Scheme) {
 		preserveHost = false
 		if input.AccessMode == AccessPrivate {
 			protocol = "private_tcp"
 			matchType = "catch_all"
 			matchHostname = sql.NullString{}
 		} else {
-			protocol = "tcp"
+			protocol = input.Origin.Scheme
 			if input.NewID == nil {
 				return dbsqlc.TunnelRoute{}, ErrInvalidInput
 			}
@@ -936,7 +943,7 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		MatchType: matchType, MatchHostname: matchHostname,
 		Priority: 100, OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address,
 		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
-		ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000,
+		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
 	})
@@ -1016,13 +1023,17 @@ func snapshotRoute(route dbsqlc.TunnelRoute) connectorprotocol.ConfigRoute {
 		value := route.MtlsCredentialReference.String
 		mtlsReference = &value
 	}
+	proxyProtocol := route.ProxyProtocol
+	if proxyProtocol == "off" {
+		proxyProtocol = ""
+	}
 	return connectorprotocol.ConfigRoute{
 		ID: route.ID, Name: route.Name, Protocol: wireProtocol(route.Protocol), MatchType: wireMatchType(route.MatchType),
 		MatchHostname: nullableStringValue(route.MatchHostname), WildcardSuffix: nullableStringValue(route.WildcardSuffix), PathPrefix: pathPrefix,
 		OriginScheme: route.OriginScheme, OriginAddress: route.OriginAddress, PreserveHost: route.PreserveHost, HostOverride: hostOverride,
 		TLSVerification: route.TlsVerification, TLSServerName: serverName, TLSCA: nullStringPointer(route.TlsCa), MTLSCredentialReference: mtlsReference,
 		TLSPin: nullStringPointer(route.TlsPin), ConnectTimeoutMs: route.ConnectTimeoutMs, IdleTimeoutMs: route.IdleTimeoutMs, MaxConcurrentStreams: route.MaxConcurrentStreams,
-		DesiredState: route.DesiredState,
+		DesiredState: route.DesiredState, ProxyProtocol: proxyProtocol,
 	}
 }
 

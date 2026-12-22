@@ -1,6 +1,7 @@
 package udpflow
 
 import (
+	"math/rand/v2"
 	"net/netip"
 	"testing"
 	"time"
@@ -30,16 +31,16 @@ func TestFirstContactOfRealProtocols(t *testing.T) {
 		"DTLS ClientHello, HelloVerify, flight": {{180, 60}, {212, 1400}, {0, 1400}, {0, 1400}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			table := NewTable(NewShared(DefaultLimits()))
+			table := NewTable(NewShared(DefaultLimits()), 0)
 			client, now := addr("192.0.2.1:4000"), start
 			for i, s := range steps {
 				now = now.Add(30 * time.Millisecond)
 				if s.in > 0 {
-					if v := table.Inbound(client, s.in, now); v != Pass {
+					if v := table.Inbound(client, make([]byte, s.in), now); v != Pass {
 						t.Fatalf("step %d in: %s", i, v)
 					}
 				}
-				if v := table.Outbound(client, s.out, now); v != Pass {
+				if v := table.Outbound(client, make([]byte, s.out), now); v != Pass {
 					t.Fatalf("step %d out: %s", i, v)
 				}
 			}
@@ -47,50 +48,20 @@ func TestFirstContactOfRealProtocols(t *testing.T) {
 	}
 }
 
-// What a spoofed address can be sent, by many flows that never answer: the burst, then the rate, whatever the service says.
-func TestSpoofedVictimGetsATrickle(t *testing.T) {
-	limits := DefaultLimits()
-	table := NewTable(NewShared(limits))
-	var in, out int
-	now := start
-	const seconds = 60
-	for i := range seconds * 50 {
-		now = now.Add(20 * time.Millisecond)
-		victim := netip.AddrPortFrom(netip.MustParseAddr("198.51.100.7"), uint16(1024+i))
-		if table.Inbound(victim, 40, now) != Pass {
-			continue
-		}
-		in += 40
-		for range 20 {
-			if table.Outbound(victim, 1400, now) == Pass {
-				out += 1400
-			}
-		}
-	}
-	if most := amplification*in + int(limits.Reply.Burst+seconds*limits.Reply.PerSecond); out > most {
-		t.Fatalf("the victim got %d bytes for %d, more than %d", out, in, most)
-	}
-	if out == 0 {
-		t.Fatal("no reply passed at all")
-	}
-}
-
 func TestNothingGoesToAnAddressWithoutALiveFlow(t *testing.T) {
 	limits := DefaultLimits()
-	table := NewTable(NewShared(limits))
+	table := NewTable(NewShared(limits), 0)
 	client := addr("[2001:db8::1]:5000")
-	if v := table.Outbound(client, 1, start); v != DropNoFlow {
+	if v := table.Outbound(client, make([]byte, 1), start); v != DropNoFlow {
 		t.Fatalf("never sent: %s", v)
 	}
-	table.Inbound(client, 10, start)
-	if v := table.Outbound(client, 10, start.Add(limits.IdleFirstPacket+time.Second)); v != DropNoFlow {
+	table.Inbound(client, make([]byte, 10), start)
+	if v := table.Outbound(client, make([]byte, 10), start.Add(limits.IdleFirstPacket+time.Second)); v != DropNoFlow {
 		t.Fatalf("after the first idle time: %s", v)
 	}
-	table.Inbound(client, 10, start)
-	table.Outbound(client, 10, start)
-	table.Inbound(client, 10, start.Add(time.Second))
-	if v := table.Outbound(client, 100_000, start.Add(limits.Idle)); v != Pass {
-		t.Fatalf("an answered flow within its idle time: %s", v)
+	prove(t, table, client, start)
+	if v := table.Outbound(client, make([]byte, 100_000), start.Add(limits.Idle)); v != Pass {
+		t.Fatalf("a proven flow within its idle time: %s", v)
 	}
 	if left := table.Expire(start.Add(2*limits.Idle + time.Second)); left != 0 {
 		t.Fatalf("%d flows left after the idle time", left)
@@ -101,29 +72,28 @@ func TestLimitsPerClientAndPerTable(t *testing.T) {
 	limits := DefaultLimits()
 	limits.Flows, limits.FlowsPerClient, limits.NewPerClient = 4, 2, Rate{100, 100}
 	shared := NewShared(limits)
-	table := NewTable(shared)
+	table := NewTable(shared, 0)
 	for i, want := range []Verdict{Pass, Pass, DropClientLimit} {
-		if v := table.Inbound(netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(1000+i)), 1, start); v != want {
+		if v := table.Inbound(netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(1000+i)), make([]byte, 1), start); v != want {
 			t.Fatalf("flow %d of one client: %s, want %s", i, v, want)
 		}
 	}
 	// One IPv6 host owns a /64: its addresses are one client.
 	for i, want := range []Verdict{Pass, Pass, DropClientLimit} {
 		address := netip.MustParseAddr([]string{"2001:db8::1", "2001:db8::2", "2001:db8::3"}[i])
-		if v := table.Inbound(netip.AddrPortFrom(address, 9), 1, start); v != want {
+		if v := table.Inbound(netip.AddrPortFrom(address, 9), make([]byte, 1), start); v != want {
 			t.Fatalf("flow %d of one /64: %s, want %s", i, v, want)
 		}
 	}
-	// The table is full: an unanswered flow makes room, answered ones stay.
-	table.Outbound(addr("192.0.2.1:1000"), 1, start)
-	table.Inbound(addr("192.0.2.1:1000"), 1, start)
+	// The table is full: an unproven flow makes room, proven ones stay.
+	prove(t, table, addr("192.0.2.1:1000"), start)
 	for i := range 10 {
-		if v := table.Inbound(netip.AddrPortFrom(netip.AddrFrom4([4]byte{203, 0, 113, byte(i)}), 7), 1, start); v != Pass {
+		if v := table.Inbound(netip.AddrPortFrom(netip.AddrFrom4([4]byte{203, 0, 113, byte(i)}), 7), make([]byte, 1), start); v != Pass {
 			t.Fatalf("new client %d while spoofed flows fill the table: %s", i, v)
 		}
 	}
-	if v := table.Outbound(addr("192.0.2.1:1000"), 5000, start); v != Pass {
-		t.Fatalf("the answered flow was pushed out: %s", v)
+	if v := table.Outbound(addr("192.0.2.1:1000"), make([]byte, 5000), start); v != Pass {
+		t.Fatalf("the proven flow was pushed out: %s", v)
 	}
 	table.Close(start)
 	if shared.flows != 0 {
@@ -134,15 +104,15 @@ func TestLimitsPerClientAndPerTable(t *testing.T) {
 func TestPacketRateIsPerClient(t *testing.T) {
 	limits := DefaultLimits()
 	limits.Packets = Rate{10, 10}
-	table := NewTable(NewShared(limits))
+	table := NewTable(NewShared(limits), 0)
 	flood, quiet := addr("192.0.2.1:1"), addr("192.0.2.2:1")
 	dropped := 0
 	for range 100 {
-		if table.Inbound(flood, 1, start) == DropPacketRate {
+		if table.Inbound(flood, make([]byte, 1), start) == DropPacketRate {
 			dropped++
 		}
 	}
-	if dropped != 90 || table.Inbound(quiet, 1, start) != Pass {
+	if dropped != 90 || table.Inbound(quiet, make([]byte, 1), start) != Pass {
 		t.Fatalf("dropped %d of the flood's 100 packets, or the quiet client's", dropped)
 	}
 }
@@ -150,11 +120,160 @@ func TestPacketRateIsPerClient(t *testing.T) {
 func TestOneClientCannotUseTheRateOfOthers(t *testing.T) {
 	limits := DefaultLimits()
 	limits.NewFlows, limits.NewPerClient = Rate{1, 10}, Rate{1, 3}
-	table := NewTable(NewShared(limits))
+	table := NewTable(NewShared(limits), 0)
 	for port := range 1000 {
-		table.Inbound(netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(port+1)), 1, start)
+		table.Inbound(netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(port+1)), make([]byte, 1), start)
 	}
-	if v := table.Inbound(addr("192.0.2.2:1"), 1, start); v != Pass {
+	if v := table.Inbound(addr("192.0.2.2:1"), make([]byte, 1), start); v != Pass {
 		t.Fatalf("a second client during one address's flood of new flows: %s", v)
+	}
+}
+
+var random = rand.New(rand.NewChaCha8([32]byte{1}))
+
+// secret is n bytes a service made up for one client.
+func secret(n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		for out[i] = byte(random.Uint32()); i > 0 && out[i] == out[i-1]; out[i] = byte(random.Uint32()) {
+		}
+	}
+	return out
+}
+
+func prove(t *testing.T, table *Table, client netip.AddrPort, now time.Time) {
+	t.Helper()
+	token := secret(8)
+	table.Inbound(client, []byte("hello"), now)
+	if v := table.Outbound(client, token, now); v != Pass {
+		t.Fatal(v)
+	}
+	table.Inbound(client, token, now)
+	if f := table.flows[client]; f == nil || f.trust != proven {
+		t.Fatal("a client that sent the service's secret back is not proven")
+	}
+}
+
+// A real client gets everything once it sends back what the service told it alone, as its protocol makes it do.
+func TestRealClientGetsItsFullData(t *testing.T) {
+	type exchange struct{ first, reply, second func(token []byte) []byte }
+	head := func(prefix string, size int) func([]byte) []byte {
+		return func(token []byte) []byte {
+			out := make([]byte, size)
+			copy(out[copy(out, prefix):], token)
+			return out
+		}
+	}
+	hello := func(size int) func([]byte) []byte { return func([]byte) []byte { return make([]byte, size) } }
+	for name, c := range map[string]struct {
+		token int
+		exchange
+	}{
+		"WireGuard receiver index":      {4, exchange{hello(148), head("\x02\x00\x00\x00", 92), head("\x04\x00\x00\x00", 128)}},
+		"QUIC 8-byte connection ID":     {8, exchange{hello(1200), head("\xc0\x00\x00\x00\x01\x05abcde\x08", 1200), head("\x40", 40)}},
+		"QUIC 4-byte connection ID":     {4, exchange{hello(1200), head("\xc0\x00\x00\x00\x01\x05abcde\x04", 1200), head("\x40", 40)}},
+		"Steam challenge":               {4, exchange{hello(25), head("\xff\xff\xff\xffA", 9), func(token []byte) []byte { return append(make([]byte, 25), token...) }}},
+		"DTLS cookie":                   {20, exchange{hello(180), head("\x16\xfe\xff\x00\x00\x00\x00\x00\x00\x00\x00\x00\x23\x03\x00\x00\x17\x00\x00\x00\x00\x00\x00\x00\x17\xfe\xff\x14", 60), func(token []byte) []byte { return append(make([]byte, 60-20), token...) }}},
+		"ICE check of the service":      {12, exchange{hello(100), head("\x00\x01\x00\x50\x21\x12\xa4\x42", 100), head("\x01\x01\x00\x2c\x21\x12\xa4\x42", 64)}},
+		"RakNet time, last in a packet": {4, exchange{hello(60), func(token []byte) []byte { return append(make([]byte, 180), token...) }, func(token []byte) []byte { return append(make([]byte, 170), token...) }}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			table, client, token := NewTable(NewShared(DefaultLimits()), 0), addr("192.0.2.1:4000"), secret(c.token)
+			table.Inbound(client, c.first(token), start)
+			if v := table.Outbound(client, c.reply(token), start); v != Pass {
+				t.Fatal(v)
+			}
+			table.Inbound(client, c.second(token), start)
+			for i := range 10_000 {
+				if v := table.Outbound(client, make([]byte, 1400), start); v != Pass {
+					t.Fatalf("after %d KB: %s", i*1400>>10, v)
+				}
+			}
+		})
+	}
+}
+
+// A service that answers a 15-byte question with a megabyte, as an open Memcached does, and an attacker who forges the
+// victim's address: what reaches the victims stays within the allowance, however the attacker spreads or repeats it.
+func TestForgedSendersOfAnAmplifier(t *testing.T) {
+	limits := DefaultLimits()
+	const seconds, perSecond = 30, 400
+	question := []byte("\x00\x01\x00\x00\x00\x01\x00\x00get k\r\n")
+	piece := append([]byte("\x00\x01\x00\x00\x02\xe9\x00\x00VALUE k 0 1048576\r\n"), secret(1370)...) // the same for everyone
+	type attack struct {
+		tables int
+		sender func(i int) netip.AddrPort
+		packet func(i int) []byte
+		most   float64 // bytes beyond 3x
+	}
+	victim := netip.MustParseAddr("198.51.100.7")
+	same := func(int) []byte { return question }
+	perAddress := func(r Rate) float64 { return r.Burst + seconds*r.PerSecond }
+	one := perAddress(limits.Reply)
+	repeated := one + perAddress(limits.ReplyAgain)
+	for name, a := range map[string]attack{
+		"many flows to one victim":                       {1, func(i int) netip.AddrPort { return netip.AddrPortFrom(victim, uint16(1024+i)) }, same, one},
+		"many flows to one victim through many tunnels":  {50, func(i int) netip.AddrPort { return netip.AddrPortFrom(victim, uint16(1024+i)) }, same, one},
+		"one flow that repeats":                          {1, func(int) netip.AddrPort { return netip.AddrPortFrom(victim, 4000) }, same, repeated},
+		"repeating flows to one victim, many tunnels":    {50, func(i int) netip.AddrPort { return netip.AddrPortFrom(victim, uint16(4000+i%100)) }, same, repeated},
+		"repeats what the attacker saw the service send": {1, func(int) netip.AddrPort { return netip.AddrPortFrom(victim, 4000) }, func(i int) []byte { return piece[:40] }, repeated},
+		"another victim each time, many tunnels": {50, func(i int) netip.AddrPort {
+			return netip.AddrPortFrom(netip.AddrFrom4([4]byte{100, 64, byte(i >> 8), byte(i)}), 4000)
+		}, same, perAddress(limits.ReplyAll)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			shared := NewShared(limits)
+			var tables []*Table
+			for range a.tables {
+				tables = append(tables, NewTable(shared, 0))
+				// the attacker asked once from its own address and knows the answer
+				own := addr("203.0.113.9:9")
+				tables[len(tables)-1].Inbound(own, question, start)
+				tables[len(tables)-1].Outbound(own, piece, start)
+			}
+			var in, out, sent int
+			now := start
+			for i := range seconds * perSecond {
+				now = now.Add(time.Second / perSecond)
+				table, from, packet := tables[i%len(tables)], a.sender(i), a.packet(i)
+				in += len(packet)
+				sent++
+				if table.Inbound(from, packet, now) != Pass {
+					continue
+				}
+				for range 1 << 20 / len(piece) {
+					if table.Outbound(from, piece, now) == Pass {
+						out += len(piece)
+					}
+				}
+			}
+			if beyond := float64(out - amplification*in); beyond > a.most {
+				t.Fatalf("%d bytes for %d: %.0f beyond 3x, more than %.0f", out, in, beyond, a.most)
+			}
+			if out == 0 {
+				t.Fatal("no reply passed at all")
+			}
+			wire := func(payload, packets int) float64 { return float64(payload + 28*packets) }
+			t.Logf("%d bytes for %d: factor %.0f of the payload, %.0f with IP headers, %.1f kB/s; the service offered factor %d",
+				out, in, float64(out)/float64(in), wire(out, out/len(piece))/wire(in, sent), float64(out)/seconds/1000, 1<<20/len(question))
+		})
+	}
+}
+
+// Random bytes do not guess a token, and a client's own bytes sent back to it are none.
+func TestWhatIsNoProof(t *testing.T) {
+	table, client := NewTable(NewShared(DefaultLimits()), 0), addr("192.0.2.1:4000")
+	own := secret(300)
+	table.Inbound(client, own, start)
+	table.Outbound(client, own[100:180], start)
+	table.Inbound(client, own[100:140], start)
+	now := start
+	for range 5000 {
+		now = now.Add(time.Millisecond)
+		table.Outbound(client, secret(64), now)
+		table.Inbound(client, secret(32), now)
+	}
+	if table.flows[client].trust != again {
+		t.Fatal("a client that never received a reply is proven")
 	}
 }

@@ -3480,6 +3480,11 @@ type TunnelPlatformCertificateTarget struct {
 	UpdatedAt                     time.Time
 }
 
+type TunnelPublicPort struct {
+	Port     int32
+	TunnelID string
+}
+
 type TunnelRoute struct {
 	ID                      string
 	TunnelID                string
@@ -3513,6 +3518,7 @@ type TunnelRoute struct {
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
 	RewriteRules            []byte
+	ProxyProtocol           string
 }
 
 type TunnelRouteOriginHealth struct {

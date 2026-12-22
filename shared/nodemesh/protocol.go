@@ -174,9 +174,20 @@ const TCPKeyPrefix = "tcp:"
 // TCPKey is the holder key of the raw TCP tunnel listening on port.
 func TCPKey(port uint16) string { return TCPKeyPrefix + strconv.Itoa(int(port)) }
 
+// UDPKeyPrefix starts the holder key of a public UDP tunnel: "udp:<public port>".
+const UDPKeyPrefix = "udp:"
+
+// UDPKey is the holder key of the public UDP tunnel on port.
+func UDPKey(port uint16) string { return UDPKeyPrefix + strconv.Itoa(int(port)) }
+
 // ParseTCPKey returns the public port of a raw TCP key.
-func ParseTCPKey(key string) (uint16, bool) {
-	rest, ok := strings.CutPrefix(key, TCPKeyPrefix)
+func ParseTCPKey(key string) (uint16, bool) { return parsePortKey(key, TCPKeyPrefix) }
+
+// ParseUDPKey returns the public port of a UDP key.
+func ParseUDPKey(key string) (uint16, bool) { return parsePortKey(key, UDPKeyPrefix) }
+
+func parsePortKey(key, prefix string) (uint16, bool) {
+	rest, ok := strings.CutPrefix(key, prefix)
 	if !ok || rest == "" || rest[0] == '0' || len(rest) > 5 {
 		return 0, false
 	}
@@ -210,11 +221,17 @@ func WildcardMatch(name string) (string, bool) {
 }
 
 // ValidKey accepts what a node can hold and forward: a lower-case DNS name (HTTPS and TLS passthrough
-// tunnels, and per-session names), a one-label wildcard key, or a raw TCP key.
+// tunnels, and per-session names), a one-label wildcard key, or a raw TCP or UDP key.
 func ValidKey(key string) error {
 	if strings.HasPrefix(key, TCPKeyPrefix) {
 		if _, ok := ParseTCPKey(key); !ok {
 			return fmt.Errorf("%w: tcp key", ErrInvalid)
+		}
+		return nil
+	}
+	if strings.HasPrefix(key, UDPKeyPrefix) {
+		if _, ok := ParseUDPKey(key); !ok {
+			return fmt.Errorf("%w: udp key", ErrInvalid)
 		}
 		return nil
 	}

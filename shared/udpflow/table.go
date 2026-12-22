@@ -14,25 +14,28 @@ type Limits struct {
 	NewFlows        Rate          // per second, of one address
 	NewPerClient    Rate          // per second, of one client address
 	Packets         Rate          // per second, of one client address
-	Reply           Rate          // reply bytes beyond 3x for one client address that has not answered yet
-	ReplyFlow       int           // of them, for one flow
-	ReplyAll        Rate          // reply bytes beyond 3x for all such clients of the edge
-	Idle            time.Duration // a flow whose client answered
-	IdleFirstPacket time.Duration // a flow whose client has not answered yet: a lone question, or a spoofed address
+	Reply           Rate          // reply bytes beyond 3x for one client address in flows that sent once
+	ReplyAgain      Rate          // the same, in flows that sent again after a reply but have not proven themselves
+	ReplyPacket     int           // the most such bytes one packet of the client can earn
+	ReplyAll        Rate          // Reply and ReplyAgain bytes of the whole edge
+	ProofBytes      int           // memory of the whole edge for telling real clients from forged ones
+	Idle            time.Duration // a flow whose client sent again after a reply; NewTable may take another
+	IdleFirstPacket time.Duration // a flow whose client has not: a lone question, or a forged address
 }
 
 // Rate is a token bucket.
 type Rate struct{ PerSecond, Burst float64 }
 
-// DefaultLimits. A reply allowance of 4096 bytes lets every first answer through that a real protocol gives (DNS with
-// EDNS 4096 is the largest; table_test.go has one case per protocol), and the rate per client address keeps what a
-// spoofed victim can receive at 16 kB/s.
+// DefaultLimits. 4096 bytes beyond 3x for each packet of the client let every first answer through that a real protocol
+// gives (DNS with EDNS 4096 is the largest; table_test.go has one case per protocol). An address in our replies that never
+// proves it is real gets at most 16 kB/s when it sends once per flow, 256 kB/s when it repeats, and all such addresses
+// together 16 MB/s.
 func DefaultLimits() Limits {
 	return Limits{
 		Flows: 8192, FlowsPerClient: 512, FlowsAll: 262144,
 		NewFlows: Rate{1000, 4000}, NewPerClient: Rate{50, 300}, Packets: Rate{50000, 25000},
-		Reply: Rate{16 << 10, 64 << 10}, ReplyFlow: 4096, ReplyAll: Rate{4 << 20, 16 << 20},
-		Idle: 5 * time.Minute, IdleFirstPacket: 30 * time.Second,
+		Reply: Rate{16 << 10, 64 << 10}, ReplyAgain: Rate{256 << 10, 256 << 10}, ReplyPacket: 4096, ReplyAll: Rate{16 << 20, 16 << 20},
+		ProofBytes: 256 << 20, Idle: 5 * time.Minute, IdleFirstPacket: 30 * time.Second,
 	}
 }
 
@@ -78,10 +81,11 @@ func (b *bucket) take(r Rate, n float64, now time.Time) bool {
 
 // client is one client address (AddressKey), shared by its flows on every public address of the edge.
 type client struct {
-	flows                      int // guarded by Shared.mu
-	last                       time.Time
-	mu                         sync.Mutex
-	packets, newFlows, replies bucket
+	flows             int // guarded by Shared.mu
+	last              time.Time
+	mu                sync.Mutex
+	packets, newFlows bucket
+	replies, again    bucket
 }
 
 // Shared is what all tables of one edge share: the client addresses and the edge-wide bounds.
@@ -92,6 +96,9 @@ type Shared struct {
 	clients map[netip.Addr]*client
 	swept   time.Time
 	replies bucket
+	proofs  int // bytes held in proofs
+	seen    seenTokens
+	tables  uint64
 }
 
 func NewShared(limits Limits) *Shared {
@@ -146,21 +153,26 @@ func (s *Shared) leave(c *client, now time.Time) {
 	s.mu.Unlock()
 }
 
+// trust is what a flow has shown, and which list it is on.
+type trust int
+
+const (
+	once   trust = iota // the client has not sent since our first reply
+	again               // it has, as a forged flood that repeats its packet does
+	proven              // it sent back what only a receiver of our replies knows
+	trusts
+)
+
 type flow struct {
 	client       *client
 	address      netip.AddrPort
-	in, out      uint64
-	answered     bool // the client sent again after our first reply
+	trust        trust
+	replied      bool
+	free         int64 // reply bytes left of 3x what the client sent
+	extra        int64 // reply bytes left beyond that
+	proof        *proof
 	last         time.Time
 	older, newer *flow // the table's list, by last use
-	firstContact bool  // which list it is on
-}
-
-func (f *flow) idle(l Limits) time.Duration {
-	if f.answered {
-		return l.Idle
-	}
-	return l.IdleFirstPacket
 }
 
 // flowList is a use-ordered list; the head is the oldest.
@@ -194,28 +206,41 @@ func (l *flowList) remove(f *flow) {
 type Table struct {
 	shared   *Shared
 	limits   Limits
+	id       uint64
 	mu       sync.Mutex
 	flows    map[netip.AddrPort]*flow
-	first    flowList // the client has not answered a reply yet
-	answered flowList
+	lists    [trusts]flowList
 	newFlows bucket
 }
 
-func NewTable(shared *Shared) *Table {
-	return &Table{shared: shared, limits: shared.limits, flows: map[netip.AddrPort]*flow{}}
+// NewTable is a table on shared; idle, when set, is how long a client that sent again may be silent.
+func NewTable(shared *Shared, idle time.Duration) *Table {
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	shared.tables++
+	t := &Table{shared: shared, limits: shared.limits, id: shared.tables, flows: map[netip.AddrPort]*flow{}}
+	if idle > 0 {
+		t.limits.Idle, t.limits.IdleFirstPacket = idle, min(idle, t.limits.IdleFirstPacket)
+	}
+	return t
 }
 
-// Inbound judges a packet of size bytes from a client, and opens its flow. When the table is full the oldest flow that
-// never answered makes room, so a spoofed flood cannot lock real clients out; an answered flow is never pushed out.
-func (t *Table) Inbound(address netip.AddrPort, size int, now time.Time) Verdict {
+// Inbound judges a packet from a client, and opens its flow. When the table is full the oldest flow that has not proven
+// itself makes room, so a forged flood cannot lock real clients out; a proven one is never pushed out.
+func (t *Table) Inbound(address netip.AddrPort, payload []byte, now time.Time) Verdict {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f := t.flows[address]
 	if f == nil {
 		t.expire(now)
-		full := len(t.flows) >= t.limits.Flows
-		if full && t.first.oldest == nil {
-			return DropFlowLimit
+		var victim *flow
+		if len(t.flows) >= t.limits.Flows {
+			if victim = t.lists[once].oldest; victim == nil {
+				victim = t.lists[again].oldest
+			}
+			if victim == nil {
+				return DropFlowLimit
+			}
 		}
 		// The client's own limits come first: one address over them neither pushes a flow out nor uses the rate of others.
 		c, verdict := t.shared.join(address.Addr(), now)
@@ -226,12 +251,12 @@ func (t *Table) Inbound(address netip.AddrPort, size int, now time.Time) Verdict
 			t.shared.leave(c, now)
 			return DropNewFlowRate
 		}
-		if full {
-			t.drop(t.first.oldest, now)
+		if victim != nil {
+			t.drop(victim, now)
 		}
-		f = &flow{client: c, address: address, firstContact: true}
+		f = &flow{client: c, address: address}
 		t.flows[address] = f
-		t.first.push(f)
+		t.lists[once].push(f)
 	}
 	f.client.mu.Lock()
 	ok := f.client.packets.take(t.limits.Packets, 1, now)
@@ -239,74 +264,113 @@ func (t *Table) Inbound(address netip.AddrPort, size int, now time.Time) Verdict
 	if !ok {
 		return DropPacketRate
 	}
-	if f.out > 0 {
-		f.answered = true
+	to := f.trust
+	if f.trust != proven {
+		if f.replied {
+			to = again
+		}
+		f.free = min(f.free+amplification*int64(len(payload)), 16*int64(MaxPacket))
+		f.extra = min(f.extra+int64(t.limits.ReplyPacket), 16*int64(t.limits.ReplyPacket))
+		if f.proof == nil && t.shared.holdProof(proofBase) {
+			f.proof = &proof{held: proofBase}
+		}
+		if f.proof != nil {
+			if f.proof.echoes(payload) {
+				to = proven
+			}
+			f.proof.remember(payload, t.shared.holdProof)
+		}
 	}
-	f.in += uint64(size)
-	t.touch(f, now)
+	f.last = now
+	t.lists[f.trust].remove(f)
+	f.trust = to
+	t.lists[to].push(f)
+	if to == proven {
+		t.dropProof(f)
+	}
 	return Pass
 }
 
-// Outbound judges a reply of size bytes. Nothing goes to an address without a live flow, and an address that has not
-// answered yet gets at most three times what it sent plus a small allowance.
-func (t *Table) Outbound(address netip.AddrPort, size int, now time.Time) Verdict {
+// Outbound judges a reply. Nothing goes to an address without a live flow (only the client's own packets keep it alive),
+// and one that has not proven it receives our replies gets at most three times what it sent plus a small, rate-limited allowance.
+func (t *Table) Outbound(address netip.AddrPort, payload []byte, now time.Time) Verdict {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	f := t.flows[address]
-	if f == nil || now.Sub(f.last) > f.idle(t.limits) {
+	if f == nil || now.Sub(f.last) > t.idle(f.trust) {
 		return DropNoFlow
 	}
-	if !f.answered {
-		if over := int64(f.out) + int64(size) - amplification*int64(f.in); over > 0 {
-			extra := float64(min(over, int64(size)))
-			if over > int64(t.limits.ReplyFlow) || !f.client.allowReply(t.limits.Reply, extra, now) || !t.shared.allowReply(extra, now) {
-				return DropReplyLimit
-			}
+	if f.trust != proven {
+		beyond := max(int64(len(payload))-f.free, 0)
+		if beyond > f.extra || beyond > 0 && !t.shared.allowReply(f, float64(beyond), now) {
+			return DropReplyLimit
+		}
+		f.free -= int64(len(payload)) - beyond
+		f.extra -= beyond
+		f.replied = true
+		if f.proof != nil {
+			f.proof.reply(payload, t.id, &t.shared.seen)
 		}
 	}
-	f.out += uint64(size)
-	t.touch(f, now)
 	return Pass
 }
 
-func (c *client) allowReply(r Rate, bytes float64, now time.Time) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.replies.take(r, bytes, now)
-}
-
-func (s *Shared) allowReply(bytes float64, now time.Time) bool {
+// allowReply takes bytes from the client address's allowance and the edge's.
+func (s *Shared) allowReply(f *flow, bytes float64, now time.Time) bool {
+	f.client.mu.Lock()
+	spent, rate := &f.client.replies, s.limits.Reply
+	if f.trust == again {
+		spent, rate = &f.client.again, s.limits.ReplyAgain
+	}
+	ok := spent.take(rate, bytes, now)
+	f.client.mu.Unlock()
+	if !ok {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.replies.take(s.limits.ReplyAll, bytes, now)
 }
 
-func (t *Table) list(f *flow) *flowList {
-	if f.firstContact {
-		return &t.first
+// proofBase is what a flow's proof holds beside the client's bytes: its tokens.
+const proofBase = 4 * proofReplies * (tokenHead + tokenTail)
+
+func (s *Shared) holdProof(size int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.proofs+size > s.limits.ProofBytes {
+		return false
 	}
-	return &t.answered
+	s.proofs += size
+	return true
 }
 
-func (t *Table) touch(f *flow, now time.Time) {
-	f.last = now
-	t.list(f).remove(f)
-	f.firstContact = !f.answered
-	t.list(f).push(f)
+func (t *Table) idle(of trust) time.Duration {
+	if of == once {
+		return t.limits.IdleFirstPacket
+	}
+	return t.limits.Idle
+}
+
+func (t *Table) dropProof(f *flow) {
+	if f.proof != nil {
+		t.shared.holdProof(-f.proof.held)
+		f.proof = nil
+	}
 }
 
 func (t *Table) drop(f *flow, now time.Time) {
-	t.list(f).remove(f)
+	t.lists[f.trust].remove(f)
 	delete(t.flows, f.address)
+	t.dropProof(f)
 	t.shared.leave(f.client, now)
 }
 
 func (t *Table) expire(now time.Time) {
-	for f := t.answered.oldest; f != nil && now.Sub(f.last) > t.limits.Idle; f = t.answered.oldest {
-		t.drop(f, now)
-	}
-	for f := t.first.oldest; f != nil && now.Sub(f.last) > f.idle(t.limits); f = t.first.oldest {
-		t.drop(f, now)
+	for of := range trusts {
+		for f := t.lists[of].oldest; f != nil && now.Sub(f.last) > t.idle(of); f = t.lists[of].oldest {
+			t.drop(f, now)
+		}
 	}
 }
 

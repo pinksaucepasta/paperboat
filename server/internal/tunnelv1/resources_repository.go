@@ -1,6 +1,7 @@
 package tunnelv1
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -112,22 +113,23 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if conflict {
 			return ErrRouteConflict
 		}
-		if candidate.Protocol == "tcp" {
-			if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, planlimits.PublicTCP); err != nil {
-				return err
-			}
+		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
+			return err
 		}
-		if candidate.Protocol == "tcp" || candidate.Protocol == "tls" {
+		if err := checkPublicPortLimit(ctx, tx, input.AccountID, tunnel, candidate.Protocol); err != nil {
+			return err
+		}
+		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {
 			if err := q.LockTunnelPublicListenerAllocatorV1(ctx); err != nil {
 				return translate(err)
 			}
 		}
 		route, err := q.CreateTunnelRouteV1(ctx, createRouteParams(input))
-		if errors.Is(err, pgx.ErrNoRows) && (candidate.Protocol == "tcp" || candidate.Protocol == "tls") {
+		if errors.Is(err, pgx.ErrNoRows) && (publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls") {
 			return ErrPublicListenerCapacity
 		}
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.ConstraintName == "tunnel_routes_public_listener_capacity_check" && (candidate.Protocol == "tcp" || candidate.Protocol == "tls") {
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "tunnel_routes_public_listener_capacity_check" && (publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls") {
 			return ErrPublicListenerCapacity
 		}
 		if err != nil {
@@ -217,11 +219,16 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		if err := rejectManagedHTTPForSelfhostOnly(ctx, tx, input.AccountID, candidate.Protocol, candidate.MatchType, current.ID); err != nil {
 			return err
 		}
-		if input.ProtocolSet && candidate.Protocol != current.Protocol && (candidate.Protocol == "tcp" || current.Protocol == "tcp" || candidate.Protocol == "tls" || current.Protocol == "tls") {
-			return fmt.Errorf("%w: public TCP/TLS protocol cannot be changed in place; replace the route", ErrInvalidInput)
+		if input.ProtocolSet && candidate.Protocol != current.Protocol && (publicPortProtocol(candidate.Protocol) || publicPortProtocol(current.Protocol) || candidate.Protocol == "tls" || current.Protocol == "tls") {
+			return fmt.Errorf("%w: the public TCP, UDP and TLS protocols cannot be changed in place; replace the route", ErrInvalidInput)
 		}
 		if err := validateEffectiveRouteCandidate(tunnel, candidate); err != nil {
 			return err
+		}
+		if candidate.OriginAddress != current.OriginAddress {
+			if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
+				return err
+			}
 		}
 		if input.NameSet || input.ProtocolSet || input.MatchTypeSet || input.HostnameSet || input.WildcardSuffixSet || input.PathPrefixSet || input.OriginSet || input.PrioritySet || input.DesiredStateSet {
 			conflict, conflictErr := q.HasConflictingTunnelRouteV1(ctx, dbsqlc.HasConflictingTunnelRouteV1Params{
@@ -386,7 +393,7 @@ func createRouteParams(input RouteRecord) dbsqlc.CreateTunnelRouteV1Params {
 		MtlsCredentialReference: nullableStringPtr(clientRef), TlsPin: routeTLSPin(input.Origin), ConnectTimeoutMs: input.ConnectTimeoutMS, IdleTimeoutMs: input.IdleTimeoutMS,
 		MaxConcurrentStreams: input.MaxConcurrentStreams, DesiredState: "active", CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: input.Now,
 		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
-		RewriteRules: rewriteRulesOrEmpty(input.RewriteRules),
+		RewriteRules: rewriteRulesOrEmpty(input.RewriteRules), ProxyProtocol: cmp.Or(input.ProxyProtocol, "off"),
 	}
 }
 
@@ -409,6 +416,7 @@ func updateRouteParams(input RouteRecord) dbsqlc.UpdateTunnelRouteV1Params {
 		IdleTimeoutSet: input.IdleTimeoutSet, IdleTimeoutMs: input.IdleTimeoutMS,
 		MaxStreamsSet: input.MaxStreamsSet, MaxConcurrentStreams: input.MaxConcurrentStreams,
 		RewriteRulesSet: input.RewriteRulesSet, RewriteRules: rewriteRulesOrEmpty(input.RewriteRules),
+		ProxyProtocolSet: input.ProxyProtocolSet, ProxyProtocol: input.ProxyProtocol,
 	}
 }
 
@@ -470,7 +478,7 @@ func routeCandidate(input RouteRecord) dbsqlc.TunnelRoute {
 		OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address, PreserveHost: input.Origin.PreserveHost,
 		TlsVerification: tlsVerification, TlsServerName: serverName, TlsCa: caReference, MtlsCredentialReference: clientReference, TlsPin: routeTLSPin(input.Origin),
 		ConnectTimeoutMs: input.ConnectTimeoutMS, IdleTimeoutMs: input.IdleTimeoutMS, MaxConcurrentStreams: input.MaxConcurrentStreams,
-		DesiredState: input.DesiredState, RewriteRules: rewriteRulesOrEmpty(input.RewriteRules)}
+		DesiredState: input.DesiredState, RewriteRules: rewriteRulesOrEmpty(input.RewriteRules), ProxyProtocol: cmp.Or(input.ProxyProtocol, "off")}
 }
 
 func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbsqlc.TunnelRoute {
@@ -504,6 +512,9 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	if input.RewriteRulesSet {
 		candidate.RewriteRules = rewriteRulesOrEmpty(input.RewriteRules)
 	}
+	if input.ProxyProtocolSet {
+		candidate.ProxyProtocol = input.ProxyProtocol
+	}
 	if input.PrioritySet {
 		candidate.Priority = input.Priority
 	}
@@ -522,12 +533,12 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed TLS or TCP route the tunnel's authoritative
+// serverOwnedHostname gives a managed TLS, TCP or UDP route the tunnel's authoritative
 // endpoint host. A self-hosted-only account sees its customer URL (or none, for a
 // TCP-only tunnel) as the tunnel endpoint, so the client cannot know the managed
 // name the edge keys the route on.
 func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.Protocol != "tls" && input.Protocol != "tcp" || input.MatchType != "managed" {
+	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) || input.MatchType != "managed" {
 		return input.Hostname
 	}
 	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
@@ -544,9 +555,12 @@ func validateEffectiveRouteCandidate(tunnel dbsqlc.Tunnel, candidate dbsqlc.Tunn
 	if rules, err := tunnelrouterules.Decode(candidate.RewriteRules); candidate.Protocol != "http" && (err != nil || !rules.Empty()) {
 		return fmt.Errorf("%w: rewrite rules apply to http routes only; clear them before changing the protocol", ErrInvalidInput)
 	}
-	if candidate.Protocol == "tcp" {
-		if tunnel.AccessMode != AccessPublic || candidate.OriginScheme != "tcp" || candidate.MatchType != "managed" || !candidate.MatchHostname.Valid || candidate.PathPrefix.Valid || candidate.PreserveHost || candidate.HostOverride.Valid {
-			return fmt.Errorf("%w: public TCP routes require a public tunnel, managed hostname, tcp origin, and no path", ErrInvalidInput)
+	if candidate.Protocol != "udp" && (candidate.OriginScheme == "udp" || candidate.ProxyProtocol != "off") {
+		return fmt.Errorf("%w: a udp origin and proxy_protocol belong to udp routes", ErrInvalidInput)
+	}
+	if publicPortProtocol(candidate.Protocol) {
+		if tunnel.AccessMode != AccessPublic || candidate.OriginScheme != candidate.Protocol || candidate.MatchType != "managed" || !candidate.MatchHostname.Valid || candidate.PathPrefix.Valid || candidate.PreserveHost || candidate.HostOverride.Valid {
+			return fmt.Errorf("%w: public TCP and UDP routes require a public tunnel, managed hostname, an origin of the same protocol, and no path", ErrInvalidInput)
 		}
 	}
 	if candidate.Protocol == "tls" {
@@ -594,7 +608,7 @@ func routeRecordChanges(current dbsqlc.TunnelRoute, input RouteRecord) bool {
 		current.Priority != candidate.Priority || current.OriginScheme != candidate.OriginScheme || current.OriginAddress != candidate.OriginAddress ||
 		current.PreserveHost != candidate.PreserveHost || current.HostOverride != candidate.HostOverride || current.TlsVerification != candidate.TlsVerification ||
 		current.TlsServerName != candidate.TlsServerName || current.TlsCa != candidate.TlsCa || current.MtlsCredentialReference != candidate.MtlsCredentialReference || current.TlsPin != candidate.TlsPin ||
-		!sameRewriteRules(current.RewriteRules, candidate.RewriteRules) ||
+		!sameRewriteRules(current.RewriteRules, candidate.RewriteRules) || current.ProxyProtocol != candidate.ProxyProtocol ||
 		current.ConnectTimeoutMs != candidate.ConnectTimeoutMs || current.IdleTimeoutMs != candidate.IdleTimeoutMs || current.MaxConcurrentStreams != candidate.MaxConcurrentStreams ||
 		current.DesiredState != candidate.DesiredState
 }

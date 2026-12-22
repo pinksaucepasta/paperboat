@@ -72,7 +72,7 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 			Name: document.Name, AccessMode: document.AccessMode,
 			Origin: tunnelv1.OriginRequest{
 				Scheme: document.Origin.Scheme, Address: document.Origin.Address,
-				PreserveHost: document.Origin.PreserveHost, HostOverride: document.Origin.HostOverride,
+				PreserveHost: document.Origin.PreserveHost, HostOverride: document.Origin.HostOverride, AcknowledgeAbuseRisk: document.Origin.Acknowledge,
 			},
 			ExpiresAt:     document.ExpiresAt,
 			MutationInput: tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash},
@@ -362,6 +362,7 @@ type tunnelOriginDocument struct {
 	Address      string  `json:"address"`
 	PreserveHost *bool   `json:"preserve_host"`
 	HostOverride *string `json:"host_override"`
+	Acknowledge  bool    `json:"acknowledge_abuse_risk"`
 }
 
 type tunnelPatchDocument struct {
@@ -558,6 +559,8 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writePreviewTunnelError(w, r, http.StatusConflict, "address_change_pending", "This tunnel is already moving to a new address. Wait for it to finish, then try again.", "unchanged", false, "retry_later", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressBlocked):
 		writePreviewTunnelError(w, r, http.StatusForbidden, "address_blocked", "This tunnel's address is blocked by Paperboat and cannot be changed.", "unchanged", false, "contact_support", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error()+" To confirm, send origin.acknowledge_abuse_risk.", "unchanged", false, "confirm_target"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
 		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request", err)
 	default:

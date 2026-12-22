@@ -23,7 +23,7 @@ const (
 	Machines         Kind = "machines"
 	Publications     Kind = "publications"
 	BrowserTerminals Kind = "browser_terminals"
-	// PublicTCP is concurrent public raw-TCP tunnels; a workspace on a self-hosted edge is exempt.
+	// PublicTCP is concurrent public TCP and UDP ports; a workspace on a self-hosted edge is exempt.
 	PublicTCP Kind = "public_tcp"
 )
 
@@ -360,9 +360,9 @@ func countSQL(kind Kind) (string, error) {
   AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
   CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END))`, nil
 	case PublicTCP:
-		// A public TCP route of an active tunnel on a live machine (the Publications liveness rule).
-		return `(SELECT count(*) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE r.protocol='tcp' AND r.deleted_at IS NULL AND r.desired_state='active'
+		// The public ports of the active tunnels on live machines (the Publications liveness rule): TCP and UDP on one number count once.
+		return `(SELECT count(DISTINCT r.public_tcp_port) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
   AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
   AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
   CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END)`, nil
