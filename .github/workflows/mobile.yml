@@ -312,7 +312,7 @@ jobs:
         working-directory: console
         run: |
           bun install --frozen-lockfile
-          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1
       - name: Devices list and icon picker against a stub control plane
         working-directory: console
         env:
