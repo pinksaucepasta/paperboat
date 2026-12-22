@@ -17300,6 +17300,7 @@
           "next_check_at",
           "certificate",
           "used_by",
+          "used_by_others",
           "created_at"
         ],
         "properties": {
@@ -17492,6 +17493,11 @@
                 }
               }
             }
+          },
+          "used_by_others": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Uses by tunnels and previews the caller cannot see"
           },
           "created_at": {
             "type": "string",
@@ -60119,7 +60125,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins, auditors and members who shared a machine; 403 policy_read_forbidden for other members."
+        "description": "Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members."
       },
       "put": {
         "operationId": "put_v1_workspace_policy",

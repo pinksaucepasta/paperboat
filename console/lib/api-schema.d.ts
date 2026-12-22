@@ -7833,7 +7833,7 @@ export interface paths {
         };
         /**
          * Read the workspace policy
-         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins, auditors and members who shared a machine; 403 policy_read_forbidden for other members.
+         * @description Policy file with current names, version, can_edit and names for completion. ?version=N reads a kept version. Owners, admins and auditors; 403 policy_read_forbidden for other members.
          */
         get: operations["get_v1_workspace_policy"];
         /**
@@ -14712,6 +14712,8 @@ export interface components {
                 domain_binding_id: string;
                 certificate_state: string;
             }[];
+            /** @description Uses by tunnels and previews the caller cannot see */
+            used_by_others: number;
             /** Format: date-time */
             created_at: string;
         };
