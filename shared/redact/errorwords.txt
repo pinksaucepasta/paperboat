@@ -329,7 +329,6 @@ api_tokens_live_name
 api_version
 apitokens
 app
-app_deliveries
 app_delivery_limit
 app_id
 app_not_found
@@ -3816,6 +3815,7 @@ machine_ids
 machine_installation_failed
 machine_installation_invalid
 machine_installation_unavailable
+machine_is_a_phone
 machine_key
 machine_key_changed
 machine_key_invalid
@@ -4285,6 +4285,7 @@ network_waiting
 networkadaptation
 networkmonitor
 networkrecovery
+networks
 never
 never_seen
 new
@@ -4527,7 +4528,6 @@ one-shot
 one-time
 one_label_wildcard
 one_time
-ones
 online
 online_machines
 online_window
@@ -5155,6 +5155,8 @@ pg_advisory_xact_lock_shared
 pg_constraint
 pg_table
 pgx
+phone
+phone_deliveries
 phrase
 pick
 picked_up
@@ -7798,6 +7800,7 @@ traybin
 treats
 tree
 triage
+tries
 trip
 true
 truncated
