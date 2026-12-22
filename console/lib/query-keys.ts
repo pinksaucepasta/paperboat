@@ -56,6 +56,8 @@ export const queryKeys = {
   preview: (id: string) => ["preview", id] as const,
   tunnel: (id: string) => ["tunnel", id] as const,
   tunnelRoutes: (id: string) => ["tunnel", id, "routes"] as const,
+  /** The last change the server told of (lib/presence-live.ts). */
+  presence: ["machines", "events"],
   machineSummary: (workspace: string) => ["machines", workspace, "summary"],
   /** One page of a workspace's terminals: open or closed, search, page, machine. */
   terminalPage: (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>

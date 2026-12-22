@@ -132,6 +132,9 @@ export type PageReads = (workspace: string, search: URLSearchParams) => PageRead
 /** One machine, as machineQuery keeps it. */
 export const readMachine = (id: string): PageRead => ({ key: queryKeys.machine(id), path: `machines/${encodeURIComponent(id)}` })
 
+/** Where the wait for changes starts (lib/presence-live.ts), read with a page that shows which machines are online. */
+export const readGeneration: PageRead = { key: queryKeys.presence, path: "machines/events", field: "generation" }
+
 /** The workspace's machines, as machinesQuery keeps them; more than one page of them is left to the browser. */
 export const readMachines = (workspace: string): PageRead => ({
   key: queryKeys.machines(workspace),
@@ -184,7 +187,7 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
   // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
   const page = (path: string, params: Record<string, string>) =>
     get<{ items: unknown[]; total: number }>(`${path}?${new URLSearchParams({ workspace, ...params, limit: "50" })}`)
-  const [data, direct, recipe, services, tags, overview, summary] = await Promise.all([
+  const [data, direct, recipe, services, tags, overview, summary, presence] = await Promise.all([
     session(),
     // Each tab's first page (lib/machine-list.ts), not every machine.
     page("machines", { source: "direct" }),
@@ -193,11 +196,13 @@ export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; 
     get(`workspaces/${encodeURIComponent(workspace)}/tags`),
     get("machines/overview"),
     get(`machines/summary?${new URLSearchParams({ workspace })}`),
+    get<{ generation: string }>(readGeneration.path),
   ])
 
   // Shapes match the browser query functions in lib/api.ts.
   seed(queryClient, workspace, data)
   if (overview) queryClient.setQueryData(queryKeys.machineOverview, overview)
+  if (presence) queryClient.setQueryData(queryKeys.presence, presence.generation)
   if (summary) queryClient.setQueryData(queryKeys.machineSummary(workspace), summary)
   if (tags) queryClient.setQueryData(queryKeys.tags(workspace), tags)
   const first = (key: readonly unknown[], list?: { items: unknown[]; total: number }) =>

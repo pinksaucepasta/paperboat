@@ -21,7 +21,7 @@ import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
 import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { isPhone } from "@/lib/phones"
-import { machinePresence, presence, presenceMatters, presenceRead } from "@/lib/presence"
+import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { traceFrom, type ServerTrace } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
 
@@ -414,7 +414,6 @@ export const machineQuery = (id: string) =>
     queryFn: async ({ signal, client, queryKey }) =>
       presenceRead(client, queryKey, await api<Machine>(`machines/${encodeURIComponent(id)}`, { signal })),
     ...presence,
-    refetchInterval: machinePresence(id),
   })
 
 /** Seat limits and the install command exist for the personal workspace only. */

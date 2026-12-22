@@ -5,7 +5,7 @@ import { UrlScope } from "@/components/list-toolbar"
 import { SectionPage } from "@/components/section-page"
 import { FileList } from "@/components/files/file-list"
 import { WithSession } from "@/components/with-session"
-import { readMachine, readMachines, type PageReads } from "@/lib/server/prefetch"
+import { readGeneration, readMachine, readMachines, type PageReads } from "@/lib/server/prefetch"
 
 export const metadata: Metadata = { title: sections.files.title }
 
@@ -17,6 +17,7 @@ const reads: PageReads = (workspace, search) => [
     field: "requests",
   },
   readMachines(workspace),
+  readGeneration,
   ...(search.get("machine") ? [readMachine(search.get("machine")!)] : []),
 ]
 

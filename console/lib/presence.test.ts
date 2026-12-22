@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, jest, test } from "bun:test"
 
 import { focusManager, QueryClient, QueryObserver } from "@tanstack/react-query"
-import { awaitPresence, machinePresence, presence, presenceMatters, presenceRead, watchPresence } from "@/lib/presence"
+import { awaitPresence, presence, presenceMatters, presenceRead, watchPresence } from "@/lib/presence"
 
 const page = new EventTarget() as Document
 Object.defineProperty(page, "visibilityState", { value: "visible" })
@@ -19,10 +19,9 @@ let client: QueryClient
 let stop: () => void
 const watching: (() => void)[] = []
 
-function watch(queryKey: readonly unknown[], refetchInterval: typeof presence.refetchInterval, list: boolean) {
+function watch(queryKey: readonly unknown[], list: boolean) {
   const observer = new QueryObserver(client, {
     ...presence,
-    refetchInterval,
     queryKey,
     queryFn: async () => {
       reads++
@@ -55,14 +54,14 @@ beforeEach(() => {
 
 test("reads every 3 s for 30 s after a page opens, then every 10 s", async () => {
   presenceMatters()
-  watch(["machines", "personal"], presence.refetchInterval, true)
+  watch(["machines", "personal"], true)
   expect(await advance(30.5)).toBe(10) // the first and one every 3 s, the last after 27 s
   await advance(10)
   expect(await advance(60)).toBe(6)
 })
 
 test("a changed answer and an action are followed closely at once, not after the slow timer", async () => {
-  watch(["machines", "personal"], presence.refetchInterval, true)
+  watch(["machines", "personal"], true)
   await advance(5)
   presenceMatters()
   expect(await advance(3.2)).toBe(1)
@@ -73,7 +72,7 @@ test("a changed answer and an action are followed closely at once, not after the
 })
 
 test("stays at 3 s while an update or a join is under way", async () => {
-  watch(["machines", "personal"], presence.refetchInterval, true)
+  watch(["machines", "personal"], true)
   const joined = awaitPresence()
   await advance(60)
   expect(await advance(30)).toBe(10)
@@ -86,7 +85,7 @@ test("stays at 3 s while an update or a join is under way", async () => {
 })
 
 test("a hidden tab reads nothing, and once when shown again", async () => {
-  watch(["machines", "personal"], presence.refetchInterval, true)
+  watch(["machines", "personal"], true)
   await advance(1)
   focusManager.setFocused(false)
   expect(await advance(60)).toBe(0)
@@ -96,9 +95,9 @@ test("a hidden tab reads nothing, and once when shown again", async () => {
 })
 
 test("a machine on a list the tab already reads is not read again, and follows the list", async () => {
-  watch(["machines", "one", "m1"], machinePresence("m1"), false)
+  watch(["machines", "one", "m1"], false)
   await advance(1)
-  watch(["machines", "personal"], presence.refetchInterval, true)
+  watch(["machines", "personal"], true)
   await advance(41)
   machine = { ...machine, online: false }
   expect(await advance(10)).toBeLessThanOrEqual(4)
