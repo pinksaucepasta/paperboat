@@ -3,23 +3,42 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 
-/// The 8px status dot. Always sits beside a word: colour alone is not enough. It sits on the middle of that word's
-/// lowercase letters; centred on the line it would read as too high.
+/// What a status dot sits beside, and how far below the middle of the line the middle of those letters is, for the 12
+/// to 16 px text dots are used with (test/status_dot_render_test.dart measures it in the rendered picture).
+enum DotLetters {
+  /// A word that starts with a capital: "Connected".
+  capital(0),
+
+  /// A machine's name, always lowercase.
+  small(1.1),
+
+  /// A list with names of both kinds ("homelab", "Pixel 9"): one line for all its dots.
+  mixed(0.5);
+
+  const DotLetters(this.drop);
+  final double drop;
+}
+
+/// The 8px status dot. Always sits beside a word: colour alone is not enough.
 class StatusDot extends StatelessWidget {
-  const StatusDot({super.key, required this.on, this.color});
+  const StatusDot({
+    super.key,
+    required this.on,
+    this.color,
+    this.letters = DotLetters.capital,
+  });
 
   final bool on;
 
   /// Overrides the online/offline colours, for other states.
   final Color? color;
+  final DotLetters letters;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Transform.translate(
-      // 0.08 of the text's size, from Roboto's metrics (JetBrains Mono's are the same): within 0.2 px for the 12 to
-      // 16 px text it is used beside.
-      offset: Offset(0, MediaQuery.textScalerOf(context).scale(1.1)),
+      offset: Offset(0, MediaQuery.textScalerOf(context).scale(letters.drop)),
       child: ExcludeSemantics(
         child: AnimatedContainer(
           duration: Motion.of(context, Motion.short3),
