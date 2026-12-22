@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// ErrPreviewAccessOwnerOnly: someone who manages a preview for its account may close it, not open it to more people.
+// ErrPreviewAccessOwnerOnly refuses someone who is not the owner: someone who manages a preview for its account may close it, not open it to more people.
 var ErrPreviewAccessOwnerOnly = errors.New("only the preview's own account may open it to more people")
 
 type SetPreviewAccessV1Input struct {

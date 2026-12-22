@@ -6,7 +6,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/shared/udpflow"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
 // publicPortProtocol reports whether a route of protocol has a public port of its own.
@@ -23,7 +23,7 @@ func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope
 	return nil
 }
 
-// ErrAbusedService is a UDP target that needs its owner's confirmation (udpflow.AbusedService); the error text is the
+// ErrAbusedService is a UDP target that needs its owner's confirmation (tunnelrouterules.AbusedService); the error text is the
 // warning itself.
 var ErrAbusedService = errors.New("the target needs a confirmation")
 
@@ -37,7 +37,7 @@ func checkAbusedService(scheme, address string, acknowledged bool) error {
 	if scheme != "udp" || acknowledged {
 		return nil
 	}
-	if warning := udpflow.AbusedService(address); warning != "" {
+	if warning := tunnelrouterules.AbusedService(address); warning != "" {
 		return abusedServiceError{warning}
 	}
 	return nil

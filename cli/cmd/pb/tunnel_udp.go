@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/udpflow"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/spf13/cobra"
 )
 
@@ -16,7 +16,7 @@ func confirmAbusedUDP(command *cobra.Command, scheme, address string) (acknowled
 	if scheme != "udp" {
 		return false, nil
 	}
-	warning := udpflow.AbusedService(address)
+	warning := tunnelrouterules.AbusedService(address)
 	if warning == "" {
 		return false, nil
 	}
