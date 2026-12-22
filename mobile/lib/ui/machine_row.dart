@@ -9,7 +9,15 @@ import '../widgets/tap_row.dart';
 import 'format.dart';
 
 /// What the ⋮ menu (and a long press) offers on a machine.
-enum MachineAction { terminal, browser, files, details, changeIcon, copyName }
+enum MachineAction {
+  terminal,
+  browser,
+  files,
+  details,
+  rename,
+  changeIcon,
+  copyName,
+}
 
 /// A machine's name with its status dot after it (green connected, grey offline). The dot says Connected or Offline to
 /// a screen reader, and when it was last seen on a long press. One look wherever machines are listed.
@@ -121,11 +129,16 @@ class _MachineRowState extends State<MachineRow> {
                 value: MachineAction.details,
                 child: Text('Details'),
               ),
-              if (machine.canManage)
-                const PopupMenuItem(
+              if (machine.canManage) ...const [
+                PopupMenuItem(
+                  value: MachineAction.rename,
+                  child: Text('Rename'),
+                ),
+                PopupMenuItem(
                   value: MachineAction.changeIcon,
                   child: Text('Change icon'),
                 ),
+              ],
               if (name != null)
                 const PopupMenuItem(
                   value: MachineAction.copyName,
