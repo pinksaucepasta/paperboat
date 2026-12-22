@@ -495,9 +495,17 @@ class _Waiting extends StatelessWidget {
                         label:
                             'Sign-in code ${code.userCode.split('').join(' ')}',
                         excludeSemantics: true,
-                        child: SelectableText(
-                          code.userCode,
-                          style: text.displayMedium?.copyWith(letterSpacing: 2),
+                        // The code is read as one word: smaller rather than on two lines.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: SelectableText(
+                            code.userCode,
+                            maxLines: 1,
+                            style: text.displayMedium?.copyWith(
+                              letterSpacing: 2,
+                            ),
+                          ),
                         ),
                       ),
                     ),
