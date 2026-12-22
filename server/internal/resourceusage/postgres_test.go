@@ -297,8 +297,17 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 			{Mode: "direct", Hosting: "none", Bytes: Bytes{Upload: 7, Download: 11}},
 			{Mode: "edge", Hosting: "self_hosted", Bytes: Bytes{Upload: 13, Download: 17}},
 			{Mode: "relay", Hosting: "managed", Bytes: Bytes{Upload: 233, Download: 466}},
+			{Mode: "unknown", Hosting: "unknown", Bytes: Bytes{Upload: 19, Download: 23}},
 		}
-		if !slices.Equal(first.Totals.ByPath, wantPaths) || len(first.Series) != 1 || !slices.Equal(first.Series[0].ByPath, wantPaths) || !strings.Contains(first.Coverage.Note, "unknown attribution") {
+		var split Bytes
+		for _, path := range first.Totals.ByPath {
+			split.Upload += path.Upload
+			split.Download += path.Download
+		}
+		if split != first.Totals.Bytes {
+			t.Fatalf("paths add up to %+v, the total is %+v", split, first.Totals.Bytes)
+		}
+		if !slices.Equal(first.Totals.ByPath, wantPaths) || len(first.Series) != 1 || !slices.Equal(first.Series[0].ByPath, wantPaths) {
 			t.Fatalf("whole-period path aggregates missing beyond detail page: totals=%+v series=%+v coverage=%+v", first.Totals, first.Series, first.Coverage)
 		}
 		dailyQuery := query

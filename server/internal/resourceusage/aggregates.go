@@ -31,7 +31,6 @@ func aggregateUsage(ctx context.Context, tx *db.Tx, args []any, out *Result) err
 	defer rows.Close()
 	out.Totals.ByPath = []PathTotal{}
 	indexes := map[time.Time]int{}
-	unknown := false
 	for rows.Next() {
 		var bucketTime sql.NullTime
 		var mode, hosting sql.NullString
@@ -55,17 +54,7 @@ func aggregateUsage(ctx context.Context, tx *db.Tx, args []any, out *Result) err
 			target.Bytes = amount
 			continue
 		}
-		if mode.String == "unknown" || hosting.String == "unknown" {
-			unknown = true
-			continue
-		}
 		target.ByPath = append(target.ByPath, PathTotal{Mode: mode.String, Hosting: hosting.String, Bytes: amount})
 	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	if unknown {
-		out.Coverage.Note += " Path and hosting breakdowns exclude measurements with unknown attribution; combined totals retain them."
-	}
-	return nil
+	return rows.Err()
 }

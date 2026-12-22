@@ -126,6 +126,27 @@ describe("worker output flow", () => {
     expect(sent.flatMap((batch) => batch.events).length).toBe(before)
   })
 
+  test("a lag works on the browser's own timers, which refuse to be called as a method of another object", () => {
+    const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout }
+    const strict = (timer: (...args: never[]) => unknown) =>
+      function (this: unknown, ...args: never[]) {
+        if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation")
+        return timer(...args)
+      }
+    Object.assign(globalThis, { setTimeout: strict(real.setTimeout), clearTimeout: strict(real.clearTimeout) })
+    try {
+      let resyncs = 0
+      const flow = new TerminalOutputFlow({ send: () => undefined, overflow: () => undefined, resync: () => resyncs++ })
+      for (let n = 0; n < 100; n++) flow.push({ ...output(n), data: new Uint8Array(40 << 10) })
+      expect(resyncs).toBe(1)
+      flow.push({ type: "attached", connection_id: "c", screen: new Uint8Array(100) })
+      expect(flow.lagging).toBe(false)
+      flow.close()
+    } finally {
+      Object.assign(globalThis, real)
+    }
+  })
+
   test("the output bound is 8 screens, between one batch and the memory cap", () => {
     const limitAfter = (columns: number, rows: number) => {
       const flow = new TerminalOutputFlow({ send: () => undefined, overflow: () => undefined })

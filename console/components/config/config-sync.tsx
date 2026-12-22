@@ -159,7 +159,7 @@ function AllMachines(props: {
     <section className="flex flex-col gap-4">
       {conflicted > 0 && (
         <div className="flex items-start gap-3 rounded-lg bg-surface p-4 text-sm">
-          <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-destructive" />
+          <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <p className="font-medium">
               {conflicted === 1
@@ -297,7 +297,7 @@ function MachineTable(props: {
                   <span
                     className={`flex items-center gap-2 ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
                   >
-                    <StatusDot online={state.ok} />
+                    <StatusDot online={state.ok} warn={state.attention} className={state.danger ? "bg-destructive" : undefined} />
                     <span className="truncate">{state.label}</span>
                   </span>
                 </td>
@@ -335,7 +335,7 @@ function MachineSync({ environment }: { environment: ConfigEnvironment }) {
         <span
           className={`flex items-center gap-2 text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
         >
-          <StatusDot online={state.ok} />
+          <StatusDot online={state.ok} warn={state.attention} className={state.danger ? "bg-destructive" : undefined} />
           {state.label}
           {environment.last_successful_sync_at && (
             <span className="text-muted-foreground">

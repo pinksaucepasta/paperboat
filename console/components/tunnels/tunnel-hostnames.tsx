@@ -1,7 +1,6 @@
 "use client"
 
 import {
-  CheckCircleIcon,
   PencilSimpleIcon,
   PlusIcon,
   PowerIcon,
@@ -207,7 +206,8 @@ function HostnameRow({
               {originLabel(route.origin)}
             </span>
             <span className="flex items-center justify-end gap-3">
-              {domain && <BindingDns hostname={domain.hostname} />}
+              {/* One status: a ready hostname shows its DNS alone; the certificate speaks up only while it is not ready. */}
+              {domain && <BindingDns hostname={domain.hostname} hideHealthy={state && state.tone !== "ok"} />}
               {state && state.tone !== "ok" && (
                 <span
                   className={cn(
@@ -218,9 +218,6 @@ function HostnameRow({
                   {state.tone === "bad" ? <WarningCircleIcon weight="fill" className="size-3.5" /> : null}
                   <span className="trim-cap">{state.label}</span>
                 </span>
-              )}
-              {state?.tone === "ok" && (
-                <CheckCircleIcon weight="fill" className="size-3.5 text-success" aria-label="Ready" />
               )}
               {actions}
             </span>

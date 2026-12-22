@@ -42,6 +42,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/domains", destination: "/network/domains#domains", permanent: false },
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
+      { source: "/machines", destination: "/", permanent: false }, // the machine list; the menu bar app and the server link here
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]

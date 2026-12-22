@@ -207,6 +207,18 @@ try {
         const [share, terminal] = await Promise.all(["Share", "New terminal"].map((name) => page.locator("main:visible, body").last().getByRole("button", { name, exact: true }).first().boundingBox()))
         check(`${tag}: Share and New terminal stay together on one line`, Boolean(share && terminal) && share.y === terminal.y, `${share?.y} ${terminal?.y}`)
 
+        await page.goto(origin + "/files", { timeout: 120_000 })
+        const find = page.getByPlaceholder("Search machines").filter({ visible: true })
+        await find.waitFor()
+        const [needs, has] = await find.evaluate((input) => {
+          const style = getComputedStyle(input)
+          const pen = document.createElement("canvas").getContext("2d")
+          pen.font = style.font
+          return [pen.measureText(input.placeholder).width, input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)]
+        })
+        check(`${tag}: Files shows its whole search hint`, needs <= has, `${needs} in ${has}`)
+        if (shots) await page.screenshot({ path: `${shots}/files-${tag}.png` })
+
         await page.goto(origin + "/previews/preview_1/inspect", { timeout: 120_000 })
         const bar = page.locator("header:visible").first()
         await bar.getByRole("link", { name: /a-long-preview/ }).waitFor()

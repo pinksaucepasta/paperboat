@@ -17,7 +17,16 @@ const MAX_INFLIGHT = OUTPUT_LIMIT / BATCH_BYTES
 // Credits cover queued and posted data until the renderer reports consumption.
 // Store sizes separately: postMessage may detach the transferred buffers.
 export class TerminalOutputFlow {
-  constructor({ send, overflow, resync = () => {}, schedule = (callback) => setTimeout(callback, 0), cancel = clearTimeout, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  // Arrow wrappers: the browser's own timers throw "Illegal invocation" when called as a method of this object.
+  constructor({
+    send,
+    overflow,
+    resync = () => {},
+    schedule = (callback) => setTimeout(callback, 0),
+    cancel = (timer) => clearTimeout(timer),
+    setTimer = (callback, ms) => setTimeout(callback, ms),
+    clearTimer = (timer) => clearTimeout(timer),
+  }) {
     this.setTimer = setTimer
     this.clearTimer = clearTimer
     this.lagging = false

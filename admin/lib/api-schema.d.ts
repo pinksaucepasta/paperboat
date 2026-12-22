@@ -6902,7 +6902,7 @@ export interface paths {
         };
         /**
          * Read workspace resource bandwidth history
-         * @description Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; unknown mode or hosting is excluded from breakdowns with a coverage note, while combined totals retain it.
+         * @description Active account and selected workspace membership required. Cookie auth or account:read bearer scope. At most 90 days per window, hourly UTC buckets through 48 hours, daily thereafter. Half-open window uses measurement interval end. Retains 90 days. Totals/series include detail omitted by truncated limits. Application byte observations are separate from billing. resource_route_id distinguishes machine service ports. Coverage reports missing, stale, dropped and incomplete native reporting. totals.by_path and each series point by_path aggregate all matching resources before pagination; they add up to the combined totals, with bytes of an unidentified path or host under unknown.
          */
         get: operations["get_v1_usage"];
         put?: never;
@@ -14366,9 +14366,9 @@ export interface components {
         };
         ResourceBandwidthPathTotal: {
             /** @enum {string} */
-            mode: "direct" | "relay" | "edge";
+            mode: "direct" | "relay" | "edge" | "unknown";
             /** @enum {string} */
-            hosting: "managed" | "self_hosted" | "none";
+            hosting: "managed" | "self_hosted" | "none" | "unknown";
             /** Format: int64 */
             upload_bytes: number;
             /** Format: int64 */
