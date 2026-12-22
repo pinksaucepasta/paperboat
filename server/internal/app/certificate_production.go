@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -307,8 +308,9 @@ func (r authoritativeResolver) ask(ctx context.Context, name string, query func(
 	}
 	var last error
 	for _, server := range servers {
+		// The owner of a custom domain names its nameservers, so they are held to public addresses.
 		resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(server, "53"))
+			return auditstream.PublicDialer(5*time.Second).DialContext(ctx, network, net.JoinHostPort(server, "53"))
 		}}
 		values, err := query(resolver, ctx, name)
 		var dnsErr *net.DNSError

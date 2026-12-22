@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 // Object layout under the team's prefix.
@@ -127,11 +129,12 @@ func (in Input) Validate() error {
 	return nil
 }
 
-// publicHost: a dotted host name, or an IP literal that is not private, loopback, link-local or unspecified. Machines
+// publicHost: a dotted host name, or an IP literal on the public internet (lanaddr.PublicOnly). Machines
 // and browsers fetch presigned URLs from this host themselves, so it must not point into anyone's network by name.
 func publicHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
-		return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
+		_, refused := lanaddr.PublicOnly(ip)
+		return !refused
 	}
 	return strings.Contains(host, ".") && host != "localhost" && !strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".internal") && !strings.HasSuffix(host, ".local")
 }

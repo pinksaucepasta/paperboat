@@ -30,6 +30,7 @@ var (
 	cgnat     = netip.MustParsePrefix("100.64.0.0/10")
 	nat64     = netip.MustParsePrefix("64:ff9b::/96")
 	sixToFour = netip.MustParsePrefix("2002::/16")
+	siteLocal = netip.MustParsePrefix("fec0::/10") // deprecated (RFC 3879); netip does not call it private
 )
 
 // Reached returns the IPv4 address an IPv4-mapped, NAT64 or 6to4 address ends at, else ip: a blocked IPv4 address
@@ -83,12 +84,13 @@ func BlockedRange(p netip.Prefix) bool {
 }
 
 // PublicOnly is Blocked for an exit node, which is for the internet: it also refuses private addresses (RFC 1918,
-// fc00::/7 and CGNAT 100.64.0.0/10), reason private.
+// fc00::/7, fec0::/10 and CGNAT 100.64.0.0/10), reason private. The server also holds every address a customer
+// gives it to this.
 func PublicOnly(ip netip.Addr) (reason string, blocked bool) {
 	if reason, blocked := Blocked(ip); blocked {
 		return reason, true
 	}
-	if ip = Reached(ip); ip.IsPrivate() || cgnat.Contains(ip) {
+	if ip = Reached(ip); ip.IsPrivate() || cgnat.Contains(ip) || siteLocal.Contains(ip) {
 		return "private", true
 	}
 	return "", false
