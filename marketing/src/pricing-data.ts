@@ -2,7 +2,7 @@
  * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
  * for personal use and differ in limits, bandwidth (`plans` in site.ts) and who can open a public link; Team adds people.
  */
-import { auditRetention, flowLogRetention, plans, publicTcp, speeds, addonPrices, addons, topUp } from "./site"
+import { auditRetention, flowLogRetention, plans, publicTcp, publicUdp, speeds, addonPrices, addons, topUp } from "./site"
 
 const limitCells = (key: "machines" | "publications" | "browserTerminals"): [PlanCell, PlanCell, PlanCell] => [
   plans[0][key],
@@ -22,7 +22,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Direct traffic between your machines", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Machines", cells: limitCells("machines") },
       { feature: "Previews and tunnels running at once", cells: limitCells("publications") },
-      { feature: "Public raw-TCP tunnel addresses", cells: [false, publicTcp[1], publicTcp[2]] },
+      { feature: "Public TCP tunnel addresses", cells: [false, publicTcp[1], publicTcp[2]] },
+      { feature: "Public UDP tunnel addresses", cells: [false, publicUdp[1], publicUdp[2]] },
       { feature: "Terminals open in the web console at once", cells: limitCells("browserTerminals") },
       { feature: "Terminals from the pb command", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: `Extra bandwidth, ${topUp.price} per ${topUp.size}`, cells: [false, true, true] },
@@ -85,7 +86,7 @@ export const faq = [
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings, previews and tunnels work on Free, within its limits. Pro opens public links to everyone and adds public TCP addresses, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings, previews and tunnels work on Free, within its limits. Pro opens public links to everyone and adds public TCP and UDP addresses, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",

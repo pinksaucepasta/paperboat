@@ -2686,6 +2686,7 @@
             "enum": [
               "connector_ready",
               "tcp_public",
+              "udp_public",
               "http_browser",
               "http",
               "https",
@@ -3121,6 +3122,7 @@
             "enum": [
               "http",
               "tcp",
+              "udp",
               "tls",
               "tcp_private"
             ]
@@ -3160,6 +3162,31 @@
           },
           "rewrite_rules": {
             "$ref": "#/components/schemas/TunnelRouteRewriteRules"
+          },
+          "proxy_protocol": {
+            "enum": [
+              "off",
+              "first",
+              "every"
+            ],
+            "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
+          },
+          "public_tcp_port": {
+            "type": "integer",
+            "minimum": 443,
+            "maximum": 65535,
+            "description": "The public port of a tcp route (443 for tls)."
+          },
+          "public_udp_port": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 65535,
+            "description": "The public port of a udp route. A tunnel's tcp and udp routes share one number, and no other tunnel gets it while either exists."
+          },
+          "public_tcp_listener_id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128
           },
           "desired_state": {
             "enum": [
@@ -3407,7 +3434,8 @@
               "https",
               "h2c",
               "unix",
-              "tcp"
+              "tcp",
+              "udp"
             ]
           },
           "address": {
@@ -3427,6 +3455,10 @@
           },
           "tls": {
             "$ref": "#/components/schemas/TunnelRouteTLS"
+          },
+          "acknowledge_abuse_risk": {
+            "type": "boolean",
+            "description": "Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service."
           }
         },
         "allOf": [
@@ -3452,7 +3484,8 @@
                     "http",
                     "h2c",
                     "unix",
-                    "tcp"
+                    "tcp",
+                    "udp"
                   ]
                 }
               }
@@ -3529,6 +3562,7 @@
             "enum": [
               "http",
               "tcp",
+              "udp",
               "tls",
               "tcp_private"
             ]
@@ -3568,6 +3602,14 @@
           },
           "rewrite_rules": {
             "$ref": "#/components/schemas/TunnelRouteRewriteRules"
+          },
+          "proxy_protocol": {
+            "enum": [
+              "off",
+              "first",
+              "every"
+            ],
+            "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
           }
         }
       },
@@ -3585,6 +3627,7 @@
             "enum": [
               "http",
               "tcp",
+              "udp",
               "tls",
               "tcp_private"
             ]
@@ -3624,6 +3667,14 @@
           },
           "rewrite_rules": {
             "$ref": "#/components/schemas/TunnelRouteRewriteRules"
+          },
+          "proxy_protocol": {
+            "enum": [
+              "off",
+              "first",
+              "every"
+            ],
+            "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
           },
           "desired_state": {
             "enum": [
@@ -4751,7 +4802,8 @@
               "https",
               "h2c",
               "unix",
-              "tcp"
+              "tcp",
+              "udp"
             ]
           },
           "address": {
@@ -4773,6 +4825,10 @@
                 "type": "null"
               }
             ]
+          },
+          "acknowledge_abuse_risk": {
+            "type": "boolean",
+            "description": "Requests only: confirms a udp target whose local port is that of a service often abused to flood other people. Without it such a target is refused with 409 confirm_abused_service."
           }
         }
       },
@@ -10129,12 +10185,13 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp: concurrent public raw-TCP tunnels. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp"
+              "public_tcp",
+              "public_udp"
             ],
             "properties": {
               "machines": {
@@ -10254,6 +10311,38 @@
                       }
                     ],
                     "description": "Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
+                  },
+                  "granted": {
+                    "type": "boolean",
+                    "description": "The limit is an operator's override, not the plan's."
+                  },
+                  "self_hosted": {
+                    "type": "boolean",
+                    "description": "The workspace runs its own edges, so what goes through them is not limited (limit is null)."
+                  }
+                }
+              },
+              "public_udp": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "used",
+                  "limit"
+                ],
+                "properties": {
+                  "used": {
+                    "type": "integer"
+                  },
+                  "limit": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
                   },
                   "granted": {
                     "type": "boolean",
@@ -10736,9 +10825,10 @@
                   "machines",
                   "publications",
                   "browser_terminals",
-                  "public_tcp"
+                  "public_tcp",
+                  "public_udp"
                 ],
-                "description": "Count limits; null is unlimited. public_tcp is per seat for a team.",
+                "description": "Count limits; null is unlimited. public_tcp and public_udp are per seat for a team.",
                 "properties": {
                   "machines": {
                     "type": [
@@ -10759,6 +10849,12 @@
                     ]
                   },
                   "public_tcp": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "public_udp": {
                     "type": [
                       "integer",
                       "null"
@@ -20960,6 +21056,7 @@
               "publications",
               "browser_terminals",
               "public_tcp",
+              "public_udp",
               "seats",
               "viewers_per_terminal",
               "sso",

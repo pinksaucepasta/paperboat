@@ -309,8 +309,8 @@ const idleSync = { machine_id: "m4", environment_id: "env_m4", alias: "old-think
 
 const product = (code, name, catalog_type, unit_amount, interval, over = {}) => ({ code, name, catalog_type, unit_amount, currency: "usd", interval, price_verified: true, version: 1, ...over })
 const plan = (allowance_bytes, limits) => ({ plan: { allowance_bytes, relay_mbit: 100, throttle_mbit: 1, limits } })
-const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10 })
-const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10 })
+const proPlan = plan(100 * GB, { machines: 1000, publications: 100, browser_terminals: 100, public_tcp: 10, public_udp: 10 })
+const teamPlan = plan(100 * GB, { machines: null, publications: null, browser_terminals: null, public_tcp: 10, public_udp: 10 })
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
   product("pro-year", "Paperboat Pro (year)", "personal_subscription", 8000, "year", proPlan),
@@ -337,7 +337,7 @@ const billing = (over) =>
     relay_mbit: 100,
     throttle_mbit: 1,
     topups: [],
-    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 } },
+    limits: { machines: { used: 4, limit: 100 }, publications: { used: 7, limit: 100 }, browser_terminals: { used: 2, limit: 10 }, public_tcp: { used: 0, limit: 1 }, public_udp: { used: 0, limit: 1 } },
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
@@ -354,7 +354,7 @@ const teamBilling = billing({
   usage_bytes: 420 * GB,
   allowance_seats: 8,
   allowance_per_seat_bytes: 200 * GB,
-  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null } },
+  limits: { machines: { used: 4, limit: null }, publications: { used: 7, limit: null }, browser_terminals: { used: 2, limit: null }, public_tcp: { used: 0, limit: null }, public_udp: { used: 0, limit: null } },
 })
 
 const pathBytes = (mode, bytes) => ({ mode, hosting: "managed", node_id: "n", node_name: "n", upload_bytes: Math.round(bytes * 0.4), download_bytes: Math.round(bytes * 0.6) })
@@ -554,7 +554,7 @@ function answer(path, url, scenario, wrote) {
   }
   if ((m = path.match(/^previews\/([^/]+)$/))) return one([...state.previews, ...endedPreviews, ...manyPreviews].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
-  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: m[1] === "tunnel_t1" ? routes : [], next_cursor: "", total: 2 }
+  if ((m = path.match(/^tunnels\/([^/]+)\/routes$/))) return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/))) return { items: m[1] === "tunnel_t1" ? routeDomains : [], next_cursor: "", total: 1 }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/))) return named("PreviewTunnelHealth", { overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready", summary: "Nothing answers on localhost:3000.", repair_action: "Start the service on build-runner, or change where the tunnel sends traffic." })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
@@ -588,8 +588,12 @@ function change(method, path, body) {
     return Object.assign(state.previews.find((row) => row.id === m[1]), body)
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
     if (tunnels.some((row) => row.name === body.name)) return { refused: 409, code: "tunnel_name_conflict", message: "A tunnel with this name already exists in the account." }
+    const udp = body.origin.scheme === "udp"
+    if (udp && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
+      return { refused: 409, code: "confirm_abused_service", message: "Local port 53 on your machine is usually DNS, a service that is often abused to flood other people. Share it only if you mean to." }
     const created = tunnel(`new${tunnels.length}`, body.name, { access_mode: body.access_mode, created_by_host_id: m[1], summary_code: "pending", created_at: new Date().toISOString() })
     tunnels.unshift(created)
+    routes.push(route(`r_${created.id}`, { type: "managed_exact", hostname: `${body.name}.tunnel.example.test` }, { tunnel_id: created.id, protocol: udp ? "udp" : "http", origin: body.origin, ...(udp && { public_udp_port: 24567 }) }))
     setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }

@@ -65,7 +65,9 @@ type RouteCreateRequest struct {
 	MaxConcurrentStreams int32
 	// RewriteRules are the route's header, path and redirect rules (protocol http only).
 	RewriteRules *tunnelrouterules.Rules
-	Mutation     ResourceMutationInput
+	// ProxyProtocol puts the client's address in front of a udp route's packets: off (default), first or every.
+	ProxyProtocol string
+	Mutation      ResourceMutationInput
 }
 
 type RoutePatchRequest struct {
@@ -85,6 +87,7 @@ type RoutePatchRequest struct {
 	// RewriteRules replaces the route's rules when RewriteRulesSet; a nil or empty value clears them.
 	RewriteRules    *tunnelrouterules.Rules
 	RewriteRulesSet bool
+	ProxyProtocol   *string
 	Mutation        ResourceMutationInput
 }
 
@@ -104,6 +107,8 @@ type RouteOriginRequest struct {
 	PreserveHost bool
 	HostOverride *string
 	TLS          *RouteTLSRequest
+	// AcknowledgeAbuseRisk confirms a target udpflow.AbusedService warns about.
+	AcknowledgeAbuseRisk bool
 }
 
 type DomainCreateRequest struct {
@@ -224,6 +229,9 @@ type RouteRecord struct {
 	// RewriteRules is the canonical JSON ("{}" for none); RewriteRulesSet when a patch replaces it.
 	RewriteRules    []byte
 	RewriteRulesSet bool
+	// ProxyProtocol is off, first or every; ProxyProtocolSet when a patch replaces it.
+	ProxyProtocol    string
+	ProxyProtocolSet bool
 }
 
 type DomainRecord struct {
