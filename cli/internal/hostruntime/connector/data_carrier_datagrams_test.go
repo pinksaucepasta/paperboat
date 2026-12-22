@@ -81,7 +81,9 @@ func TestUDPRouteMovesTheCarrierBackToQUIC(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the TCP carrier stayed after its last stream")
 	}
-	if got, _ := pool.SelectedTransport(); got != HTTP3 {
+	// The edge sees the close a moment before the pool drops the old carrier.
+	if !waitForDataCarrier(func() bool { got, _ := pool.SelectedTransport(); return got == HTTP3 }) {
+		got, _ := pool.SelectedTransport()
 		t.Fatalf("the pool uses %s", got)
 	}
 }

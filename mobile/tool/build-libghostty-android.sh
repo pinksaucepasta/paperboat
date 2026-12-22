@@ -125,4 +125,9 @@ for entry in "${targets[@]}"; do
   cp -L "${prefix}/lib/libghostty-vt.so" "${JNI_DIR}/${abi}/libghostty-vt.so"
   "${strip_tool}" --strip-unneeded "${JNI_DIR}/${abi}/libghostty-vt.so"
 done
+
+log "building for this host (tool/test-terminal-resize.sh)"
+(cd "${GHOSTTY_SOURCE_DIR}" && "${GHOSTTY_ZIG}" build -Demit-lib-vt -Doptimize=ReleaseFast -Dstrip=true -Dsimd=false -p "${build_root}/host")
+mkdir -p "${VENDOR_DIR}/host"
+cp -L "${build_root}/host/lib/libghostty-vt.so" "${VENDOR_DIR}/host/libghostty-vt.so.1"
 log "done"

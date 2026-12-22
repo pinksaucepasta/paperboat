@@ -1178,8 +1178,9 @@ func TestAdmittedPreviewWaitsForItsRouteInsteadOfNotFound(t *testing.T) {
 	}
 }
 
-// A public tunnel keeps the app's own framing and referrer choices and is indexable; a preview is never
-// indexed; a gated route always gets the strict set; the origin's Alt-Svc never reaches the browser.
+// A public tunnel keeps the app's own framing and referrer choices, also when it made none, and is indexable; a preview is
+// never indexed; a gated route is never framed and its forms still post with their origin; the origin's Alt-Svc never
+// reaches the browser.
 func TestAppResponseHeadersRespectPublicApps(t *testing.T) {
 	app := func() http.Header {
 		return http.Header{"X-Frame-Options": {"SAMEORIGIN"}, "Referrer-Policy": {"strict-origin"}, "Alt-Svc": {`h3=":443"`}, "X-Robots-Tag": {"index"}}
@@ -1196,18 +1197,13 @@ func TestAppResponseHeadersRespectPublicApps(t *testing.T) {
 	}
 	gated := app()
 	appResponseHeaders(gated, true, false)
-	if gated.Get("X-Frame-Options") != "DENY" || gated.Get("Referrer-Policy") != "no-referrer" || len(gated.Values("X-Frame-Options")) != 1 {
+	if gated.Get("X-Frame-Options") != "DENY" || gated.Get("Referrer-Policy") != "strict-origin-when-cross-origin" || len(gated.Values("X-Frame-Options")) != 1 {
 		t.Fatalf("gated headers = %v", gated)
 	}
 	bare := http.Header{}
 	appResponseHeaders(bare, false, false)
-	if bare.Get("X-Frame-Options") != "DENY" || bare.Get("Referrer-Policy") != "no-referrer" {
-		t.Fatalf("defaults for an app that sets none = %v", bare)
-	}
-	embeddable := http.Header{"Content-Security-Policy": {"frame-ancestors https://grafana.example.test"}}
-	appResponseHeaders(embeddable, false, false)
-	if embeddable.Get("X-Frame-Options") != "" {
-		t.Fatalf("X-Frame-Options overrode the app's frame-ancestors: %v", embeddable)
+	if len(bare) != 0 {
+		t.Fatalf("headers added for a public app that sets none = %v", bare)
 	}
 }
 

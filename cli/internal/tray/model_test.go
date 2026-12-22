@@ -194,3 +194,14 @@ func findTitle(items []Item, title string) (Item, bool) {
 	}
 	return Item{}, false
 }
+
+// A raw error as a health title made the macOS menu as wide as the screen.
+func TestLongHealthLineStaysNarrow(t *testing.T) {
+	state := DemoStates()["health-error"]
+	state.Snapshot.Health = []localapi.HealthItem{{Code: "x", Severity: "error", Title: strings.Repeat("long ", 40)}}
+	for _, item := range Build(state).Items {
+		if len([]rune(item.Title)) > maxHealthLine {
+			t.Fatalf("menu row is %d characters wide: %q", len([]rune(item.Title)), item.Title)
+		}
+	}
+}

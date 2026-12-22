@@ -42,7 +42,7 @@ try {
   log(!nobody.text.includes(marker), "a signed-out browser does not get the page")
   log((await nobody.page.locator('input[name="email"]').count()) > 0 || /sign in/i.test(nobody.text), "it is asked to sign in", new URL(nobody.page.url()).host + new URL(nobody.page.url()).pathname)
   const stranger = await visit(process.env.STRANGER_STATE)
-  log(!stranger.text.includes(marker) && stranger.status === 404, "another account gets 404, as for a name that does not exist", `HTTP ${stranger.status}`)
+  log(!stranger.text.includes(marker) && stranger.status === 403 && /This account cannot open this address/.test(stranger.text), "another account gets 403 and the page that offers another account", `HTTP ${stranger.status}`)
 } catch (error) {
   log(false, "access login check stopped", String(error.message).split("\n")[0].slice(0, 200))
 } finally {

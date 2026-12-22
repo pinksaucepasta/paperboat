@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -123,6 +124,49 @@ func TestMachineServicesApplyFailureNamesTheLocalAccessStep(t *testing.T) {
 	}
 	if got := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; got.Reason != want {
 		t.Fatalf("step = %+v, want reason %q", got, want)
+	}
+	cancel()
+	<-done
+}
+
+// flakyGuardApplier fails like a restarting machine-name service until up is set.
+type flakyGuardApplier struct {
+	up    atomic.Bool
+	calls atomic.Int32
+}
+
+func (a *flakyGuardApplier) ApplyServices(context.Context, []api.MachineServicesMachine) error {
+	a.calls.Add(1)
+	if a.up.Load() {
+		return nil
+	}
+	return coordinatorOperationFailure("guard_connect", syscall.ECONNREFUSED)
+}
+
+// A Mac's update restarts the machine-name service: the menu bar showed the refused connection as an error.
+func TestMachineServicesGuardRestartIsNotAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	steps := health.New("test", nil, nil)
+	applier := &flakyGuardApplier{}
+	done := make(chan struct{})
+	go func() {
+		refreshMachineServices(ctx, steps, applier, func(context.Context) ([]api.MachineServicesMachine, error) { return nil, nil }, nil, nil)
+		close(done)
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for applier.calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got, reported := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; reported {
+		t.Fatalf("a restarting machine-name service is reported: %+v", got)
+	}
+	applier.up.Store(true)
+	for steps.Snapshot().Capabilities[localdaemon.StepMachineServices].State != health.Ready && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := steps.Snapshot().Capabilities[localdaemon.StepMachineServices]; got.State != health.Ready {
+		t.Fatalf("after the restart: %+v, want ready", got)
 	}
 	cancel()
 	<-done

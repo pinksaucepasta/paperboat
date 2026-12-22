@@ -27673,60 +27673,6 @@
         }
       }
     },
-    "/v1/environments/{environment_id}/helper-enrollments": {
-      "post": {
-        "summary": "Issue one-time helper enrollment",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Enrollment grant."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_environments_environment_id_helper_enrollments"
-      }
-    },
-    "/v1/environments/{environment_id}/helpers/{helper_id}/replace": {
-      "post": {
-        "summary": "Replace environment helper",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Replacement generation."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_environments_environment_id_helpers_helper_id_replace"
-      }
-    },
     "/v1/machines/{machine_id}/config-assignment": {
       "get": {
         "summary": "Read machine config assignment",
@@ -32164,50 +32110,6 @@
           }
         },
         "operationId": "put_v1_environment_vault"
-      }
-    },
-    "/v1/environments/{environment_id}/routes": {
-      "post": {
-        "summary": "Create revisioned route intent",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Route intent created."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_environments_environment_id_routes"
-      }
-    },
-    "/v1/routes/{route_id}": {
-      "patch": {
-        "summary": "Transition route intent",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Route intent transitioned."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "patch_v1_routes_route_id"
       }
     },
     "/v1/admin/mint/signing-keys": {
@@ -61764,7 +61666,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -61856,7 +61758,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65148,7 +65050,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65222,7 +65124,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only."
+        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403)."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}": {
@@ -65331,7 +65233,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65419,7 +65321,8 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "description": "API tokens and sessions made from them are refused (403)."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}/rotate": {
@@ -65436,7 +65339,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65519,7 +65422,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Without the right confirm: 409 confirmation_required with {confirm, impact}."
+        "description": "Without the right confirm: 409 confirmation_required with {confirm, impact}. API tokens and sessions made from them are refused (403)."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}/revoke": {
@@ -65536,7 +65439,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65722,7 +65625,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65897,7 +65800,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -65961,7 +65864,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {
@@ -66036,7 +65939,7 @@
           }
         ],
         "x-required-bearer-scopes": [
-          "account:read"
+          "clients:revoke"
         ],
         "parameters": [
           {

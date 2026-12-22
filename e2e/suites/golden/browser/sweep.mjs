@@ -35,6 +35,7 @@ export const NOT_SWEPT = {
   "/network/regions/[region]": "needs a region of the account's own",
   "/previews/[id]": "needs a preview, which a first session does not have",
   "/previews/[id]/inspect": "needs a preview",
+  "/tunnels/[id]/inspect": "needs a tunnel",
   "/tunnels/[id]": "needs a tunnel",
   "/tunnels/[id]/inspect": "needs a tunnel",
   "/recordings/[id]": "needs a recording",

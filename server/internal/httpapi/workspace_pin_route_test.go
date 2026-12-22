@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -63,7 +64,10 @@ func workspacePaths(t *testing.T) []string {
 func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
-		Workspaces: workspace.New(nil), Teams: struct{ teamAPI }{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
+		Workspaces: workspace.New(nil), Teams: struct {
+			teamAPI
+			teamInvitationAPI
+		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
 		AuditStreams: &auditstream.Service{}, Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{}, TeamIdentity: &teamidentity.Service{},
 		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{}, WorkspaceBilling: &billing.WorkspaceService{},
 	})

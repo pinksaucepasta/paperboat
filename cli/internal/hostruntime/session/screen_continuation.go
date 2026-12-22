@@ -1,5 +1,21 @@
 package session
 
+import (
+	xterm "github.com/gitpod-io/xterm-go"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+)
+
+// newScreen is the host's copy of a session's screen, sent to every window that attaches. On Windows a resize leaves
+// the scrollback alone, as ConPTY does: rows pulled back out of it are lost under ConPTY's repaint.
+func newScreen(size pty.Dimensions, goos string) *xterm.Terminal {
+	options := []xterm.Option{xterm.WithCols(int(size.Columns)), xterm.WithRows(int(size.Rows)), xterm.WithScrollback(browserScreenScrollbackLines)}
+	if goos == "windows" {
+		options = append(options, xterm.WithWindowsPty(xterm.WindowsPty{Backend: "conpty"}))
+	}
+	return xterm.New(options...)
+}
+
 // screenContinuation retains only an unfinished VT control string or UTF-8
 // character. A serialized screen cannot preserve a parser halfway through an
 // escape sequence; replaying this suffix after the screen restores that state

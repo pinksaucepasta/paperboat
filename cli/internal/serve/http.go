@@ -176,7 +176,6 @@ type safetyHandler struct{ next http.Handler }
 func (h safetyHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	header := writer.Header()
 	header.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
-	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
 	h.next.ServeHTTP(writer, request)
 }

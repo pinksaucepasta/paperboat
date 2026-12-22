@@ -448,7 +448,8 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/login", string(badCredentials), false); r.Code != 401 {
 		t.Fatalf("bad password accepted: %d", r.Code)
 	}
-	if r := request("POST", "/v1/operator/login", string(credentials), false); r.Code != 200 {
+	login, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword})
+	if r := request("POST", "/v1/operator/login", string(login), false); r.Code != 200 {
 		t.Fatalf("operator login: %d %s", r.Code, r.Body.String())
 	} else {
 		var result struct {

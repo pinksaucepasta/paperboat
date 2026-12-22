@@ -35,6 +35,8 @@ with the same key; losing it means every user has to reinstall.
 
 - `flutter test` (widget and unit tests, `test/`), `dart format`, `flutter analyze`: the `flutter` job.
 - Go core: `go test -race ./mobile/` in `cli/`: the `go` job, plus vet for `GOOS=android`.
+- Terminal resizing on Windows machines: `tool/test-terminal-resize.sh` replays recorded ConPTY output through the
+  app's emulator library: the `apk` job.
 - Kotlin terminal JVM tests (`android/app/src/test/`): the `apk` job.
 - Screens on an emulator: `integration_test/screens_test.dart` runs the app on the fake core (`test/fake_core.dart`),
   visits every redesigned screen in light, dark and wallpaper colours and screenshots it (`flutter drive
