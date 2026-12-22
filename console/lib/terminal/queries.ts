@@ -24,7 +24,7 @@ export const terminalKeys = {
   code: (id: string) => ["terminal-sessions", id, "code-access"] as const,
 }
 
-/** A page of the terminals you own or that are shared with you, newest activity first. */
+/** A page of a workspace's terminals (Personal: on your own machines), newest activity first. */
 export const terminalPageSize = 50
 
 type TerminalPage = Data<"/v1/terminal-sessions">
@@ -37,12 +37,13 @@ function terminalsPath(params: Record<string, string>) {
  * One page from the server, which searches (`q`), splits open from closed and counts (`total`).
  * `machine` narrows it to one machine's terminals.
  */
-export const terminalsPageQuery = (options: { closed: boolean; q: string; page: number; machine?: string }) =>
+export const terminalsPageQuery = (options: { workspace: string; closed: boolean; q: string; page: number; machine?: string }) =>
   queryOptions({
     queryKey: queryKeys.terminalPage(options),
     queryFn: async ({ signal }) => {
       const page = await api<TerminalPage>(
         terminalsPath({
+          workspace: options.workspace,
           limit: String(terminalPageSize),
           offset: String((options.page - 1) * terminalPageSize),
           closed: String(options.closed),
@@ -53,23 +54,27 @@ export const terminalsPageQuery = (options: { closed: boolean; q: string; page: 
       )
       return { items: page.sessions, total: page.pagination.total }
     },
-    // Keep the last page while paging or searching, never across Open/Closed or to another machine:
-    // those rows don't belong there.
+    // Keep the last page while paging or searching, never across Open/Closed or to another machine
+    // or workspace: those rows don't belong there.
     placeholderData: (previous, previousQuery) => {
       const before = previousQuery?.queryKey.at(-1) as typeof options | undefined
-      return before?.closed === options.closed && before?.machine === options.machine ? previous : undefined
+      return before?.workspace === options.workspace &&
+        before.closed === options.closed &&
+        before.machine === options.machine
+        ? previous
+        : undefined
     },
     refetchInterval: 15_000,
   })
 
-/** How many open, or closed, terminals there are, from the server's total. */
-export const terminalTotalQuery = (closed: boolean, machine?: string) =>
+/** How many open, or closed, terminals a workspace has, from the server's total. */
+export const terminalTotalQuery = (workspace: string, closed: boolean, machine?: string) =>
   queryOptions({
-    queryKey: [...terminalKeys.list, "total", closed, machine ?? ""] as readonly unknown[],
+    queryKey: [...terminalKeys.list, "total", workspace, closed, machine ?? ""] as readonly unknown[],
     queryFn: async ({ signal }) =>
       (
         await api<TerminalPage>(
-          terminalsPath({ limit: "1", closed: String(closed), live: "false", ...(machine && { machine_id: machine }) }),
+          terminalsPath({ workspace, limit: "1", closed: String(closed), live: "false", ...(machine && { machine_id: machine }) }),
           { signal },
         )
       ).pagination.total,

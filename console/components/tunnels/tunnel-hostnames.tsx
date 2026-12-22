@@ -367,14 +367,12 @@ function HostnameDialog({
             <ToggleGroup
               value={[own ? "own" : "managed"]}
               onValueChange={(value) => value[0] && setOwn(value[0] === "own")}
-              variant="outline"
-              spacing={0}
-              className="w-full"
+              variant="segmented"
             >
-              <ToggleGroupItem value="managed" className="h-8 flex-1 text-sm">
+              <ToggleGroupItem value="managed">
                 Tunnel address
               </ToggleGroupItem>
-              <ToggleGroupItem value="own" className="h-8 flex-1 text-sm">
+              <ToggleGroupItem value="own">
                 Your domain
               </ToggleGroupItem>
             </ToggleGroup>

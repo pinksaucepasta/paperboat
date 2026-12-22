@@ -11,6 +11,9 @@ const toggleVariants = cva(
       variant: {
         default: "bg-transparent",
         outline: "border border-input bg-transparent hover:bg-muted",
+        // The choice in a form: ToggleGroup draws the full-width track, the pressed one is a raised key on it.
+        segmented:
+          "rounded-[calc(var(--radius-md)-3px)] border border-transparent leading-tight whitespace-normal text-muted-foreground hover:bg-foreground/5 data-pressed:border-foreground/20 data-pressed:bg-background data-pressed:shadow-xs dark:data-pressed:bg-foreground/15",
       },
       size: {
         default:

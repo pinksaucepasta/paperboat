@@ -86,7 +86,7 @@ class Routes(unittest.TestCase):
 
     def test_network_tabs_are_pages_of_network(self):
         text = (CONSOLE / 'lib' / 'sections.ts').read_text(encoding='utf-8')
-        self.assertEqual(tab_slugs(text)[0], ['', 'domains', 'regions'])
+        self.assertEqual(tab_slugs(text)[0], ['domains', 'regions'])
         self.assertTrue({'/network', '/network/domains', '/network/regions'} <= section_routes(text))
         self.assertEqual(not_real_pages(['/machines/<machine>/regions'], set(), text, []), ['/machines/<machine>/regions'])
 

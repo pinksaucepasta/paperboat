@@ -1,4 +1,4 @@
-// G-29: the Network tabs (Port names, Domains, Regions) of a brand-new account. args {breakDomains}.
+// G-29: the Machines page's Services tab and the Network tabs (Domains, Regions) of a brand-new account. args {breakDomains}.
 import { check, drive, fail, see, textOf, where } from "./lib.mjs"
 import { PROBLEM, main, open, settled, sound } from "./pages.mjs"
 
@@ -10,7 +10,7 @@ await drive(async (h) => {
   if (h.args.breakDomains) await h.main.route(/\/api\/v1\/[^?]*domains/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"unavailable","message":"unavailable"}}' }))
 
   const tabs = [
-    { path: "/network", headings: [], empty: "Open a port by name", action: "Add name" },
+    { path: "/?tab=services", headings: [], empty: "A service is a port or a device on a machine’s network that you open by name.", action: "New service", block: "#services" },
     { path: "/network/regions", headings: ["Your regions"], empty: "Run your own servers in a region you name", action: "New region" },
     { path: "/network/domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
     { path: "/network/domains#domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
@@ -20,7 +20,7 @@ await drive(async (h) => {
     const response = await page.goto("about:blank").then(() => page.goto(h.origin + path, { waitUntil: "domcontentloaded" }))
     check(response && response.status() < 400, `${path} answered HTTP ${response?.status()}`)
     await settled(page, path, 60000)
-    for (const name of ["Port names", "Domains", "Regions"]) await see(page, main(page).getByRole("link", { name, exact: true }), `${path}: the ${name} tab`)
+    if (path.startsWith("/network")) for (const name of ["Domains", "Regions"]) await see(page, main(page).getByRole("link", { name, exact: true }), `${path}: the ${name} tab`)
     for (const heading of headings) await see(page, main(page).getByRole("heading", { name: heading }), `${path}: the ${heading} section`)
 
     h.step(`${path}: the empty state and its action`)

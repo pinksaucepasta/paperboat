@@ -108,7 +108,7 @@ export function DomainList() {
   const list = useApiQuery({ ...workspaceDomainsQuery(ws), enabled: Boolean(workspace) })
   const [adding, setAdding] = useShellState("domains/domain-list.tsx:adding", false)
   const [open, setOpen] = useShellState<string>("domains/domain-list.tsx:open")
-  const lastRows = useLastCount("network/domains", list.data?.length)
+  const lastRows = useLastCount(`network/domains:${workspace?.id ?? ""}`, list.data?.length)
   const selected = list.data?.find((domain) => domain.id === open)
 
   return (

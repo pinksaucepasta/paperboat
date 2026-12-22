@@ -113,9 +113,7 @@ export function PlaceField({
         aria-label={label}
         value={[kind]}
         onValueChange={(next) => next[0] && choice.setKind(next[0] as Kind)}
-        variant="outline"
-        spacing={0}
-        className="max-w-full"
+        variant="segmented"
       >
         <ToggleGroupItem value="all" disabled={isNow("all")}>
           All your machines

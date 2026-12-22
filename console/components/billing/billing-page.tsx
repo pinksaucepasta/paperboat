@@ -2,6 +2,7 @@
 
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } from "@/lib/api"
 import {
@@ -17,6 +18,7 @@ import {
   type BillingProduct,
   type BillingWorkspace,
   formatLimit,
+  planFacts,
 } from "@/lib/billing"
 import { Addons } from "@/components/billing/billing-addon"
 import { PlanActions, Seats, TopUps } from "@/components/billing/billing-sections"
@@ -240,6 +242,19 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
       ) : (
         <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
       )}
+      {workspace.kind === "personal" && (
+        <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
+          <span className="flex flex-col gap-1">
+            <span className="font-medium">Teams</span>
+            <span className="text-muted-foreground">
+              Work on shared machines together, with a role for each member. Billed per seat.
+            </span>
+          </span>
+          <Button variant="outline" nativeButton={false} render={<Link href="/team?create=1" />}>
+            Create team
+          </Button>
+        </div>
+      )}
     </Section>
   )
 }
@@ -285,6 +300,11 @@ function PlanOffer({
             {formatPrice(product)}/{product.interval}
             {seat}
           </span>
+          <ul className="flex flex-col gap-0.5 pt-1 text-muted-foreground" aria-label={`What ${planName(product)} includes`}>
+            {planFacts(product).map((fact) => (
+              <li key={fact}>{fact}</li>
+            ))}
+          </ul>
         </span>
         <Button
           disabled={!canManage || checkout.isPending}
