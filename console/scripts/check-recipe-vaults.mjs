@@ -29,7 +29,7 @@ const api = async (path, init) => {
 const name = `check-${Math.random().toString(36).slice(2, 8)}`
 const vault = `v-${name}`
 const recipes = "workspaces/personal/recipes"
-const body = (extra = "") => `tags = ["check"]\nmax_machines = 2\n\n[env]\nvaults = ["${vault}"]\n${extra}`
+const body = (extra = "") => `{\n  "tags": ["check"],\n  "max_machines": 2,\n  "env": { "vaults": ["${vault}"] }\n}\n${extra}`
 
 try {
   await page.goto(`${origin}/recipes`, { waitUntil: "networkidle", timeout: 120000 })
@@ -63,7 +63,7 @@ try {
 
   await page.getByRole("button", { name: "I saved it" }).click()
   await page.getByRole("link", { name: "Edit", exact: true }).first().click()
-  await page.locator("#recipe-file").fill(body("# edited in the console\n"))
+  await page.locator("#recipe-file").fill(body("// edited in the console\n"))
   await page.getByRole("button", { name: "Save changes" }).click()
   await page.waitForURL((url) => url.pathname === `/recipes/${name}`, { timeout: 60000 })
   const edited = (await api(`${recipes}/${name}`)).data.recipe

@@ -29,8 +29,12 @@ export function EnvVaultSetup() {
         <EmptyMedia variant="icon">
           <KeyIcon />
         </EmptyMedia>
-        <EmptyTitle>Choose an environment password</EmptyTitle>
-        <EmptyDescription>It encrypts your variables. Paperboat can’t read them or reset it.</EmptyDescription>
+        <EmptyTitle>{made ? "Save your recovery code" : "Choose an environment password"}</EmptyTitle>
+        <EmptyDescription>
+          {made
+            ? "It opens your variables if you forget the password."
+            : "It encrypts your variables. Paperboat can’t read them or reset it."}
+        </EmptyDescription>
       </EmptyHeader>
       <div className="mx-auto flex w-full max-w-md flex-col gap-2 text-left">
         {made ? (

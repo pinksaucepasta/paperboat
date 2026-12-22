@@ -33,7 +33,7 @@ page.on("request", (request) => {
 })
 const button = (name) => page.getByRole("button", { name, exact: true })
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
-const dialog = () => page.getByRole("dialog").or(page.getByRole("alertdialog"))
+const dialog = () => page.locator("[data-slot=dialog-content], [data-slot=alert-dialog-content]")
 const row = (name) => page.locator(`[data-variable="${name}"]`)
 const check = (ok, message) => {
   if (!ok) throw new Error(message)
@@ -68,7 +68,7 @@ try {
     await page.goto(`${origin}/environment`)
     await page.waitForLoadState("networkidle").catch(() => {})
     const fresh = page.getByText("Choose an environment password", { exact: true })
-    const locked = page.getByLabel("Environment password")
+    const locked = page.getByLabel("Environment password").filter({ visible: true })
     await (kept ? locked : fresh.or(locked)).first().waitFor(long)
     if (await fresh.isVisible()) {
       await page.locator("#vault-new-password").fill(password)
@@ -192,9 +192,9 @@ try {
 
   await step("opening the list after an unlock is one read of the variables", async () => {
     await page.goto(`${origin}/environment`)
-    await page.getByLabel("Environment password").waitFor(long)
+    await page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
     await page.waitForLoadState("networkidle").catch(() => {})
-    await page.getByLabel("Environment password").fill(password)
+    await page.getByLabel("Environment password").filter({ visible: true }).fill(password)
     asked = []
     await button("Unlock").click()
     await row(`${prefix}_A`).first().waitFor(long)

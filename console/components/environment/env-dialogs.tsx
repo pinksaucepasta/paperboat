@@ -336,7 +336,7 @@ function Import({ text: initial = "", machine, items, fixed, onClose }: FormProp
         {(names.length > 0 || skipped.length > 0) && (
           <div className="flex flex-col gap-1.5 text-sm" data-import-preview>
             {names.length > 0 && (
-              <ul className="max-h-40 divide-y divide-divider overflow-y-auto border-y border-divider">
+              <ul className="max-h-52 divide-y divide-divider overflow-y-auto border-y border-divider">
                 {names.map((name) => (
                   <li key={name} className="flex items-center justify-between gap-3 py-1.5">
                     <span className="truncate font-mono text-code">{name}</span>

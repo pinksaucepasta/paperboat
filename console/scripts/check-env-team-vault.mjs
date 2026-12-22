@@ -4,7 +4,8 @@
 //   ORIGIN=<console origin> STATE_A=<owner's storage state> STATE_B=<member's storage state> PW_CHROMIUM=<chromium> \
 //     [PW_MODULE=<playwright-core index.mjs>] node check-env-team-vault.mjs
 // Both people set up their vault in the browser. Then: the owner turns the team's variables on and gives the member the key, the member's
-// browser takes it in on unlock and lists the owner's team variable, the owner removes the member (who loses the variable), replaces the team key,
+// browser takes it in on unlock and lists the owner's team variable; removing the member while a rule covers everyone is explained, then without it the member
+// loses the variable; the owner replaces the team key,
 // replaces the personal key (variables survive), starts the team over (its name typed), and the member starts the personal
 // variables over (typed "RESET ENV", new password, old password dead, variables gone). Passwords are made here and never printed or sent.
 import { randomBytes } from "node:crypto"
@@ -47,7 +48,7 @@ async function person(state, workspace) {
     unlocked: () => button("Add variable").waitFor(long),
     /** Open after a page load: the vault is locked then, so unlock it with the password when the unlock card shows first. */
     ready: async (secret) => {
-      const locked = page.getByLabel("Environment password")
+      const locked = page.getByLabel("Environment password").filter({ visible: true })
       await locked.or(button("Add variable")).first().waitFor(long)
       if (await locked.isVisible()) {
         await locked.fill(secret)
@@ -55,9 +56,9 @@ async function person(state, workspace) {
       }
       await button("Add variable").waitFor(long)
     },
-    locked: () => page.getByLabel("Environment password").waitFor(long),
+    locked: () => page.getByLabel("Environment password").filter({ visible: true }).waitFor(long),
     unlock: async (secret) => {
-      await page.getByLabel("Environment password").fill(secret)
+      await page.getByLabel("Environment password").filter({ visible: true }).fill(secret)
       await button("Unlock").click()
     },
     refused: () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long),
@@ -71,7 +72,7 @@ async function person(state, workspace) {
     /** Presses the button of the setting with this label. */
     setting: (label, action) =>
       page.getByText(label, { exact: true }).locator("xpath=ancestor::div[contains(@class,'border-b')][1]").getByRole("button", { name: action }),
-    dialog: () => page.getByRole("dialog").or(page.getByRole("alertdialog")),
+    dialog: () => page.locator("[data-slot=dialog-content], [data-slot=alert-dialog-content]"),
     typeConfirm: async (text) => page.locator("#confirm-name").fill(text),
     variable: (name) => page.locator(`[data-variable="${name}"]`),
   }
@@ -115,7 +116,7 @@ async function resetLocked(who, fresh) {
 async function setUp(who, secret, known) {
   const { page, button } = who
   await who.open()
-  if (await page.getByLabel("Environment password").waitFor({ timeout: 8000 }).then(() => true, () => false)) {
+  if (await page.getByLabel("Environment password").filter({ visible: true }).waitFor({ timeout: 8000 }).then(() => true, () => false)) {
     if (known) return who.unlock(secret).then(who.unlocked)
     await resetLocked(who, secret)
     await who.open()
@@ -214,12 +215,15 @@ try {
     if (await owner.page.getByText("Needs the key").count()) throw new Error("the owner does not hold the key")
   })
 
-  await step("the owner lets members read team variables (access policy), then their row says they need the key", async () => {
-    await owner.page.evaluate(async (id) => {
+  /** Saves the team's access policy with its rules changed. */
+  const changeRules = (added) =>
+    owner.page.evaluate(async ([id, added]) => {
       const url = `/api/v1/workspaces/${encodeURIComponent(id)}/policy`
       const current = (await (await fetch(url)).json()).data
       const file = JSON.parse(current.policy.replace(/\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"))
-      file.rules = [...(file.rules ?? []), { src: ["role:member"], dst: ["env:team"], allow: ["env_read"] }]
+      const rule = { src: ["role:member"], dst: ["env:team"], allow: ["env_read"] }
+      const others = (file.rules ?? []).filter((r) => !(r.src?.includes("role:member") && r.dst?.includes("env:team")))
+      file.rules = added ? [...others, rule] : others
       // A save that changes who can do what is answered 412 with a confirm token; it is sent back, as the console's dialog does.
       const save = (confirm) =>
         fetch(url, {
@@ -230,7 +234,10 @@ try {
       let saved = await save()
       if (saved.status === 412) saved = await save((await saved.json()).error.details.confirm)
       if (!saved.ok) throw new Error(`policy save answered ${saved.status} ${(await saved.text()).slice(0, 160)}`)
-    }, team.id)
+    }, [team.id, added])
+
+  await step("the owner lets members read team variables (access policy), then their row says they need the key", async () => {
+    await changeRules(true)
     await owner.open()
     await owner.ready(pwA)
     await owner.settings(true)
@@ -253,6 +260,32 @@ try {
     await member.variable(teamVar).waitFor(long)
     if (await member.page.getByRole("button", { name: new RegExp(`^Change ${teamVar}`) }).count())
       throw new Error("a member who may only read is offered to change the value")
+  })
+
+  await step("removing a member's access says so when a rule for everyone still lets them in", async () => {
+    await owner.open()
+    await owner.ready(pwA)
+    await owner.settings(true)
+    await memberAction(memberId, "Remove access…")
+    await owner.dialog().getByRole("button", { name: "Remove access", exact: true }).click()
+    await owner.dialog().getByText(/^An access rule for more than .* still lets them in/).waitFor(long)
+    await owner.dialog().getByRole("button", { name: "Cancel", exact: true }).click()
+    await owner.dialog().waitFor({ state: "detached", ...long })
+  })
+
+  await step("without that rule the member has no access; the owner lets them read from their row and gives the key", async () => {
+    await changeRules(false)
+    await owner.open()
+    await owner.ready(pwA)
+    await owner.settings(true)
+    await owner.member(memberId).getByText("None").waitFor(long)
+    await memberAction(memberId, "Let them read")
+    await owner.member(memberId).getByText("Needs the key").waitFor(long)
+    await memberAction(memberId, "Give the key")
+    await owner.member(memberId).getByText("Needs the key").waitFor({ state: "detached", ...long })
+    await member.open()
+    await member.ready(pwB)
+    await member.variable(teamVar).waitFor(long)
   })
 
   await step("the owner removes the member's access and the member loses the variable", async () => {

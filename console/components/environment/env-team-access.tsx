@@ -8,6 +8,7 @@ import { useApiQuery, type Workspace } from "@/lib/api"
 import {
   createTeamVault,
   grantTeamKey,
+  readTeamVault,
   rotateTeamVault,
   type TeamMember,
   type VaultTeam,
@@ -252,6 +253,13 @@ function MemberRow({
       { account: member.account_id, kind: "env", resource: team.id, permission: to },
       active,
     )
+  const remove = async () => {
+    await grant(permission, false)
+    const left = (await readTeamVault(team.id))?.members.find((entry) => entry.account_id === member.account_id)
+    // It takes away the member's own rule; one that covers everyone (or a group) still counts.
+    if (left?.active && left.env_permission)
+      throw new Error(`An access rule for more than ${name} still lets them in. Change it on the Access page.`)
+  }
   const change = useMutation({
     mutationFn: async (action: "key" | "read" | "write") => {
       if (action === "key") return grantTeamKey(team.id, member.account_id)
@@ -325,7 +333,7 @@ function MemberRow({
           description="They can’t open the team’s variables any more. Replace the key too if they may have kept a copy of it."
           action="Remove access"
           pending="Removing…"
-          mutation={{ mutationFn: () => grant(permission, false), onSuccess: onChanged }}
+          mutation={{ mutationFn: remove, onSettled: onChanged }}
         />
       }
     />

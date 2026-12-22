@@ -104,7 +104,7 @@ function VariableList({
               <KeyIcon />
             </EmptyMedia>
             <EmptyTitle>{machineId ? "No variables on this machine" : "No variables yet"}</EmptyTitle>
-            <EmptyDescription>Set one for a machine, all your machines{team && " or your team"}.</EmptyDescription>
+            <EmptyDescription>Set one for {team && "your team, "}all your machines or just one.</EmptyDescription>
           </EmptyHeader>
           <div className="flex flex-wrap justify-center gap-2">{actions}</div>
         </Empty>

@@ -31,7 +31,7 @@ const page = await context.newPage()
 const sent = []
 page.on("request", (request) => sent.push(`${request.url()}\n${request.postData() ?? ""}`))
 const button = (name) => page.getByRole("button", { name, exact: true })
-const dialog = () => page.getByRole("dialog").or(page.getByRole("alertdialog"))
+const dialog = () => page.locator("[data-slot=dialog-content], [data-slot=alert-dialog-content]")
 const api = (path, init) =>
   context.request.fetch(`${origin}/api/v1/${path}`, { ...init, headers: { origin, ...init?.headers } })
 let failed = 0

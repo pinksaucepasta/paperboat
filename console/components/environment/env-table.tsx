@@ -185,7 +185,7 @@ function VariableRow({
             <div className="flex min-w-0 flex-col items-start">
               <CopyText
                 value={name}
-                className={row.repeated ? "font-mono text-code text-muted-foreground" : "font-mono text-code font-medium"}
+                className={row.repeated ? "font-mono text-sm text-muted-foreground" : "font-mono text-sm font-medium"}
               />
               {places && (
                 <span className="max-w-full truncate text-xs text-muted-foreground sm:hidden">
