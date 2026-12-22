@@ -29,8 +29,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
     filters.action ||
     filters.member ||
     filters.denied ||
-    filters.range !== "all" ||
-    Boolean(place.scope.machineId),
+    filters.range !== "all",
   )
   const info = <LogsInfo days={query.data?.pages[0]?.retention_days} />
   const actor = (event: ActivityEvent) => actorName(event, me?.id, place.memberNames)
@@ -44,7 +43,9 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
         empty={{
           info,
           title: "No activity yet",
-          description: "Sign-ins, machines, terminals and changes to the workspace show up here.",
+          description: place.scope.machineId
+            ? "What happens on this machine shows up here."
+            : "Sign-ins, machines, terminals and changes to the workspace show up here.",
         }}
         columns={[
           { title: "Time", className: "w-36", bar: "w-24", info },

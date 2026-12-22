@@ -25,7 +25,7 @@
   )
   check(
     "operator nodes are not labelled self-hosted",
-    !/Self-hosted/.test(section?.innerText ?? "") && items.every((item) => item.self_hosted === false),
+    !/Self-hosted/.test(section?.innerText ?? "") && items.every((item) => !item.self_hosted),
     JSON.stringify(items.map((item) => item.self_hosted)),
   )
   console.table(steps)

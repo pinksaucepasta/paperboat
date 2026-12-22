@@ -2,7 +2,7 @@
 
 import { ArrowSquareOutIcon, PowerIcon, TerminalIcon, TerminalWindowIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { Fragment, useDeferredValue, useState } from "react"
+import { Fragment, useDeferredValue } from "react"
 import { toast } from "sonner"
 import { useApiQuery, useMachines, type Machine } from "@/lib/api"
 import { formatRelative } from "@/lib/format"
@@ -371,7 +371,7 @@ function Row({
   showRunning: boolean
 }) {
   const queryClient = useQueryClient()
-  const [closing, setClosing] = useState(false)
+  const [closing, setClosing] = useShellState(`terminal/terminal-list.tsx:closing:${session.id}`, false)
   const open = terminalCanAttach(session)
   // Open, but its machine isn't reporting it: nothing to attach to until the machine is back.
   const away = open && session.state === "unavailable"

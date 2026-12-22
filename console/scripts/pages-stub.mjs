@@ -452,7 +452,7 @@ function answer(path, url, scenario, wrote) {
     case "usage":
       return empty ? { ...usage, series: usage.series.map((p) => ({ ...p, upload_bytes: 0, download_bytes: 0, by_path: [] })), resources: [], totals: { upload_bytes: 0, download_bytes: 0, by_path: [] } } : usage
     case "domains":
-      return { items: empty ? [] : [named("WorkspaceDomain", { id: "domain_1", hostname: "example.test", workspace: "personal", state: "verified", records: [], observed_records: [], used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }], created_at: ago(9 * day) })] }
+      return { items: empty ? [] : [named("WorkspaceDomain", { id: "domain_1", hostname: "example.test", workspace: "personal", state: "verified", certificate: { state: "ready" }, records: [], observed_records: [], used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }], created_at: ago(9 * day) })] }
     case "billing/workspaces/personal":
       return scenario === "pro" ? billing({ id: "personal:acc_0", product_code: "pro-month", product: personalProducts[0], period_start: ago(18 * day), period_end: ahead(12 * day), allowance_bytes: 200 * GB, usage_bytes: 63 * GB }) : { ...freeBilling, usage_bytes: usage.totals.by_path.filter((p) => p.mode !== "direct").reduce((sum, p) => sum + p.upload_bytes + p.download_bytes, 0) }
     case "billing/workspaces/personal/products":

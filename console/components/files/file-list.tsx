@@ -3,7 +3,7 @@
 import { DownloadSimpleIcon, FolderIcon, LinkIcon, PaperPlaneTiltIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue } from "react"
 import { toast } from "sonner"
 import { ApiError, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import {
@@ -284,7 +284,10 @@ function MachineInbox({ machineId }: { machineId: string }) {
 function FileRow({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: (on: boolean) => void }) {
   const queryClient = useQueryClient()
   const { file, machine } = row
-  const [dialog, setDialog] = useState<"share" | "send" | "delete" | null>(null)
+  const [dialog, setDialog] = useShellState<"share" | "send" | "delete" | null>(
+    `files/file-list.tsx:${machine.id}:${file.id}`,
+    null,
+  )
   const href = downloadUrl(machine.id, file.id)
 
   const entries: Entry[] = [

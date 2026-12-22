@@ -5,6 +5,7 @@ import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { ListPager } from "@/components/list-pager"
 import { Time } from "@/components/time"
+import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -114,27 +115,22 @@ function RequestList({
   const page = Math.min(asked, Math.max(1, Math.ceil(counts[kind] / requestsPageSize)))
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Requests">
-        {kinds.map((entry) => (
-          <Button
-            key={entry.id}
-            role="tab"
-            aria-selected={entry.id === kind}
-            variant={entry.id === kind ? "secondary" : "ghost"}
-            onClick={() => {
-              setChosen(entry.id)
-              setPage(1)
-            }}
-          >
-            {entry.label}{" "}
-            {counts[entry.id] > 0 && <span className="text-muted-foreground tabular-nums">{counts[entry.id]}</span>}
-          </Button>
-        ))}
+      <PageTabs
+        id="requests"
+        label="Requests"
+        tabs={kinds.map(({ id, label }) => ({ id, title: label, ...(counts[id] > 0 && { count: counts[id] }) }))}
+        value={kind}
+        onChange={(next) => {
+          setChosen(next)
+          setPage(1)
+        }}
+      />
+      <div {...tabPanelProps(kind, "requests")} className="flex flex-col gap-2">
+        {kind === "files" && <FileRequests workspace={workspace} total={counts.files} page={page} go={setPage} />}
+        {kind === "invitations" && <InvitationRequests total={counts.invitations} page={page} go={setPage} />}
+        {kind === "machines" && <MachineRequests rows={machines} page={page} go={setPage} />}
+        {kind === "announcements" && <Notices notices={notices} unread={counts.announcements} />}
       </div>
-      {kind === "files" && <FileRequests workspace={workspace} total={counts.files} page={page} go={setPage} />}
-      {kind === "invitations" && <InvitationRequests total={counts.invitations} page={page} go={setPage} />}
-      {kind === "machines" && <MachineRequests rows={machines} page={page} go={setPage} />}
-      {kind === "announcements" && <Notices notices={notices} unread={counts.announcements} />}
     </div>
   )
 }

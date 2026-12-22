@@ -26,7 +26,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
-        <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{machine.alias}</h1>
+        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{machine.alias}</h1>
         <MachineDot machine={machine} className="ml-1.5" />
         {machine.can_manage && (
           <Button

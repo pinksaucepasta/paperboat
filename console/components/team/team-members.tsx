@@ -150,7 +150,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{name}</h1>
+          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <span>
               {members.length} {members.length === 1 ? "member" : "members"}
@@ -378,7 +378,10 @@ function MemberRow({
   you: boolean
   actor: TeamRole
 }) {
-  const [confirm, setConfirm] = useState<"remove" | "transfer" | "leave" | null>(null)
+  const [confirm, setConfirm] = useShellState<"remove" | "transfer" | "leave" | null>(
+    `team/team-members.tsx:confirm:${member.account_id}`,
+    null,
+  )
   const refresh = useRefreshTeam(team.team_id)
   const can = permissions(actor, member, you)
   const role = useMutation({
@@ -458,7 +461,7 @@ function MemberRow({
       <td>
         {can.roles.length ? (
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+            <DropdownMenuTrigger className="flex items-center gap-1 rounded-sm whitespace-nowrap text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
               {roleLabels[member.role]}
               <CaretDownIcon className="size-3" />
             </DropdownMenuTrigger>

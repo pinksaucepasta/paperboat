@@ -2,7 +2,6 @@
 
 import { CoffeeIcon, CopyIcon, PencilSimpleIcon, TerminalIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
 import { toast } from "sonner"
 import { api, idempotencyKey, useWorkspace, type Machine } from "@/lib/api"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
@@ -11,6 +10,7 @@ import { EditMachineDialog } from "@/components/machine-edit"
 import { RemoveMachineDialog } from "@/components/machine-remove"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { copyWithToast } from "@/lib/clipboard"
+import { useShellState } from "@/lib/use-shell-state"
 import { errorToastOf } from "@/components/error-reference"
 
 /** Keep awake and Allow sleep are one availability setting; this switches between them. */
@@ -41,7 +41,7 @@ export function useKeepAwake(machine: Machine) {
  * right-click, sharing the same dialogs.
  */
 function useMachineMenu(machine: Machine) {
-  const [dialog, setDialog] = useState<"edit" | "remove" | null>(null)
+  const [dialog, setDialog] = useShellState<"edit" | "remove" | null>(`machine-actions.tsx:${machine.id}`, null)
 
   const availability = useKeepAwake(machine)
   const workspace = useWorkspace()

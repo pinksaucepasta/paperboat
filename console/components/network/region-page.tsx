@@ -23,7 +23,7 @@ import { AddMachineToRegionDialog, type Role } from "@/components/network/add-ma
 import { MachineTable } from "@/components/network/machine-table"
 import { RegionNameDialog, RemoveRegionAction } from "@/components/network/region-dialogs"
 import { ListPager } from "@/components/list-pager"
-import { SearchField } from "@/components/list-toolbar"
+import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/machine-status"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
@@ -92,7 +92,7 @@ export function RegionPage({ id }: { id?: string }) {
           <div className="flex flex-wrap items-start gap-x-4 gap-y-3" data-region={id}>
             <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-1">
-                <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">
+                <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
                   {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
                 </h1>
                 {region && (
@@ -124,10 +124,10 @@ export function RegionPage({ id }: { id?: string }) {
                 )}
               </div>
             </div>
-            {(q || (installations.data?.total ?? 0) > cursorPageSize) && (
-              <SearchField value={search} onChange={setSearch} placeholder="Search machines" />
-            )}
           </div>
+        )}
+        {(q || (installations.data?.total ?? 0) > cursorPageSize) && (
+          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }} />
         )}
         {installations.isError && !regions.isError && (
           <LoadError what="your machines" error={installations.error} retry={() => installations.refetch()} />

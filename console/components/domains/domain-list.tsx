@@ -172,7 +172,7 @@ export function DomainList() {
 }
 
 function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => void }) {
-  const [removing, setRemoving] = useState(false)
+  const [removing, setRemoving] = useShellState(`domains/domain-list.tsx:removing:${domain.id}`, false)
   const status = domainStatus(domain)
   const menu: Entry[] = [
     {

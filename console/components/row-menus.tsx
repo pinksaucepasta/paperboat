@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useShellState } from "@/lib/use-shell-state"
 
 /** One menu, shown two ways for every table row: the row's "…" button and a right-click anywhere on it. */
 export type Entry =
@@ -119,8 +120,10 @@ export function RowMenus({
   dialogs?: React.ReactNode
   row: (actions: React.ReactNode) => React.ReactElement
 }) {
+  // A menu opened while the page is still arriving stays open when the page replaces its shell.
+  const [open, setOpen] = useShellState(`row-menus.tsx:${label}`, false)
   const button = (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
         render={
           <Button

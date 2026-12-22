@@ -5,7 +5,8 @@
 // 2b. Send files: the phone's row, its page, the Files page and an Inbox file's "Send to…" share one dialog with every machine
 //    and phone in one list; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
-//    and an Address that is plain text with a copy button when there is one address.
+//    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
+// 4. a page below a single item (a preview's Requests) keeps its whole path clear of the bell.
 // usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
 import { createServer } from "node:http"
@@ -37,7 +38,7 @@ const make = (name, over) => ({ ...synth({ $ref: `#/components/schemas/${name}` 
 
 const hosting = { ...synth({ $ref: "#/components/schemas/MachineCapabilities" }), ...Object.fromEntries(["terminal_host", "file_receive"].map((name) => [name, { configured: true, observed: true }])) }
 const machines = [
-  make("Machine", { id: "mach_0", alias: "apple", state: "online", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", permissions: ["terminal"], capabilities: hosting, tags: ["tag:prod"] }),
+  make("Machine", { id: "mach_0", alias: "apple", owner_account: "usr_1", state: "online", online: true, can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "darwin", architecture: "arm64", assigned_ip: "127.100.1.33", permissions: ["terminal"], capabilities: hosting, tags: ["tag:prod"] }),
   make("Machine", { id: "mach_1", alias: "victus", permissions: ["terminal"], state: "online", online: true, can_manage: true, device_type: "linux", device_type_detected: "linux", device_type_override: null, platform: "linux", architecture: "amd64", capabilities: hosting }),
   make("Machine", { id: "mach_2", alias: "old-laptop", state: "offline", online: false, last_seen_at: new Date(Date.now() - 5 * 86400_000).toISOString(), can_manage: true, device_type: "laptop", device_type_detected: "laptop", device_type_override: null, platform: "linux", architecture: "amd64" }),
 ]
@@ -79,6 +80,7 @@ const answers = (path, method, body) => {
     apps: { items: apps, total: apps.length },
     edges: { items: [{ id: "europe", name: "Europe", status: "ready" }, { id: "india", name: "India", status: "ready" }, { id: "us", name: "US", status: "ready" }], observed_at: new Date().toISOString() },
     "machines/mach_0/network-latency": { items: latency },
+    "previews/preview_1": make("PreviewLease", { id: "preview_1", owner_machine_id: "mach_0", endpoint: "https://a-long-preview-name-41.preview.example.test" }),
     "machines/mach_0/inbox": { items: [inboxFile], total: 1 },
     "machines/mach_0/front-desk": { port: 8080, scheme: "http" },
   })[path] ?? fromSpec(path)
@@ -202,6 +204,16 @@ try {
           await page.getByRole("heading", { name: "Network" }).scrollIntoViewIfNeeded()
           await page.screenshot({ path: `${shots}/machine-network-${tag}.png` })
         }
+        const [share, terminal] = await Promise.all(["Share", "New terminal"].map((name) => page.locator("main:visible, body").last().getByRole("button", { name, exact: true }).first().boundingBox()))
+        check(`${tag}: Share and New terminal stay together on one line`, Boolean(share && terminal) && share.y === terminal.y, `${share?.y} ${terminal?.y}`)
+
+        await page.goto(origin + "/previews/preview_1/inspect", { timeout: 120_000 })
+        const bar = page.locator("header:visible").first()
+        await bar.getByRole("link", { name: /a-long-preview/ }).waitFor()
+        const last = await bar.getByText("Requests", { exact: true }).boundingBox()
+        const bell = await bar.locator("nav[aria-label=breadcrumb] ~ *").first().boundingBox()
+        check(`${tag}: the path of a page below a preview fits beside the bell, its own name whole`, last.width > 55 && last.x + last.width <= bell.x, `${last.x + last.width} ${bell.x}`)
+        if (shots) await page.screenshot({ path: `${shots}/requests-${tag}.png` })
       } catch (error) {
         check(`${tag}: steps ran`, false, String(error.message ?? error).split("\n")[0])
         if (shots) await page.screenshot({ path: `${shots}/failed-${tag}.png` }).catch(() => {})

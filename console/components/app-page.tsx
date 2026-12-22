@@ -162,7 +162,7 @@ function AppTitle({ app }: { app: AppDevice }) {
     return (
       <div className="group/title flex min-w-0 items-center gap-1">
         <DeviceIcon type={appIconType(app)} className="mr-1 size-6" />
-        <h1 className="truncate font-heading text-2xl font-semibold tracking-tight">{app.label}</h1>
+        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{app.label}</h1>
         <AppDot app={app} className="ml-1.5" />
         <Button
           variant="ghost"
