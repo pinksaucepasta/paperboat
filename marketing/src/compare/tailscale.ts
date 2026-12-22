@@ -128,7 +128,7 @@ export const tailscale: Product = {
     },
     {
       title: "A network for everything",
-      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes LAN hosts over TCP only, and its exit node serves browsers and apps that use a proxy.",
+      body: "Subnet routers and exit nodes carry every app's traffic, and every device gets a MagicDNS name. Paperboat publishes LAN hosts by name and address, over TCP and UDP, and its exit node serves browsers and apps that use a proxy.",
       source: sources.pricing,
     },
     {
@@ -215,7 +215,7 @@ export const tailscale: Product = {
       text: "Move what you send with Taildrop to the machines' Inboxes, and put shared variables in ENV.",
     },
     {
-      text: "Publish the LAN hosts you use over TCP with pb service publish. Keep Tailscale for iPhones, UDP and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
+      text: "Publish the LAN hosts you use with pb service publish. Keep Tailscale for iPhones and exit nodes for every app, and remove it from a machine only when nothing depends on it.",
     },
   ],
   faq: [
@@ -225,7 +225,7 @@ export const tailscale: Product = {
     },
     {
       q: "Is Paperboat a replacement for my Tailscale network?",
-      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches hosts on a machine's LAN, over TCP only.",
+      a: "No. Paperboat gives you machines you work on, with terminals, files, secrets and links. It also reaches hosts on a machine's LAN, over TCP and UDP.",
     },
     {
       q: "Is Paperboat end-to-end encrypted like WireGuard?",

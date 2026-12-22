@@ -111,7 +111,7 @@ export const netbird: Product = {
   theyWin: [
     {
       title: "A complete network",
-      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP only. Its Android app is early, and it has no iOS app yet.",
+      body: "NetBird routes traffic to external networks, runs DNS zones, and has clients for iOS, Android, routers and NAS devices. Paperboat reaches LAN hosts over TCP and UDP. Its Android app is early, and it has no iOS app yet.",
       source: sources.repo,
     },
     {
