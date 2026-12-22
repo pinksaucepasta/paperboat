@@ -340,6 +340,55 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	}
 }
 
+// A team member lists every service of a machine they may use, and of one they may not only the service a rule gives them.
+func TestServiceListShowsAMemberOnlyWhatConcernsThemOnPostgres(t *testing.T) {
+	f := newServicesFixture(t)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$2,$3,true) ON CONFLICT DO NOTHING`, f.team, f.machine, f.owner)
+	var nas wire.Service
+	for _, in := range []wire.ServicePublish{{Kind: wire.KindHost, Name: "nas", Target: "192.168.1.10", Ports: "22", MachineID: f.machine},
+		{Kind: wire.KindHost, Name: "print", Target: "192.168.1.11", Ports: "80", MachineID: f.machine}, {Kind: wire.KindPort, Name: "app", Port: 8080, MachineID: f.machine}} {
+		out, e := f.publish(f.owner, f.teamScope, in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if in.Name == "nas" {
+			nas = out
+		}
+	}
+	names := func(actor string) (out []string) {
+		t.Helper()
+		page, e := f.s.ListServices(f.ctx, actor, f.teamScope, machineservices.ServiceQuery{Limit: 50})
+		if e != nil || page.Total != len(page.Items) {
+			t.Fatalf("list %+v %v", page, e)
+		}
+		for _, s := range page.Items {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	allow := func(rule int, kind, target, action string) {
+		t.Helper()
+		f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,$2,false,'account',$3,$4,$5,$6,int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, rule, f.member, kind, target, action)
+	}
+	f.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest,allow_private_access) VALUES($1,1,'{}','sha256:x',true)`, f.team)
+	if got := names(f.owner); !reflect.DeepEqual(got, []string{"app", "nas", "print"}) {
+		t.Fatalf("the owner lists %v", got)
+	}
+	if got := names(f.member); got != nil {
+		t.Fatalf("a member without a rule lists %v", got)
+	}
+	allow(0, "service", nas.ID, "private_access")
+	if got := names(f.member); !reflect.DeepEqual(got, []string{"nas"}) {
+		t.Fatalf("a member allowed one service lists %v", got)
+	}
+	allow(1, "machine", f.machine, "exec")
+	if got := names(f.member); !reflect.DeepEqual(got, []string{"app", "nas", "print"}) {
+		t.Fatalf("a member who may use the machine lists %v", got)
+	}
+}
+
 // The viewer snapshot carries only host and subnet services the viewer may reach (their publisher, or whom a
 // policy rule allows) and the exit node only to whom may use it; a machine with nothing for the viewer is not listed.
 func TestServiceSnapshotFilterOnPostgres(t *testing.T) {
