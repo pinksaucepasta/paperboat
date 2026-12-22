@@ -330,6 +330,7 @@ type runtimeObservationSender struct {
 	machineServicesScan                                 []machineservices.Service
 	machineServicesScanErr                              error
 	machineServicesScanAt                               time.Time
+	machineServicesAbsent                               portAbsences // guarded by machineServicesMu
 	machineServicesFaultMu                              sync.Mutex
 	machineServicesFaults                               [2]errorreport.Fault
 	machineServicesPolicy                               clientapi.MachineServicesPolicy
