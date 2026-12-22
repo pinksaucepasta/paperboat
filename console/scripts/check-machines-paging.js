@@ -1,6 +1,6 @@
 // Browser check for the Machines card and table against the real account's server totals. Run in a
 // signed-in tab on / (Personal), e.g. a headless Chromium. It reads GET /api/v1/machines/summary
-// and checks: the card's online/offline counts are the summary's; the table's range or row count is the Machines tab's total (retired machines are in no
+// and checks: the card's online/offline counts are the summary's; the table's range or row count is the Devices tab's total (machines and signed-in phones) (retired machines are in no
 // listing since 828481ae7). Paging past 50 is check-machines-paging-stub.js. Changes
 // nothing, except the tab keys step, which moves the tab selection and returns it. Prints the steps (window.__checkSteps).
 ;(async () => {
@@ -33,14 +33,15 @@
     Number(numbers?.[1]) === online && Number(numbers?.[2]) === total - online,
     numbers ? `card ${numbers[1]}/${numbers[2]}, server ${online}/${total - online}` : "none",
   )
-  // The table is the Machines tab (machines not added through a recipe); the summary counts every machine.
+  // The table is the Devices tab: machines not added through a recipe, then the phones; the summary counts every machine.
   const direct = (await get("machines?workspace=personal&source=direct&limit=1")).total
+  const phones = (await get("apps?workspace=personal&limit=1")).total
   const rows = () => document.querySelectorAll("#machines-table tbody tr").length
   const range = () => document.querySelector("[data-list-range]")?.textContent.trim()
-  await until(() => rows() > 0 || direct === 0)
-  pass("the table lists every machine of the Machines tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct, range() ?? `${rows()} rows`)
+  await until(() => rows() > 0 || direct + phones === 0)
+  pass("the table lists every device of the Devices tab", direct > 50 ? range()?.endsWith(`of ${direct}`) : rows() === direct + phones, range() ?? `${rows()} rows`)
 
-  // The tabs (Machines, plus Recipe machines and Apps once an account has them, a search is on or the tab is shown):
+  // The tabs (Devices and Services, plus Recipe machines once an account has them, a search is on or the tab is shown):
   // WAI tab pattern. Arrow keys move the selection and focus through every tab and wrap at the real count, Home and
   // End jump to the ends, and only the selected tab is in the tab order.
   const tabList = [...document.querySelectorAll('[role="tablist"] > [role="tab"][id^="machines-tab-"]')]
@@ -77,7 +78,7 @@
     key(tabList[0], "End")
     pass("End goes to the last tab", Boolean(await landed(tabList[count - 1])), tabList[count - 1].id)
   } else {
-    pass("tab keys checked", true, "one tab on this account (no recipe machines, no apps), skipped")
+    pass("tab keys checked", true, "one tab on this account, skipped")
   }
   return steps
 })()

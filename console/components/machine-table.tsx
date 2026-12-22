@@ -109,8 +109,11 @@ export function MachineTable() {
 
   if (tab === "services")
     return (
-      <section id="machines-table" className="flex scroll-mt-16 flex-col gap-6">
-        <PageTabs id="machines" label="Machines" tabs={tabs} value={tab} onChange={setTab} />
+      <section id="machines-table" className="flex scroll-mt-16 flex-col gap-3">
+        {/* Wrapped as on the other tabs: the same tab bar stays, and with it the keyboard's focus. */}
+        <div className="mb-3">
+          <PageTabs id="machines" label="Machines" tabs={tabs} value={tab} onChange={setTab} />
+        </div>
         <div {...tabPanelProps(tab, "machines")}>
           <UrlValues key={url.search} search={url.search}>
             <ServicesView />
