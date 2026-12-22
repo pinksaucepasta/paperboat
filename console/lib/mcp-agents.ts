@@ -117,6 +117,9 @@ const toolTitles: Record<string, string> = {
   machine_revoke: "Remove a machine",
   session_list: "List terminal sessions",
   session_close: "Close a terminal session",
+  session_read: "Read a terminal",
+  session_type: "Type into a terminal",
+  session_open: "Open a terminal",
   tunnel_list: "List tunnels",
   tunnel_get: "Show a tunnel",
   tunnel_create: "Create a tunnel",
@@ -217,7 +220,8 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
     case "mcp.tool.called": {
       const result = text(d.outcome) ? (outcomes[text(d.outcome)!] ?? text(d.outcome)) : undefined
       const where = d.source === "local" ? "on your computer" : d.source === "hosted" ? "hosted" : undefined
-      const notes = [result, where].filter(Boolean).join(", ")
+      const token = text(d.api_token)
+      const notes = [result, where, token && `API token ${token}`].filter(Boolean).join(", ")
       return `${agent} used ${tool}${notes ? ` (${notes})` : ""}`
     }
   }
@@ -330,6 +334,10 @@ export const setups = (url: string): Setup[] => [
     steps: [
       { text: "Add an MCP server of the type HTTP (also called remote or streamable HTTP) with this address.", copy: { label: "Address", code: url } },
       { text: "Sign in when the agent asks." },
+      {
+        text: "No browser, as in CI? Send an API token from Access → API tokens with every request instead. Calls that need your approval are then refused.",
+        copy: { label: "Header", code: "Authorization: Bearer <API token>" },
+      },
     ],
     local: "pb mcp install gemini-cli",
     localNote: "Also for windsurf, zed, opencode and copilot-cli. For any other agent, add the command pb with the argument mcp.",

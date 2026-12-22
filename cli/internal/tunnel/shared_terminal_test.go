@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
@@ -16,6 +17,7 @@ type sharedOnlyMessageConnection struct {
 	*earlyOutputMessageConnection
 	requests   int
 	firstError string
+	agent      bool
 }
 
 func (c *sharedOnlyMessageConnection) WriteMessage(ctx context.Context, kind helperMessageType, data []byte) error {
@@ -33,7 +35,7 @@ func (c *sharedOnlyMessageConnection) WriteMessage(ctx context.Context, kind hel
 			if err := json.Unmarshal(frame.Payload, &payload); err != nil {
 				return err
 			}
-			if payload.Action != "attach" || payload.Live {
+			if payload.Action != "attach" || payload.Live != c.agent {
 				return errors.New("shared join attempted owner operation or skipped recent replay")
 			}
 			c.requests++
@@ -54,6 +56,22 @@ func (c *sharedOnlyMessageConnection) WriteMessage(ctx context.Context, kind hel
 		}
 	}
 	return c.earlyOutputMessageConnection.WriteMessage(ctx, kind, data)
+}
+
+// An agent looking at the person's own terminal joins it and gets its screen: it can neither create nor restart a shell.
+func TestAnAgentJoinsATerminalWithoutStartingOne(t *testing.T) {
+	message := &sharedOnlyMessageConnection{earlyOutputMessageConnection: newEarlyOutputMessageConnection(), agent: true}
+	target := &resolver.TerminalTarget{SessionID: "ses_own", InputAttachmentID: terminalprotocol.AgentAttachmentPrefix + "one", Auth: resolver.AuthTarget{Scopes: []string{"terminal:operate"}}}
+	connection := newHelperTerminalConn(message, target, 4)
+	t.Cleanup(func() { _ = message.Close(); connection.finish(0, nil) })
+	if err := connection.initialize(context.Background()); err != nil || message.requests != 1 {
+		t.Fatalf("requests=%d err=%v", message.requests, err)
+	}
+	target.InputAttachmentID = terminalprotocol.AgentAttachmentPrefix + "one" // the fake answers with an ID of its own
+	screen, err := connection.decodeScreenCheckpoint(protocol.TerminalOutputFrame{StartSequence: 9, Data: []byte("\x01SCREEN")})
+	if err != nil || string(screen.data) != "\x1bcSCREEN" {
+		t.Fatalf("a screen must replace what the agent drew before: %q %v", screen.data, err)
+	}
 }
 
 func TestSharedTerminalJoinsRecentOutputWithoutOwnerOperations(t *testing.T) {

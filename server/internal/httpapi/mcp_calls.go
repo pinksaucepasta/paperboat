@@ -56,14 +56,23 @@ func (c *mcpCalls) release(user string) {
 // link and id are the approval page of a call that waits for the person.
 type refusal struct{ code, message, link, id string }
 
-func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes http.Handler) mcp.ToolHandler {
+func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes, tokenRoutes http.Handler) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (result *mcp.CallToolResult, err error) {
 		p, ok := principalFromContext(ctx)
-		if !ok || !p.MCP || p.MCPGrant == nil {
+		token := mcpTokenFrom(ctx)
+		byToken := token != nil && p.APIToken != nil
+		if !ok || !byToken && (!p.MCP || p.MCPGrant == nil) {
 			return nil, errors.New("the MCP caller's identity is missing from the request")
 		}
-		grant := *p.MCPGrant
-		call := mcpauth.ToolCall{ConsentID: grant.ConsentID, ClientName: grant.ClientName, Tool: tool.Name, Source: "hosted", Outcome: "error"}
+		var grant mcpauth.Grant
+		call := mcpauth.ToolCall{Tool: tool.Name, Source: "hosted", Outcome: "error"}
+		if byToken {
+			grant.User = p.User
+			call.ClientName, call.TokenName = token.clientName, p.APIToken.Name
+		} else {
+			grant = *p.MCPGrant
+			call.ConsentID, call.ClientName = grant.ConsentID, grant.ClientName
+		}
 		start := time.Now()
 		// The SDK may call tool handlers outside net/http's per-request recovery, where a panic would end the
 		// process (netbird mcpapi/dispatch.go serveContained).
@@ -92,14 +101,23 @@ func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes http.Handler) mcp.ToolHa
 		if err != nil {
 			return mcpcatalog.ErrorResult(err.Error()), nil
 		}
-		scopes, refused := c.authorize(ctx, grant, tool, arguments)
-		if refused != nil {
-			return refuse(refused)
+		caller := &mcpcatalog.Caller{}
+		if byToken {
+			if refused := mcpTokenRefusal(tool, arguments); refused != nil {
+				return refuse(refused)
+			}
+			caller.API, caller.Workspace, caller.About = mcpReplay(tokenRoutes, p, token.secret), p.APIToken.Workspace.ID, mcpTokenAbout(p.APIToken)
+		} else {
+			scopes, refused := c.authorize(ctx, grant, tool, arguments)
+			if refused != nil {
+				return refuse(refused)
+			}
+			p.Client = &auth.ClientPrincipal{User: p.User, Scopes: scopes}
+			caller.API, caller.Workspace, caller.About = mcpReplay(routes, p, ""), "personal", map[string]any{"you_may_change": grant.WriteToolsets}
 		}
-		p.Client = &auth.ClientPrincipal{User: p.User, Scopes: scopes}
 		ctx, cancel := context.WithTimeout(ctx, tool.Timeout)
 		defer cancel()
-		text, err := tool.Run(ctx, &mcpcatalog.Caller{API: mcpReplay(routes, p), Workspace: "personal", About: map[string]any{"you_may_change": grant.WriteToolsets}}, arguments)
+		text, err := tool.Run(ctx, caller, arguments)
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				call.Outcome = "timeout"
