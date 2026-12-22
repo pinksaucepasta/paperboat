@@ -63,32 +63,32 @@
   {
    "break": "state-lost",
    "platform": "debian",
-   "run": "20261130T221201Z-2708795",
-   "sha": "bd312601640bd318ddf52a0b35db1a7d8bf12574",
+   "run": "20261222T205115Z-3807665",
+   "sha": "db886e1f79b2e989f310d53515c07cd5ae0af51b",
    "step": "state survives docker restart",
    "verdict": "FAIL"
   },
   {
    "break": "userrun-inbox-foreign",
    "platform": "debian",
-   "run": "20261130T233123Z-3178697",
-   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
+   "run": "20261222T205129Z-3809058",
+   "sha": "db886e1f79b2e989f310d53515c07cd5ae0af51b",
    "step": "--user container: pb inbox path as the container user",
    "verdict": "FAIL"
   },
   {
    "break": "root-inbox-foreign",
    "platform": "debian",
-   "run": "20261130T233123Z-3178716",
-   "sha": "8d33b99bdfdc6b1800971562fb4eb68703a87c90",
-   "step": "stock container: pb inbox path as root, the daemon not root",
+   "run": "20261222T205125Z-3808493",
+   "sha": "db886e1f79b2e989f310d53515c07cd5ae0af51b",
+   "step": "stock container: pb inbox path as root",
    "verdict": "FAIL"
   },
   {
    "break": "ssh-daemon-stopped",
    "platform": "debian",
-   "run": "20261201T001134Z-3369128",
-   "sha": "11e9c7063b55b3174bf5a2303c25c1c8e596f103",
+   "run": "20261222T205121Z-3808328",
+   "sha": "db886e1f79b2e989f310d53515c07cd5ae0af51b",
    "step": "pb ssh",
    "verdict": "FAIL"
   },
@@ -106,6 +106,22 @@
    "run": "20261201T010623Z-3671942",
    "sha": "76cddab9e299db4b3c301132d9d156efa0b101e0",
    "step": "stock container: pb send run that way again, from a new docker exec",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "userrun-origin-stopped",
+   "platform": "debian",
+   "run": "20261222T205127Z-3808869",
+   "sha": "db886e1f79b2e989f310d53515c07cd5ae0af51b",
+   "step": "--user container: the other machine's page opens at its 127.100 address",
+   "verdict": "FAIL"
+  },
+  {
+   "break": "userrun-caller-own",
+   "platform": "debian",
+   "run": "20261222T205119Z-3808153",
+   "sha": "db886e1f79b2e989f310d53515c07cd5ae0af51b",
+   "step": "--user container: another user id is refused, and pb doctor names it",
    "verdict": "FAIL"
   }
  ],

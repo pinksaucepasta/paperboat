@@ -375,10 +375,11 @@ def install_as_user(t, box):
     else:
         done = box.install_build_as_user(build.manifest(), USER)
     t.equal(done.code, 0, f'install as an ordinary user ({done.output[-1500:]})')
-    binary = box.sh('ls /usr/local/bin/pb', timeout=60)
-    t.equal(binary.code, 0, f'pb is not at /usr/local/bin/pb: {done.output[-800:]}')
-    own = box.sh(f'test ! -e /home/{USER}/.local/bin/pb', timeout=60)
-    t.equal(own.code, 0, f'the install also put a pb in the user\'s ~/.local/bin: {done.output[-800:]}')
+    path = f'/home/{USER}/.local/bin/pb'  # their own: nothing asks for an administrator
+    binary = box.sh(f'ls {path}', timeout=60)
+    t.equal(binary.code, 0, f'pb is not at {path}: {done.output[-800:]}')
+    system = box.sh('test ! -e /usr/local/bin/pb', timeout=60)
+    t.equal(system.code, 0, f'the install also put a pb in /usr/local/bin: {done.output[-800:]}')
     box.pb_path = binary.stdout.strip()
     return done
 
