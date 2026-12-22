@@ -285,7 +285,7 @@ export async function readTeamConfigDefault(teamId: string, signal?: AbortSignal
 }
 export const teamConfigDefaultQuery = (teamId: string) =>
   queryOptions({
-    queryKey: ["config-sync", "team-default", teamId] as const,
+    queryKey: queryKeys.teamConfigDefault(teamId),
     queryFn: ({ signal }) => readTeamConfigDefault(teamId, signal),
     retry: false,
   })

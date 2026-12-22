@@ -22,12 +22,20 @@ const status = (options: { q?: string; state: string; page?: number }) => ({
 
 // Everything that decides the page's height is read on the server, with the options the page asks with: the
 // conflict notice above the list would otherwise push it down once it is known.
-const reads = () => [
+const reads = (workspace: string) => [
   { key: queryKeys.githubStatus, path: "github/status" },
   status({ q: "", state: "configured", page: 1 }),
   status({ q: "", state: "disabled", page: 1 }),
   status({ state: "conflict" }),
   { key: queryKeys.configRepositories(1, "personal"), path: "config-repositories?workspace=personal&limit=20&offset=0" },
+  ...(workspace === "personal"
+    ? []
+    : [
+        {
+          key: queryKeys.teamConfigDefault(workspace),
+          path: `teams/${encodeURIComponent(workspace)}/config-default?workspace=${encodeURIComponent(workspace)}`,
+        },
+      ]),
 ]
 
 export default function Page() {

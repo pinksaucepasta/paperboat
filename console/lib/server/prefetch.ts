@@ -127,7 +127,8 @@ export async function prefetchSession(
 ): Promise<{ state: DehydratedState; workspace: string; viewer?: Viewer; ended: boolean }> {
   const { workspace, get, viewer, state: auth } = await request()
   const list = reads?.(workspace) ?? []
-  const whole = async ({ path, lists = {} }: PageRead) => {
+  const whole = async ({ path, lists }: PageRead) => {
+    if (!lists) return get<Record<string, unknown>>(path) // as it is: some answers are plain lists
     const [result, ...pages] = await Promise.all([
       get<Record<string, unknown>>(path),
       ...Object.values(lists).map((each) => get<{ items: unknown[]; next_cursor?: string }>(each)),

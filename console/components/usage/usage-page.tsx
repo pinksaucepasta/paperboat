@@ -338,23 +338,26 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
                   {path.label}
                 </dt>
                 <dd>
-                  <Skeleton className="my-1 h-3 w-18" />
+                  <Skeleton className="my-1 h-3.5 w-18" />
                 </dd>
               </div>
             ))}
           </dl>
         </div>
         <div className="flex flex-col gap-2">
-          <div className="flex h-4 items-center justify-between">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
             <Skeleton className="h-2.5 w-10" />
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1">
               <Skeleton className="h-2.5 w-12" /> at the busiest
             </span>
           </div>
           <div className={cn(chartBox, "border-b border-foreground/10")} />
-          <div className="flex h-4 items-center justify-between">
+          <div className="flex items-center justify-between text-xs">
             {[0, 1, 2].map((tick) => (
-              <Skeleton key={tick} className="h-2.5 w-10" />
+              <span key={tick} className="flex items-center">
+                <Skeleton className="h-2.5 w-10" />
+                &nbsp;
+              </span>
             ))}
           </div>
         </div>
