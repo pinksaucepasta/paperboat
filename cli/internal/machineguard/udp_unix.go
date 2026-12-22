@@ -32,7 +32,7 @@ func (c *Client) AcquireMachineUDP(ctx context.Context, account, machine, hostna
 	if c.claims.Load() {
 		in.Account, in.Machine = account, machine
 	}
-	file, ip, err := c.acquireFile(ctx, in)
+	file, ip, _, err := c.acquireFile(ctx, in)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
@@ -89,25 +89,26 @@ func (c *Client) release(ip netip.Addr, port int, udp bool) error {
 	return err
 }
 
-// acquireFile exchanges one acquire for the listener's descriptor and the address the guard assigned.
-func (c *Client) acquireFile(ctx context.Context, in request) (*os.File, netip.Addr, error) {
+// acquireFile exchanges one acquire for the listener's descriptor and the address the guard assigned. handoff: the
+// descriptor is a socket pair of checked connections.
+func (c *Client) acquireFile(ctx context.Context, in request) (file *os.File, ip netip.Addr, handoff bool, err error) {
 	out, file, err := c.exchange(ctx, in)
 	if err != nil {
-		return nil, netip.Addr{}, err
+		return nil, netip.Addr{}, false, err
 	}
-	ip := netip.MustParseAddr(in.IP)
+	ip = netip.MustParseAddr(in.IP)
 	if out.IP != "" {
 		assigned, parseErr := netip.ParseAddr(out.IP)
 		if parseErr != nil {
 			if file != nil {
 				file.Close()
 			}
-			return nil, netip.Addr{}, errors.New("machine guard returned an invalid address")
+			return nil, netip.Addr{}, false, errors.New("machine guard returned an invalid address")
 		}
 		ip = assigned
 	}
 	if file == nil {
-		return nil, netip.Addr{}, errors.New("machine guard returned no listener")
+		return nil, netip.Addr{}, false, errors.New("machine guard returned no listener")
 	}
-	return file, ip, nil
+	return file, ip, out.Handoff, nil
 }

@@ -205,14 +205,14 @@ func (c *Client) ReplaceClaims(ctx context.Context, account string, machines []s
 }
 
 func (c *Client) acquire(ctx context.Context, in request) (net.Listener, netip.Addr, error) {
-	file, ip, err := c.acquireFile(ctx, in)
+	file, ip, handoff, err := c.acquireFile(ctx, in)
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
 	defer file.Close()
 	port := in.Port
 	var listener net.Listener
-	if in.Handoff || out.Handoff {
+	if in.Handoff || handoff {
 		listener, err = newHandoffListener(file, ip, port)
 	} else {
 		listener, err = net.FileListener(file)
