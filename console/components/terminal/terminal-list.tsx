@@ -82,6 +82,7 @@ export function MachineTerminals() {
 export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
   const { now, date } = useTimeFormat(60_000)
+  const machines = useMachines()
   const picked = usePickedView()
   const [view, setView] = useShellState<View>(
     "terminal/terminal-list.tsx:view",
@@ -226,10 +227,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                     </tr>
                   ) : null}
                   <TableRowsSkeleton
-                    rows={
-                      lastRows ??
-                      Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)
-                    }
+                    rows={lastRows ?? Math.min((view === "open" ? openTotal : closedTotal) ?? 12, terminalPageSize)}
                     columns={[
                       { bar: "w-48", second: "w-32 sm:hidden" },
                       !scope && { className: "hidden md:table-cell", bar: "w-20" },
@@ -257,6 +255,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
                         <Row
                           key={session.id}
                           session={session}
+                          machines={machines}
                           time={time}
                           now={now}
                           showMachine={!scope}
@@ -289,14 +288,16 @@ function localCommand(session: TerminalSession) {
     : `pb session join ${session.id}`
 }
 
+/** The workspace's machines, read once by the list: a read of its own per row would keep a copy of all of them per row. */
+type Machines = ReturnType<typeof useMachines>
+
 /**
  * Whether anyone is in an open terminal right now: attached means a tab or a `pb` client is
  * connected (the server counts participants); detached means it keeps running with nobody in it.
  * Unavailable means the machine isn’t reporting it: offline (`target.status`, with when it was last
  * seen), or online but not answering for it.
  */
-function TerminalStatus({ session, now }: { session: TerminalSession; now: number }) {
-  const machines = useMachines()
+function TerminalStatus({ session, now, machines }: { session: TerminalSession; now: number; machines: Machines }) {
   const { date } = useTimeFormat()
   if (session.state === "attached")
     return (
@@ -362,12 +363,14 @@ function closedReason(session: TerminalSession): string | undefined {
 
 function Row({
   session,
+  machines,
   time: used,
   now,
   showMachine,
   showRunning,
 }: {
   session: TerminalSession
+  machines: Machines
   time: number
   now: number
   showMachine: boolean
@@ -431,13 +434,13 @@ function Row({
               href={href}
               target="_blank"
               rel="noopener"
-              className="min-w-0 truncate-x font-medium trim-cap after:absolute after:inset-0"
+              className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
             >
               {session.name}
             </a>
           ) : (
             // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-            <span className="min-w-0 truncate-x font-medium text-muted-foreground trim-cap">{session.name}</span>
+            <span className="truncate-x min-w-0 font-medium text-muted-foreground trim-cap">{session.name}</span>
           )}
           {/* Someone else's terminal; your own need no label. */}
           {session.role !== "owner" && (
@@ -466,7 +469,7 @@ function Row({
       <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{folder}</td>
       <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">
         {open ? (
-          <TerminalStatus session={session} now={now} />
+          <TerminalStatus session={session} now={now} machines={machines} />
         ) : closedReason(session) ? (
           <span className="flex flex-col">
             <span>{closedReason(session)}</span>
