@@ -1841,6 +1841,7 @@ type LiveUserMachine struct {
 	ReporterCapabilityVersion      sql.NullInt32
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
+	ExitNodeOffered                bool
 }
 
 type MachineControlRenewal struct {
@@ -2795,6 +2796,11 @@ type SelfhostUpdateRequest struct {
 	SupportReference string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+}
+
+type ServiceAddressCounter struct {
+	Workspace string
+	Last      int32
 }
 
 type Session struct {

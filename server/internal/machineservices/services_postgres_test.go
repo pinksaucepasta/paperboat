@@ -249,7 +249,7 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	if again.ID != nas.ID || again.Address != nas.Address || again.Ports != "22,443,8080" {
 		t.Fatalf("publish again %+v", again)
 	}
-	// The machine is asked to check both hosts' common ports; a result for another request is refused.
+	// The machine is asked to check both hosts' common ports and to scan the subnet; a result for another request is refused.
 	requests, e := f.s.LANRequests(f.ctx, f.machine)
 	if e != nil {
 		t.Fatal(e)
@@ -258,7 +258,7 @@ func TestLANServicesOnPostgres(t *testing.T) {
 	for _, p := range requests.Probes {
 		probes[p.ServiceID] = p
 	}
-	if len(probes) != 2 || probes[nas.ID].Target != "192.168.1.10" || probes[printer.ID].Target != "printer.home.example" || requests.Discovery != nil {
+	if len(probes) != 2 || probes[nas.ID].Target != "192.168.1.10" || probes[printer.ID].Target != "printer.home.example" || requests.Discovery == nil {
 		t.Fatalf("requests %+v", requests)
 	}
 	if e = f.s.RecordProbe(f.ctx, f.machine, wire.ProbeReport{ServiceID: nas.ID, Target: "192.168.1.10", RequestedAt: probes[nas.ID].RequestedAt.Add(-time.Second), OpenPorts: []int{80}}); !errors.Is(e, machineservices.ErrNotRequested) {

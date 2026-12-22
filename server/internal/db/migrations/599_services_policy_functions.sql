@@ -39,10 +39,11 @@ CREATE FUNCTION paperboat.service_reach_allowed(actor text, team text, service t
    SELECT (SELECT w.id FROM workspace_policies w WHERE w.owner_account = actor) AS policy, true AS open, 'owner'::text AS role
     WHERE team IS NULL AND m.owner_team_id IS NULL AND m.user_id = actor
    UNION ALL
-   SELECT w.id, w.allow_private_access, CASE WHEN t.owner_account = actor THEN 'owner' ELSE member.role END
-    FROM workspace_policies w JOIN teams t ON t.team_id = w.team_id
+   -- A team that never saved a policy has none: its publishers still reach what they publish.
+   SELECT w.id, coalesce(w.allow_private_access, false), CASE WHEN t.owner_account = actor THEN 'owner' ELSE member.role END
+    FROM teams t LEFT JOIN workspace_policies w ON w.team_id = t.team_id
     JOIN team_members member ON member.team_id = t.team_id AND member.account_id = actor AND member.active
-    WHERE w.team_id = team AND team_machine_bound_for(actor, team, m.id)
+    WHERE t.team_id = team AND team_machine_bound_for(actor, team, m.id)
   ) p
   CROSS JOIN LATERAL (SELECT service_policy_ports(actor, p.policy, p.role, n.id, m.id, true) AS denied,
    service_policy_ports(actor, p.policy, p.role, n.id, m.id, false) AS allowed) x
