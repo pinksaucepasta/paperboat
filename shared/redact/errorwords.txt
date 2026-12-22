@@ -710,6 +710,7 @@ breakglass_conflict
 breakglass_not_ready
 breakglass_run
 breakglass_unavailable
+breaks
 bridge
 bright_black
 bright_blue
@@ -1213,6 +1214,7 @@ closing
 cloud
 cloudflare
 cloudflare_api_url
+cmd
 cname
 code
 code_verifier
@@ -2292,6 +2294,7 @@ environment
 environment-variable
 environment_access_ended
 environment_enrollment
+environment_held
 environment_id
 environment_injection
 environment_load
