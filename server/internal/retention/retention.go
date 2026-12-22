@@ -297,6 +297,8 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.InboxRequests })},
 	{"stripe_events", batchOf("stripe_events", `processed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.StripeEvents })},
+	// Neighbours of a machine on its local network, by address, MAC and name: read for 24 hours (machineservices).
+	{"machine_lan_discoveries", batchOf("machine_lan_discoveries", `greatest(requested_at,finished_at) < now()-interval '24 hours'`), none},
 	// A node's day totals and the latest-sample row of a node that stopped reporting.
 	{"node_capacity_daily", batchOf("node_capacity_daily", `day < (now()-make_interval(secs=>$2))::date`),
 		seconds(func(c config.Retention) time.Duration { return c.NodeCapacityDaily })},

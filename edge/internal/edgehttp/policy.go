@@ -1047,8 +1047,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancelCause := context.WithCancelCause(r.Context())
 		cancel := func() { cancelCause(errHelperAccessRevoked) }
 		defer cancel()
-		//paperboat:allow-source-policy sensitive-log owner=edgehttp reason=path-class-presence-only
-		slog.InfoContext(ctx, "runtime_helper_access", "path", r.URL.Path, "credential_class", claims.CredentialClass, "assignment_present", claims.AssignmentID != "")
+		// The path would name one file, terminal or transfer; the class says what kind of access it is.
+		//paperboat:allow-source-policy sensitive-log owner=edgehttp reason=credential-class-presence-only
+		slog.InfoContext(ctx, "runtime_helper_access", "credential_class", claims.CredentialClass, "assignment_present", claims.AssignmentID != "")
 		// The edge accounts no helper stream: what a CLI or host carries (exec, ssh, terminal,
 		// file transfer, inbox, private access) is reported natively by the host runtime, which
 		// also meters it when it rides this edge. Only console browser terminals, which have no

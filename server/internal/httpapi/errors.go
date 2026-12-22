@@ -127,7 +127,7 @@ func writeMachineProofFailure(w http.ResponseWriter, r *http.Request, err error,
 	if machineProofRejected(err) {
 		if reason := controlplane.ProofRejectionReason(err); reason != "" {
 			// A fixed reason code (no credential or request content) names the check that refused it.
-			serverdiagnostics.LoggerWithRequest(r.Context(), slog.Default()).WarnContext(r.Context(), "machine proof rejected", "reason", reason, "path", r.URL.Path)
+			serverdiagnostics.LoggerWithRequest(r.Context(), slog.Default()).WarnContext(r.Context(), "machine proof rejected", "reason", reason, "route", r.Pattern)
 		}
 		logHTTPRejection(r, http.StatusUnauthorized, rejectedCode, err)
 		writeError(w, r, http.StatusUnauthorized, rejectedCode, rejectedMessage)
