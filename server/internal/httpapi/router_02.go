@@ -390,6 +390,8 @@ var signInRoutes = map[string]bool{
 	"POST /v1/auth/second-factor/recovery-codes": true,
 	"POST /v1/auth/second-factor/turn-off":       true,
 	"POST /oauth2/register":                      true,
+	"GET /oauth2/authorize":                      true,
+	"POST /oauth2/token":                         true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true,
 }

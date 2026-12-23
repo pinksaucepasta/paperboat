@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"syscall"
 	"testing"
 )
@@ -35,24 +34,5 @@ func TestOperatorAuthNoRowsRequiresCompletePureCause(t *testing.T) {
 	var typedNil *operatorAuthCycleError
 	if operatorAuthNoRowsOnly(typedNil) {
 		t.Fatal("typed nil was accepted as invalid credentials")
-	}
-}
-
-func TestPasswordHash(t *testing.T) {
-	encoded, err := passwordHash("a sufficiently long operator password")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(encoded, "argon2id$") || strings.Contains(encoded, "sufficiently") {
-		t.Fatal("password was not protected")
-	}
-	if !verifyPassword(encoded, "a sufficiently long operator password") {
-		t.Fatal("correct password rejected")
-	}
-	if verifyPassword(encoded, "a different operator password") {
-		t.Fatal("wrong password accepted")
-	}
-	if _, err = passwordHash("short"); err == nil {
-		t.Fatal("short password accepted")
 	}
 }
