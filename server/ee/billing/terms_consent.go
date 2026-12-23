@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 )
 
 // ErrTermsConsentRequired refuses a purchase whose request does not carry the current consent version.

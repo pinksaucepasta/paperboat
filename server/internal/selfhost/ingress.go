@@ -227,20 +227,6 @@ func verifyIngressAddress(ctx context.Context, transport *http.Transport, host, 
 	return nil
 }
 
-func (s *Service) VerifyIngressScoped(ctx context.Context, actor, id string, operator bool) error {
-	var scope Scope
-	if err := s.database.SQL().QueryRowContext(ctx, `SELECT scope_kind,scope_id FROM paperboat.selfhost_installations WHERE id=$1 AND state='active'`, id).Scan(&scope.Kind, &scope.ID); err != nil {
-		if err == sql.ErrNoRows {
-			return ErrUnauthorized
-		}
-		return err
-	}
-	if _, err := s.authorizeScope(ctx, actor, scope, true, operator); err != nil {
-		return err
-	}
-	return s.VerifyIngress(ctx, id)
-}
-
 // ReconcileIngress probes only claimed, authenticated nodes; it never discovers installations.
 func (s *Service) ReconcileIngress(ctx context.Context) (returnErr error) {
 	s.ingressMu.Lock()

@@ -8,8 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,22 +45,46 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 // componentContainers are the containers of the installation in dir that component names (all of them when empty),
 // keyed by the name the operator knows them by.
 func componentContainers(dir, component string) (map[string]string, error) {
-	if containers.ServerInstalled(dir) {
-		return serverComponentContainers(dir, component)
+	server, node := containers.ServerInstalled(dir), nodeInstalled(dir)
+	if !server || node && (component == "edge" || component == "relay") {
+		return nodeComponentContainers(dir, component)
 	}
+	found, err := serverComponentContainers(dir, component)
+	if err != nil || !node || component != "" {
+		return found, err
+	}
+	if running, err := selfhost.ComponentDirectories(dir); err != nil || len(running) == 0 {
+		return found, err // the relay and the edge are both turned off
+	}
+	more, err := nodeComponentContainers(dir, component)
+	maps.Copy(found, more)
+	return found, err
+}
+
+func nodeComponentContainers(dir, component string) (map[string]string, error) {
 	config, err := selfhost.ReadConfig(dir)
 	if err != nil {
 		return nil, withMessage("read the installation failed; run the self-host installer first, or pass --state-dir", err)
 	}
 	found := map[string]string{}
+	running, err := selfhost.ComponentDirectories(dir)
+	if err != nil {
+		return nil, err
+	}
 	for _, c := range config.Components {
 		name := c.Capability
+		if component == "" && !slices.Contains(running, filepath.Join(dir, c.Capability)) {
+			continue // turned off in the console
+		}
 		if name == "tunnel" {
 			name = "edge"
 		}
 		if component == "" || component == name {
 			found[name] = containers.ContainerName(dir, c.Capability)
 		}
+	}
+	if len(found) == 0 && component == "" {
+		return nil, commandError("this server runs neither the relay nor the edge: both are turned off in the console")
 	}
 	if len(found) == 0 {
 		return nil, commandError("this installation does not run the " + component + "; it runs " + installationMode(config))
@@ -68,7 +94,7 @@ func componentContainers(dir, component string) (map[string]string, error) {
 
 func serverComponentContainers(dir, component string) (map[string]string, error) {
 	if _, err := containers.LoadServerConfig(dir); err != nil {
-		return nil, withMessage("read the server installation failed; rerun pbh install --server", err)
+		return nil, withMessage("read the server installation failed; run pbh apply", err)
 	}
 	found := map[string]string{}
 	for _, role := range []string{"server", "proxy"} {
@@ -92,7 +118,7 @@ func withMessage(message string, err error) error {
 // runs only its claim server, and the relay and edge start after it is claimed.
 func requireContainer(ctx context.Context, component, container string) error {
 	if err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Id}}", container).Run(); err != nil {
-		return withMessage("the "+component+" is not running yet: claim this node in Dashboard > Network first (pbh selfhost code prints the code), then check pbh status", err)
+		return withMessage("the "+component+" is not running yet: add this server in the console first (Network, your region, Add server), and see there what it runs", err)
 	}
 	return nil
 }
@@ -114,9 +140,9 @@ func journalCommand(ctx context.Context, args []string, out io.Writer) error {
 	if fs.NArg() == 1 {
 		report = os.Stderr
 	}
-	journald, err := containers.SetupJournal(ctx, report)
+	journald, err := containers.SetupJournal(ctx, pbhSetting, report)
 	if err != nil {
-		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh journal")
+		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and rerun pbh journal")
 	}
 	if fs.NArg() == 1 {
 		return json.NewEncoder(out).Encode(containers.ContainerLogging(journald, fs.Arg(0)))

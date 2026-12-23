@@ -37,7 +37,7 @@ func (r *recordedNames) Reconcile(_ context.Context, d tunnelcert.DesiredAddress
 // required port answers on IPv4 and IPv6; a wrong name, a missing IPv6 or a closed port refuses it; a customer's node is
 // never named; a removed node's records are withdrawn.
 func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
-	f := newEnrollExpectFixture(t)
+	f := newEnrollFixture(t)
 	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}, err: errors.New("provider down")}
 	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names}
 	const v6 = "2a01:4f9:c010::1"
@@ -130,7 +130,7 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var host, addresses string
-	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT metadata->>'endpoint_host',metadata->>'dns_addresses' FROM paperboat.audit_events WHERE event_type='selfhost.installation_removed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'node_id'=$3 AND metadata->>'name'='named' AND activity_workspace_id IS NULL`, installs[0].InstallationID, f.owner, installs[0].NodeID).Scan(&host, &addresses); err != nil || host != name || addresses != `["`+v6+`", "93.184.216.36"]` {
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT metadata->>'endpoint_host',metadata->>'dns_addresses' FROM paperboat.audit_events WHERE event_type='server.removed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'node_id'=$3 AND metadata->>'name'='named' AND activity_workspace_id IS NULL`, installs[0].InstallationID, f.owner, installs[0].NodeID).Scan(&host, &addresses); err != nil || host != name || addresses != `["`+v6+`", "93.184.216.36"]` {
 		t.Fatalf("removal audit: %q %q %v", host, addresses, err)
 	}
 	if err = f.service.Names.Sync(t.Context()); err != nil {
@@ -271,7 +271,7 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var workspace, target sql.NullString
-	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT activity_workspace_id,activity_target_name FROM paperboat.audit_events WHERE event_type='selfhost.installation_removed' AND resource_id=$1`, installs[0].InstallationID).Scan(&workspace, &target); err != nil || workspace.String != "personal:"+f.owner || target.String != "customer-host" {
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT activity_workspace_id,activity_target_name FROM paperboat.audit_events WHERE event_type='server.removed' AND resource_id=$1`, installs[0].InstallationID).Scan(&workspace, &target); err != nil || workspace.String != "personal:"+f.owner || target.String != "customer-host" {
 		t.Fatalf("customer removal activity: %v %v %v", workspace, target, err)
 	}
 }

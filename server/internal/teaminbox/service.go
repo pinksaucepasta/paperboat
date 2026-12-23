@@ -304,7 +304,7 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 	// The generic writer normally projects the HTTP correlation ID into
 	// metadata.request_id. Inbox activity owns that field for its resource ID.
 	ctx = serverdiagnostics.WithRequestID(ctx, "")
-	return teams.AuditTx(ctx, tx, actor, request.TeamID, "inbox_"+action, operation, map[string]any{
+	return teams.AuditTx(ctx, tx, actor, request.TeamID, "file."+action, operation, map[string]any{
 		"request_id":     request.RequestID,
 		"target_account": target,
 		"status":         status,
@@ -535,7 +535,7 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			result.FileCount != in.FileCount || result.TotalBytes != in.TotalBytes {
 			return ErrConflict
 		}
-		return auditLifecycleTx(ctx, tx, in.SenderAccount, result, "request", in.OperationID, result.Status)
+		return auditLifecycleTx(ctx, tx, in.SenderAccount, result, "requested", in.OperationID, result.Status)
 	})
 	return result, err
 }
@@ -647,7 +647,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 		if err != nil {
 			return err
 		}
-		return auditLifecycleTx(ctx, tx, recipient, out, "decide", requestID+":"+decision, decision)
+		return auditLifecycleTx(ctx, tx, recipient, out, "answered", requestID+":"+decision, decision)
 	})
 	if err == nil && (decision == "declined" || outcomeErr != nil) {
 		// The decision is committed; a failed object delete must not replace it. PruneStored
@@ -709,7 +709,7 @@ func (s *Service) Consume(ctx context.Context, sender, requestID, digest string)
 		case "approved":
 		case "consumed":
 			// An exact retry may remint a short-lived credential for resumability.
-			return auditLifecycleTx(ctx, tx, sender, out, "consume", requestID, "consumed")
+			return auditLifecycleTx(ctx, tx, sender, out, "received", requestID, "consumed")
 		default:
 			return ErrConflict
 		}
@@ -721,7 +721,7 @@ func (s *Service) Consume(ctx context.Context, sender, requestID, digest string)
 		if err != nil {
 			return err
 		}
-		return auditLifecycleTx(ctx, tx, sender, out, "consume", requestID, "consumed")
+		return auditLifecycleTx(ctx, tx, sender, out, "received", requestID, "consumed")
 	})
 	if err == nil && outcomeErr != nil {
 		return out, outcomeErr
@@ -763,7 +763,7 @@ func (s *Service) Complete(ctx context.Context, recipient, requestID, digest str
 		if err := s.queueReceiptTx(ctx, tx, recipient, requestID); err != nil {
 			return err
 		}
-		return auditLifecycleTx(ctx, tx, recipient, out, "complete", requestID, "completed")
+		return auditLifecycleTx(ctx, tx, recipient, out, "completed", requestID, "completed")
 	})
 	return out, err
 }

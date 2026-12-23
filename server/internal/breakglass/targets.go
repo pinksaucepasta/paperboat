@@ -26,6 +26,7 @@ var sealedTargets = []struct{ table, column string }{
 	{"github_oauth_tokens", "refresh_token_ciphertext"},
 	{"team_receipt_smtp", "password_ciphertext"},
 	{"operator_totp", "secret_cipher"},
+	{"operator_totp", "next_secret_cipher"},
 	{"audit_stream_destinations", "secrets"},
 	{"recipes", "sealed"},
 	{"tunnel_routes", "sealed_rules"},

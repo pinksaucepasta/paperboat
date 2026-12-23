@@ -250,6 +250,7 @@ edge_extras() {
 }
 
 helper_extras() {
+  if wants OneMachine; then step "one machine set up by pbh apply"; check "$root/helper/deploy/test-one-machine.sh"; fi
   wants DockerEdge || return 0
   step "docker edge handover (local fixture image)"
   docker pull alpine:3.21 >/dev/null
@@ -260,7 +261,8 @@ helper_extras() {
 bun_module() { # console and admin
   local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' "$job/package.json")
   [ -n "${CIRCLECI:-}" ] && { curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null; install_go; } # the console's WASM builds need Go
-  cd "$job" && step "bun install" && check bun install --frozen-lockfile && step "bun run check" && check bun run check
+  step "bun install" && check bun install --frozen-lockfile
+  step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
 }
 
 smoke_job() {

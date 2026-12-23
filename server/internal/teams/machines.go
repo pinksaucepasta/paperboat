@@ -342,7 +342,7 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 		return err
 	}
 	// The owner change comes first so the inventory topic still reaches the team's members.
-	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
+	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,owned_since=now(),version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
 	var conflict *pgconn.PgError
 	if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
 		return ErrMachineAliasConflict
@@ -405,7 +405,7 @@ func ShareEnrolledMachineTx(ctx context.Context, tx *db.Tx, account, team, machi
 	if err = advance(ctx, tx, team); err != nil {
 		return "", err
 	}
-	return admission, AuditTx(ctx, tx, account, team, kind, "enroll:"+machine, map[string]any{"machine_id": machine})
+	return admission, AuditTx(ctx, tx, account, team, mutationEvents[kind], "enroll:"+machine, map[string]any{"machine_id": machine})
 }
 func bindMachineTx(ctx context.Context, tx *db.Tx, team, machine, owner string) error {
 	var exists bool

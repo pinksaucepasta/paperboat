@@ -18,9 +18,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
-// newDNSRecords makes this server's records at its DNS company, in the domains it publishes names or answers certificate
+// NewDNSRecords makes this server's records at its DNS company, in the domains it publishes names or answers certificate
 // challenges under.
-func newDNSRecords(database *db.DB, cfg config.Config) (*tunnelcert.DNSRecords, error) {
+func NewDNSRecords(database *db.DB, cfg config.Config) (*tunnelcert.DNSRecords, error) {
 	settings, err := cfg.DNSSettings()
 	if err != nil {
 		return nil, err
@@ -39,14 +39,14 @@ func newDNSRecords(database *db.DB, cfg config.Config) (*tunnelcert.DNSRecords, 
 }
 
 func newEdgeDNSReconciler(database *db.DB, cfg config.Config) (*tunnelcert.AddressReconciler, error) {
-	records, err := newDNSRecords(database, cfg)
+	records, err := NewDNSRecords(database, cfg)
 	if err != nil {
 		return nil, err
 	}
 	return tunnelcert.NewAddressReconciler(database, records, zoneResolver)
 }
 
-func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context) error, error) {
+func newEdgeDNSWorker(database *db.DB, cfg config.Config, settling func() bool) (func(context.Context) error, error) {
 	publisher, err := newEdgeDNSReconciler(database, cfg)
 	if err != nil {
 		return nil, err
@@ -55,7 +55,7 @@ func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context)
 	if err != nil {
 		return nil, err
 	}
-	return edgeDNSWorker(database, publisher, regional, newEdgeWildcards(database, cfg, publisher), newNodeNames(database, cfg, publisher)), nil
+	return edgeDNSWorker(database, publisher, regional, newEdgeWildcards(database, cfg, publisher), newNodeNames(database, cfg, publisher), settling), nil
 }
 
 // newNodeNames names global nodes under the domain the API host lives in; nil unless
@@ -132,7 +132,7 @@ func newRegionalDNSWorker(database *db.DB, cfg config.Config) (func(context.Cont
 // deleted by exact provider id and ends up verified with none.
 // The same leader loop also points each server-node region's name at its serving nodes and, when configured, the
 // preview and runtime wildcard names at every ready managed edge, every 10 s.
-func edgeDNSWorker(database *db.DB, publisher *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames) func(context.Context) error {
+func edgeDNSWorker(database *db.DB, publisher *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames, settling func() bool) func(context.Context) error {
 	return func(ctx context.Context) error {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -160,6 +160,9 @@ func edgeDNSWorker(database *db.DB, publisher *tunnelcert.AddressReconciler, reg
 					if err := regional.Sync(ctx); err != nil {
 						workers.IterationFailure(ctx, "edge_dns_publication", "edge_dns_reconcile_failed", err)
 					}
+				}
+				if settling() { // maintenance: every edge is silent, and its names must keep pointing at it
+					return nil
 				}
 				if wildcards != nil && time.Since(wildcardsAt) >= 10*time.Second {
 					wildcardsAt = time.Now()

@@ -368,9 +368,8 @@ type Viewer struct {
 
 // KeyState is GET /v1/teams/{team}/recording-key.
 type KeyState struct {
-	Key         *Key     `json:"key"`
-	ManualStart string   `json:"manual_start"`
-	Viewers     []Viewer `json:"viewers"`
+	Key     *Key     `json:"key"`
+	Viewers []Viewer `json:"viewers"`
 	// CanCreate: the caller may make the first key (POST recording-key still decides).
 	CanCreate bool `json:"can_create"`
 	// MyKey is the caller's own copy of the current generation, so a holder can seal it for viewers added later;
@@ -397,11 +396,6 @@ type KeyCreate struct {
 type GrantsPut struct {
 	Generation int64   `json:"generation"`
 	Grants     []Grant `json:"grants"`
-}
-
-// Settings is PUT /v1/teams/{team}/recording-settings.
-type Settings struct {
-	ManualStart string `json:"manual_start"`
 }
 
 // Live recording state and control on a terminal attachment (terminal.v1, browser E2E or native). The actor of a

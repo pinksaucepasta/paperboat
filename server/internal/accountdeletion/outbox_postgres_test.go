@@ -101,6 +101,21 @@ func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
 	}
 }
 
+// Without a mail server the deleted person's address must not wait in the mail queue.
+func TestAccountDeletionQueuesNoMailWhenMailIsOff(t *testing.T) {
+	f := newFixture(t)
+	f.svc.mail.SMTPHost = ""
+	userID, _ := f.deletedAccount("mailoff")
+	providers := &fakeProviders{}
+	f.dispatchAll(f.svc.Worker(providers, providers), 4)
+	if got := f.count(`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id=$1`, "account-deleted:"+userID); got != 0 {
+		t.Fatalf("queued %d mails without a mail server", got)
+	}
+	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND kind='confirmation_mail' AND state='done' AND recipient=''`, userID); got != 1 {
+		t.Fatal("the mail job did not finish without its recipient")
+	}
+}
+
 func TestAccountDeletionOutboxMailIsQueuedOnce(t *testing.T) {
 	f := newFixture(t)
 	userID, _ := f.deletedAccount("mailonce")

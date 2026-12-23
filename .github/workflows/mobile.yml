@@ -239,7 +239,6 @@ jobs:
       - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
         with: {bun-version-file: console/package.json}
       - name: Console dependencies and the browser module
-        working-directory: console
         run: |
           bun install --frozen-lockfile
           npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1

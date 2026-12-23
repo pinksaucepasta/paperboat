@@ -25,7 +25,6 @@ func registerRecordingRoutes(mux *http.ServeMux, s *recordings.Service, gateway 
 	mux.Handle("GET /v1/teams/{team_id}/recording-key", read(recordingHandler(s, "key")))
 	mux.Handle("POST /v1/teams/{team_id}/recording-key", write(recordingHandler(s, "create_key")))
 	mux.Handle("PUT /v1/teams/{team_id}/recording-key/grants", write(recordingHandler(s, "grants")))
-	mux.Handle("PUT /v1/teams/{team_id}/recording-settings", write(recordingHandler(s, "settings")))
 	mux.Handle("POST /v1/recordings/{recording_id}/replay", write(recordingReplay(s, gateway, signer)))
 	mux.Handle("PUT /v1/recordings/{recording_id}/name", write(recordingHandler(s, "rename")))
 	mux.Handle("GET /v1/recordings/{recording_id}/share", read(recordingShareHandler(s, "state")))
@@ -129,13 +128,6 @@ func recordingHandler(s *recordings.Service, action string) http.HandlerFunc {
 			}
 			err = s.PutGrants(ctx, account, team, in)
 			out = map[string]bool{"granted": err == nil}
-		case "settings":
-			var in recording.Settings
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			err = s.PutSettings(ctx, account, team, in)
-			out = in
 		case "rename":
 			var in recording.Name
 			if !decodeStrictJSON(w, r, &in) {

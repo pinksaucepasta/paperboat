@@ -227,7 +227,7 @@ func TestClientUpdatePolicyPostgres(t *testing.T) {
 		t.Fatalf("old replay rolled gate back: %+v err=%v", latest, err)
 	}
 	var count int
-	if e = store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='client_update_policy.changed'`, actor).Scan(&count); e != nil || count != 4 { // 3 pb changes + 1 edge
+	if e = store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='oldest_version.changed'`, actor).Scan(&count); e != nil || count != 4 { // 3 pb changes + 1 edge
 		t.Fatalf("audit count %d %v", count, e)
 	}
 }

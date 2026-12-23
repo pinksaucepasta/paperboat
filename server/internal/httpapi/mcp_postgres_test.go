@@ -144,7 +144,7 @@ func TestHostedMCPEndToEndOnPostgres(t *testing.T) {
 		t.Fatalf("machine_list with an unknown argument = %v %v", result, err)
 	}
 	var connected int
-	if err := store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='mcp.authorization.connected'`, user).Scan(&connected); err != nil || connected != 1 {
+	if err := store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='agent.connected'`, user).Scan(&connected); err != nil || connected != 1 {
 		t.Fatalf("connected audit events = %d, %v", connected, err)
 	}
 

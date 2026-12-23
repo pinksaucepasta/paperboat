@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // ErrUnauthenticated means the server rejected the reused credential. Callers
@@ -121,6 +122,10 @@ func (e *APIError) Is(target error) bool {
 	return e != nil && e.Status == http.StatusUnauthorized && target == ErrUnauthenticated
 }
 
+// QuietFailure is true for a refusal for maintenance: it is expected and explained, so none of the many refused requests is an
+// event of its own.
+func (e *APIError) QuietFailure() bool { return e != nil && e.Code == maintenance.Code }
+
 // Retryable classifies transport-level HTTP failures for lease/session
 // renewals without making callers branch on human-readable error messages.
 func (e *APIError) Retryable() bool {
@@ -130,14 +135,23 @@ func (e *APIError) Retryable() bool {
 // Unreachable reports that Paperboat itself could not be reached, the only condition for starting
 // a session from the host's own signed scopes (PLAN 3b "Offline-capable authority" point 3): the
 // request did not complete (connection, TLS or timeout) or the API origin answered 503. Any other
-// answer, a refusal included, is final.
+// answer, a refusal included, is final. A server in maintenance refuses on purpose: it is not unreachable, so no
+// connection starts without it.
 func Unreachable(err error) bool {
 	var request *url.Error
 	if errors.As(err, &request) {
 		return true
 	}
 	var response *APIError
-	return errors.As(err, &response) && response.Status == http.StatusServiceUnavailable
+	return errors.As(err, &response) && response.Status == http.StatusServiceUnavailable && response.Code != maintenance.Code
+}
+
+// MaintenanceRefusal is the refusal of a server in maintenance, nil for any other answer.
+func MaintenanceRefusal(status int, code string, details map[string]any) error {
+	if status != http.StatusServiceUnavailable || code != maintenance.Code {
+		return nil
+	}
+	return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 }
 
 // BoundedServerMessage is a server error message safe to print on one line: trimmed, control characters

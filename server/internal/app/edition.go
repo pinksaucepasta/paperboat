@@ -63,6 +63,10 @@ type Parts struct {
 	// SignInClient reads the provider's published keys (hosted MCP tokens).
 	SignInClient *http.Client
 	Billing      Billing
+	// PlanSpeeds slows traffic past a plan's included amount.
+	PlanSpeeds controlplane.PlanSpeeds
+	// PurchaseConsent is what a buyer agrees to before paying, published in the client configuration.
+	PurchaseConsent *httpapi.PurchaseConsent
 	// Subscriptions cancels the paid subscriptions of a deleted or banned account.
 	Subscriptions accountdeletion.Subscriptions
 	// Routes registers the edition's HTTP routes with the core's.
@@ -83,6 +87,8 @@ type Worker struct {
 	Name, Job, Code string
 	Every, Timeout  time.Duration
 	Run             func(context.Context) error
+	// EveryServer runs it in every server process, not only in the one that leads.
+	EveryServer bool
 	// Outcome also records each run's outcome as an operation named Name.
 	Outcome bool
 }

@@ -69,7 +69,7 @@ func task44ConfigProvider(t *testing.T, ctx context.Context, store *db.DB, cfg c
 	return service
 }
 
-func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, cfg config.Config, signer *mint.Provider, enrollment *controlplane.EnrollmentService, assignments *controlplane.ConfigAssignmentService, provider *github.Service, member, machine, environment, repository, team string, defaultVersion int64, action func(string, string, map[string]string)) {
+func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, cfg config.Config, signer *mint.Provider, enrollment *controlplane.EnrollmentService, assignments *controlplane.ConfigAssignmentService, provider *github.Service, member, machine, environment, repository string, action func(string, string, map[string]string)) {
 	t.Helper()
 	writer := audit.NewWriter(store)
 	const issuer = "https://task44.invalid"
@@ -121,11 +121,7 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	if binary := os.Getenv("PAPERBOAT_TASK44_CHEZMOI_BIN"); binary != "" {
 		start["chezmoi_binary"] = binary
 	}
-	assignment, err := assignments.Assignment(ctx, member, machine)
-	if err != nil || assignment.AdoptedTeamID.String != team {
-		t.Fatal("member adopted config assignment missing")
-	}
-	assignment, err = assignments.ConfigureProjection(ctx, member, machine, assignment.RepositoryID.String, assignment.PushRepositoryID.String, assignment.Mode, assignment.AutomaticUpdates, "task44", assignment.Version, nil, nil, strings.Repeat("a", 64), controlplane.ConfigSourceMachine)
+	assignment, err := assignments.ConfigureProjection(ctx, member, machine, repository, "", controlplane.ConfigModePullOnly, false, "task44", 0, nil, nil, strings.Repeat("a", 64), controlplane.ConfigSourceMachine)
 	if err != nil {
 		t.Fatal("fixture file projection approval failed")
 	}
@@ -214,17 +210,5 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 		t.Fatal("publication did not report a real Git revision")
 	}
 	t.Logf("Task44 provider published revision %s", published.LastPublishedRevision)
-	// Restore an actually adopted assignment before the scenario removes membership;
-	// personal overrides are intentionally not revoked merely by leaving a team.
-	if err = assignments.Clear(ctx, member, machine, assignment.Version); err != nil {
-		t.Fatal("personal assignment cleanup failed")
-	}
-	if _, err = assignments.AdoptTeamDefault(ctx, member, team, defaultVersion); err != nil {
-		t.Fatalf("re-adoption before membership revocation failed: %v", err)
-	}
-	restored, err := assignments.Assignment(ctx, member, machine)
-	if err != nil || restored.AdoptedTeamID.String != team {
-		t.Fatal("restored adopted assignment missing")
-	}
-	t.Log("real provider discovery and directional access -> adopted review/approve/apply -> explicit personal Git publication; same member helper, signed status, and restored adoption")
+	t.Log("real provider discovery and directional access -> review/approve/apply -> explicit personal Git publication; same member helper, signed status")
 }

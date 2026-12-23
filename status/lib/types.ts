@@ -17,8 +17,11 @@ export interface Env {
   EDGE_EXPECT?: string
   /** var: a URL that must answer for this Worker's own internet to count (rule 2) */
   NET_CHECK_URL?: string
-  /** vars/secrets for incident mail (the same Resend-style API the control plane uses); mail is off without them */
-  MAIL_ENDPOINT?: string
+  /** vars and a secret for mail over SMTP: the mail server's host name (port 465), its user, its password (MAIL_KEY) and the sender; mail is off without them */
+  MAIL_HOST?: string
+  MAIL_USER?: string
+  /** the header the mail service reads to drop a mail it already took; none is sent without it */
+  MAIL_IDEMPOTENCY_HEADER?: string
   MAIL_KEY?: string
   MAIL_FROM?: string
   /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
@@ -34,7 +37,7 @@ export interface Env {
   /** vars: the Cloudflare Access team and application audience that guard /problems; the page is absent without them */
   ACCESS_TEAM?: string
   ACCESS_AUD?: string
-  /** secret: where problem mail goes (lib/problems.ts RULES); it is off without it. Sender and provider are the MAIL_* settings above */
+  /** secret: where problem mail goes (lib/problems.ts RULES); it is off without it. Sender and mail server are the MAIL_* settings above */
   ALERT_MAIL_TO?: string
   /** secret: bearer token of the read-only alert log (GET /api/alerts); the route is absent without it */
   ALERTS_TOKEN?: string

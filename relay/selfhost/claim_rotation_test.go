@@ -70,7 +70,7 @@ func TestSupervisorRerunsComponentsOnRotatedTrustDocuments(t *testing.T) {
 	done := make(chan error, 1)
 	var logs bytes.Buffer
 	go func() {
-		done <- runWithLauncher(ctx, dir, binaryLauncher{directory: binaries}, &logs, make(chan time.Time), func(string) (net.Listener, error) { return listener, nil }, nil)
+		done <- runWithLauncher(ctx, dir, binaryLauncher{directory: binaries}, &logs, make(chan time.Time), nil, func(string) (net.Listener, error) { return listener, nil }, nil)
 	}()
 	readPID := func(previous int) int {
 		deadline := time.Now().Add(5 * time.Second)

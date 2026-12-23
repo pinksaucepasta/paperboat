@@ -63,14 +63,16 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
-  // Icon files without the three weights the console never draws.
   turbopack: {
+    // The workspace: packages/ui and the root node_modules are outside this folder.
+    root: join(import.meta.dirname, ".."),
     resolveAlias: Object.fromEntries(
       ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
         name,
         "./lib/no-shiki-catalogue.js",
       ]),
     ),
+    // Icon files without the three weights the console never draws.
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,
@@ -122,6 +124,10 @@ const nextConfig: NextConfig = {
     ]
   },
   experimental: {
+    // The shared parts are many small files, and the default merging put the same ones into several chunks (up to 54 kB
+    // more a page). With these the browser fetches only the parts of a merged chunk it does not have yet.
+    // Experimental in Next: remove this line if chunks fail to load.
+    turbopackChunking: { generateComponentChunks: true, minComponentChunkSize: 5000, minChunkSize: 25000 },
     // Set by `next upgrade --agent=security` (16.4.0 → 16.4.2, security advisory).
     agentUpgrade: "security",
     // The persisted dev cache served stale CSS and kept re-emitting the client entry,

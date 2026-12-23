@@ -361,6 +361,8 @@ class _HomeShellState extends State<HomeShell> {
                 : const OfflineBanner(),
           ),
           if (_models.session.updateRequired) const UpdateBanner(),
+          if (_models.session.maintenance case final m?)
+            MaintenanceBanner(text: m.text, expectedEnd: m.expectedEnd),
           Expanded(
             child: DrawerSwipe(
               child: Center(

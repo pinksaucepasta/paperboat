@@ -122,10 +122,7 @@ func nodeFeed(node *containers.UpdateNode) releaseFeed {
 // installationFeed is the feed of the installation in dir.
 func installationFeed(dir string) (releaseFeed, error) {
 	if containers.ServerInstalled(dir) {
-		url := os.Getenv("PAPERBOAT_SELFHOST_RELEASE_URL")
-		if url == "" {
-			url = defaultReleaseURL
-		}
+		url := defaultReleaseURL
 		if !strings.HasPrefix(url, "https://") || !strings.HasSuffix(url, "/tuf") {
 			return releaseFeed{}, commandError("this pbh has no release feed configured; install pbh with the release installer")
 		}
@@ -133,7 +130,7 @@ func installationFeed(dir string) (releaseFeed, error) {
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard > Network (pbh selfhost code prints the code), then run pbh update again", err)
+		return releaseFeed{}, withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add server), then run pbh update again", err)
 	}
 	return nodeFeed(node), nil
 }
@@ -170,7 +167,7 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release")) },
 		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
 		install: func(ctx context.Context, binary string) error {
-			return installRelease(ctx, binary, nil, installReleaseTimeout)
+			return installRelease(ctx, binary, installArgs(dir), installReleaseTimeout)
 		},
 	}, nil
 }
@@ -304,7 +301,15 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(temporary, path)
 }
 
-// installRelease swaps in the new pbh and runs its install over the existing installation (with args), which upgrades
+// installArgs is the command by which a new pbh takes an existing installation over.
+func installArgs(dir string) []string {
+	if containers.ServerInstalled(dir) {
+		return []string{"apply"}
+	}
+	return []string{"install"}
+}
+
+// installRelease swaps in the new pbh and runs args (installArgs) with it over the existing installation, which upgrades
 // the images and waits until every component is ready again (its own failure restores the previous images).
 func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
 	data, err := os.ReadFile(binary)
@@ -320,7 +325,7 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 	defer cancel()
 	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
 	var output bytes.Buffer
-	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...)
+	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), args...)
 	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Run(); err != nil {
@@ -328,7 +333,7 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 		if errors.As(err, &exit) && exit.ExitCode() == servedExitCode {
 			err = errServed
 		}
-		return fmt.Errorf("pbh install: %w: %s", err, lastLine(output.String()))
+		return fmt.Errorf("pbh %s: %w: %s", args[0], err, lastLine(output.String()))
 	}
 	if err := exec.CommandContext(install, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service").Run(); err != nil {
 		return errors.New("the service is not running after the update")
@@ -370,9 +375,39 @@ func managedUsage(dir string, sampler *nodemetrics.HostSampler, out io.Writer) *
 	return &usage
 }
 
-// updateLoop is pbh's check-in: every minute it reports its version and starts an update an operator asked for.
+// followRun runs what the owner of this server chose in the console (roles wakes the supervisor), and does this host's part of a
+// port check that is asked for.
+func followRun(ctx context.Context, dir string, node *containers.UpdateNode, run containers.ServerRun, roles chan<- struct{}, out io.Writer) {
+	changed, err := selfhost.SetRoles(dir, run.Tunnels, run.Relay)
+	if err != nil {
+		fmt.Fprintf(out, "changing what this server runs failed; trying again in a minute: %s\n", err)
+	}
+	if changed {
+		fmt.Fprintf(out, "this server now runs: tunnels %s, relay %s\n", onOff(run.Tunnels), onOff(run.Relay))
+		select {
+		case roles <- struct{}{}:
+		default:
+		}
+	}
+	if !run.CheckPorts {
+		return
+	}
+	if err := reportPorts(ctx, dir, node, run.Tunnels); err != nil {
+		fmt.Fprintf(out, "port check failed: %s\n", shown(err))
+	}
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// updateLoop is pbh's check-in: every minute it reports its version, starts an update an operator asked for and follows
+// what its owner wants it to run.
 // No inbound connection: the node asks. An update that stopped (pbh restarted, the host rebooted) is reported failed.
-func updateLoop(ctx context.Context, dir string, out io.Writer) {
+func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- struct{}) {
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
 	var failures checkFailures
@@ -386,14 +421,19 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 		timer.Reset(time.Minute)
 		node, err := containers.OpenUpdateNode(dir)
 		if err != nil {
-			continue // not claimed yet
+			timer.Reset(5 * time.Second) // not claimed yet: whoever is adding it is waiting for its first report
+			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
-		request, err := node.Check(check, version, managedUsage(dir, &sampler, out))
+		answer, err := node.Check(check, version, managedUsage(dir, &sampler, out))
 		cancel()
 		if err != nil && failures.due(err, time.Now()) {
 			fmt.Fprintf(out, "update check failed: %s\n", shown(err))
 		}
+		if err == nil && answer.Run != nil {
+			followRun(ctx, dir, node, *answer.Run, roles, out)
+		}
+		request := answer.Update
 		if err != nil || request == nil {
 			continue
 		}

@@ -11,6 +11,7 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ListHead, ListTable } from "@/components/list-table"
 
 
 export type Row = Item & {
@@ -47,15 +48,14 @@ export function EnvTable({
   onOpen: (dialog: EnvDialog) => void
 }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         <col className="w-24 sm:w-32" />
         {places && <col className="hidden w-[36%] sm:table-column" />}
         <col className="w-12" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>Name</th>
           <th>Value</th>
           {places && (
@@ -74,8 +74,7 @@ export function EnvTable({
             </th>
           )}
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">
         {!rows ? (
           <TableRowsSkeleton
@@ -106,7 +105,7 @@ export function EnvTable({
           ))
         )}
       </tbody>
-    </table>
+    </ListTable>
   )
 }
 

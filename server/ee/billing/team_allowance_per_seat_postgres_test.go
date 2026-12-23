@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
-// A paid team's included public traffic is the per-seat amount (config billing.fair_use.team_per_seat_bytes) times its seats,
+// A paid team's included public traffic is the per-seat amount (the Team plan's) times its seats,
 // pooled in the team workspace: the overview says so (seats, per-seat amount, the product), the relay allowance is likewise per seat
 // times seats, a seat change mid-period applies at once to every reader of the period row, and the team throttles when the whole
 // pool is used.
@@ -46,14 +46,11 @@ func TestTeamAllowanceIsPerSeatPooledPostgres(t *testing.T) {
 	})
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
-	// The product's own allowance_bytes (1) is not what a team gets: the per-seat config is.
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":1}')`, product)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}')`, product)
 	at := time.Now().UTC().Truncate(time.Second)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,4,$4,$5,$4)`, workspace, team, product, at.Add(-time.Hour), at.AddDate(0, 3, 0))
 
 	s := billing.NewWorkspaceService(store, nil, "")
-	fair := config.Default().Billing.FairUse
-	s.SetThrottleRates(fair)
 	overview := func() billing.Workspace {
 		t.Helper()
 		w, err := s.Overview(ctx, owner, team)
@@ -86,6 +83,17 @@ func TestTeamAllowanceIsPerSeatPooledPostgres(t *testing.T) {
 	if w = overview(); *w.AllowanceBytes != 2*perSeat || w.AllowanceSeats != 2 {
 		t.Fatalf("a seats override of 2: allowance %d seats %d", *w.AllowanceBytes, w.AllowanceSeats)
 	}
+	// Less traffic counts from the next month; more counts at once.
+	includes(t, limits.Team, perSeat/2)
+	if w = overview(); *w.AllowanceBytes != 2*perSeat || w.AllowancePerSeatBytes != perSeat {
+		t.Fatalf("the plan got less in the middle of a month: allowance %d", *w.AllowanceBytes)
+	}
+	includes(t, limits.Team, 2*perSeat)
+	if w = overview(); *w.AllowanceBytes != 4*perSeat {
+		t.Fatalf("the plan got more: allowance %d", *w.AllowanceBytes)
+	}
+	includes(t, limits.Team, perSeat)
+	exec(`UPDATE paperboat.billing_workspace_usage_periods SET seat_bytes=NULL WHERE workspace_id=$1`, workspace)
 	// The pool is one bucket: the team throttles only when all of it is used.
 	debit := func(n int64) {
 		t.Helper()
@@ -103,5 +111,12 @@ func TestTeamAllowanceIsPerSeatPooledPostgres(t *testing.T) {
 	debit(perSeat)
 	if w = overview(); !w.Throttled {
 		t.Fatal("a team past its 200 GB pool is not throttled")
+	}
+	// A team whose plan ended has what Free has, never no limit.
+	includes(t, limits.Free, 5000)
+	exec(`DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, workspace)
+	exec(`UPDATE paperboat.billing_workspaces SET state='canceled',period_start=$2,period_end=$3 WHERE id=$1`, workspace, at.AddDate(0, -2, 0), at.AddDate(0, -1, 0))
+	if w = overview(); w.AllowanceBytes == nil || *w.AllowanceBytes != 5000 || w.AllowanceSeats != 0 {
+		t.Fatalf("a team whose plan ended: allowance %v seats %d, want Free's 5000 and none", w.AllowanceBytes, w.AllowanceSeats)
 	}
 }

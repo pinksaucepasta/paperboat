@@ -78,7 +78,7 @@ func withNewerFields(value any) any {
 // A type that cannot decode its own filled form (a strict custom decoder) is named in the log, not skipped silently.
 func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 	for _, prototype := range []any{
-		Favorite{}, ConfigRepository{}, ConfigRepositoryCandidate{}, ConfigAssignment{}, ConfigMachineRule{}, ConfigTeamDefault{},
+		Favorite{}, ConfigRepository{}, ConfigRepositoryCandidate{}, ConfigAssignment{}, ConfigMachineRule{},
 		ConfigWarningFacts{}, ConfigOperation{}, E2EEBootstrapResult{},
 		MachineEnrollmentStart{}, UserMachine{}, AuthenticatedMachineInstallation{}, MachineControlCredential{}, Me{},
 		AvailabilityPolicy{}, ManagedSSHTarget{}, ManagedSSHHostKeySet{}, ManagedSSHUserCAs{},

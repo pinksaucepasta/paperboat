@@ -143,7 +143,7 @@ func newPublicCertificateIssuer(database *db.DB, cfg config.Config) (*tunnelcert
 		http01 = tunnelcert.NewHTTP01Responses(func() time.Time { return time.Now().UTC() })
 		issuerConfig.HTTP01 = http01
 	} else {
-		records, err := newDNSRecords(database, cfg)
+		records, err := NewDNSRecords(database, cfg)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("%w: DNS company: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
 		}
@@ -189,7 +189,7 @@ func newRegionalCertificateIssuer(database *db.DB, cfg config.Config) (*tunnelce
 	if err := checkRegionalCertificateSecrets(cfg, secrets); err != nil {
 		return nil, err
 	}
-	records, err := newDNSRecords(database, cfg)
+	records, err := NewDNSRecords(database, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("regional DNS company: %w", err)
 	}
