@@ -115,16 +115,23 @@ func TestSignInPastSessionBoundEvictsLeastRecentlyUsedPostgres(t *testing.T) {
 	if err := authorize(tokens[3]); err == nil {
 		t.Fatal("least recently used session survived the bound")
 	}
-	// Retention deletes sessions that lapsed more than a day ago, not only revoked ones.
-	exec(`UPDATE paperboat.browser_access_sessions SET expires_at=now()-interval '25 hours' WHERE account_id=$1 AND revoked_at IS NULL`, owner)
-	if _, err := retention.Run(ctx, store, config.Default().Retention); err != nil {
-		t.Fatal(err)
+	// Retention keeps a session that was only idle, since a page may still hold a stream on it, and deletes one whose
+	// sign-in ended more than a day ago.
+	rowsAfterRetention := func(set string) (left int) {
+		t.Helper()
+		exec(`UPDATE paperboat.browser_access_sessions SET `+set+` WHERE account_id=$1 AND revoked_at IS NULL`, owner)
+		if _, err := retention.Run(ctx, store, config.Default().Retention); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.browser_access_sessions WHERE account_id=$1`, owner).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		return left
 	}
-	var left int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.browser_access_sessions WHERE account_id=$1`, owner).Scan(&left); err != nil {
-		t.Fatal(err)
+	if left := rowsAfterRetention(`expires_at=now()-interval '25 hours'`); left == 0 {
+		t.Fatal("cleanup deleted sessions that were only idle")
 	}
-	if left != 0 {
+	if left := rowsAfterRetention(`absolute_expires_at=now()-interval '25 hours'`); left != 0 {
 		t.Fatalf("%d browser session rows left after cleanup", left)
 	}
 }
