@@ -11,6 +11,7 @@ import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
+import { AccessKeys } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
 import { StopPreview } from "@/components/tunnels/preview-actions"
 import { ended, endedAt, PreviewStatus } from "@/components/tunnels/tunnel-status"
@@ -191,6 +192,8 @@ function Loaded({ preview }: { preview: Preview }) {
           )}
         </Section>
       )}
+
+      {!over && <AccessKeys link={preview} />}
 
       {!over && <IpRules kind="preview" id={preview.id} />}
 

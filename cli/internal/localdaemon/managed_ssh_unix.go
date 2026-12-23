@@ -81,7 +81,7 @@ func StartManagedSSH(ctx context.Context, cfg ManagedSSHConfig, machines []api.U
 			return err
 		}
 		knownHosts := filepath.Join(cfg.RuntimeDirectory, ManagedSSHKnownHostsFile)
-		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, names), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+		if err := atomicfile.Write(knownHosts, managedSSHKnownHosts(machines, names), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 			return fmt.Errorf("write managed SSH known hosts: %w", err)
 		}
 		result, err := managedssh.InstallOpenSSHConfig(managedssh.OpenSSHConfig{

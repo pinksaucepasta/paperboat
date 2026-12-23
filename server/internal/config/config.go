@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peeridentity"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -72,6 +73,8 @@ type Config struct {
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
 	Reporting              Reporting         `json:"reporting"`
 	Environment            Environment       `json:"environment"`
+	// LogLevel is the lowest level the server writes. Every answered request is a Debug line.
+	LogLevel slog.Level `json:"log_level"`
 	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
 	// Required in production.
 	Domain string `json:"domain"`
@@ -648,7 +651,6 @@ type Secrets struct {
 	SentryAPIToken      string   `json:"sentry_api_token"`
 	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
 	StatusNodesToken    string   `json:"status_nodes_token"`
-	HealthReportToken   string   `json:"health_report_token"`
 	TestFixturesToken   string   `json:"test_fixtures_token"`
 	SentryDSN           string   `json:"sentry_dsn"`
 	SessionKeys         []string `json:"session_keys"`

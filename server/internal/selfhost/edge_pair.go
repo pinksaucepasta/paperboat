@@ -106,10 +106,10 @@ func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scop
 		return TunnelRegions{}, err
 	}
 	var out TunnelRegions
-	if err = s.database.Pool().QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_label_v1($1,$2,d.id,d.own)||'.'||$3::text,'') FROM paperboat.default_tunnel_region_v1($1,$2) d`, ws.Kind, ws.ID, base).Scan(&out.DefaultHostname); err != nil {
+	if err = s.database.Pool().QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1,$2,d.id,d.own,$3),'') FROM paperboat.default_tunnel_region_v1($1,$2) d`, ws.Kind, ws.ID, base).Scan(&out.DefaultHostname); err != nil {
 		return TunnelRegions{}, err
 	}
-	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$3::text FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
+	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1,paperboat.tunnel_region_host_v1($1,$2,id,true,$3) FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID, base)
 	if err != nil {
 		return TunnelRegions{}, err
 	}

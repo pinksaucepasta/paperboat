@@ -4,8 +4,7 @@ The edge is the one the terminal's browser ticket names (`edge_node_id`), found 
 container (PAPERBOAT_SENTRY_NODE) on the regions of the release config (deploy/release.example.json). Coordinator
 authorization (2026-12-09): restart only that edge container (`pbh restart edge`), never a relay, never a drain, never the
 database or server; once per run (core/plan.py `once`); its logs are saved first; then the edge's health
-(deploy/check-edges.sh style) and the region canaries (deploy/canary_nodes.py) must be green, and a red canary run in the
-window is recorded as caused by this row. The row refuses (FAIL) when the edge cannot be told or is the only edge.
+(deploy/check-edges.sh style) and the direct checks of a deploy (deploy/direct_checks.py) must be green. The row refuses (FAIL) when the edge cannot be told or is the only edge.
 
 The driver (browser/g58_edge_term.mjs) and this body talk through files in the session's output directory on the browser
 runner: edge.json (driver) -> go -> printing (driver) -> restarted | abort.
@@ -17,13 +16,14 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import threading
 import time
 
 from e2e.core import platforms as P, verdict as V
 from e2e.core.meta import golden
 
-SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host") and "vantages" (each with "name" and an ssh "host"), like deploy/release.example.json'
+SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host"), like deploy/release.example.json'
 LINES = 400        # 0.5 s apart: 200 s of output; the restart starts within about a minute of the first line
 DEAD = ('denied', 'closed', 'transport-error')  # phases a terminal does not leave by itself
 NODE = re.compile(r'node_[0-9a-f-]{36}')
@@ -35,11 +35,9 @@ LOGS = 'pbh logs edge --since {since} --lines 10000'
 RESTART = 'pbh restart edge'
 RUNNING = f"docker inspect -f '{{{{.State.Running}}}}' $(docker ps -q {EDGE})"
 METRICS = "curl -s --max-time 5 http://127.0.0.1:7278/metrics | grep -x 'paperboat_reporting_enabled [01]'"
-CANARY = 'tail -n 30 /var/lib/paperboat-probe/canary/history.jsonl'  # deploy/canary_nodes.py STATE
+CHECKS = Path(__file__).resolve().parents[3] / 'deploy/direct_checks.py'
 REFUSALS = ('edge_control_request_failed', 'edge_route_reconcile_failed', 'runtime_route_attach_refused',
             'carrier_connection_failed')
-CANARY_BOUND = 600  # a run a minute that takes about 100 s: a green one started after the restart within 10 min
-
 
 def remote(host, script, timeout=120):
     """(exit code, stdout and stderr) of a script on a release-config host (root over ssh, as deploy/release.py)."""
@@ -49,10 +47,6 @@ def remote(host, script, timeout=120):
     except subprocess.TimeoutExpired:
         return 124, f'timed out after {timeout}s'
     return done.returncode, done.stdout + done.stderr
-
-
-def now():
-    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())  # the canary history's own format (tools/probe/canary.py)
 
 
 def config_path():
@@ -68,9 +62,8 @@ def release_config():
     except (OSError, ValueError) as problem:
         raise V.SetupError(f'no usable release config at {path} (set E2E_RELEASE_CONFIG to its path or place it '
                            f'there): it must be {SHAPE}: {problem}') from None
-    if not config.get('regions') or not config.get('vantages'):
-        raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions or vantages: it must be {SHAPE} '
-                           f'(have regions: {bool(config.get("regions"))}, vantages: {bool(config.get("vantages"))})')
+    if not config.get('regions'):
+        raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions: it must be {SHAPE}')
     return config
 
 
@@ -231,31 +224,10 @@ def edge_health(t, region, restarted_at):
     t.equal(refusals(log), {}, f'{region["name"]} edge failures since the restart (deploy/check-edges.sh)')
 
 
-def canaries_green(t, config, region, began):
-    """Every node's canary has a green run that started after the restart; its red runs since `began` are recorded as
-    this row's doing (each node's canary tests the next node, so the restarted edge shows on another node's)."""
-    after = now()
-    runs = {}
-
-    def green():
-        for vantage in config['vantages']:
-            code, out = remote(vantage['host'], CANARY, 60)
-            runs[vantage['name']] = [json.loads(line) for line in out.splitlines() if code == 0 and line.startswith('{')]
-        late = [name for name, found in runs.items()
-                if not any(run.get('started', '') >= after and run.get('ok') is True for run in found)]
-        assert not late, f'no green canary run started after {after} on {", ".join(late)}'
-        return True
-    try:
-        t.wait_until(green, CANARY_BOUND, 'every region canary is green after the edge restart', interval=20)
-    finally:
-        red = {name: [run for run in found if run.get('started', '') >= began and run.get('ok') is not True]
-               for name, found in runs.items()}
-        red = {name: found for name, found in red.items() if found}
-        if red:
-            keep(t, 'canary-blips.json', json.dumps({'caused_by': f'G-58 restarted the {region["name"]} edge at {began}',
-                                                     'red_runs': red}, indent=1))
-            t.note('canary_blip', f'red canary runs on {", ".join(sorted(red))} since {began}: caused by G-58\'s '
-                                  f'{region["name"]} edge restart')
+def direct_checks():
+    """The red direct checks of production, one a line; "" when green. It retries each for about a minute by itself."""
+    done = subprocess.run([sys.executable, str(CHECKS), str(config_path())], capture_output=True, text=True, timeout=600)
+    return '' if done.returncode == 0 else (done.stdout + done.stderr).strip()[-600:] or f'exit {done.returncode}'
 
 
 @golden('G-58', title='Console terminal: no gap after its edge restarts (one cell per run)',
@@ -265,8 +237,8 @@ def canaries_green(t, config, region, began):
                  'the open page reconnects (reconnects and replays grow) and is attached again within 120 s',
                  'every printed line 1..400 is in paperboatTerminalText() exactly once and in order; gaps reads 0',
                  'a marker typed after the reconnect echoes; no dead-end phase; no 5xx',
-                 'the edge runs and reports, its log since the restart has no control/attach/carrier failure, and every '
-                 'region canary is green after it (a red run in the window is recorded as caused by this row)'],
+                 'the edge runs and reports, its log since the restart has no control/attach/carrier failure, and the '
+                 'direct checks of a deploy are green after it'],
         timeout=1800, needs=['account', 'devices:1', 'browser'],
         breaks={'printer-skips': 'the printer leaves out line 7, so the terminal shows a gap the edge did not cause'},
         proof_pending='not run live yet: restarts a production edge, run only in the coordinator\'s full E2E')
@@ -279,7 +251,7 @@ def run(t):
     driver = Driver(lambda: session.run('g58_edge_term', args=args, timeout=1200))
     driver.start()
     files = Handshake(t, session, driver)
-    region, began, restarted_at = None, None, None
+    region, restarted_at = None, None
     try:
         with t.step('the browser ticket names the session\'s edge; a release region runs it and another edge serves'):
             ticket = json.loads(files.wait('edge.json', 240, 'the terminal is attached and its edge known'))
@@ -288,7 +260,6 @@ def run(t):
         files.say('go')
         with t.step('the printer runs; the edge\'s logs are saved first'):
             files.wait('printing', 90, 'the printer runs')
-            began = now()
             # bounded at 60 s, so the restart starts well inside the printer's 200 s
             code, log = remote(region['host'], LOGS.format(since='30m'), 60)
             keep(t, f'edge-{region["name"]}-before.log', log)
@@ -310,5 +281,5 @@ def run(t):
         t.check(not problems, '; '.join(problems))
     with t.step(f'the {region["name"]} edge is healthy after the restart', independent=True):
         edge_health(t, region, restarted_at)
-    with t.step('the region canaries are green after the restart', independent=True):
-        canaries_green(t, config, region, began)
+    with t.step('the direct checks are green after the restart', independent=True):
+        t.equal(direct_checks(), '', 'red direct checks (deploy/direct_checks.py)')

@@ -96,8 +96,6 @@ var policies = []policy{
 	// A revoked browser session admits nothing. An idle one stays until its sign-in ended a day ago: an open page's stream
 	// (AuthorizeGrant, which skips expiry) revalidates against the row and closes once it is gone.
 	{"browser_access_sessions", batchOf("browser_access_sessions", `revoked_at IS NOT NULL OR absolute_expires_at < now()-interval '1 day'`), none},
-	{"browser_machine_credentials", batchOf("browser_machine_credentials", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// Its native admissions cascade with it.
 	{"inspector_credentials", batchOf("inspector_credentials", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
@@ -129,6 +127,8 @@ var policies = []policy{
 	// An edge's admission past the time its late usage reports are still accepted. Each admission used to delete its own
 	// node's rows, so a retired edge's stayed forever and every admission walked past them (87,000 on prod, 100 ms).
 	{"usage_accounting_authorities", batchOf("usage_accounting_authorities", `retain_until <= now()`), none},
+	// The same for the authorities of computers' own reports, which every report used to clear.
+	{"native_usage_authorities", batchOf("native_usage_authorities", `retain_until < now()`), none},
 	// A removed self-hosted node, hard-deleted with its removed installations and their placements (its usage keys
 	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
 	// live against the active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its
@@ -341,6 +341,7 @@ var deletedTeamTables = []string{
 	"team_receipt_smtp", "team_machine_requests", "team_jit_requests", "team_sso_domains", "team_identity_state",
 	"team_directory_group_roles", "terminal_browser_access_policies", "browser_viewer_policies", "audit_stream_destinations",
 	"team_buckets", "workspace_policies",
+	"team_topic_bumps", "team_topic_base", // last: deleting members and bindings above publishes, and reads what the team's topics gave
 }
 
 // deletedUsageTables hold the usage history of a workspace. A deleted account's or team's goes here, in batches; its names

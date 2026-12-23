@@ -20,6 +20,8 @@ type HealthFacts struct {
 	RegionDown string
 	// NoRegion reports public TCP or UDP ports of a workspace on its own edges whose region has no edge left.
 	NoRegion bool
+	// AddressPending reports public TCP or UDP ports in a region of the workspace's own edges, none of which has a verified address yet.
+	AddressPending bool
 	// PendingDomains and PendingCertificates hold hostnames still waiting for DNS ownership
 	// verification, or for their certificate once ownership is verified.
 	PendingDomains      []string
@@ -84,7 +86,8 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
  EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
   AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
   AND NOT EXISTS(SELECT 1 FROM paperboat.own_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) o WHERE o.id=e.id)
- FROM paperboat.tunnels t LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1`, tunnelID).Scan(&facts.RegionDown, &facts.NoRegion); err != nil {
+ ,coalesce(e.host='',false)
+ FROM paperboat.tunnels t LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1`, tunnelID).Scan(&facts.RegionDown, &facts.NoRegion, &facts.AddressPending); err != nil {
 		return HealthFacts{}, translate(err)
 	}
 	insecure, err := r.db.Pool().Query(ctx, `SELECT name, origin_address FROM tunnel_routes
@@ -151,6 +154,11 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
 		return set("region_down", "The region "+facts.RegionDown+" is down, so this tunnel's TCP and UDP ports can't be reached.",
 			"The tunnel comes back by itself, at the same address, when an edge of the region does.", true)
+	}
+	if facts.AddressPending {
+		view.Dimensions.Edge = HealthDimension{Status: "unknown", Code: "address_pending"}
+		return set("address_pending", "The public address of your server in this tunnel's region is being checked.",
+			"The address appears here by itself. If it takes more than a few minutes, run `pbh doctor` on the server.", true)
 	}
 	if facts.BandwidthThrottled {
 		view.Dimensions.Access = HealthDimension{Status: "degraded", Code: "bandwidth_throttled"}

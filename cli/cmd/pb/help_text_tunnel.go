@@ -37,7 +37,8 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
-serves it at a name under your own verified domain too, web, TCP and UDP alike.
+serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
+region and a port, or on your own edges your domain's name for the region, else the server's IP address.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
 port).
 
@@ -185,7 +186,7 @@ Each change may return an operation that is still connecting; see pb tunnel stat
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com`},
 	"pb tunnel route add": {
 		Long: `Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname it answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
+the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -200,7 +201,7 @@ to 4).
 ` + waitNote,
 		Example: `
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
-  pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432 --domain db.example.com
+  pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
 	"pb tunnel route list": {
@@ -302,6 +303,26 @@ to you and them. A tunnel with several HTTP routes has a list per route: name on
   pb tunnel access web private --allow ana@example.com
   pb tunnel access web --allow '*@example.com' --remove ana@example.com
   pb tunnel access web public`},
+	"pb tunnel key": {
+		Long: `An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
+not open to anyone. It lasts until you delete it, and a tunnel has at most 10.
+
+Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
+set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
+a browser. Paperboat removes both before your app sees the request.`,
+		Example: `
+  pb tunnel key create web "deploy hook"
+  pb tunnel key list web
+  pb tunnel key delete web "deploy hook"`},
+	"pb tunnel key list": {Long: `Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
+  pb tunnel key list web`},
+	"pb tunnel key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
+  pb tunnel key create web "deploy hook"`},
+	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+requests and WebSockets that use the key end and new ones are refused.`, Example: `
+  pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `
   pb tunnel ip-rules web
   pb tunnel ip-rules web --allow 203.0.113.0/24 --deny 203.0.113.7
@@ -406,6 +427,26 @@ to you and them.`,
   pb preview access preview_abc123 private --allow ana@example.com
   pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
   pb preview access preview_abc123 public`},
+	"pb preview key": {
+		Long: `An access key lets a script, app or webhook sender use this preview without signing in, when it is
+not open to anyone. It lasts until you delete it, and a preview has at most 10.
+
+Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
+set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
+a browser. Paperboat removes both before your app sees the request.`,
+		Example: `
+  pb preview key create preview_abc123 "deploy hook"
+  pb preview key list preview_abc123
+  pb preview key delete preview_abc123 "deploy hook"`},
+	"pb preview key list": {Long: `Lists the access keys of this preview: their name, ID, when they were made and when they were last
+used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
+  pb preview key list preview_abc123`},
+	"pb preview key create": {Long: `Creates an access key for this preview and prints it once, with a ready curl line and a webhook link that
+carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
+  pb preview key create preview_abc123 "deploy hook"`},
+	"pb preview key delete": {Long: `Deletes an access key of this preview, by its name or ID, after asking. Within 10 seconds,
+requests and WebSockets that use the key end and new ones are refused.`, Example: `
+  pb preview key delete preview_abc123 "deploy hook"`},
 	"pb preview ip-rules": {Example: `
   pb preview ip-rules preview_abc123
   pb preview ip-rules preview_abc123 --allow 203.0.113.0/24

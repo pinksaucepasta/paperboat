@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,89 @@ func openTestDB(t *testing.T) *db.DB {
 		t.Fatal(err)
 	}
 	return database
+}
+
+// runPass is one pass of the domain checks, then of the certificates.
+func runPass(ctx context.Context, w *Worker) error {
+	return errors.Join(w.CheckDNS(ctx, 500), w.IssueCertificates(ctx, 500))
+}
+
+// A name server that never answers holds up neither another domain's check nor a certificate, and all lookups of its domain share
+// one time limit. Looking at the domain does not have it checked sooner.
+func TestADeadNameServerHoldsUpOnlyItsOwnDomainOnPostgres(t *testing.T) {
+	ctx, database := t.Context(), openTestDB(t)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner, dead, live := "usr_dead_"+suffix, "dead-"+suffix+".example.com", "live-"+suffix+".example.com"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(context.Background(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.workspace_domains WHERE account_id=$1`, owner) })
+	id := testutil.VerifiedWorkspaceDomain(t, database.SQL(), owner, "", dead)
+	testutil.VerifiedWorkspaceDomain(t, database.SQL(), owner, "", live)
+	exec(`UPDATE paperboat.workspace_domains SET dns_last_checked_at=NULL,certificate_retry_at=NULL,certificate_expires_at=NULL,dns_next_check_at=CASE WHEN hostname=$2 THEN now()-interval '2 days' ELSE now()-interval '1 day' END WHERE account_id=$1`, owner, dead)
+
+	asked := make(chan time.Time, 64)
+	issuer := &fakeIssuer{}
+	worker, err := NewWorker(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"}, WorkerConfig{
+		Issuer: issuer, Keys: tunnelcert.ReferenceKeySource{Keys: map[string][]byte{"master/test": make([]byte, 32)}}, MasterKeyReference: "master/test", OwnerID: "wsd-dead",
+		Lookup: func(ctx context.Context, name string, _ uint16) ([]string, error) {
+			if !strings.HasSuffix(name, dead) {
+				return nil, nil
+			}
+			deadline, _ := ctx.Deadline()
+			asked <- deadline
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := make(chan error, 1)
+	go func() { finished <- worker.CheckDNS(ctx, 500) }()
+	limit := <-asked
+	if left := time.Until(limit); left > checkTimeout {
+		t.Fatalf("a check of a dead domain has %s", left)
+	}
+	checked := func(host string) (done bool) {
+		t.Helper()
+		if err := database.SQL().QueryRowContext(ctx, `SELECT dns_last_checked_at IS NOT NULL FROM paperboat.workspace_domains WHERE hostname=$1`, host).Scan(&done); err != nil {
+			t.Fatal(err)
+		}
+		return done
+	}
+	for !checked(live) {
+		if time.Now().After(limit) {
+			t.Fatal("the dead name server held up another domain's check")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if checked(dead) {
+		t.Fatal("the dead domain's check is over already")
+	}
+	exec(`UPDATE paperboat.workspace_domains SET ownership_state='verified' WHERE hostname=$1`, live)
+	if err := worker.IssueCertificates(ctx, 500); err != nil || !slices.Contains(issuer.names, live) {
+		t.Fatalf("certificates during the check: %v, %v", issuer.names, err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	for len(asked) > 0 {
+		if next := <-asked; !next.Equal(limit) {
+			t.Fatalf("a later lookup of the domain ends at %s, the first at %s", next, limit)
+		}
+	}
+	var soon bool
+	exec(`UPDATE paperboat.workspace_domains SET dns_next_check_at=now()+interval '1 hour' WHERE id=$1`, id)
+	if err := database.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: []string{id}, Now: time.Now(), RetrySeconds: 30}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SQL().QueryRowContext(ctx, `SELECT dns_next_check_at<now()+interval '30 minutes' FROM paperboat.workspace_domains WHERE hostname=$1`, dead).Scan(&soon); err != nil || soon {
+		t.Fatalf("looking at a domain with a dead name server has it checked sooner: %v, %v", soon, err)
+	}
 }
 
 // The whole user path on PostgreSQL: add, DNS records, verification by the _acme-challenge CNAME, use by a
@@ -122,7 +206,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		if _, err := service.Check(personal, owner, view.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := worker.Run(ctx, 500); err != nil {
+		if err := runPass(ctx, worker); err != nil {
 			t.Fatal(err)
 		}
 		got, err := service.Get(personal, owner, view.ID)
@@ -172,7 +256,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	}
 	// Through Run too: lost authority is not an issuer failure, so no backoff delays the next order.
 	setState("verified")
-	if err := worker.Run(ctx, 500); err != nil {
+	if err := runPass(ctx, worker); err != nil {
 		t.Fatal(err)
 	}
 	var stored, backoff bool
@@ -182,7 +266,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	issuer.onOrder, issuer.names = nil, nil
 	setState("verified")
 	// Issuance: one order for the domain and its wildcard, sealed, then served to hostnames under it.
-	if err := worker.Run(ctx, 500); err != nil {
+	if err := runPass(ctx, worker); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := service.Get(personal, owner, view.ID); got.Certificate.State != "ready" || got.Certificate.ExpiresAt == nil ||
@@ -196,7 +280,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	if _, err := bundle.Validate("app."+hostname, time.Now(), 0); err != nil {
 		t.Fatalf("served certificate does not cover a hostname under the domain: %v", err)
 	}
-	if err := worker.Run(ctx, 500); err != nil || len(issuer.names) != 2 {
+	if err := runPass(ctx, worker); err != nil || len(issuer.names) != 2 {
 		t.Fatalf("a fresh certificate was ordered again: %v (%d names)", err, len(issuer.names))
 	}
 
@@ -211,7 +295,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	}{{certrenewal.Fallback(issued).Add(-time.Minute), 1}, {certrenewal.Fallback(issued).Add(time.Minute), 2}, {certrenewal.Fallback(issued).Add(2 * time.Minute), 2}} {
 		worker.now = func() time.Time { return step.at.UTC() }
 		issuer.notBefore = step.at
-		if err := worker.Run(ctx, 500); err != nil || len(issuer.names) != 2*step.orders {
+		if err := runPass(ctx, worker); err != nil || len(issuer.names) != 2*step.orders {
 			t.Fatalf("at %s: %v, %d names ordered, want %d orders", step.at, err, len(issuer.names), step.orders)
 		}
 	}
@@ -402,5 +486,65 @@ func TestDomainUsesHideWhatTheMemberCannotSee(t *testing.T) {
 		if err != nil || len(view.UsedBy) != want[0] || view.UsedByOthers != want[1] {
 			t.Errorf("%s sees %+v and %d others (%v), want %v", account, view.UsedBy, view.UsedByOthers, err, want)
 		}
+	}
+}
+
+// The record of a region of the workspace's own edges is listed after the wildcard. While DNS lacks it, reading the domain has it checked
+// 30 s after the last check, however often it is read; with the record, and while nobody reads it, the check stays hourly.
+func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T) {
+	ctx, database := context.Background(), openTestDB(t)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner, region, server, host := "urr_"+suffix, "rr-"+suffix[len(suffix)-8:], "shi_rr_"+suffix, "rr-"+suffix+".example.com"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at)
+ VALUES($1,'default','1.0','epoch','ready',true,now(),$2,$1,ARRAY['edge'],ARRAY['http2'],0,now(),now()+interval '1 hour','192.0.2.1',now())`, server, region)
+	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'r'),2),'hex'),'\x00',$1,'tunnel','account',$2,$1,true)`, server, owner)
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2])`, owner, server)
+	t.Cleanup(func() {
+		exec(`DELETE FROM paperboat.workspace_domains WHERE account_id=$1`, owner)
+		exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, owner)
+		exec(`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, server)
+		exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, server)
+	})
+	testutil.VerifiedWorkspaceDomain(t, database.SQL(), owner, "", host)
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	// read lists the domain twice, and says how long after its last check, 10 s ago, the next one is.
+	read := func(observed string) (Record, time.Duration) {
+		t.Helper()
+		exec(`UPDATE paperboat.workspace_domains SET dns_last_checked_at=now()-interval '10 seconds',dns_next_check_at=now()+interval '1 hour',observed_records=$2::jsonb WHERE hostname=$1`, host, observed)
+		var views []View
+		var err error
+		for range 2 {
+			if views, err = service.List(personal, owner); err != nil || len(views) != 1 {
+				t.Fatalf("list = %+v, %v", views, err)
+			}
+		}
+		var seconds float64
+		if err := database.SQL().QueryRowContext(ctx, `SELECT extract(epoch FROM dns_next_check_at-dns_last_checked_at)::float8 FROM paperboat.workspace_domains WHERE hostname=$1`, host).Scan(&seconds); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range views[0].Records {
+			if r.Purpose == regionRouting {
+				return r, time.Duration(seconds * float64(time.Second)).Round(time.Second)
+			}
+		}
+		t.Fatalf("no region record in %+v", views[0].Records)
+		return Record{}, 0
+	}
+	wildcard := `"*.` + host + ` A 192.0.2.1"`
+	record, next := read(`[` + wildcard + `,"` + region + `.` + host + ` CNAME (none)"]`)
+	if record.Name != region+"."+host || record.Type != "CNAME" || !strings.HasPrefix(record.Value, "own-"+region+"-") || !strings.HasSuffix(record.Value, ".tunnels.example.test") || record.Required || record.Status != RecordMissing || next != dnsRetryMin {
+		t.Fatalf("a missing region record = %+v, next check after %s", record, next)
+	}
+	if record, next = read(`[` + wildcard + `,"` + region + `.` + host + ` CNAME ` + record.Value + `"]`); record.Status != RecordVerified || next < time.Hour {
+		t.Fatalf("with the record = %+v, next check after %s", record, next)
 	}
 }

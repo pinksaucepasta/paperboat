@@ -343,12 +343,12 @@ export const newSubdomainQuery = (workspace: string, subdomain: string) =>
     staleTime: 10_000,
   })
 
-/** Your own regions, none for a workspace on Paperboat's edges; `default_hostname` is where a port enters unless one is chosen. */
+/** Your own regions, none for a workspace on Paperboat's edges. */
 export const ownRegionsQuery = (workspace: string) =>
   queryOptions({
     queryKey: ["tunnels", "regions", workspace] as const,
     queryFn: ({ signal }) =>
-      api<{ default_hostname?: string; regions: { id: string; name: string; hostname?: string; online: boolean; primary: boolean }[] }>(
+      api<{ regions: { id: string; name: string; online: boolean; primary: boolean }[] }>(
         `regions/own?workspace=${encodeURIComponent(workspace)}`,
         { signal },
       ),
@@ -471,6 +471,28 @@ export const saveIpRules = (kind: "tunnel" | "preview", id: string, rules: IPRul
     headers: { "content-type": "application/json" },
     body: JSON.stringify(rules),
   })
+
+export type AccessKey = Data<"/v1/tunnels/{tunnel_id}/access-keys">["items"][number]
+
+const accessKeysPath = (kind: "tunnel" | "preview", id: string) =>
+  `${kind === "tunnel" ? tunnelPath(id) : previewPath(id)}/access-keys`
+
+export const accessKeysQuery = (kind: "tunnel" | "preview", id: string) =>
+  queryOptions({
+    queryKey: [kind, id, "access-keys"] as const,
+    queryFn: ({ signal }) => api<{ items: AccessKey[] }>(accessKeysPath(kind, id), { signal }),
+  })
+
+/** The answer carries the key itself, which the server never shows again. */
+export const createAccessKey = (kind: "tunnel" | "preview", id: string, name: string) =>
+  api<AccessKey & { secret: string }>(accessKeysPath(kind, id), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  })
+
+export const deleteAccessKey = (kind: "tunnel" | "preview", id: string, key: string) =>
+  api(`${accessKeysPath(kind, id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
 
 export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}">
 /** One route of a preview or tunnel: a viewer policy is kept per route. */

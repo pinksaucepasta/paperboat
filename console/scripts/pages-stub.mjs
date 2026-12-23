@@ -233,7 +233,7 @@ const tunnels = [
   tunnel("t3", "staging-api", { created_by_host_id: "m3", summary_code: "origin_unreachable", expires_at: ahead(8 * hour) }),
   tunnel("t4", "webhooks", { desired_state: "paused", created_by_host_id: "m2" }),
   tunnel("t5", "minecraft", {
-    stable_endpoint: "play.example.test:25565",
+    stable_endpoint: "eu.tunnel.example.test:25565",
     target: { scheme: "tcp", address: "localhost:25565" },
     route_count: 2,
     protocols: ["tcp", "udp"],
@@ -288,17 +288,6 @@ const routes = [
   ),
 ]
 const routeDomains = [
-  ...["tcp", "udp"].map((protocol) =>
-    named("TunnelDomain", {
-      id: `d5_${protocol}`,
-      tunnel_id: "tunnel_t5",
-      route_id: `r5_${protocol}`,
-      hostname: "play.example.test",
-      match_type: "exact",
-      state: "ready",
-      etag: '"1"',
-    }),
-  ),
   named("TunnelDomain", {
     id: "d1",
     tunnel_id: "tunnel_t1",
@@ -1128,15 +1117,7 @@ function answer(path, url, scenario, wrote) {
                 state: "verified",
                 certificate: { state: "ready" },
                 dns_health: "healthy",
-                records: state.portNames.map((name) => ({
-                  name,
-                  type: "CNAME",
-                  value: "eu.tunnel.example.test",
-                  purpose: "port_routing",
-                  required: true,
-                  record_status: "missing",
-                  observed_values: [],
-                })),
+                records: [],
                 observed_records: [],
                 used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }],
                 created_at: ago(9 * day),
@@ -1331,11 +1312,11 @@ function answer(path, url, scenario, wrote) {
     )
   if (path === "regions/own")
     return {
-      default_hostname: scenario === "own" ? "ams.edge.example.test" : "eu.tunnel.example.test",
+      default_hostname: scenario === "own" ? "203.0.113.7" : "eu.tunnel.example.test",
       regions: scenario !== "own" ? [] : [
-        { id: "reg_ams", name: "Amsterdam", hostname: "ams.edge.example.test", online: true, primary: true },
-        { id: "reg_del", name: "Delhi", hostname: "del.edge.example.test", online: true, primary: false },
-        { id: "reg_nyc", name: "New York", hostname: "nyc.edge.example.test", online: false, primary: false },
+        { id: "reg_ams", name: "Amsterdam", hostname: "203.0.113.7", online: true, primary: true },
+        { id: "reg_del", name: "Delhi", hostname: "2001:db8:85a3:8d3:1319:8a2e:370:7348", online: true, primary: false },
+        { id: "reg_nyc", name: "New York", hostname: "", online: false, primary: false },
       ],
     }
   if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {
@@ -1368,6 +1349,7 @@ function answer(path, url, scenario, wrote) {
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
+  if (path.endsWith("/access-keys")) return { items: state.keys }
   if (path.startsWith("browser-access/policies/"))
     return named("BrowserViewerPolicy", {
       configured: false,
@@ -1424,8 +1406,11 @@ function answer(path, url, scenario, wrote) {
 }
 
 const state = {
-  /** Names on your domain that a TCP or UDP tunnel took. */ portNames: ["play.example.test"],
   previews: [...previews],
+  keys: [
+    { id: "accesskey_1", name: "GitHub webhook", created_at: "2026-12-01T09:00:00Z", last_used_at: new Date(Date.now() - 4 * 60_000).toISOString() },
+    { id: "accesskey_2", name: "Nightly report", created_at: "2026-12-18T09:00:00Z" },
+  ],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
   manualStart: "anyone",
@@ -1492,14 +1477,13 @@ function change(method, path, body) {
     state.permanent.push({ ...row, tunnel_id: made.id })
     return made
   }
+  if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
+    return routeDomains.splice(routeDomains.findIndex((row) => row.id === m[1]), 1)[0]
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
-    const bound = tunnels.find((row) => row.id === m[1])
-    if (bound && !bound.stable_endpoint.startsWith("https://")) {
-      bound.stable_endpoint = `${body.hostname}:${bound.stable_endpoint.split(":").pop()}`
-      if (!state.portNames.includes(body.hostname)) state.portNames.push(body.hostname)
-    }
+    if (["tcp", "udp"].includes(routes.find((row) => row.id === body.route_id)?.protocol))
+      return { refused: 400, code: "hostname_not_available", message: "A TCP or UDP tunnel has no custom name." }
     routeDomains.push(
       named("TunnelDomain", {
         id: `d${routeDomains.length + 1}`,
@@ -1540,8 +1524,10 @@ function change(method, path, body) {
       }
     const scheme = body.origin.scheme
     const udp = scheme === "udp"
-    // Every port of a region is under the region's one name.
-    const host = `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
+    // Every port of a region is under the region's one name; one of your own regions without its DNS record has its IP address.
+    if ("own_domain" in body) return { refused: 400, code: "invalid_request", message: "Unknown field own_domain." }
+    const region = { reg_ams: "203.0.113.7", reg_del: "[2001:db8:85a3:8d3:1319:8a2e:370:7348]" }[body.region]
+    const host = region ?? `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
     if ((udp || body.udp_origin) && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
       return {
         refused: 409,
@@ -1567,7 +1553,7 @@ function change(method, path, body) {
         `r_${created.id}`,
         scheme === "tcp" && !open
           ? { type: "catch_all" }
-          : { type: "managed_exact", hostname: host },
+          : { type: "managed_exact", hostname: host.replace(/[[\]]/g, "") },
         {
           tunnel_id: created.id,
           protocol: udp ? "udp" : scheme === "tcp" ? (open ? "tcp" : "tcp_private") : "http",
@@ -1581,7 +1567,7 @@ function change(method, path, body) {
       routes.push(
         route(
           `u_${created.id}`,
-          { type: "managed_exact", hostname: host },
+          { type: "managed_exact", hostname: host.replace(/[[\]]/g, "") },
           { tunnel_id: created.id, protocol: "udp", origin: body.udp_origin, public_udp_port: 24567 },
         ),
       )
@@ -1601,11 +1587,22 @@ function change(method, path, body) {
   if ((m = path.match(/^tunnels\/([^/]+)\/routes(?:\/([^/]+))?$/))) {
     const at = routes.findIndex((row) => row.id === m[2])
     if (method === "POST") {
-      routes.push(route(`r${Date.now()}`, body.host_match, { ...body, tunnel_id: m[1] }))
+      const port = ["tcp", "udp"].includes(body.protocol) && { host_match: { type: "managed_exact", hostname: "eu.tunnel.example.test" }, [`public_${body.protocol}_port`]: 24570 }
+      routes.push(route(`r${Date.now()}_${routes.length}`, body.host_match, { ...body, tunnel_id: m[1], ...port }))
       return routes.at(-1)
     }
     if (method === "PATCH") return Object.assign(routes[at], body)
     if (method === "DELETE") return routes.splice(at, 1)[0]
+  }
+  if (method === "POST" && path.endsWith("/access-keys")) {
+    if (state.keys.some((key) => key.name === body.name)) return { refused: 409, code: "access_key_name_taken", message: "This tunnel already has an access key with this name." }
+    const key = { id: `accesskey_${Date.now()}`, name: body.name, created_at: new Date().toISOString() }
+    state.keys.push(key)
+    return { ...key, secret: "pbk_" + "fixture".repeat(6) }
+  }
+  if (method === "DELETE" && (m = path.match(/\/access-keys\/([^/]+)$/))) {
+    state.keys = state.keys.filter((key) => key.id !== m[1])
+    return {}
   }
   if (method === "PUT" && path.endsWith("/ip-rules")) {
     const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))

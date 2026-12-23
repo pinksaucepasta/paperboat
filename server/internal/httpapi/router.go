@@ -40,7 +40,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
-	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
@@ -97,7 +96,6 @@ type Options struct {
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
-	HostHealth        *hosthealth.Service
 	TestFixtures      *testfixtures.Service
 	OperatorReporting *operatorreporting.Service
 	OperatorAnalytics *posthogquery.Service
@@ -142,7 +140,6 @@ type Options struct {
 	EdgeControl              http.Handler
 	EdgeControlAdmin         *controlplane.EdgeService
 	StatusNodesToken         string
-	HealthReportToken        string
 	Enrollment               *controlplane.EnrollmentService
 	ConfigAssignments        *controlplane.ConfigAssignmentService
 	ConfigCredentials        *controlplane.ConfigCredentialService
@@ -1051,7 +1048,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
 		mux.Handle("PUT "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "write", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.ViewerPolicyPut))))
-		mux.Handle("POST /v1/browser-access/machine-credentials", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.MachineCredential)))))
+		registerAccessKeyRoutes(mux, opts)
 		mux.Handle("POST /v1/browser-access/issue", requireAuth(opts.Auth, requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.Issue))))
 		mux.HandleFunc("POST /v1/edge/browser-access/{operation}", opts.BrowserAccess.EdgeRequest)
 		mux.HandleFunc("POST /v1/browser-access/ingress/authorize", opts.BrowserAccess.MachineRequest)
@@ -1224,7 +1221,12 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
 		elapsed := time.Since(start)
-		defer health.observe(routePattern(r, routes), rec.status, elapsed, rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r))
+		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r)
+		defer health.observe(routePattern(r, routes), rec.status, elapsed, streaming)
+		level := accessLogLevel(rec.status, elapsed, streaming)
+		if !logger.Enabled(r.Context(), level) {
+			return
+		}
 		sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 		reference := supportReference(r.Context())
 		attrs := []any{
@@ -1252,8 +1254,21 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 			attrs = append(attrs, "code", code)
 		}
 		// client stays last of the fixed fields: tools/loadtest/request_mix.py reads it at the end of the line.
-		requestLogger(r.Context(), logger, reference).Info("http_request", append(attrs, stages.Attrs()...)...)
+		requestLogger(r.Context(), logger, reference).Log(r.Context(), level, "http_request", append(attrs, stages.Attrs()...)...)
 	})
+}
+
+// slowRequest is the duration past which an answered request is logged like a failed one.
+const slowRequest = time.Second
+
+// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does not
+// write (PAPERBOAT_LOG_LEVEL). As coder (coderd/httpmw/loggermw), netbird (management/server/telemetry/http_api_metrics.go)
+// and tailscale (tsweb QuietLoggingIfSuccessful) do. A stream or long poll is held open on purpose, so it is never slow.
+func accessLogLevel(status int, elapsed time.Duration, streaming bool) slog.Level {
+	if status >= http.StatusBadRequest || elapsed > slowRequest && !streaming {
+		return slog.LevelInfo
+	}
+	return slog.LevelDebug
 }
 
 // requestLogger is serverdiagnostics.LoggerWithRequest without a correlation_id equal to the line's support

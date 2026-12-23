@@ -10,7 +10,7 @@ import {
 } from "@phosphor-icons/react"
 import { ArrowRightIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useApiQuery } from "@/lib/api"
 import {
   addDomain,
@@ -18,6 +18,7 @@ import {
   deleteRoute,
   domainsQuery,
   hostOf,
+  isWebAddress,
   originLabel,
   patchRoute,
   removeDomain,
@@ -33,6 +34,7 @@ import {
 import { cn } from "@/lib/utils"
 import {
   examplePorts,
+  isPortRoute,
   likelyProtocol,
   needsConfirmation,
   ProtocolChoice,
@@ -44,10 +46,9 @@ import {
   useFullPlan,
   type Service,
 } from "@/components/tunnels/port-service"
-import { FixedField } from "@/components/crumb-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { BindingDns, PortDnsRecord } from "@/components/domains/dns-records"
+import { BindingDns } from "@/components/domains/dns-records"
 import { AddressInput, hostnameOf, splitHostname, type Address } from "@/components/domains/hostname-input"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
@@ -67,25 +68,16 @@ import { useShellState } from "@/lib/use-shell-state"
  * (hostname → service) and, for your own domain, a domain binding that serves the hostname with
  * its workspace domain's certificate. Here they are one row: adding a hostname creates both,
  * removing it removes both. Hostnames come from the workspace's verified domains (Domains page).
+ * They are for websites: a TCP or UDP port has the one address of its region (tunnel-ports.tsx).
  */
 
 /** The hostname a route answers, as people write it. */
 export function routeHost(route: TunnelRoute) {
   const match = route.host_match
-  if (route.protocol === "tcp_private") return "Opened with pb"
   if (match.type === "catch_all") return "Any other hostname"
   if (match.type === "one_label_wildcard") return `*.${(match.hostname ?? "").replace(/^\*\./, "")}`
-  return withPort(match.hostname ?? "", route)
+  return match.hostname ?? ""
 }
-
-/** A name a route is reached at: with its port, for a TCP or UDP one. */
-const withPort = (hostname: string, route: TunnelRoute) => {
-  const port = publicPort(route)
-  return `${hostname}${port ? `:${port}` : ""}`
-}
-
-/** What a service that takes both protocols at one port leads to. */
-export const bothLabel = (route: TunnelRoute) => originLabel(route.origin).replace(/^tcp:\/\//, "TCP + UDP ")
 
 /** One address of the tunnel: a hostname on a route. */
 type AddressRow = {
@@ -93,13 +85,11 @@ type AddressRow = {
   domain?: TunnelDomain
   /** The row is one more hostname on the route: removing it removes only that hostname. */
   alias?: boolean
-  /** The same address and service over UDP: the row is both, and what is done to it is done to both. */
-  udp?: { route: TunnelRoute; domain?: TunnelDomain }
 }
 
-/** Every address once: TCP and UDP at one port that lead to one service are one row. */
-export function addressRows(routes: TunnelRoute[], domains: TunnelDomain[] = []): AddressRow[] {
-  const rows = [...routes]
+function addressRows(routes: TunnelRoute[], domains: TunnelDomain[] = []) {
+  return routes
+    .filter((route) => !isPortRoute(route))
     .sort((a, b) => a.priority - b.priority)
     .flatMap((route): AddressRow[] => {
       const bound = domains.filter((domain) => domain.route_id === route.id)
@@ -107,20 +97,7 @@ export function addressRows(routes: TunnelRoute[], domains: TunnelDomain[] = [])
       // Hostnames bound to this route besides its own match (pb tunnel create --domain adds them to the default route).
       return [{ route, domain: own }, ...bound.filter((domain) => domain !== own).map((domain) => ({ route, domain, alias: true }))]
     })
-  const twin = (tcp: AddressRow, udp: AddressRow) =>
-    tcp.route.protocol === "tcp" &&
-    udp.route.protocol === "udp" &&
-    addressOf(tcp) === addressOf(udp) &&
-    Boolean(tcp.alias) === Boolean(udp.alias) &&
-    tcp.route.origin.address === udp.route.origin.address &&
-    tcp.route.desired_state === udp.route.desired_state
-  return rows
-    .filter((row) => !rows.some((tcp) => twin(tcp, row)))
-    .map((row) => ({ ...row, udp: rows.find((udp) => twin(row, udp)) }))
 }
-
-const addressOf = ({ route, domain, alias }: AddressRow) =>
-  alias && domain ? withPort(domain.hostname, route) : routeHost(route)
 
 /** How many header, path and redirect rules the route carries. */
 function ruleCount(route: TunnelRoute) {
@@ -152,20 +129,17 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const routes = useApiQuery(routesQuery(tunnel.id))
   const domains = useApiQuery(domainsQuery(tunnel.id))
   const [adding, setAdding] = useShellState("tunnels/tunnel-hostnames.tsx:adding", false)
-  // The address Paperboat gave the tunnel. Its own endpoint may name your domain instead, when it serves only ports.
+  const rows = addressRows(routes.data ?? [], domains.data)
+  // The address Paperboat gave the website, never a port's: that one can be an IP address.
   const managed =
-    routes.data?.find((route) => route.host_match.type === "managed_exact")?.host_match.hostname ??
-    hostOf(tunnel.stable_endpoint).replace(/:\d+$/, "")
-
-  // A port's name needs a record of its own, one for its TCP and UDP together: the domain's wildcard leads to every edge.
-  const ports = new Set(routes.data?.filter(publicPort).map((route) => route.id))
-  const portNames = new Set(domains.data?.filter((domain) => ports.has(domain.route_id)).map((domain) => domain.hostname))
+    rows.find(({ route }) => route.host_match.type === "managed_exact")?.route.host_match.hostname ??
+    (isWebAddress(tunnel.stable_endpoint) ? hostOf(tunnel.stable_endpoint) : "")
 
   return (
     <Section
       title="Public hostnames"
       action={
-        <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+        <Button variant="secondary" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Add
         </Button>
@@ -179,46 +153,31 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">
           Couldn’t load hostnames. <ErrorMessage error={routes.error} />
         </p>
-      ) : routes.data.length === 0 ? (
+      ) : rows.length === 0 ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">No hostnames yet.</p>
       ) : (
-        addressRows(routes.data, domains.data).map((row) => (
+        rows.map((row) => (
           <HostnameRow key={row.alias ? row.domain!.id : row.route.id} {...row} tunnel={tunnel} managed={managed} />
         ))
       )}
-      <div className="flex flex-col gap-2 pt-3 empty:hidden">
-        {[...portNames].map((hostname) => (
-          <PortDnsRecord key={hostname} hostname={hostname} />
-        ))}
-      </div>
-      {adding && <HostnameDialog tunnel={tunnel} managed={managed} onClose={() => setAdding(false)} />}
+      {adding && <RouteDialog tunnel={tunnel} managed={managed} onClose={() => setAdding(false)} />}
     </Section>
   )
 }
 
-function HostnameRow({
-  route,
-  domain,
-  alias,
-  udp,
-  tunnel,
-  managed,
-}: AddressRow & { tunnel: Tunnel; managed: string }) {
+function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { tunnel: Tunnel; managed: string }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [ruling, setRuling] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const off = route.desired_state === "disabled"
-  const host = addressOf({ route, domain, alias })
+  const host = alias && domain ? domain.hostname : routeHost(route)
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: tunnelKeys.routes(tunnel.id) })
     await queryClient.invalidateQueries({ queryKey: tunnelKeys.domains(tunnel.id) })
   }
   const toggle = useMutation({
-    mutationFn: async () => {
-      for (const each of udp ? [route, udp.route] : [route]) await patchRoute(each, { desired_state: off ? "active" : "disabled" })
-    },
-    // Also after an error: one of the two may have changed.
+    mutationFn: () => patchRoute(route, { desired_state: off ? "active" : "disabled" }),
     onSettled: refresh,
     onError: (error) => errorToast("Couldn’t change the hostname", error),
   })
@@ -245,52 +204,37 @@ function HostnameRow({
       label={`Actions for ${host}${route.path_prefix ?? ""}`}
       entries={entries}
       row={(actions) => (
-        <div className="flex flex-col gap-1 border-b border-divider py-2 text-sm data-popup-open:bg-surface">
-          {/* A fixed grid, so the arrows and services line up down the list whatever the hostnames. */}
-          <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
-            <span className="flex h-[1lh] min-w-0 items-center gap-2">
-              <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
-                {host}
-                {route.path_prefix && <span className="text-muted-foreground">{route.path_prefix}</span>}
-              </span>
-              {off && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-                  Off
-                </Badge>
+        <RouteLine
+          address={
+            <>
+              {host}
+              {route.path_prefix && <span className="text-muted-foreground">{route.path_prefix}</span>}
+            </>
+          }
+          off={off}
+          badge={ruleCount(route) === 1 ? "1 rule" : ruleCount(route) > 1 && `${ruleCount(route)} rules`}
+          service={originLabel(route.origin)}
+          actions={actions}
+        >
+          {/* Only what is wrong or not ready yet: a working hostname says nothing, as Paperboat's own beside it does. */}
+          {domain && <BindingDns hostname={domain.hostname} />}
+          {state && state.tone !== "ok" && (
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1 text-xs",
+                state.tone === "bad" ? "text-destructive" : "text-muted-foreground",
               )}
-              {ruleCount(route) > 0 && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-                  {ruleCount(route) === 1 ? "1 rule" : `${ruleCount(route)} rules`}
-                </Badge>
-              )}
+            >
+              {state.tone === "bad" ? <WarningCircleIcon weight="fill" className="size-3.5" /> : null}
+              <span className="trim-cap">{state.label}</span>
             </span>
-            <ArrowRightIcon aria-hidden className="hidden size-3.5 justify-self-center text-muted-foreground sm:block" />
-            <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
-              {udp ? bothLabel(route) : originLabel(route.origin)}
-            </span>
-            <span className="flex items-center justify-end gap-3">
-              {/* One status: a ready hostname shows its DNS alone; the certificate speaks up only while it is not ready. */}
-              {domain && <BindingDns hostname={domain.hostname} hideHealthy={state && state.tone !== "ok"} />}
-              {state && state.tone !== "ok" && (
-                <span
-                  className={cn(
-                    "flex shrink-0 items-center gap-1 text-xs",
-                    state.tone === "bad" ? "text-destructive" : "text-muted-foreground",
-                  )}
-                >
-                  {state.tone === "bad" ? <WarningCircleIcon weight="fill" className="size-3.5" /> : null}
-                  <span className="trim-cap">{state.label}</span>
-                </span>
-              )}
-              {actions}
-            </span>
-          </div>
-        </div>
+          )}
+        </RouteLine>
       )}
       dialogs={
         <>
           {editing && (
-            <HostnameDialog tunnel={tunnel} managed={managed} route={route} udp={udp?.route} domain={domain} onClose={() => setEditing(false)} />
+            <RouteDialog tunnel={tunnel} managed={managed} route={route} domain={domain} onClose={() => setEditing(false)} />
           )}
           {ruling && <RouteRulesDialog tunnel={tunnel} route={route} onClose={() => setRuling(false)} />}
           <ConfirmAction
@@ -300,16 +244,14 @@ function HostnameRow({
             description={
               domain
                 ? "This hostname stops reaching the tunnel. The name stays free to use again under its domain."
-                : `This route stops sending traffic to ${udp ? bothLabel(route) : originLabel(route.origin)}.`
+                : `This route stops sending traffic to ${originLabel(route.origin)}.`
             }
             action="Remove hostname"
             pending="Removing…"
             mutation={{
               mutationFn: async () => {
-                for (const each of udp ? [udp, { route, domain }] : [{ route, domain }]) {
-                  if (each.domain) await removeDomain(each.domain)
-                  if (!alias) await deleteRoute(each.route)
-                }
+                if (domain) await removeDomain(domain)
+                if (!alias) await deleteRoute(route)
               },
               onSettled: refresh,
             }}
@@ -317,6 +259,60 @@ function HostnameRow({
         </>
       }
     />
+  )
+}
+
+/** One line of what a tunnel publishes: the address, what it leads to, what is wrong with it, and its menu. */
+export function RouteLine({
+  address,
+  off,
+  badge,
+  phoneBadge,
+  service,
+  actions,
+  children,
+}: {
+  address: ReactNode
+  off: boolean
+  badge?: ReactNode
+  /** What only the service says, for a phone, which has no room for that. */
+  phoneBadge?: string
+  service: string
+  actions: ReactNode
+  children?: ReactNode
+}) {
+  const muted = "font-normal text-muted-foreground trim-cap"
+  return (
+    // A fixed grid, so the arrows and services line up down the list whatever the addresses.
+    <div className="border-b border-divider py-2 text-sm data-popup-open:bg-surface">
+      <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+          <span className={cn("min-w-0 font-mono text-code trim-cap wrap-anywhere", off && "text-muted-foreground")}>{address}</span>
+          {phoneBadge && (
+            <Badge variant="outline" className={cn(muted, "sm:hidden")}>
+              {phoneBadge}
+            </Badge>
+          )}
+          {off && (
+            <Badge variant="outline" className={muted}>
+              Off
+            </Badge>
+          )}
+          {badge && (
+            <Badge variant="outline" className={muted}>
+              {badge}
+            </Badge>
+          )}
+        </span>
+        <ArrowRightIcon aria-hidden className="hidden size-3.5 justify-self-center text-muted-foreground sm:block" />
+        <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">{service}</span>
+        {/* On a phone what is wrong goes below the address, which needs the width. */}
+        <span className="contents sm:flex sm:items-center sm:justify-end sm:gap-3">
+          <span className="flex items-center gap-3 empty:hidden max-sm:order-last max-sm:col-span-2">{children}</span>
+          {actions}
+        </span>
+      </div>
+    </div>
   )
 }
 
@@ -345,11 +341,11 @@ const serviceText = (origin: TunnelRoute["origin"]) =>
       : `${origin.scheme}://${origin.address}`
 
 /**
- * Add or edit a public hostname, Cloudflare-style: which hostname (the tunnel's own address, or
- * your domain, wildcards included) and optional path go to which service on the machine. A TCP or UDP service gets a
- * port of its own at that hostname; a private TCP one is opened with pb and has none.
+ * Add or edit a route. A public hostname, Cloudflare-style: which hostname (the tunnel's own address, or your domain,
+ * wildcards included) and optional path go to which service on the machine. Or a TCP or UDP port, which is only a
+ * service: its address is its region's, and a private one is opened with pb and has none.
  */
-function HostnameDialog({
+export function RouteDialog({
   tunnel,
   managed,
   route,
@@ -392,26 +388,24 @@ function HostnameDialog({
     : unreachable
       ? "tcp"
       : (protocol ?? likelyProtocol(Number(service.trim().split(":").pop())))
-  const own = !unreachable && Boolean(address.domain || !managed)
+  const own = web && Boolean(address.domain || !managed)
   // Both routes of a tunnel's ports enter in one region: only the first ones choose it.
   const hasPorts = useApiQuery(routesQuery(tunnel.id)).data?.some(publicPort)
-  const region = useRegion("route", !web && !unreachable && !route && !managed && !hasPorts)
+  const region = useRegion("route", !web && !route && !hasPorts)
   const origin = parseService(service, kind)
   const domain = own ? hostnameOf(address) : ""
   const pathValue = web && path.trim() ? (path.trim().startsWith("/") ? path.trim() : `/${path.trim()}`) : null
   const hostMatch: RouteInput["host_match"] = unreachable
     ? { type: "catch_all" }
-    : !own || !web
+    : !own
       ? { type: "managed_exact" }
       : domain.startsWith("*.")
         ? { type: "one_label_wildcard", hostname: domain, wildcard_labels: 1 }
         : { type: "exact", hostname: domain }
   const problems = {
     domain:
-      own && !(web ? /^(@|\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/ : /^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/).test(address.name)
-        ? web
-          ? "Enter a name, * for every name, or @ for the domain itself."
-          : "Enter a name, or @ for the domain itself."
+      own && !/^(@|\*|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/.test(address.name)
+        ? "Enter a name, * for every name, or @ for the domain itself."
         : undefined,
     service:
       service.trim() && !origin
@@ -475,7 +469,9 @@ function HostnameDialog({
     <Dialog open onOpenChange={(next) => !next && !save.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{route ? "Edit public hostname" : "Add a public hostname"}</DialogTitle>
+          <DialogTitle>
+            {route ? "Edit" : "Add a"} {web || (route && !isPortRoute(route)) ? "public hostname" : "port"}
+          </DialogTitle>
         </DialogHeader>
         <form
           className="flex min-w-0 flex-col gap-4"
@@ -491,13 +487,9 @@ function HostnameDialog({
               port={Number(origin?.address.split(":").pop())}
             />
           )}
-          <Field className="min-w-0 gap-1.5" data-invalid={Boolean(address.name && problems.domain)}>
-            <FieldLabel htmlFor="hostname-address">Address</FieldLabel>
-            {unreachable ? (
-              <FixedField>None, opened with pb</FixedField>
-            ) : route && !web ? (
-              <FixedField>{routeHost(route)}</FixedField>
-            ) : (
+          {web && (
+            <Field className="min-w-0 gap-1.5" data-invalid={Boolean(address.name && problems.domain)}>
+              <FieldLabel htmlFor="hostname-address">Address</FieldLabel>
               <AddressInput
                 id="hostname-address"
                 value={address}
@@ -508,23 +500,14 @@ function HostnameDialog({
                 invalid={Boolean(address.name && problems.domain)}
                 describedBy="hostname-address-note"
               />
-            )}
-            {!unreachable && (web || !route) && (
               <p
                 id="hostname-address-note"
                 className={cn("text-xs text-muted-foreground", address.name && problems.domain && "text-destructive")}
               >
-                {(address.name && problems.domain) ||
-                  (!own
-                    ? web
-                      ? "The tunnel’s own address."
-                      : "The tunnel’s own address. The port is added."
-                    : web
-                      ? "* is every name, @ the domain itself."
-                      : "The port is added.")}
+                {(address.name && problems.domain) || (own ? "* is every name, @ the domain itself." : "The tunnel’s own address.")}
               </p>
-            )}
-          </Field>
+            </Field>
+          )}
           <RegionChoice region={region} />
           {web && (
             <Field className="gap-1.5">
@@ -582,7 +565,7 @@ function HostnameDialog({
                   Cancel
                 </Button>
                 <Button type="submit" size="lg" disabled={!ready || save.isPending}>
-                  {save.isPending ? "Saving…" : confirming ? "Share anyway" : route ? "Save" : "Add hostname"}
+                  {save.isPending ? "Saving…" : confirming ? "Share anyway" : route ? "Save" : web ? "Add hostname" : "Add port"}
                 </Button>
               </>
             )}

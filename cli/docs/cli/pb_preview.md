@@ -71,6 +71,7 @@ pb preview <port|url|path> [flags]
 * [pb preview delete](pb_preview_delete.md)	 - Delete a temporary tunnel
 * [pb preview inspect](pb_preview_inspect.md)	 - Show daemon-local HTTP captures
 * [pb preview ip-rules](pb_preview_ip-rules.md)	 - Show or set which client addresses may open this preview
+* [pb preview key](pb_preview_key.md)	 - Manage access keys, for scripts and webhooks that can't sign in
 * [pb preview list](pb_preview_list.md)	 - List tunnels that end by themselves
 * [pb preview make-permanent](pb_preview_make-permanent.md)	 - Keep a temporary tunnel: same link, no time limit
 * [pb preview replay](pb_preview_replay.md)	 - Send one captured HTTP request again, as it was or edited

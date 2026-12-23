@@ -355,7 +355,7 @@ never replaces exact-resource authorization, revocation or readiness.
 
 - `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
   with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
-  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>`.
+  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>` (on own edges `<region>.<domain>:<port>` while DNS has the region's record, else `<ip>:<port>`).
 - Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
   public port number. Both routes are created, or neither.
 - `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can
@@ -452,11 +452,9 @@ only while its exact domain binding is ownership-verified with certificate
 strategy `none`. The origin presents and owns the certificate. Wildcards,
 missing SNI, HTTP paths/headers, and edge HTTP authentication do not apply.
 
-A public `tcp` or `udp` route takes domain bindings too (`POST /v1/tunnels/{id}/domains`), under a verified workspace
-domain like every other and without a certificate. The edge routes those protocols by port alone, so the binding only
-names the address: a tunnel of such ports answers `stable_endpoint` as `host:port`, with the bound name once there is
-one. The same workspace may use one name for a web tunnel and for ports; no other workspace can. The port belongs to the
-tunnel until its route is deleted, whatever edge serves it and however often it is paused.
+A public `tcp` or `udp` route takes no domain binding: `POST /v1/tunnels/{id}/domains` answers 400 `hostname_not_available` with
+the address that works. A tunnel of such ports answers `stable_endpoint` as `host:port`. The port belongs to the tunnel until its
+route is deleted, whatever edge serves it and however often it is paused.
 
 - HTTPS origins use system CA and hostname verification by default. `custom_ca` trusts
   the route's own CA: `ca_pem`, PEM CA certificates (at most 8, 16 KiB), validated on write. Optional

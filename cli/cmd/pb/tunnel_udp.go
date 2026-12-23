@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"net"
-	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -26,8 +25,12 @@ func confirmAbusedUDP(command *cobra.Command, scheme, address string) (acknowled
 	return true, nil
 }
 
-func udpEndpoint(route api.TunnelRoute) string {
-	return net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicUDPPort)))
+// portEndpoint is where a route's public port is reached; without a region left to come in on there is no address.
+func portEndpoint(route api.TunnelRoute, port string) string {
+	if route.HostMatch.Hostname == "" {
+		return "No address (port " + port + ")"
+	}
+	return net.JoinHostPort(route.HostMatch.Hostname, port)
 }
 
 func addRegionFlag(command *cobra.Command) {

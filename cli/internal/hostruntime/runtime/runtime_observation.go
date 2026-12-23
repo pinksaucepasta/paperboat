@@ -957,7 +957,7 @@ func writeServerHeartbeatReceipt(path string, receipt serverHeartbeatReceipt) er
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return ErrProductionInvalid
 	}
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 func availabilityObservation(ctx context.Context, source interface {

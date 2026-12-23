@@ -105,11 +105,11 @@ type Config struct {
 	AddressAllowed func(host, address string) bool
 	// RequestLimited, when set with FreeRequests, reports a host a Free account owns: its requests meet the Free request rates.
 	RequestLimited func(host string) bool
-	// RouteListed reports a public route whose owner saved a list of people (any plan): its page loads sign in, and a
-	// page is withheld from a request that did not (withholdPage). An empty routeID asks for any route of the host.
+	// RouteListed reports a public route whose owner saved a list of people (any plan): every request needs one of them
+	// signed in, or an access key. An empty routeID asks for any route of the host.
 	RouteListed func(host, routeID string) bool
-	// NavigationGated reports a public host on the Free plan: a browser page load (pageLoad) needs a browser sign-in
-	// through BrowserAccess, every other request (API, webhook, WebSocket, subresource) passes as public.
+	// NavigationGated reports a public host on the Free plan: every request needs a sign-in through BrowserAccess, or an
+	// access key.
 	NavigationGated func(host string) bool
 	FreeRequests    *FreeRequestLimits
 }
@@ -199,6 +199,9 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 		if response.Request != nil {
 			if app, ok := response.Request.Context().Value(appRouteKey{}).(appRoute); ok {
 				appResponseHeaders(response.Header, app.gated, app.preview)
+				if requestAccessKeys(response.Request.Context()).inLink { // a stylesheet or document it opened names no key
+					response.Header.Set("Referrer-Policy", "no-referrer")
+				}
 				return nil
 			}
 		}
@@ -216,9 +219,7 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 			return originFailure(code)
 		}
 		if request != nil {
-			if err := withheldPage(config.RouteListed, request, response); err != nil {
-				return err
-			}
+			dropPreflightBody(request, response)
 			// the route's response-header rules; the edge's own headers are set after, in ModifyResponse
 			if match, ok := RouteMatchFromContext(request.Context()); ok && match.Rule.RewriteRules != nil && match.Rule.Kind == route.TunnelHTTPSWSS {
 				tunnelrouterules.ApplyHeaders(response.Header, match.Rule.RewriteRules.ResponseHeaders)
@@ -426,11 +427,6 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 			status, message := failure.page()
 			writer.Header().Set("X-Paperboat-Error", "origin_"+string(failure))
 			writeErrorPage(writer, status, message)
-			return
-		}
-		var withheld pageWithheld
-		if errors.As(err, &withheld) {
-			writeErrorPage(writer, int(withheld), listedSignInMessage)
 			return
 		}
 		if errors.Is(err, errOriginRedirectLoop) {
@@ -642,6 +638,9 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	r = r.WithContext(control.WithClientIP(r.Context(), p.clientIP(r)))
+	if r, admitted = takeAccessKeys(w, r); !admitted {
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, inspectorEdgePrefix) {
 		if p.config.InspectorAccess == nil {
 			answerInternalFailure(w, r, p.config.OnFailure, "inspector_access", "", errors.New("inspector access is not configured"))
@@ -711,20 +710,12 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			token, hasSession := browserCookie(r, browserEdgeCookie)
-			machine := false
-			if values := r.Header.Values("Paperboat-Access-Token"); len(values) == 1 && values[0] != "" && strings.TrimSpace(values[0]) == values[0] {
-				token, hasSession, machine = values[0], true, true
-			}
 			if errors.Is(acquireErr, route.ErrNoMatch) && hasSession && !browserReservedDuplicates(r) && p.config.BrowserAccess != nil && lazyPreviewHostname(r.Host, candidateHost, p.config.PreviewBaseDomain) {
 				activate, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-				activationErr := p.config.BrowserAccess.activateLazy(activate, candidateHost, token, machine)
+				activationErr := p.config.BrowserAccess.activateLazy(activate, candidateHost, token)
 				cancel()
 				if errors.Is(activationErr, control.ErrBrowserDenied) || errors.Is(activationErr, control.ErrBrowserUnauthenticated) {
-					if machine {
-						writeErrorPage(w, http.StatusNotFound, "")
-					} else {
-						p.config.BrowserAccess.unservedSession(w, r, candidateHost, token)
-					}
+					p.config.BrowserAccess.unservedSession(w, r, candidateHost, token)
 					return
 				}
 				if activationErr != nil {
@@ -737,7 +728,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					goto acquiredRoute
 				}
 			}
-			if !hasSession && r.Header.Get("Paperboat-Access-Token") == "" && p.config.BrowserAccess != nil && p.config.BrowserAccess.validate() && browserNavigation(r) {
+			if !hasSession && p.config.BrowserAccess != nil && p.config.BrowserAccess.validate() && browserNavigation(r) {
 				p.config.BrowserAccess.begin(w, r, candidateHost)
 				return
 			}
@@ -754,7 +745,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 				return
 			}
-			if hasSession && !machine && p.config.BrowserAccess != nil {
+			if hasSession && p.config.BrowserAccess != nil {
 				p.config.BrowserAccess.unservedSession(w, r, candidateHost, token)
 				return
 			}
@@ -822,7 +813,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	browserAuthorized := false
 	if (matched.Rule.AccessMode == "private" || matched.Rule.AccessMode == "team") && p.config.BrowserAccess != nil && !privateAuthorized {
 		var finish func()
-		r, finish, browserAuthorized = p.config.BrowserAccess.authorize(w, r, matched)
+		r, finish, browserAuthorized = p.config.BrowserAccess.authorize(w, r, matched, "")
 		if !browserAuthorized {
 			return
 		}
@@ -834,27 +825,46 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	navigationGated := false
 	openApp := matched.Rule.AccessMode == "public" && !privateAuthorized && isAppRouteKind(expectedKind)
-	listed := openApp && p.config.RouteListed != nil && p.config.RouteListed(host, ruleRouteID(matched.Rule))
-	if openApp && (listed || p.config.NavigationGated != nil && p.config.NavigationGated(host)) && pageLoad(r) {
-		message := freeSignInMessage
-		if listed {
-			message = listedSignInMessage
+	listed := func() bool {
+		return p.config.RouteListed != nil && p.config.RouteListed(host, ruleRouteID(matched.Rule))
+	}
+	closed := func() bool { return listed() || p.config.NavigationGated != nil && p.config.NavigationGated(host) }
+	refusal := func() string {
+		switch {
+		case !pageLoad(r):
+			return accessKeyMessage
+		case listed():
+			return listedSignInMessage
 		}
-		// Free plan, or a link whose owner chose the people: a page load signs in like a private route; the request then still rides the route's public
-		// ingress decision (the sign-in is only a gate).
+		return freeSignInMessage
+	}
+	admittedOpen := false
+	switch {
+	case !openApp:
+	case !closed():
+		admittedOpen = true
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		endWhenClosed(ctx, cancel, closedLinkRecheck, closed)
+		r = r.WithContext(ctx)
+	case corsPreflight(r) && len(requestAccessKeys(r.Context()).values) == 0:
+		r = r.WithContext(context.WithValue(r.Context(), corsPreflightKey{}, true))
+	default:
+		// Free plan, or a link whose owner chose the people: every request needs a sign-in or an access key, like a private
+		// route's; it then still rides the route's public ingress decision (the check is only a gate).
 		if p.config.BrowserAccess == nil {
-			writeErrorPage(w, http.StatusUnauthorized, message)
+			writeErrorPage(w, http.StatusUnauthorized, refusal())
 			return
 		}
-		if _, hasCookie := browserCookie(r, browserEdgeCookie); !hasCookie && len(r.Header.Values("Paperboat-Access-Token")) == 0 && !browserNavigation(r) {
-			writeErrorPage(w, http.StatusUnauthorized, message)
+		if _, hasCookie := browserCookie(r, browserEdgeCookie); !hasCookie && len(requestAccessKeys(r.Context()).values) == 0 && !browserNavigation(r) {
+			writeErrorPage(w, http.StatusUnauthorized, refusal())
 			return
 		}
 		gated := matched
 		gated.Rule.AccessMode = "private"
 		var finish func()
 		var ok bool
-		r, finish, ok = p.config.BrowserAccess.authorize(w, r, gated)
+		r, finish, ok = p.config.BrowserAccess.authorize(w, r, gated, accessKeyMessage)
 		if !ok {
 			return
 		}
@@ -868,10 +878,6 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			assertion = decision.VisitorAssertion
 		}
 		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), browserDecisionKey{}, nil), gateVisitorAssertionKey{}, assertion))
-	} else if listed {
-		r = r.WithContext(context.WithValue(r.Context(), withholdPageKey{}, p.signedInCheck(r, matched)))
-	} else if openApp && p.config.RouteListed != nil {
-		r = r.WithContext(context.WithValue(r.Context(), openAppKey{}, true))
 	}
 	privateRoute := !browserAuthorized && matched.Rule.AccessMode == "private" && (expectedKind == dataCarrierPreviewPrivateRouteKind || expectedKind == string(route.TunnelHTTPSWSS))
 	if privateRoute {
@@ -1052,6 +1058,10 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// native reporter, are accounted here (browser terminal bridge).
 		r = r.WithContext(ctx)
 		go p.cancelWhenAccessRevoked(ctx, cancel, claims)
+	}
+	if admittedOpen && closed() { // closed, or known to be, only while this request waited for its route
+		writeErrorPage(w, http.StatusUnauthorized, refusal())
+		return
 	}
 	p.next.ServeHTTP(w, r)
 }
