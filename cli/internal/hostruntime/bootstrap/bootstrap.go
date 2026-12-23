@@ -28,7 +28,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/devicedetect"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 var (
@@ -71,6 +70,8 @@ type Pairing struct {
 	ID        string    `json:"id"`
 	UserCode  string    `json:"user_code"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Installation is the material of a pairing its enrollment token approved; nil: WaitForMaterial asks for it.
+	Installation *Material `json:"installation,omitempty"`
 }
 
 type Material struct {
@@ -129,6 +130,11 @@ func CreatePairing(ctx context.Context, config Config) (Pairing, error) {
 	if pairing.ID == "" || pairing.UserCode == "" || !serverclock.Now().UTC().Before(pairing.ExpiresAt) {
 		return Pairing{}, bootstrapRequestFailure(ErrInvalid)
 	}
+	if pairing.Installation != nil {
+		if err := checkMaterial(config, *pairing.Installation, false); err != nil {
+			return Pairing{}, err
+		}
+	}
 	return pairing, nil
 }
 
@@ -178,13 +184,20 @@ func requestMaterial(ctx context.Context, config Config, base string, body []byt
 	if err := request(ctx, client(config), http.MethodPost, base+"/v1/machines/pairings/installation", body, &material); err != nil {
 		return Material{}, err
 	}
-	if err := validateMaterial(material, runtimeEnrolled); err != nil {
-		return Material{}, bootstrapRequestFailure(err)
-	}
-	if normalizeBootstrapURL(material.ControlURL) != normalizeBootstrapURL(config.ServerURL) {
-		return Material{}, bootstrapRequestFailure(fmt.Errorf("%w: control URL does not match pairing server", ErrInvalid))
+	if err := checkMaterial(config, material, runtimeEnrolled); err != nil {
+		return Material{}, err
 	}
 	return material, nil
+}
+
+func checkMaterial(config Config, material Material, runtimeEnrolled bool) error {
+	if err := validateMaterial(material, runtimeEnrolled); err != nil {
+		return bootstrapRequestFailure(err)
+	}
+	if normalizeBootstrapURL(material.ControlURL) != normalizeBootstrapURL(config.ServerURL) {
+		return bootstrapRequestFailure(fmt.Errorf("%w: control URL does not match pairing server", ErrInvalid))
+	}
+	return nil
 }
 
 func validateMaterial(material Material, runtimeEnrolled bool) error {
@@ -356,9 +369,10 @@ func validate(config Config) (string, error) {
 func client(config Config) *http.Client {
 	base := config.HTTP
 	if base == nil {
-		base = &http.Client{Transport: httptransport.Default(), Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalid }}
+		base = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalid }}
 	}
 	copyClient := *base
+	// Without a transport of its own the client uses the process's shared one: one connection for the whole pairing.
 	copyClient.Transport = errorreport.TransportOperation(base.Transport, config.ServerURL, "machine_pairing")
 	return &copyClient
 }

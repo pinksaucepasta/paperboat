@@ -194,6 +194,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		if resume.AuthenticatedSetup {
 			material, err = recoverAuthenticatedSetupMaterial(ctx, config, resume, resumeExpired, defaultOneShotResumeOperations())
 		} else if resumeExpired {
+		} else if !resume.PairingStarted {
+			// The journal records PairingStarted before CreatePairing is sent, so the server cannot know this verifier yet.
+			err = bootstrap.ErrInstallationUnavailable
 			material, err = bootstrap.RecoverMaterial(ctx, config, resume.RuntimeEnrolled)
 		} else {
 			material, err = bootstrap.WaitForMaterial(ctx, config, resume.PairingExpiresAt, 2*time.Second)
@@ -232,10 +235,14 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 					return fmt.Errorf("consume enrollment token file: %w", err)
 				}
 			}
-			completing := newPairStep(stderr, "Completing one-shot machine enrollment...")
-			completing.spin()
-			material, err = bootstrap.WaitForMaterial(ctx, config, pairing.ExpiresAt, 2*time.Second)
-			completing.end(err == nil)
+			if pairing.Installation != nil {
+				material, err = *pairing.Installation, nil
+			} else {
+				completing := newPairStep(stderr, "Completing one-shot machine enrollment...")
+				completing.spin()
+				material, err = bootstrap.WaitForMaterial(ctx, config, pairing.ExpiresAt, 2*time.Second)
+				completing.end(err == nil)
+			}
 		}
 		if err != nil {
 			return err

@@ -35642,7 +35642,7 @@
         "security": [],
         "responses": {
           "201": {
-            "description": "Pairing code created."
+            "description": "Pairing created. With an enrollment token the answer also carries installation, the material POST /v1/machines/pairings/installation returns for the same verifier and key."
           },
           "400": {
             "$ref": "#/components/responses/Error"
