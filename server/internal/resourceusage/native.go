@@ -159,7 +159,18 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 		if err := results.Close(); err != nil {
 			return fmt.Errorf("record native usage: %w", err)
 		}
-		for i, index := range recorded {
+		// By workspace, then oldest first: a debit keeps its workspace's billing rows locked until the commit, and one machine may
+		// carry sessions of several workspaces, so in any other order two machines' batches could wait for each other.
+		turns := make([]int, len(recorded))
+		for i := range turns {
+			turns[i] = i
+		}
+		slices.SortStableFunc(turns, func(a, b int) int {
+			a, b = recorded[a], recorded[b]
+			return cmp.Or(strings.Compare(authorities[a].workspace, authorities[b].workspace), batch.Reports[a].IntervalEnd.Compare(batch.Reports[b].IntervalEnd))
+		})
+		for _, i := range turns {
+			index := recorded[i]
 			r, a := batch.Reports[index], authorities[index]
 			if !added[i].Valid {
 				receipt.RejectedIndices = append(receipt.RejectedIndices, index)
