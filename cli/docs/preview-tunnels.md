@@ -149,6 +149,7 @@ name the failing step and what to do about it; `--json` carries the code in
 |---|---|---|
 | `connector_offline` | The host that runs the tunnel is off or its service is stopped | Make sure the machine is on (`pb environments`) and run `pb doctor` on it; the tunnel reconnects by itself |
 | `edge_unavailable` | The host is connected but no edge is ready | Nothing to change; if it lasts several minutes run `pb tunnel doctor` and send the support reference |
+| `region_down` | No edge serves in the region a TCP or UDP tunnel comes in on | The tunnel comes back by itself, at the same address, when the region does. If its last own edge was removed, add an edge in that region or make the tunnel again in another one |
 | `dns_pending` | The hostname's domain is not verified yet | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>` |
 | `certificate_pending` | The certificate is still being issued | Wait; issuance starts after DNS is verified (`pb tunnel domain list`) |
 | `origin_refused` | The app is not listening on the route's port | Start it, or fix the port with `pb tunnel route update`; the tunnel recovers within seconds |
@@ -207,7 +208,10 @@ Change or remove a route with `pb tunnel route update api web ...` and
 Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
-optional TLS. It has no HTTP path and does not use Paperboat's private-access helper.
+optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
+(`<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. The
+port is the one your service listens on when the region has it free (10000-59999), else another. With your
+own edges, `--region <id or name>` picks another of your regions when the first such route is made. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
 edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by

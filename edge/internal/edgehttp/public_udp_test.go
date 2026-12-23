@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
@@ -245,9 +246,11 @@ type udpDirectory struct {
 	port   uint16
 }
 
-func (d *udpDirectory) UDPPorts() []uint16 { return []uint16{d.port} }
+func (d *udpDirectory) UDPPorts() []nodemesh.EntryPort {
+	return []nodemesh.EntryPort{testPort(d.port)}
+}
 
-func (d *udpDirectory) ForwardUDP(_ context.Context, port uint16, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
+func (d *udpDirectory) ForwardUDP(_ context.Context, port nodemesh.EntryPort, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {
 	near, far := net.Pipe()
 	id := udpflow.IDOf("request_forwarded")
 	failed := make(chan error, 1)
@@ -290,7 +293,7 @@ func TestPublicUDPForwardedFromAnotherEdge(t *testing.T) {
 	waitFor(t, "the holder to count the bytes once", func() bool { return usage.in.Load() == 5 && usage.out.Load() == 8 })
 	// Without a tunnel the holder refuses before the other edge is told it may send.
 	holder.authority.set()
-	if err := holder.p.InjectUDP(nil, nil, udpflow.ID{}, port, nil, func() error { t.Error("accepted"); return nil }); !errors.Is(err, errNoPublicUDPTunnel) {
+	if err := holder.p.InjectUDP(nil, nil, udpflow.ID{}, testPort(port), nil, func() error { t.Error("accepted"); return nil }); !errors.Is(err, errNoPublicUDPTunnel) {
 		t.Fatalf("inject without a tunnel = %v", err)
 	}
 }

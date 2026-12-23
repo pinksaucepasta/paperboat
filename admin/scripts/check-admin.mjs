@@ -436,7 +436,7 @@ function route(req, url) {
     return {
       workspace_id: workspace,
       bandwidth: { plan_bytes: 5e9, granted_bytes: granted, usage_bytes: 1.2e9 },
-      limits: [limit("machines", 2, 100), limit("publications", 1, 100), limit("browser_terminals", 0, 10), limit("public_tcp", 0, 1), limit("public_udp", 0, 1)],
+      limits: [limit("machines", 2, 100), limit("publications", 1, 100), limit("browser_terminals", 0, 10), limit("raw_tunnels", 0, 1)],
       ...(team ? { seats: { bought: 3, used: 4, ...(running("seats") ? { override: running("seats").amount } : {}) } } : {}),
       grants: [...grants].reverse(),
     }

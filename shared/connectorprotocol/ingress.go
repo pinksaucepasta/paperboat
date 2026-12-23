@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 // WriteIngressDecision precedes application bytes on every replacement edge
@@ -186,7 +188,9 @@ type IngressBinding struct {
 	PublicationGeneration   uint64 `json:"publication_generation"`
 	ListenerID              string `json:"listener_id"`
 	PublicPort              uint16 `json:"public_port"`
-	IdleTimeoutMS           int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
+	// Entry names the region whose edges listen on PublicPort (nodemesh.EntryPort).
+	Entry         string `json:"entry,omitempty"`
+	IdleTimeoutMS int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
 }
 
 func (b IngressBinding) Validate() error {
@@ -223,6 +227,9 @@ func (b IngressBinding) Validate() error {
 		return ErrIngressDenied
 	}
 	if (b.Protocol == "udp") != (b.OriginScheme == "udp") || (b.Protocol == "udp") != (b.IdleTimeoutMS != 0) || b.IdleTimeoutMS < 0 || b.IdleTimeoutMS > 3_600_000 {
+		return ErrIngressDenied
+	}
+	if b.Entry != "" && (b.Protocol != "tcp" && b.Protocol != "udp" || !nodemesh.ValidEntry(b.Entry)) {
 		return ErrIngressDenied
 	}
 	switch b.Protocol {
@@ -409,7 +416,7 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
 // changed (F21-38). Prior art: cloudflared applies remote config only on a version change.
-func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response) string {
+func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entry string) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))
 	for i, d := range decisions {
@@ -432,7 +439,7 @@ func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, bl
 	sort.Slice(offline, func(a, b int) bool { return offline[a].Hostname < offline[b].Hostname })
 	sort.Slice(unavailable, func(a, b int) bool { return unavailable[a].Hostname < unavailable[b].Hostname })
 	sort.Slice(http01, func(a, b int) bool { return http01[a].Token < http01[b].Token })
-	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01})
+	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01, entry})
 	hash.Write(rest)
 	return hex.EncodeToString(hash.Sum(nil))
 }

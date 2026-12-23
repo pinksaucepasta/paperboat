@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 var ErrInvalid = errors.New("invalid host health report")
@@ -50,7 +52,51 @@ ON CONFLICT(source) DO UPDATE SET payload=EXCLUDED.payload,reported_at=EXCLUDED.
 	return err
 }
 
-// Snapshot lists the operator reports.
+// A pool of public port numbers warns at 70%, well before the hosts' own 80%: adding a region, or a second set of edges in one, takes days.
+const portsWarnPercent, portsCriticalPercent = 70, 90
+
+// PortPool is how full one region's public TCP and UDP port numbers are; a released number counts while it is held.
+type PortPool struct {
+	Percent float64 `json:"percent"`
+	Level   string  `json:"level"`
+}
+
+func portPool(used int) PortPool {
+	percent := math.Round(float64(used)*1000/(edgeports.PublicTCPMax-edgeports.PublicTCPMin+1)) / 10
+	level := "normal"
+	if percent >= portsCriticalPercent {
+		level = "critical"
+	} else if percent >= portsWarnPercent {
+		level = "warning"
+	}
+	return PortPool{Percent: percent, Level: level}
+}
+
+// portPools reads every region of Paperboat's edges in use; the numbers on self-hosted edges are their owners' matter.
+func (s *Service) portPools(ctx context.Context) (Entry, error) {
+	rows, err := s.store.Pool().Query(ctx, `SELECT pool,count(*) FROM tunnel_public_ports
+WHERE pool NOT LIKE '%:%' AND pool<>'-' AND (released_at IS NULL OR released_at>now()-paperboat.public_port_hold_v1()) GROUP BY pool`)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer rows.Close()
+	pools := map[string]PortPool{}
+	for rows.Next() {
+		var name string
+		var used int
+		if err := rows.Scan(&name, &used); err != nil {
+			return Entry{}, err
+		}
+		pools[name] = portPool(used)
+	}
+	if err := rows.Err(); err != nil {
+		return Entry{}, err
+	}
+	payload, err := json.Marshal(map[string]any{"pools": pools})
+	return Entry{Source: "ports", Payload: payload, ReportedAt: time.Now().UTC()}, err
+}
+
+// Snapshot lists the operator reports, and last how full each region's public port numbers are.
 func (s *Service) Snapshot(ctx context.Context) ([]Entry, error) {
 	out := []Entry{}
 	rows, err := s.store.Pool().Query(ctx, `SELECT source,payload,reported_at FROM host_health_reports ORDER BY source`)
@@ -65,5 +111,9 @@ func (s *Service) Snapshot(ctx context.Context) ([]Entry, error) {
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	ports, err := s.portPools(ctx)
+	return append(out, ports), err
 }

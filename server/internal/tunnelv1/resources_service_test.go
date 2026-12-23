@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // fakeResourceRepository keeps service policy tests independent from
@@ -69,6 +70,10 @@ func (f *fakeResourceRepository) VerifyHost(context.Context, string, string) err
 func (f *fakeResourceRepository) ListResourceRoutes(_ context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelRoute, error) {
 	f.listRoutesAccount, f.listRoutesTunnel, f.listRoutesAfter, f.listRoutesLimit = accountID, tunnelID, after, limit
 	return f.listRoutes, f.listRoutesErr
+}
+
+func (f *fakeResourceRepository) EntryRegion(context.Context, string) (EntryRegion, error) {
+	return EntryRegion{Region: tunnelshared.Region{ID: "eu", Name: "Europe", Online: true}, label: "eu"}, nil
 }
 
 func (f *fakeResourceRepository) GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error) {

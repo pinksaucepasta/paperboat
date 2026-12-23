@@ -102,7 +102,7 @@ export function AddressInput({
         id={id}
         placeholder={placeholder}
         value={locked ? fixed : value.name}
-        disabled={locked || (!domain && !ours)}
+        disabled={locked || Boolean(list.data && !domain && !ours)}
         onChange={(event) => onChange({ name: event.target.value.trim().toLowerCase(), domain })}
         aria-invalid={invalid}
         aria-describedby={describedBy}

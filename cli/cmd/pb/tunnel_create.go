@@ -104,7 +104,7 @@ func tunnelDomainText(domain api.TunnelDomain, port string) string {
 		return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
 	}
 	text := net.JoinHostPort(domain.Hostname, port)
-	if net.ParseIP(domain.DNS.Target) == nil { // your own edges are in the domain's DNS already
+	if domain.DNS.Target != "" {
 		text += fmt.Sprintf("\nAdd this DNS record for it: %s CNAME %s", domain.Hostname, domain.DNS.Target)
 	}
 	return text
@@ -265,6 +265,16 @@ func tunnelCreateCommand() *cobra.Command {
 			return err
 		}
 		mode := chosenAccess(command, allowed)
+		region, err := regionFlag(command, scheme)
+		if err != nil {
+			return err
+		}
+		if region != "" && mode != "" && mode != "public" {
+			return localArgumentError("--region is for public TCP and UDP tunnels")
+		}
+		if subdomain != "" && (scheme == "tcp" || scheme == "udp") {
+			return localArgumentError("--subdomain is for web apps; a TCP or UDP tunnel is at its region's address and port. Use --domain for a name of your own")
+		}
 		if scheme == "udp" || udpAddress != "" {
 			if mode != "" && mode != "public" || len(allowed) > 0 {
 				return localArgumentError("a UDP tunnel is public: anyone can send to its port. Limit the addresses with `pb tunnel ip-rules`")
@@ -317,7 +327,7 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
-		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader, expiry, domains, allowed)
+		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader, expiry, domains, allowed, region)
 		if err != nil {
 			return err
 		}
@@ -352,7 +362,7 @@ func tunnelCreateCommand() *cobra.Command {
 			udpOrigin = &api.TunnelOriginInput{Scheme: "udp", Address: udpAddress, AcknowledgeAbuseRisk: acknowledged}
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError
@@ -508,8 +518,9 @@ func tunnelCreateCommand() *cobra.Command {
 	command.Flags().Int("port", 0, "local port of the web app to serve (or use --from)")
 	command.Flags().Int("tcp", 0, "local port to serve as raw TCP, such as a database's")
 	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's; with --tcp, both at one address and port")
+	addRegionFlag(command)
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
-	command.Flags().String("subdomain", "", "the name its address starts with, instead of a random one")
+	command.Flags().String("subdomain", "", "web apps: the name the address starts with, instead of a random one")
 	addYesFlag(command)
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
@@ -550,7 +561,7 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }
 
-func tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader string, duration time.Duration, domains, allowed []string) (string, error) {
+func tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader string, duration time.Duration, domains, allowed []string, region string) (string, error) {
 	// A create without an allow list keeps the digest it had before the list existed.
 	allow := append([]string(nil), allowed...)
 	sort.Strings(allow)
@@ -566,7 +577,8 @@ func tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomai
 		DurationNanos int64    `json:"duration_nanos"`
 		Domains       []string `json:"domains"`
 		Allow         []string `json:"allow,omitempty"`
-	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, udpAddress, subdomain, hostHeader, int64(duration), append([]string(nil), domains...), allow}
+		Region        string   `json:"region,omitempty"`
+	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, udpAddress, subdomain, hostHeader, int64(duration), append([]string(nil), domains...), allow, region}
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", err
