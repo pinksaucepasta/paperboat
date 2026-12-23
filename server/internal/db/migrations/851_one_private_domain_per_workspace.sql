@@ -3,6 +3,7 @@
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.workspace_domains VALIDATE CONSTRAINT workspace_domains_purpose;
 ALTER TABLE paperboat.workspace_domains VALIDATE CONSTRAINT workspace_domains_private_no_certificate;
+-- small-table: a workspace has a handful of domains.
 CREATE UNIQUE INDEX workspace_domains_one_private ON paperboat.workspace_domains (challenge_reference) WHERE purpose = 'private';
 
 -- +goose Down
