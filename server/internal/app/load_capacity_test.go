@@ -31,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -355,7 +356,7 @@ func TestCapacityRun(t *testing.T) {
 	for i, m := range fleet {
 		wg.Go(func() { c.hold(ctx, i, m) })
 		wg.Go(func() {
-			for sleepFor(ctx, rand.N(capacityRound)); ctx.Err() == nil; sleepFor(ctx, capacityRound) {
+			for sleepFor(ctx, rand.N(capacityRound)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityRound)) {
 				c.round(ctx, m)
 			}
 		})
