@@ -96,8 +96,8 @@ func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
 	if len(providers.workosCalls) < 2 || providers.workosCalls[len(providers.workosCalls)-1] != subject {
 		t.Fatalf("WorkOS calls = %v", providers.workosCalls)
 	}
-	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND state='done' AND recipient=''`, userID); got != 3 {
-		t.Fatalf("finished jobs = %d, want 3 (the mail job drops its recipient)", got)
+	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND state='done' AND recipient=''`, userID); got != 4 {
+		t.Fatalf("finished jobs = %d, want 4 (the mail job drops its recipient)", got)
 	}
 }
 

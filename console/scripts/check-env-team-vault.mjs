@@ -174,7 +174,7 @@ try {
     const fresh = await person(STATE_B)
     const errors = []
     fresh.page.on("pageerror", (error) => errors.push(String(error.message)))
-    await fresh.page.route("**/api/v1/environment-vault*", (route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "none" } } }))
+    await fresh.page.route("**/api/v1/environment-vault*", (route) => route.fulfill({ json: { data: { issuer: "https://issuer.example.test", vault: null } } }))
     const cdp = await fresh.context.newCDPSession(fresh.page)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
     await fresh.page.goto(`${origin}/environment`)

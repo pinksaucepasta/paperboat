@@ -34,7 +34,7 @@ func (s *Service) RuntimeReadiness(ctx context.Context, credential string, stale
 	now := s.now().UTC()
 	out := RuntimeReadiness{ServerTime: now}
 	var heartbeat, verified sql.NullTime
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT n.id,i.capability,n.state,n.ready,n.process_epoch,n.last_heartbeat_at,n.public_ingress_verified_at
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT n.id,i.capability,n.state,n.ready,n.process_epoch,n.last_heartbeat_at,CASE WHEN n.public_ingress_failed_at IS NULL THEN n.public_ingress_verified_at END
 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
 WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete
 AND(i.expires_at IS NULL OR i.expires_at>$2)`, digest(credential), now).Scan(&out.NodeID, &out.Capability, &out.State, &out.Ready, &out.ProcessEpoch, &heartbeat, &verified)

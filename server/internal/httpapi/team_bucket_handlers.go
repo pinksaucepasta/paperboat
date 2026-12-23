@@ -129,6 +129,8 @@ func writeMachineArchiveResult(w http.ResponseWriter, r *http.Request, out any, 
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	case errors.Is(err, recordings.ErrNoBucket):
 		writeError(w, r, http.StatusConflict, "bucket_not_configured", "The team has no bucket for recordings.")
+	case errors.Is(err, recordings.ErrPersonal):
+		writeError(w, r, http.StatusConflict, shared.CodePersonal, "A personal recording stays on its machine.")
 	case errors.Is(err, recordings.ErrNotFound), errors.Is(err, recordings.ErrDeleted):
 		writeError(w, r, http.StatusNotFound, "recording_not_found", "This recording is not known for this machine.")
 	case errors.Is(err, recordings.ErrInvalid):

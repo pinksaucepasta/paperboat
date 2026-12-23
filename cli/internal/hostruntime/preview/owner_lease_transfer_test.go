@@ -61,7 +61,13 @@ func TestOwnerSessionLeaseTransferPreservesLiveDispatch(t *testing.T) {
 		t.Fatal("transfer lost active dispatch")
 	default:
 	}
-	manager.Sweep(deadline)
+	manager.Sweep(deadline.Add(backgroundOwnerGrace - time.Second))
+	select {
+	case <-done:
+		t.Fatal("the preview had no time to ask whether it is permanent")
+	default:
+	}
+	manager.Sweep(deadline.Add(backgroundOwnerGrace))
 	select {
 	case <-done:
 	default:

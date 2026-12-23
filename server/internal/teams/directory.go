@@ -192,13 +192,9 @@ func AuditDirectoryChangeTx(ctx context.Context, tx *db.Tx, account, team, actio
 // refused without an SSO sign-in within the session length. The owner and SSO-exempt members pass
 // (break-glass); each such access without SSO is recorded once a day.
 func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
-	var required, ok bool
-	err := tx.QueryRow(ctx, `SELECT t.sso_required,team_member_sso_ok(t.team_id,$2) FROM teams t WHERE t.team_id=$1`, team, account).Scan(&required, &ok)
+	required, err := SSOCheckTx(ctx, tx, team, account)
 	if err != nil || !required {
 		return err
-	}
-	if !ok {
-		return ErrSSORequired
 	}
 	tag, err := tx.Exec(ctx, `UPDATE team_members m SET sso_bypass_recorded_at=now() FROM teams t
  WHERE t.team_id=$1 AND m.team_id=t.team_id AND m.account_id=$2 AND m.active
@@ -208,6 +204,17 @@ func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {
 		return err
 	}
 	return directoryAudit(ctx, tx, account, team, "sso_bypassed", nil)
+}
+
+// SSOCheckTx is SSOGuardTx's decision without its record, so a read-only transaction can take it; required is the team's
+// setting.
+func SSOCheckTx(ctx context.Context, tx *db.Tx, team, account string) (required bool, err error) {
+	var ok bool
+	err = tx.QueryRow(ctx, `SELECT t.sso_required,team_member_sso_ok(t.team_id,$2) FROM teams t WHERE t.team_id=$1`, team, account).Scan(&required, &ok)
+	if err == nil && required && !ok {
+		err = ErrSSORequired
+	}
+	return required, err
 }
 
 // RecordSSOSignInTx marks an SSO sign-in through organization for every team of it the account

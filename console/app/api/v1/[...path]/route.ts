@@ -17,11 +17,11 @@ type Context = { params: Promise<{ path: string[] }> }
 
 const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
 /**
- * Joining a terminal with a code has no account behind it: the control plane authenticates
- * these two writes by the console origin and the terminal's own guest cookie, not a session or
- * CSRF token. Only these exact routes skip the session-backed CSRF step.
+ * Joining a terminal with a code and opening a shared recording may have no account behind them: the
+ * control plane authenticates these writes by the console origin and the terminal's own guest cookie or
+ * the share, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
  */
-const guestWrites = /^terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)$/
+const guestWrites = /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
 const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
 const forwardedResponseHeaders = [
   "support-reference",

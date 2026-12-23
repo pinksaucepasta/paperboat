@@ -1,7 +1,7 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
-import { api, apiAction, type Data, type Schemas } from "@/lib/api"
+import { queryOptions, type QueryClient } from "@tanstack/react-query"
+import { allPages, api, apiAction, type Data, type Machine, type Schemas } from "@/lib/api"
 import { cursorPage } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
 
@@ -44,6 +44,23 @@ export const servicesQuery = (workspace: string, machineId: string | undefined, 
     refetchInterval: (query) => checkingPorts(query.state.data?.items),
     enabled: Boolean(workspace),
   })
+
+/** Every service of the list, for its type filter: the server has none. Only asked for when the list has a second page. */
+export const allServicesQuery = (workspace: string, machineId: string | undefined, q: string) =>
+  queryOptions({
+    queryKey: ["services", workspace, "every", machineId ?? "all", q],
+    queryFn: ({ signal }) =>
+      allPages<Service>("services", { workspace, ...(machineId && { machine_id: machineId }), ...(q && { q }) }, signal),
+    refetchInterval: (query) => checkingPorts(query.state.data?.items),
+  })
+
+/** The ports listening on your online machines, as the machines announce them; read again while they are on screen. */
+export const listeningQuery = queryOptions({
+  queryKey: ["listening"],
+  queryFn: async ({ signal }) => (await api<Data<"/v1/machine-services">>("machine-services", { signal })).items,
+  staleTime: 0,
+  refetchInterval: 10_000,
+})
 
 export const publishService = (workspace: string, body: ServicePublish) =>
   api<Service>(`services${at(workspace)}`, { method: "POST", headers: json, body: JSON.stringify(body) })
@@ -118,6 +135,19 @@ export const setExitNode = (machineId: string, offered: boolean) =>
     headers: json,
     body: JSON.stringify({ offered }),
   })
+
+/** `?service=` of an exit node's row, beside the services' own ids. */
+export const exitId = (machineId: string) => `exit:${machineId}`
+
+/** Every machine list in this browser says it at once, so the Services table and its count need no new read. */
+export const exitNodeChanged = (client: QueryClient, id: string, offered: boolean) => {
+  const changed = (machine: Machine) => (machine.id === id ? { ...machine, exit_node_offered: offered } : machine)
+  client.setQueriesData<Machine | { items: Machine[] }>({ queryKey: ["machines"] }, (data) => {
+    if (!data || typeof data !== "object") return data
+    if ("items" in data && Array.isArray(data.items)) return { ...data, items: data.items.map(changed) }
+    return "id" in data ? changed(data) : data
+  })
+}
 
 export const frontDeskQuery = (machineId: string) =>
   queryOptions({
@@ -201,6 +231,35 @@ export function defaultName(kind: "host" | "subnet", target: string, hints: stri
   return hintLabel(target)
 }
 
+/** What usually listens on a port no other app is known for; `app-3000` for the rest. */
+const usualApps: Record<number, string> = {
+  22: "ssh",
+  80: "web",
+  443: "web",
+  445: "smb",
+  1883: "mqtt",
+  2283: "immich",
+  3306: "mysql",
+  3389: "rdp",
+  5432: "postgres",
+  5900: "vnc",
+  6379: "redis",
+  8096: "jellyfin",
+  8123: "home-assistant",
+  8384: "syncthing",
+  11434: "ollama",
+  27017: "mongodb",
+  32400: "plex",
+}
+export const usualApp = (port: number): string | undefined => usualApps[port]
+export const defaultAppName = (port: number) => usualApp(port) ?? `app-${port}`
+
+/** The listening TCP ports to offer, once each: the apps known by their port first. */
+export const listeningPorts = (services: { port: number }[]): number[] =>
+  [...new Set(services.map(({ port }) => port))].sort(
+    (a, b) => Number(!usualApp(a)) - Number(!usualApp(b)) || a - b,
+  )
+
 /** What a found host is called in a list: its own name, else its maker, else nothing (its LAN address is shown). */
 export const neighborName = (neighbor: Neighbor) =>
   neighbor.names.map((name) => name.replace(/\.(local|lan)\.?$/i, "")).find(Boolean) ?? neighbor.vendor
@@ -221,6 +280,13 @@ export function foundSubnets(neighbors: Neighbor[]): string[] {
   }
   return [...counts].sort((a, b) => b[1] - a[1]).map(([subnet]) => subnet)
 }
+
+/** `grafana.*.example.test` as people read it: every machine's own name goes in the middle. */
+export const readableName = (fqdn: string) => fqdn.replace(".*.", ".<any machine>.")
+
+/** The address a service gets, as the server names it (Service.fqdn). */
+export const serviceAddress = (name: string, scope: ServiceScope, machine: string, domain: string) =>
+  readableName([name, ...(scope === "top_level" ? [] : [scope === "machine" ? machine : "*"]), domain].join("."))
 
 /** The browser address of a port or host: a name with HTTPS for what the 127.100 address opens. */
 export const browserUrl = (service: Service): string | undefined =>

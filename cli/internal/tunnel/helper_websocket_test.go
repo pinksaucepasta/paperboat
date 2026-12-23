@@ -55,6 +55,8 @@ type earlyOutputMessageConnection struct {
 	once          sync.Once
 	attachBinary  [][]byte
 	healthPayload json.RawMessage
+	answers       map[string]string         // by action, instead of the answer below; a "code" is an error
+	asked         map[string]map[string]any // the last request of each action, once answers is set
 }
 
 func newEarlyOutputMessageConnection() *earlyOutputMessageConnection {
@@ -122,6 +124,17 @@ func (c *earlyOutputMessageConnection) WriteMessage(_ context.Context, kind help
 			}{helperBinaryMessage, binaryFrame}
 		}
 		response.Payload = json.RawMessage(`{"result":{"stream_id":7,"attachment_lease":1,"attachment_id":"att_early","session":{"snapshot":{"generation":1}}}}`)
+	}
+	action, _ := payload["action"].(string)
+	if answer, ok := c.answers[action]; ok {
+		if c.asked == nil {
+			c.asked = map[string]map[string]any{}
+		}
+		c.asked[action] = payload
+		response.Payload = json.RawMessage(answer)
+		if strings.HasPrefix(answer, `{"code"`) {
+			response.Type = "error"
+		}
 	}
 	encoded, _ := json.Marshal(response)
 	c.reads <- struct {

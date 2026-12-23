@@ -43,7 +43,37 @@ func leaseEnd(lease Lease) (end time.Time, bounded bool) {
 	return end, lease.UserDeadline != nil
 }
 
+// permanentCheckTimeout bounds the question at a time limit: a preview that ended may not stay up longer for it.
+const permanentCheckTimeout = 5 * time.Second
+
+// backgroundOwnerGrace keeps the owner session of a served background preview past its limit: the preview asks first
+// (permanentCheckTimeout), and one without a limit on the server renews once more (every 10 s, sent within a second).
+const backgroundOwnerGrace = 3 * permanentCheckTimeout
+
+// renewLoop renews until the lease ends. At its time limit it asks the server once more: the preview may have been made
+// permanent since the last renewal, and then it serves on until the edges serve its tunnel.
 func (s *Session) renewLoop(ctx context.Context) error {
+	for {
+		err := s.renewUntilEnd(ctx)
+		if !errors.Is(err, ErrLeaseExpired) || !s.stillLeased(ctx) {
+			return err
+		}
+	}
+}
+
+// stillLeased renews once more; an answer whose own limit has passed is refused (validateSessionLease).
+func (s *Session) stillLeased(ctx context.Context) bool {
+	key, err := newSessionIdempotencyKey(s.config.Random)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, permanentCheckTimeout)
+	defer cancel()
+	_, err = s.renewLease(ctx, key)
+	return err == nil
+}
+
+func (s *Session) renewUntilEnd(ctx context.Context) error {
 	attempt := 0
 	for {
 		expiresAt, bounded := leaseEnd(s.currentLease())

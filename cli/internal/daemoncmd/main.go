@@ -411,6 +411,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}
 		inventoryEvents := events.hub.Subscribe(machineevents.TopicInventory)
 		accessEvents := events.hub.Subscribe(machineevents.TopicMachineAccess)
+		presenceEvents := events.hub.Subscribe(machineevents.TopicPresence)
 		inboxEvents := events.hub.Subscribe(machineevents.TopicTeamInbox) // the menu bar app's Inbox counts
 		servicesEvents := events.hub.Subscribe(machineevents.TopicMachineServices)
 		recipeEvents := events.hub.Subscribe(machineevents.TopicRecipe)
@@ -486,7 +487,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			workspace: func() (string, error) { return activeWorkspace(cfg, store) },
 		}
 		return runLocalDaemon(ctx, hooks, localdaemon.DaemonConfig{
-			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
+			MachineEvents: events.receive, InventoryEvents: inventoryEvents, AccessEvents: accessEvents, PresenceEvents: presenceEvents, InboxEvents: inboxEvents, LocalAccessChanged: coordinator.LocalAccessChanged(), Steps: steps,
 			CredentialsEnded: func() bool {
 				_, err := authSource.Credential()
 				ended := localdaemon.AuthenticationRequired(err)

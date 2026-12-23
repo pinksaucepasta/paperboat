@@ -55,7 +55,7 @@ func TestEnvironmentPasswordVaultGetReturnsConfiguredIssuerBeforeGenesis(t *test
 	ctx := context.WithValue(context.Background(), authContextKey{}, principal{User: auth.User{ID: "account_1"}})
 	result := httptest.NewRecorder()
 	environmentPasswordVaultGet(stub).ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/v1/environment-vault", nil).WithContext(ctx))
-	if result.Code != http.StatusNotFound || !bytes.Contains(result.Body.Bytes(), []byte(`"code":"not_found"`)) ||
+	if result.Code != http.StatusOK || !bytes.Contains(result.Body.Bytes(), []byte(`"vault":null`)) ||
 		!bytes.Contains(result.Body.Bytes(), []byte(`"issuer":"https://control.example"`)) {
 		t.Fatalf("genesis response status=%d body=%s", result.Code, result.Body.String())
 	}

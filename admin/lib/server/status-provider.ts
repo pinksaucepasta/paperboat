@@ -14,6 +14,9 @@ export type StatusProvider = {
   updateIncident(id: string, input: unknown, key?: string): Promise<unknown>
   createMaintenance(input: unknown): Promise<unknown>
   cancelMaintenance(id: string): Promise<unknown>
+  /** Everything wrong with our own production, which the same service collects (never on the public page). */
+  problems(): Promise<unknown>
+  muteProblem(seq: string, input: unknown): Promise<unknown>
 }
 
 export class StatusProviderError extends Error {
@@ -50,6 +53,8 @@ export const ownStatusProvider: StatusProvider = (() => {
     updateIncident: (id, input, key) => call(`incidents/${encodeURIComponent(id)}/updates`, "POST", input, key),
     createMaintenance: (input) => call("maintenance", "POST", input),
     cancelMaintenance: (id) => call(`maintenance/${encodeURIComponent(id)}/cancel`, "POST", {}),
+    problems: () => call("problems", "GET"),
+    muteProblem: (seq, input) => call(`problems/${encodeURIComponent(seq)}/mute`, "POST", input),
   }
 })()
 

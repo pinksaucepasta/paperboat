@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
 // Pressing Update records one request per node; the node picks it up at its check-in with its own runtime
@@ -71,10 +72,31 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 	if _, err := service.RequestUpdate(ctx, owner, installation, false, "2026.11.18.1"); !errors.Is(err, ErrUpdateRunning) {
 		t.Fatalf("second request while running = %v", err)
 	}
-	if _, err := service.UpdateCheck(ctx, strings.Repeat("x", 40)); !errors.Is(err, ErrUnauthorized) {
+	if _, err := service.UpdateCheck(ctx, strings.Repeat("x", 40), nil); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("check with another credential = %v", err)
 	}
-	pending, err := service.UpdateCheck(ctx, credential)
+	// Usage is kept only for a machine Paperboat runs, and usage out of bounds never holds back an update.
+	usage := func() (memory int) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(max((usage->>'memory')::int),-1) FROM paperboat.managed_host_usage WHERE node_id=$1`, node).Scan(&memory); err != nil {
+			t.Fatal(err)
+		}
+		return memory
+	}
+	for _, step := range []struct {
+		scope        string
+		memory, want int
+	}{{"account", 40, -1}, {"global", 41, 41}, {"global", 42, 42}, {"global", 101, 42}} {
+		exec(`UPDATE paperboat.selfhost_installations SET scope_kind=$2 WHERE node_id=$1`, node, step.scope)
+		if pending, err := service.UpdateCheck(ctx, credential, &nodemetrics.HostUsage{Memory: step.memory}); err != nil || pending == nil {
+			t.Fatalf("check with usage %+v = %+v, %v", step, pending, err)
+		}
+		if got := usage(); got != step.want {
+			t.Fatalf("usage after %+v = %d", step, got)
+		}
+	}
+	exec(`UPDATE paperboat.selfhost_installations SET scope_kind='account' WHERE node_id=$1`, node)
+	pending, err := service.UpdateCheck(ctx, credential, nil)
 	if err != nil || pending == nil || pending.ID != first.ID {
 		t.Fatalf("check = %+v, %v", pending, err)
 	}
@@ -90,7 +112,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),'fsn1',$1,ARRAY['relay'],AR
 	if err := service.UpdateReport(ctx, credential, first.ID, "succeeded", "", ""); !errors.Is(err, ErrUpdateNotRunning) {
 		t.Fatalf("late report reopened a finished update: %v", err)
 	}
-	if pending, err := service.UpdateCheck(ctx, credential); err != nil || pending != nil {
+	if pending, err := service.UpdateCheck(ctx, credential, nil); err != nil || pending != nil {
 		t.Fatalf("finished update still pending: %+v, %v", pending, err)
 	}
 	list, err := service.ListScopedInventory(ctx, owner, Scope{Kind: "account", ID: owner}, false, InventoryOptions{})

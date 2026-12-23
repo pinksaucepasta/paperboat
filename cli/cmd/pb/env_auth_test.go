@@ -32,8 +32,7 @@ func TestEnvironmentVaultUsesSecureCustodyWithFileBackedSession(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"error":{"code":"not_found"}}`))
+			_, _ = w.Write([]byte(`{"data":{"issuer":"https://control.example.test","vault":null}}`))
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)

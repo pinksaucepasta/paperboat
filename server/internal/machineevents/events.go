@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,9 @@ const (
 	TopicTunnels       = "tunnels"
 	TopicConfig        = "config"
 	TopicInventory     = "inventory"
+	// TopicPresence moves when a machine the account lists comes online or goes offline. It is apart from TopicInventory,
+	// so that a daemon can answer it at its own pace: a big team's machines come and go all day (migration 137).
+	TopicPresence = "presence"
 	// TopicMachineServices moves when a machine's published service snapshot (ports) changes. It used to
 	// move the inventory topic, which made every daemon of the account re-list its machines.
 	TopicMachineServices = "machine_services"
@@ -50,9 +54,13 @@ const (
 	// TopicLANRequests moves when the machine has a LAN discovery to run or a Wake-on-LAN packet to send
 	// (GET /v1/runtime-lan-requests).
 	TopicLANRequests = "lan_requests"
+	// TopicEdges moves when the set of Paperboat's serving edges changes (edgeset.announceServing): an edge started, came
+	// back or left. It is one number for everybody, and it wakes nobody: a machine reads it in the answer of its current
+	// wait, at most MaxWait later, so they do not all come at once.
+	TopicEdges = "edges"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
@@ -63,7 +71,7 @@ const (
 	// MaxWait, so 25 s made 24 of an idle machine's ~60 requests per 10 minutes (PR-03; Tailscale holds its map
 	// stream open without limit, control/controlclient/map.go).
 	MaxWait = 55 * time.Second
-	// recheckInterval re-reads the generations while waiting, as the backstop for a missed notification. A new or
+	// recheckInterval re-reads the generations during an account's wait, as the backstop for a missed notification. A new or
 	// failed LISTEN connection wakes all waiters (listen, ListenFor), so a gap in listening loses
 	// nothing and the backstop fires at most once in a MaxWait wait: it used to run every 5 s, ~5 queries per held
 	// request, N/5 queries per second for N idle daemons.
@@ -118,7 +126,13 @@ func PublishAudience(ctx context.Context, tx Execer, machineIDs []string, topic 
 	if !ValidTopic(topic) || len(machineIDs) == 0 {
 		return ErrInvalid
 	}
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic($1::text[], $2), paperboat.publish_account_topic(paperboat.machines_audience_accounts($1::text[]), $2)`, machineIDs, topic)
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic($1::text[], $2), paperboat.publish_machines_audience($1::text[], $2)`, machineIDs, topic)
+	return err
+}
+
+// PublishPresence moves TopicPresence for every account that sees one of the machines.
+func PublishPresence(ctx context.Context, tx Execer, machineIDs []string) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machines_audience($1::text[], $2)`, machineIDs, TopicPresence)
 	return err
 }
 
@@ -151,6 +165,13 @@ type Hub struct {
 	listenConn *pgx.Conn
 	// accountWaits counts the held requests per account (WaitAccount) and per inventory key (WaitInventory), under mu.
 	accountWaits map[string]int
+	// caches hear every notification before the waiters it wakes (under mu); known is what each waiting machine's
+	// generations are, so a wait that finds nothing new reads nothing.
+	caches []invalidated
+	// attached is whether the LISTEN connection stands (under mu), for a cache made while it does.
+	attached bool
+	known    *Cache[generations]
+	edges    *Cache[int64] // the generation of TopicEdges
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
 	// host waits again on a server that stays up instead of having its request reset (F21-09).
 	draining  chan struct{}
@@ -158,7 +179,37 @@ type Hub struct {
 }
 
 func NewHub(pool *db.Pool, direct *pgxpool.Pool) *Hub {
-	return &Hub{pool: pool, direct: direct, subs: map[string]map[chan struct{}]struct{}{}, accountWaits: map[string]int{}, draining: make(chan struct{})}
+	h := &Hub{pool: pool, direct: direct, subs: map[string]map[chan struct{}]struct{}{}, accountWaits: map[string]int{}, draining: make(chan struct{})}
+	h.known = NewCache[generations](h, knownMaxAge)
+	h.edges = NewCache[int64](h, knownMaxAge)
+	return h
+}
+
+// knownMaxAge is how long a machine's generations are answered from memory: defence in depth behind the notifications.
+const knownMaxAge = 5 * time.Minute
+
+type generations struct {
+	account string
+	teams   []string // the keys of the account's teams (teamKey), sorted
+	topics  map[string]int64
+}
+
+func (h *Hub) eachCache(f func(invalidated)) {
+	h.mu.Lock()
+	caches := h.caches
+	h.mu.Unlock()
+	for _, c := range caches {
+		f(c)
+	}
+}
+
+func (h *Hub) resetCaches(listening bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.attached = listening
+	for _, c := range h.caches {
+		c.reset(listening)
+	}
 }
 
 // holdAccountWait takes one of the account's MaxAccountWaits slots; release gives it back (every exit path must).
@@ -206,6 +257,33 @@ func (h *Hub) subscribeTo(key string, ch chan struct{}) func() {
 	}
 }
 
+// waiter is one held request and the keys it is woken by.
+type waiter struct {
+	hub  *Hub
+	wake chan struct{}
+	stop map[string]func()
+}
+
+func (h *Hub) newWaiter() *waiter {
+	return &waiter{hub: h, wake: make(chan struct{}, 1), stop: map[string]func(){}}
+}
+
+// watch adds keys and reports whether one of them is new: what was read before that may miss a change to it.
+func (w *waiter) watch(keys ...string) (added bool) {
+	for _, key := range keys {
+		if w.stop[key] == nil {
+			w.stop[key], added = w.hub.subscribeTo(key, w.wake), true
+		}
+	}
+	return added
+}
+
+func (w *waiter) close() {
+	for _, stop := range w.stop {
+		stop()
+	}
+}
+
 func (h *Hub) wake(machineID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -239,6 +317,7 @@ func (h *Hub) ListenFor(ctx context.Context, d time.Duration) error {
 	defer h.listening.Unlock()
 	session, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
+	h.eachCache(func(c invalidated) { c.expire(time.Now()) })
 	if _ = h.listen(session); session.Err() == nil { // it returned before the session's end: the connection failed
 		h.wakeAll()
 		select {
@@ -253,6 +332,7 @@ func (h *Hub) ListenFor(ctx context.Context, d time.Duration) error {
 }
 
 func (h *Hub) closeListenConn() {
+	h.resetCaches(false)
 	_ = h.listenConn.Close(context.Background())
 	h.listenConn = nil
 }
@@ -278,6 +358,7 @@ func (h *Hub) listen(ctx context.Context) error {
 			h.closeListenConn()
 			return err
 		}
+		h.resetCaches(true)
 		h.wakeAll() // anything published before LISTEN took effect
 	}
 	for {
@@ -291,12 +372,16 @@ func (h *Hub) listen(ctx context.Context) error {
 			}
 			return err
 		}
+		h.eachCache(func(c invalidated) { c.drop(notification.Payload) })
 		h.wake(notification.Payload)
 	}
 }
 
 // Drain answers every held and later wait with "no change" right away.
 func (h *Hub) Drain() { h.drainOnce.Do(func() { close(h.draining) }) }
+
+// DrainSignal closes when Drain is called.
+func (h *Hub) DrainSignal() <-chan struct{} { return h.draining }
 
 // Draining reports whether Drain has been called.
 func (h *Hub) Draining() bool {
@@ -321,29 +406,36 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 			return nil, ErrInvalid
 		}
 	}
-	// Audience-wide topics are published per account (migration 149): the machine's own row plus its
-	// account's row is its generation, and either notification wakes it.
-	var account string
-	if err := h.pool.QueryRow(ctx, `SELECT user_id FROM paperboat.user_machines WHERE id=$1`, machineID).Scan(&account); err != nil {
-		return nil, err
+	// Audience-wide topics are published per account (migration 149) or per team (817): the machine's own row plus
+	// its account's and the account's teams' is its generation, and a notification for any of them wakes it.
+	held, ok := h.known.Get(machineID)
+	account, teams := held.account, held.teams
+	if !ok {
+		if err := h.pool.QueryRow(ctx, `SELECT m.user_id,ARRAY(`+teamKeys+` WHERE t.account_id=m.user_id AND t.active) FROM paperboat.user_machines m WHERE m.id=$1`, machineID).Scan(&account, &teams); err != nil {
+			return nil, err
+		}
+		slices.Sort(teams)
 	}
-	wake, unsubscribe := h.subscribe(machineID)
-	defer unsubscribe()
-	accountWake, unsubscribeAccount := h.subscribe(accountKey(account))
-	defer unsubscribeAccount()
+	w := h.newWaiter()
+	defer w.close()
+	w.watch(machineID, accountKey(account))
+	w.watch(teams...)
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
-	recheck := time.NewTicker(recheckInterval)
-	defer recheck.Stop()
 	for {
-		changed, err := h.changed(ctx, machineID, account, known)
+		held, err := h.current(ctx, machineID, account, teams)
+		if err != nil {
+			return nil, err
+		}
+		if teams = held.teams; w.watch(teams...) {
+			continue // a team joined during the wait
+		}
+		changed, err := h.changed(ctx, held.topics, known)
 		if err != nil || len(changed) > 0 {
 			return changed, err
 		}
 		select {
-		case <-wake:
-		case <-accountWake:
-		case <-recheck.C:
+		case <-w.wake:
 		case <-deadline.C:
 			return map[string]int64{}, nil
 		case <-h.draining:
@@ -356,7 +448,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -388,40 +480,27 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 		return nil, ErrTooManyWaits
 	}
 	defer release()
-	wake := make(chan struct{}, 1)
-	unsubscribe := map[string]func(){}
-	defer func() {
-		for _, stop := range unsubscribe {
-			stop()
-		}
-	}()
-	watch := func(key string) {
-		if unsubscribe[key] == nil {
-			unsubscribe[key] = h.subscribeTo(key, wake)
-		}
-	}
-	watch(accountKey(account))
-	watch(appKey(account))
+	w := h.newWaiter()
+	defer w.close()
+	w.watch(accountKey(account), appKey(account))
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	recheck := time.NewTicker(recheckInterval)
 	defer recheck.Stop()
 	for {
-		// Subscribe before reading, so a change between the read and the wait is not lost. A machine added later moves
-		// the account's inventory, which wakes this loop to subscribe to it.
-		ids, err := h.ownedMachines(ctx, account)
+		// Subscribe before reading, so a change between the read and the wait is not lost. A machine added or a team
+		// joined later moves the account's inventory, which wakes this loop to subscribe to it.
+		keys, err := h.watchedKeys(ctx, account)
 		if err != nil {
 			return nil, err
 		}
-		for _, id := range ids {
-			watch(id)
-		}
+		w.watch(keys...)
 		changed, err := h.changedAccount(ctx, account, known)
 		if err != nil || len(changed) > 0 {
 			return changed, err
 		}
 		select {
-		case <-wake:
+		case <-w.wake:
 		case <-recheck.C:
 		case <-deadline.C:
 			return map[string]int64{}, nil
@@ -436,7 +515,8 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 // WaitInventory returns the generation of everything account sees in its machine list (its own machines and phones, its
 // teams' machines and those shared with it), as soon as it differs from known, or known after maxWait or while draining.
 // The generation is the account's inventory and update topics, which every change to a listed machine moves for each
-// account that sees it, so two keys are enough however many machines there are, and nothing is read until one is notified.
+// account that sees it (or for its team), so the account's and its teams' keys are enough however many machines there
+// are, and nothing is read until one is notified.
 // session is the browser session that asks; past a cap it is ErrTooManyWaits.
 func (h *Hub) WaitInventory(ctx context.Context, account, session, known string, maxWait time.Duration) (string, error) {
 	if account == "" || session == "" || maxWait <= 0 || maxWait > MaxInventoryWait {
@@ -453,21 +533,25 @@ func (h *Hub) WaitInventory(ctx context.Context, account, session, known string,
 	}
 	defer releaseAccount()
 	// Subscribe before reading, so a change between the read and the wait is not lost.
-	wake, unsubscribe := h.subscribe(accountKey(account))
-	defer unsubscribe()
-	defer h.subscribeTo(appKey(account), wake)()
+	w := h.newWaiter()
+	defer w.close()
+	w.watch(accountKey(account), appKey(account))
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	for {
 		var generation string
-		if err := h.pool.QueryRow(ctx, `SELECT coalesce(sum(generation),0)::text FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation); err != nil {
+		var teams []string
+		if err := h.pool.QueryRow(ctx, `SELECT coalesce(sum(generation),0)::text,ARRAY(`+teamKeys+` WHERE t.account_id=$1 AND t.active) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation, &teams); err != nil {
 			return "", err
 		}
 		if generation != known {
 			return generation, nil
 		}
+		if w.watch(teams...) {
+			continue
+		}
 		select {
-		case <-wake:
+		case <-w.wake:
 		case <-deadline.C:
 			return known, nil
 		case <-h.draining:
@@ -481,22 +565,15 @@ func (h *Hub) WaitInventory(ctx context.Context, account, session, known string,
 // personalMachine is the predicate for the account's own live machines (the personal-machines list's: shared_access.go).
 const personalMachine = `m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
 
-// ownedMachines lists the account's live personal machines, at most maxMachinesPer of them.
-func (h *Hub) ownedMachines(ctx context.Context, account string) ([]string, error) {
-	rows, err := h.pool.Query(ctx, `SELECT m.id FROM paperboat.user_machines m WHERE `+personalMachine+` LIMIT $2`, account, maxMachinesPer)
+// watchedKeys lists what moves the account's topics besides its own key: its live personal machines, at most
+// maxMachinesPer of them, and its teams.
+func (h *Hub) watchedKeys(ctx context.Context, account string) ([]string, error) {
+	rows, err := h.pool.Query(ctx, `(SELECT m.id FROM paperboat.user_machines m WHERE `+personalMachine+` LIMIT $2)
+ UNION ALL `+teamKeys+` WHERE t.account_id=$1 AND t.active`, account, maxMachinesPer)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (h *Hub) changedAccount(ctx context.Context, account string, known map[string]int64) (map[string]int64, error) {
@@ -528,27 +605,85 @@ func appKey(account string) string { return "app:" + account }
 // accountKey is the subscription key, and the notification payload, of an account's topics.
 func accountKey(account string) string { return "account:" + account }
 
-func (h *Hub) changed(ctx context.Context, machineID, account string, known map[string]int64) (map[string]int64, error) {
-	rows, err := h.pool.Query(ctx, `SELECT topic,sum(generation)::bigint FROM (
- SELECT topic,generation FROM paperboat.machine_topic_generations WHERE machine_id=$1
- UNION ALL SELECT topic,generation FROM paperboat.account_topic_generations WHERE account_id=$2) g GROUP BY topic`, machineID, account)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t.
+const teamKeys = `SELECT 'team:'||t.team_id FROM paperboat.team_members t`
+
+func (h *Hub) changed(ctx context.Context, current, known map[string]int64) (map[string]int64, error) {
 	changed := map[string]int64{}
-	for rows.Next() {
-		var topic string
-		var generation int64
-		if err := rows.Scan(&topic, &generation); err != nil {
-			return nil, err
-		}
+	for topic, generation := range current {
 		if knownGeneration, waited := known[topic]; waited && generation > knownGeneration {
 			changed[topic] = generation
 		}
 	}
-	return changed, rows.Err()
+	if knownGeneration, waited := known[TopicEdges]; waited {
+		generation, err := h.edgesGeneration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if generation > knownGeneration {
+			changed[TopicEdges] = generation
+		}
+	}
+	return changed, nil
 }
+
+// NotifyEdges says that the generation of Paperboat's serving edges moved, in the transaction that moves it.
+func NotifyEdges(ctx context.Context, tx Execer) error {
+	_, err := tx.Exec(ctx, `SELECT pg_notify($1,$2)`, channel, TopicEdges)
+	return err
+}
+
+func (h *Hub) edgesGeneration(ctx context.Context) (generation int64, err error) {
+	if generation, ok := h.edges.Get(TopicEdges); ok {
+		return generation, nil
+	}
+	store := h.edges.Begin(TopicEdges, TopicEdges)
+	err = h.pool.QueryRow(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.serving_edges WHERE scope_kind='managed'`).Scan(&generation)
+	if err == nil {
+		store(generation)
+	}
+	return generation, err
+}
+
+// current is every topic's generation for a machine of account, from memory while nothing it is made of changed. The
+// caller has subscribed to the machine, the account and teams, so a change this answer does not have yet wakes it; it
+// subscribes to the teams of the answer and asks again when those are others.
+func (h *Hub) current(ctx context.Context, machineID, account string, teams []string) (generations, error) {
+	if held, ok := h.known.Get(machineID); ok && held.account == account {
+		return held, nil
+	}
+	store := h.known.Begin(machineID, append([]string{machineID, accountKey(account), IdentityKey(machineID)}, teams...)...)
+	rows, err := h.pool.Query(ctx, `SELECT name,total FROM paperboat.waited_topics($1,$2)`, machineID, account)
+	if err != nil {
+		return generations{}, err
+	}
+	defer rows.Close()
+	read := generations{account: account, topics: map[string]int64{}}
+	for rows.Next() {
+		var topic string
+		var generation int64
+		if err := rows.Scan(&topic, &generation); err != nil {
+			return generations{}, err
+		}
+		if strings.HasPrefix(topic, "team:") {
+			read.teams = append(read.teams, topic)
+		} else {
+			read.topics[topic] = generation
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return generations{}, err
+	}
+	slices.Sort(read.teams)
+	if slices.Equal(read.teams, teams) { // else a team it is made of may have changed unnoticed since Begin
+		store(read)
+	}
+	return read, nil
+}
+
+// IdentityKey is notified when what a machine signs its requests with, its owner or whether it may still use them changes
+// (migrations 781 and 782).
+func IdentityKey(machineID string) string { return "identity:" + machineID }
 
 // Watch is a subscription to one notification key (a payload of the machine_events channel) for a caller
 // that must subscribe before it reads, so a change between its read and its wait is not lost.

@@ -15,7 +15,7 @@ import 'machine_info.dart';
 import 'services_list.dart';
 
 /// One machine's page, as the console's: its name and status on top; send files, browser and details as app-bar icons;
-/// and its terminals, services, previews, tunnels and Files (transfers and the Inbox) as tabs, each a list that scales.
+/// and its terminals, services, tunnels and Files (transfers and the Inbox) as tabs, each a list that scales.
 class MachineDetailScreen extends StatelessWidget {
   const MachineDetailScreen({super.key, required this.machineId});
 
@@ -54,12 +54,12 @@ class _Detail extends StatefulWidget {
 const _filesTab = 4;
 
 class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 5, vsync: this)
+  late final TabController _tabs = TabController(length: 4, vsync: this)
     ..addListener(() => setState(() {}));
 
   /// The tab counts, from the server's totals (the console reads them with limit=1); null until known. The terminals'
   /// comes with their list, which is the tab this page opens on.
-  int? _terminals, _previews, _tunnels;
+  int? _terminals, _tunnels;
   late final PageCache _pages;
 
   Machine get _m => widget.machine;
@@ -71,13 +71,7 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
     final core = models.core;
     _pages = models.pages;
     // The counts seen last show at once, and are read again behind them.
-    _previews = _seen('previews');
     _tunnels = _seen('tunnels');
-    _count(
-      'previews',
-      core.previewsList(machineId: _m.id, limit: 1),
-      (n) => _previews = n,
-    );
     _count(
       'tunnels',
       core.tunnelsList(machineId: _m.id, limit: 1),
@@ -143,13 +137,12 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
         ],
         bottom: TabBar(
           controller: _tabs,
-          // Five tabs with counts do not fit a phone at equal width: they scroll, as the console's tab strip does.
+          // Four tabs with counts do not fit a phone at equal width: they scroll, as the console's tab strip does.
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
             Tab(text: 'Terminals${_n(canTerminal ? _terminals : null)}'),
             Tab(text: 'Services${_n(serviceCount == 0 ? null : serviceCount)}'),
-            Tab(text: 'Previews${_n(_previews)}'),
             Tab(text: 'Tunnels${_n(_tunnels)}'),
             const Tab(text: 'Files'),
           ],
@@ -179,10 +172,6 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
                   children: [WhyBlocked(machine: m, files: false)],
                 ),
               ServicesList(machine: m),
-              PreviewsList(
-                machine: m,
-                onTotal: (n) => setState(() => _previews = n),
-              ),
               TunnelsList(
                 machine: m,
                 onTotal: (n) => setState(() => _tunnels = n),

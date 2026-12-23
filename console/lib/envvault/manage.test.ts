@@ -43,7 +43,7 @@ beforeEach(() => {
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined
     const ok = (data: unknown) => Response.json({ data })
     if (url.pathname === "/api/v1/me") return ok(sampleFor("GET /v1/me", { id: account }))
-    if (url.pathname === "/api/v1/environment-vault") return ok(stored)
+    if (url.pathname === "/api/v1/environment-vault") return ok({ issuer: stored?.issuer, vault: stored })
     if (url.pathname === "/api/v1/environment/scopes") return ok({ key_epoch: 1, scopes: [] })
     const team = {
       ...sampleFor("GET /v1/environment/teams/{team_id}"),

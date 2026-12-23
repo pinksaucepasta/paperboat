@@ -30,7 +30,7 @@ const (
 	ReadAll = ReadMachines | ReadWorkspaces | ReadServices | readCompletions | readInbox
 	// An access change can add or end a membership, a share or a rule on a machine or its services.
 	readAccess = ReadMachines | ReadWorkspaces | ReadServices
-	// The safety net: a machine that went offline moves no topic, and a Team Inbox topic can be missed.
+	// The safety net: a topic can be missed.
 	readFallback = ReadMachines | readInbox | onlyIfChanged
 )
 

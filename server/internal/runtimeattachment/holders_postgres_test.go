@@ -152,8 +152,8 @@ func TestHoldersMovedCarrierShowsNewNode(t *testing.T) {
 	if got, _ := allHolders(t, f, f.backupNode, 0); fmt.Sprint(got) != fmt.Sprint(map[string][]string{host: {f.node}}) {
 		t.Fatalf("before the move: %v", got)
 	}
-	f.exec(t, `DELETE FROM endpoint_edge_assignments WHERE edge_node_id=$1`, f.node)
-	f.exec(t, `DELETE FROM runtime_carrier_attachments WHERE edge_node_id=$1`, f.node)
+	// The old carrier stays for what is open on it, and is not where a new visitor goes.
+	f.exec(t, `UPDATE runtime_carrier_attachments SET active=false,drain_until=now()+interval '1 hour' WHERE edge_node_id=$1`, f.node)
 	sessionB := f.carrier(t, f.backupNode, "epoch_backup", true, "")
 	f.serve(t, f.prefix+"_mv", 1, f.backupNode, "epoch_backup", sessionB, true)
 	if got, _ := allHolders(t, f, f.node, 0); fmt.Sprint(got) != fmt.Sprint(map[string][]string{host: {f.backupNode}}) {
@@ -237,7 +237,7 @@ func TestHoldersPagesAcrossMoreThan4096Names(t *testing.T) {
 	}
 }
 
-// A public raw TCP route is held under tcp:<port>, a TLS-passthrough route under its hostname and custom domains like any name, a private TCP route
+// A public raw TCP route is held under its region and port, a TLS-passthrough route under its hostname and custom domains like any name, a private TCP route
 // under nothing; the keys of both kinds come in one ascending order.
 func TestHoldersIncludeTCPKeysAndPassthroughNames(t *testing.T) {
 	f := newAgentFixture(t, "holdtcp")
@@ -276,7 +276,11 @@ VALUES($1,$2,$3,5,$4,`+extra+`,'tcp','127.0.0.1:1','not_applicable',1,'active',$
 			t.Fatalf("holder %+v", h)
 		}
 	}
-	want := []string{nodemesh.TCPKey(24022), custom, stable}
+	var region string
+	if err = f.database.SQL().QueryRowContext(f.ctx, `SELECT entry_region FROM tunnels WHERE id=$1`, tunnel).Scan(&region); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{nodemesh.TCPKey(nodemesh.EntryPort{Entry: region, Port: 24022}), custom, stable}
 	sort.Strings(want) // key order is byte order, whatever the kind
 	if fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("keys %v, want %v: the tcp port key, the passthrough route's custom domain and its hostname, no key for the private route", names, want)
@@ -285,6 +289,40 @@ VALUES($1,$2,$3,5,$4,`+extra+`,'tcp','127.0.0.1:1','not_applicable',1,'active',$
 	got, _ := allHolders(t, f, f.node, 1)
 	if len(got) != 3 {
 		t.Fatalf("one key per page walk: %v", got)
+	}
+}
+
+// A public TCP route is held under one port key by every edge of the machine's pair, and under the same key by the edge
+// the machine moves to.
+func TestTCPPortHeldByBothEdgesAndAfterAMove(t *testing.T) {
+	f := newAgentFixture(t, "holdpair")
+	f.manage(t, f.node, f.backupNode)
+	sessions := map[string]string{f.node: f.carrier(t, f.node, "epoch_endpoint", true, ""), f.backupNode: f.carrier(t, f.backupNode, "epoch_backup", false, "")}
+	tunnel, label := "tunnel_"+f.prefix, uuid.NewString()
+	stable := label + ".tunnels.example.test"
+	f.exec(t, `INSERT INTO tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'active','public',1,$3,$4,$5,$2)`,
+		tunnel, f.account, "endpoint_"+label, "https://"+stable, f.machine)
+	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id,created_at,updated_at,public_tcp_listener_id,public_tcp_port,preserve_host)
+VALUES($1,$1,'db',5,'tcp','managed',$2,'tcp','127.0.0.1:1','not_applicable',1,'active',$3,$3,now(),now(),'listener_'||$1,24077,false)`, tunnel, stable, f.account)
+	f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'public','persistent',$1)`, tunnel, f.account, f.machine)
+	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol,tunnel_route_id) VALUES($1,$1,$2,'tcp',$1)`, tunnel, stable)
+	for node, epoch := range map[string]string{f.node: "epoch_endpoint", f.backupNode: "epoch_backup"} {
+		f.exec(t, `INSERT INTO endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($1,$1,$2,$3,$4,1,true,now())`, tunnel, node, epoch, sessions[node])
+	}
+	var region string
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT entry_region FROM tunnels WHERE id=$1`, tunnel).Scan(&region); err != nil {
+		t.Fatal(err)
+	}
+	key := nodemesh.TCPKey(nodemesh.EntryPort{Entry: region, Port: 24077})
+	got, _ := allHolders(t, f, f.node, 0)
+	if nodes := got[key]; len(got) != 1 || len(nodes) != 2 || !slices.Contains(nodes, f.node) || !slices.Contains(nodes, f.backupNode) {
+		t.Fatalf("holders = %v, want the port on both edges", got)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET active=false,drain_until=now()+interval '1 hour' WHERE edge_node_id=$1`, f.node)
+	f.exec(t, `UPDATE runtime_carrier_attachments SET active=true WHERE edge_node_id=$1`, f.backupNode)
+	got, _ = allHolders(t, f, f.node, 0)
+	if nodes := got[key]; len(got) != 1 || len(nodes) != 1 || nodes[0] != f.backupNode {
+		t.Fatalf("after the move holders = %v, want the same port on the other edge", got)
 	}
 }
 

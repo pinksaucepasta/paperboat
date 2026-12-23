@@ -871,8 +871,8 @@ func TestInventoryMakesNoListingWhileTheChangeStreamIsHealthyAndIdle(t *testing.
 	}
 }
 
-// PR-03: the safety-net refresh of a healthy stream re-lists machines (a peer going offline publishes no event) but
-// reconciles and re-projects only when the list changed, not every five minutes.
+// PR-03: the safety-net refresh of a healthy stream re-lists machines but reconciles and re-projects only when the list
+// changed.
 func TestHealthyFallbackRelistsButReconcilesOnlyAChangedList(t *testing.T) {
 	online, offline := api.UserMachine{ID: "machine_1", Alias: "studio", Online: true}, api.UserMachine{ID: "machine_1", Alias: "studio"}
 	source := &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{online}}, {machines: []api.UserMachine{online}}, {machines: []api.UserMachine{online}}, {machines: []api.UserMachine{offline}}}}
