@@ -36,6 +36,17 @@ type AccessIpRule struct {
 	UpdatedAt    time.Time
 }
 
+type AccessKey struct {
+	ID           string
+	TokenHash    []byte
+	ResourceKind string
+	ResourceID   string
+	Name         string
+	CreatedBy    string
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
+}
+
 type AccountDeletionJob struct {
 	ID            string
 	UserID        string
