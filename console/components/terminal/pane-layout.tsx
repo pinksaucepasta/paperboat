@@ -40,7 +40,7 @@ export function PaneArea({
   narrow: boolean
   element: Places["element"]
   onSizes: Places["onSizes"]
-  /** The pointer let go of a divider, which took the keyboard to be dragged. */
+  /** The pointer let go of a divider, which took the keyboard to be dragged and then drops it. */
   onDividerReleased: () => void
 }) {
   // On a narrow screen every pane has the whole room, so none is told a size nobody sees it at.
@@ -55,7 +55,7 @@ export function PaneArea({
       <div
         className={cn("absolute inset-0", zoomed && "invisible")}
         inert={zoomed}
-        onPointerUp={() => document.activeElement?.matches('[data-slot="resizable-handle"]') && onDividerReleased()}
+        onPointerUp={(event) => (event.target as Element).matches('[data-slot="resizable-handle"]') && onDividerReleased()}
       >
         <Branch
           // A change of shape builds the splits anew from the tree's sizes.

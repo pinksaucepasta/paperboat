@@ -254,7 +254,8 @@ async function desktop() {
     expect(JSON.stringify(await typed(page, keys)) === JSON.stringify({ [id]: "q" }), await typed(page, keys))
   })
   await step("a double click on the divider makes its two sides equal", async () => {
-    await handle(page, "vertical").dblclick()
+    // Away from the middle, where the other divider meets this one.
+    await handle(page, "vertical").dblclick({ position: { x: 0, y: 100 } })
     await settle(page)
     const [left, right] = await panes(page)
     expect(Math.abs(left.width - right.width) <= 3, [left, right])
