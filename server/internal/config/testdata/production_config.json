@@ -1,4 +1,5 @@
 {
+ "log_level": "INFO",
  "mail": {
   "endpoint": "https://api.resend.com/emails",
   "from": "Paperboat <noreply@mail.example-site.test>",

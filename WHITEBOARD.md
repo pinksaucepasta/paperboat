@@ -238,8 +238,10 @@ At launch: clear the rehearsal DB backups on coolify.
 ### Edge: send a WebSocket close frame when a preview stream ends (30 Nov)
 When an edge restarts or a carrier ends, visitors' WebSockets get a bare TCP close (EOF) with no close frame. Send 1001 (going away) on edge shutdown and 1011 when the carrier is lost, so clients can tell a restart from an error. Close frames are written only at upgrade time today (edge/internal/edgehttp/policy.go writeWebSocketClose). Most clients reconnect either way.
 
-### Before real users: a proper log plan (30 Nov)
-Server logs one line per request, about 90% of the volume, and it grows in step with the number of devices. Decide sampling, levels and retention before real traffic. User: not now, plan it then.
+### Server log: the most frequent line left (23 Dec)
+Answered requests are no longer logged in production (failed and slow ones are). Of the 8,100 lines an hour that remain, 6,100 are
+`endpoint_route_removed` (runtimeattachment/service.go logRemovals), a diagnosis from November that also runs a query per pull with
+removals. Debug level, and the query only when it is on, would leave about 2,000 an hour.
 
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
@@ -620,9 +622,6 @@ An in-process control server using the real control protocol and real `pb` binar
   moves/min (private_routes 16, machine_services 12, peer_network 8, inventory 5) and ≈35–38 wait answers/min per host
   process. Publish those two topics only to machines that can use the route or service (migrations 217/448, ~10× fewer
   answers); 800 ms coalescing alone saves ~1.4×, so it was not done.
-- **Relay update failover (2026-11-27):** updating the only relay of a region drops relayed connections for 5–50 s
-  (no relay handover: the old relay stops before the new one is ready). Not a launch blocker: launch has EU and US
-  regions. Once a US node exists, check that relayed pairs fail over to the other region during a relay update.
 - **Pre-launch live checks to turn into E2E rows (2026-11-27):** new Windows computer reaching peers outbound; GitHub
   disconnect and reconnect; drain and resume of one relay (staging only); `pb doctor` with an offline peer; parallel
   fleet install and pairing; web terminal keys typed in the first second; Windows service remove and reinstall.
@@ -656,25 +655,6 @@ An in-process control server using the real control protocol and real `pb` binar
 - **localapi peer stream half-close (2026-11-28):** when the server closes its send side first while the client is
   still uploading, the client's later half-close counts as a hangup (`cli/internal/localapi/peer_hangup_unix.go:98`)
   and the last unread upload bytes can be lost. Pre-existing, Linux and macOS; found in review of 7303fd6df.
-
-### Host service on demand (Linux/macOS) — after launch (held 2026-12-02)
-
-The root `host-service` idles at ~24 MB Pss on every Linux/macOS machine even though keep-awake is off by default.
-- **Windows keeps it always on:** it also handles `activate_update` (hostservice/server_windows.go:239), managed-SSH
-  `reconcile_ssh_authorized_keys` (:254), diagnostics and the lid policy.
-- **Linux/macOS:** only `apply_availability` + `diagnostics` (hostservice/server.go). Readers of its socket: hostd's
-  availability client (availability/availability_unix.go:125), `pb daemon status` (daemoncmd/service_status_unix.go:16),
-  doctor (hostruntimecmd/doctor_unix.go:207,213,232). With no state file it starts with DesiredMode keep_awake until
-  hostd applies allow_sleep.
-- **Dead code to remove then:** `--listen-address` is parsed but unused on Unix (hostruntimecmd/host_service_unix.go:27).
-- **Design (path trigger):** hostd (unprivileged) can't start a root unit, and launchd socket activation needs cgo.
-  hostd creates a user-owned flag file in a persistent per-uid dir; systemd `.path` (PathExists) / launchd
-  `KeepAlive{PathState}` starts the service (also at boot offline). On allow_sleep the service restores sleep, removes
-  the flag and exits 0; hostd treats "no flag + no socket + allow_sleep" as observed; doctor/status treat an inactive
-  unit as healthy when the flag is absent.
-- **Touches:** unit/plist rendering (new .path unit, PathState), service/composition.go host component (no start or
-  probe at install; .path unit through update/rollback/uninstall), availability client, server exit on allow_sleep,
-  doctor, status, purge. Estimate 4–6 h plus device checks (fresh install, on/off, reboot, update, uninstall: no orphans).
 
 ## Stray planning files: open items by area (swept 30 Nov)
 
