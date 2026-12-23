@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { useApiQuery, useMachine } from "@/lib/api"
 import { captureMatcher, type ReplayEdit } from "@/lib/inspector/capture"
-import { useInspectorChannel, type ChannelPhase, type InspectorScope } from "@/lib/inspector/channel"
+import { pageFailure, useInspectorChannel, type ChannelPhase, type InspectorScope } from "@/lib/inspector/channel"
 import { useCaptureFeed, type Capture, type OpenRequest } from "@/lib/inspector/feed"
 import {
   hostOf,
@@ -77,8 +77,12 @@ function PreviewInspector({ id }: { id: string }) {
   const now = useNow(10_000)
   return (
     <Frame kind="preview" id={id} name={preview && (hostOf(preview.endpoint) || "Ended preview")}>
-      {query.isError ? (
-        <State kind="preview" title="Preview not found" detail={<ErrorMessage error={query.error} />} />
+      {pageFailure(query) ? (
+        <State
+          kind="preview"
+          title={pageFailure(query) === "gone" ? "Preview not found" : "Couldn’t load"}
+          detail={<ErrorMessage error={query.error} />}
+        />
       ) : !preview ? (
         <State kind="preview" {...connecting} />
       ) : ended(preview, now) ? (
@@ -115,13 +119,14 @@ function TunnelInspector({ id }: { id: string }) {
   const tunnel = query.data
   const web = routes.data?.filter((route) => route.protocol === "http" && route.desired_state === "active")
   const route = web?.find((each) => each.id === picked) ?? web?.[0]
-  const failed = query.isError ? query.error : routes.isError && !routes.data ? routes.error : null
+  const failure = pageFailure(query)
+  const failed = failure ? query.error : routes.isError && !routes.data ? routes.error : null
   return (
     <Frame kind="tunnel" id={id} name={tunnel?.name}>
       {failed ? (
         <State
           kind="tunnel"
-          title={query.isError ? "Tunnel not found" : "Couldn’t load"}
+          title={failure === "gone" ? "Tunnel not found" : "Couldn’t load"}
           detail={<ErrorMessage error={failed} />}
         />
       ) : !tunnel || !web ? (

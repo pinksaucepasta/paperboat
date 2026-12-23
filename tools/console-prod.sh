@@ -2,8 +2,9 @@
 # Redeploys the production console (its own host, behind that host's Caddy) to origin/main.
 #
 # The build runs on a GitHub runner (.github/workflows/release.yml, action console-build: Go for the terminal WASM, then next build) into
-# the slot the host is NOT serving from; the host installs the production dependencies for its own platform and starts
-# the new slot. A new slot that does not answer leaves the previous build running.
+# the slot (a or b, a folder and a port each) the host is NOT serving from; the host installs the production dependencies for
+# its own platform and moves to the new slot without a gap (deploy/console-host/swap.sh). A new slot that does not answer
+# leaves the previous build running.
 # Browser source maps go to GlitchTip from this machine and never to the host (tools/console-sourcemaps.sh).
 # Usage: tools/console-prod.sh   (any worktree; PB_CONSOLE_PROD_HOST overrides the ssh target, the `console_host` target;
 # PB_CONSOLE_COMMIT=<40-hex commit on origin/main> builds that commit instead of the tip of main, as a release does)
@@ -25,8 +26,9 @@ if [ -n "${PB_CONSOLE_COMMIT:-}" ]; then
     || { echo "console-prod: PB_CONSOLE_COMMIT must be a 40-hex commit on origin/main" >&2; exit 2; }
   want=$PB_CONSOLE_COMMIT
 fi
-old=$(ssh "$host" "sed -n 's/^NEXT_DIST_DIR=//p' $dir/slot.env 2>/dev/null" || true)
-case $old in .next-a) new=.next-b ;; *) new=.next-a ;; esac
+# The proxy's file says which slot serves (3102 a, 3103 b).
+if ssh "$host" "grep -q 'reverse_proxy 172.18.0.1:3102 ' /opt/paperboat-proxy/Caddyfile"; then slot=b; else slot=a; fi
+new=.next-$slot
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # The browser-public build values (NEXT_PUBLIC_*) of the host's console.env; nothing else of it leaves the host.
@@ -46,28 +48,22 @@ for _ in $(seq 60); do
 done
 [ -n "$run" ] || { echo "console-prod: the dispatched build did not appear; nothing was deployed" >&2; exit 1; }
 echo "console-prod: building ${want%${want#???????}} into $new (run $run)"
-timeout 1800 gh run watch "$run" --exit-status >/dev/null || { echo "console-prod: build run $run failed; $old keeps running" >&2; exit 1; }
+timeout 1800 gh run watch "$run" --exit-status >/dev/null || { echo "console-prod: build run $run failed; the serving slot keeps running" >&2; exit 1; }
 gh run download "$run" -n console-build -D "$work"
 mkdir "$work/c" && tar -xzf "$work/console-build.tgz" -C "$work/c"
 # Uploads the browser source maps to GlitchTip and removes them from the build; a failed upload only warns.
 NEXT_PUBLIC_SENTRY_DSN=$dsn sh "$here/console-sourcemaps.sh" "$work/c" "$new" "$want"
 cd "$work/c"
-ssh "$host" "rm -rf $dir/$new"
-rsync -a --delete --exclude '.next-*' --exclude node_modules --exclude slot.env package.json bun.lock bunfig.toml next.config.ts patches public "$host:$dir/"
-rsync -a "$new/" "$host:$dir/$new/"
-rsync -a "$here/../deploy/paperboat-console.service" "$host:/etc/systemd/system/paperboat-console.service"
+port=$([ $slot = a ] && echo 3102 || echo 3103)
+ssh "$host" "install -d -o pbconsole -g pbconsole $dir $dir/$slot"
+rsync -a --delete --exclude node_modules --exclude '.next-*/cache' "$new" package.json bun.lock bunfig.toml next.config.ts patches public "$host:$dir/$slot/"
+rsync -a "$here/../deploy/paperboat-console@.service" "$host:/etc/systemd/system/"
+rsync -a "$here/../deploy/console-host/Caddyfile" "$host:/opt/paperboat-proxy/Caddyfile.next"
 ssh "$host" "set -eu
-  cd $dir
+  cd $dir/$slot
+  printf 'PORT=%s\nNEXT_DIST_DIR=%s\n' $port $new > slot.env
   chown -R pbconsole:pbconsole .
   runuser -u pbconsole -- env HOME=$dir bun install --production --frozen-lockfile
-  systemctl daemon-reload
-  systemctl enable paperboat-console >/dev/null 2>&1
-  point() { printf 'NEXT_DIST_DIR=%s\n' \"\$1\" > slot.env; systemctl restart paperboat-console; }
-  point $new
-  for _ in \$(seq 30); do
-    curl -fsS -o /dev/null --max-time 5 http://172.18.0.1:3100/ 2>/dev/null && { echo 'console-prod: serving $new at ${want%${want#???????}}'; exit 0; }
-    sleep 1
-  done
-  echo 'console-prod: $new did not answer; back on ${old:-nothing}' >&2
-  [ -n '$old' ] && point '$old'
-  exit 1"
+  systemctl daemon-reload"
+ssh "$host" "sh -s $slot" < "$here/../deploy/console-host/swap.sh"
+echo "console-prod: serving $slot at ${want%${want#???????}}"

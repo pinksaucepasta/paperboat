@@ -65,7 +65,8 @@
 }
 {$PAPERBOAT_CONSOLE_HOST} {
 	import access_log
-	reverse_proxy 172.18.0.1:3100 {
+	# One of the two slots, 3102 (a) or 3103 (b): a deploy writes the port it moves to (swap.sh).
+	reverse_proxy 172.18.0.1:3102 {
 		transport http {
 			keepalive 4s
 		}

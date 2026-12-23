@@ -12,7 +12,7 @@
 //   declined                    F13-04: Upgrade with a declined test card (workspace stays Free), then the good card on the same Checkout
 //   payment-state grace|paused|none   what the billing page says about a failed renewal (F13-04G)
 //   topup UNITS                 F13-04T: buy UNITS x 100 GB on the console, test-mode Checkout; credited once
-//   invoices                    the Stripe portal's invoice history; the step "invoices" carries the number of paid ones in "paid"
+//   invoices [N]                (N: how many paid ones to wait for, default 1) the Stripe portal's invoice history; the step "invoices" carries the number of paid ones in "paid"
 // With BILLING_TEAM=<team id> the plan, seats, portal and invoice commands act on that team's workspace instead of the personal one.
 // Prints one JSON line {"steps":[{"step","ok","detail"}]}: every step is tried, none stops the rest. Exit 1 when one failed.
 // Stripe pages are refused unless they are test-mode ones (stripe_pay.mjs; the portal: a test_ session AND the sandbox badge).
@@ -431,12 +431,16 @@ async function main(argv) {
     add(`${when}, the Seats section reads "${bought} seats until <billing date>, then ${then}${cancelling ? " if you keep the plan" : ""}."`, ok, detail)
   }
 
-  async function invoices() {
+  async function invoices(wanted) {
     await openPortal()
     await page.getByRole("link", { name: "History", exact: true }).first().click({ timeout: 60000 })
-    await settled(page.locator("body"), (t) => paidRows(historyOf(t)) > 0)
-    await page.waitForTimeout(5000) // the rows arrive together; a late one would otherwise be missed
-    const history = historyOf(await page.locator("body").innerText())
+    let history = ""
+    // Stripe lists a new invoice up to a few minutes after it is paid, and only on a fresh load.
+    for (let i = 0; i < 12 && paidRows(history) < wanted; i++) {
+      if (i > 0) await page.reload()
+      await page.waitForTimeout(15000)
+      history = historyOf(await page.locator("body").innerText())
+    }
     const paid = paidRows(history)
     add("invoices", paid > 0, `${paid} paid: ${history.replace(/\s+/g, " ").slice(0, 800)}`)
     steps.at(-1).paid = paid
@@ -485,7 +489,7 @@ async function main(argv) {
     else if (command === "portal") await portal(argument)
     else if (command === "team-checkout") await teamCheckout(argument, Number(extra))
     else if (command === "seats") await seats(Number(argument))
-    else if (command === "invoices") await invoices()
+    else if (command === "invoices") await invoices(Number(argument ?? 1))
     else if (command === "seat-note") {
       await openPlan()
       await expectNote(`L38: ${last}`, Number(argument), Number(extra), last === "cancelling")

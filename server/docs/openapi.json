@@ -32111,7 +32111,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current encrypted vault and authenticated head.",
+            "description": "The configured canonical credential issuer, and the current encrypted vault with its authenticated head, or null before one is initialized.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32122,7 +32122,29 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/EnvironmentPasswordVault"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "issuer",
+                        "vault"
+                      ],
+                      "properties": {
+                        "issuer": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "vault": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/EnvironmentPasswordVault"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
                     }
                   }
                 }
@@ -32134,16 +32156,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "The vault has not been initialized. The error has code not_found and details.issuer contains the configured canonical credential issuer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "operationId": "get_v1_environment_vault"
