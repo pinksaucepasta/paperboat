@@ -704,6 +704,11 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	previousState := current.DesiredState
 	changed := current.DesiredState != input.DesiredState
 	if changed {
+		if input.DesiredState == DesiredActive {
+			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+				return result, err
+			}
+		}
 		updated, updateErr := queries.UpdatePreviewTunnelDesiredState(ctx, dbsqlc.UpdatePreviewTunnelDesiredStateParams{
 			DesiredState: input.DesiredState, Now: now, ID: input.TunnelID,
 			AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,

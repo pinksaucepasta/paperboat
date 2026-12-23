@@ -203,13 +203,33 @@ func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID stri
 		return err
 	}
 	if !own {
-		var counted bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnel_routes WHERE tunnel_id=$1 AND protocol IN ('tcp','udp')
- AND deleted_at IS NULL AND desired_state='active')`, tunnelID).Scan(&counted); err != nil || counted {
+		if counted, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || counted {
 			return err
 		}
 	}
 	return CheckTx(ctx, tx, scope, RawTunnels)
+}
+
+// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused tunnel resumes, or (resumes false) one
+// of its disabled routes is enabled. A paused tunnel or a disabled route is not counted, so without this check pausing makes room
+// for more than the plan has. Its numbers were held all along, so the ceiling of a workspace on its own edges does not apply.
+func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {
+	own, err := ownEdgesTx(ctx, tx, scope)
+	if err != nil || own {
+		return err
+	}
+	// Resuming adds the tunnel when it has such a route; enabling one adds it when it has no other.
+	if has, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || has != resumes {
+		return err
+	}
+	return CheckTx(ctx, tx, scope, RawTunnels)
+}
+
+// hasRawRouteTx reports whether a tunnel has an active public TCP or UDP route.
+func hasRawRouteTx(ctx context.Context, tx *db.Tx, tunnelID string) (has bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnel_routes WHERE tunnel_id=$1 AND protocol IN ('tcp','udp')
+ AND deleted_at IS NULL AND desired_state='active')`, tunnelID).Scan(&has)
+	return has, err
 }
 
 // CheckBrowserTerminalTx admits one console browser connection to a terminal session: one
