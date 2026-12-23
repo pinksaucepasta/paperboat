@@ -34,12 +34,12 @@ const free = {
 const values = (rows: { label: string; value: string }[]) => rows.map(({ value }) => value)
 
 test("the current plan shows what is used of it", () => {
-  expect(values(currentPlanRows(free))).toEqual(["1.0 GB of 5.0 GB used", "10 Mbit/s", "2 of 100", "0 of 3", "0 of 4", "0 of 0", "0 of 0"])
+  expect(values(currentPlanRows(free))).toEqual(["1.0 GB of 5.0 GB used", "10 Mbit/s", "2 of 100", "0 of 3", "0 of 4", "0 of 0"])
 })
 
 test("a plan card shows the server's limits in the same rows", () => {
   const pro = productRows(plan({}, {}))
-  expect(values(pro)).toEqual(["70.0 GB/month", "50 Mbit/s", "1,200", "30", "40", "5", "6"])
+  expect(values(pro)).toEqual(["70.0 GB/month", "50 Mbit/s", "1,200", "30", "40", "5"])
   expect(pro.map(({ label }) => label)).toEqual(currentPlanRows(free).map(({ label }) => label))
   const none = { machines: null, publications: null, browser_terminals: null }
   expect(values(productRows(plan({ catalog_type: "team_subscription" }, none)))).toEqual([
@@ -49,7 +49,6 @@ test("a plan card shows the server's limits in the same rows", () => {
     "Unlimited",
     "Unlimited",
     "5/seat",
-    "6/seat",
   ])
   expect(productRows({ ...plan({}, {}), plan: undefined })).toEqual([])
 })
