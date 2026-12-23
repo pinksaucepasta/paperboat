@@ -165,7 +165,7 @@ func validateTunnelLease(lease TunnelLease) error {
 	if lease.UserDeadline != nil && lease.UserDeadline.IsZero() {
 		return fmt.Errorf("%w: user deadline is invalid", ErrTunnelLeaseInvalid)
 	}
-	if !validTunnelLeaseState(lease.State) || !validLeaseAllocationState(lease.AllocationState) || !validLeaseEdgeState(lease.EdgeState) || !validLeaseOriginState(lease.OriginState) {
+	if !validTunnelLeaseState(lease.State) {
 		return fmt.Errorf("%w: lease state is invalid", ErrTunnelLeaseInvalid)
 	}
 	if lease.ETag != "" {
@@ -184,14 +184,13 @@ func validLeaseHTTPSURL(value string) bool {
 	return err == nil && endpoint.Scheme == "https" && endpoint.Hostname() != "" && endpoint.User == nil && endpoint.Opaque == "" && endpoint.RawQuery == "" && endpoint.Fragment == "" && (endpoint.Path == "" || endpoint.Path == "/") && (endpoint.RawPath == "" || endpoint.RawPath == "/")
 }
 
-// sameTunnelLeaseIdentity ignores the access mode: its owner may change who can open a running temporary tunnel. right is the
-// server's answer: a temporary tunnel made permanent lost its time limit.
+// sameTunnelLeaseIdentity ignores the access mode: its owner may change who can open a running temporary tunnel.
 func sameTunnelLeaseIdentity(left, right TunnelLease) bool {
 	return left.ID == right.ID &&
 		left.AccountID == right.AccountID && left.ActorID == right.ActorID &&
 		left.OwnerMachineID == right.OwnerMachineID && left.OwnerSessionID == right.OwnerSessionID && left.OwnerSessionKind == right.OwnerSessionKind &&
 		left.Target == right.Target &&
-		left.CreatedAt.Equal(right.CreatedAt) && (right.Permanent || equalLeaseOptionalTime(left.UserDeadline, right.UserDeadline))
+		left.CreatedAt.Equal(right.CreatedAt) && equalLeaseOptionalTime(left.UserDeadline, right.UserDeadline)
 }
 
 func equalLeaseOptionalTime(left, right *time.Time) bool {
@@ -217,34 +216,7 @@ func validateTunnelTarget(target TunnelTarget) error {
 
 func validTunnelLeaseState(value string) bool {
 	switch value {
-	case "allocating", "connecting", "ready", "origin_unavailable", "owner_disconnected", "expired", "stopped":
-		return true
-	default:
-		return false
-	}
-}
-
-func validLeaseAllocationState(value string) bool {
-	switch value {
-	case "pending", "ready", "failed", "released":
-		return true
-	default:
-		return false
-	}
-}
-
-func validLeaseEdgeState(value string) bool {
-	switch value {
-	case "pending", "ready", "degraded", "down":
-		return true
-	default:
-		return false
-	}
-}
-
-func validLeaseOriginState(value string) bool {
-	switch value {
-	case "unknown", "ready", "unavailable":
+	case "connecting", "ready", "origin_unavailable", "owner_disconnected", "expired", "stopped":
 		return true
 	default:
 		return false

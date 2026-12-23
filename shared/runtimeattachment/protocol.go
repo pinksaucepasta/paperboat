@@ -88,6 +88,28 @@ type EngineTunnel struct {
 	// Snapshot is the tunnel's active config snapshot (paperboat.tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
+	// Lease is set while the tunnel is temporary: the machine serves it only as long as its owner runs here.
+	Lease *TunnelLease `json:"lease,omitempty"`
+}
+
+// TunnelLease says who on the machine holds a temporary tunnel open and until when.
+type TunnelLease struct {
+	// AccountID owns the tunnel; Generation is the tunnel's, for the request that ends it.
+	AccountID        string       `json:"account_id"`
+	Generation       int64        `json:"generation"`
+	OwnerSessionID   string       `json:"owner_session_id"`
+	OwnerSessionKind string       `json:"owner_session_kind"`
+	LeaseDeadline    time.Time    `json:"lease_deadline"`
+	UserDeadline     *time.Time   `json:"user_deadline,omitempty"`
+	Lazy             *LazyBinding `json:"lazy,omitempty"`
+}
+
+// LazyBinding pins an on-demand tunnel to the policy, installation and daemon start it was opened for.
+type LazyBinding struct {
+	PolicyID               string `json:"policy_id"`
+	PolicyGeneration       int64  `json:"policy_generation"`
+	InstallationGeneration int64  `json:"installation_generation"`
+	BootID                 string `json:"boot_id"`
 }
 
 type EdgeCandidate struct {

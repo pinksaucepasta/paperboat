@@ -87,16 +87,6 @@ type Claims struct {
 	RouteGeneration        int64    `json:"route_generation,omitempty"`
 	TargetGeneration       int64    `json:"target_generation,omitempty"`
 	AccessMode             string   `json:"access_mode,omitempty"`
-	Endpoint               string   `json:"endpoint,omitempty"`
-	LeaseDeadline          int64    `json:"lease_deadline,omitempty"`
-	UserDeadline           *int64   `json:"user_deadline,omitempty"`
-	LeaseETag              string   `json:"lease_etag,omitempty"`
-	State                  string   `json:"state,omitempty"`
-	AllocationState        string   `json:"allocation_state,omitempty"`
-	EdgeState              string   `json:"edge_state,omitempty"`
-	OriginState            string   `json:"origin_state,omitempty"`
-	CreatedAt              int64    `json:"created_at,omitempty"`
-	LastRenewedAt          int64    `json:"last_renewed_at,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	IdempotencyKey         string   `json:"idempotency_key,omitempty"`
 	RequestID              string   `json:"request_id,omitempty"`

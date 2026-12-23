@@ -118,10 +118,7 @@ func newProductionPreviewCarrier(ctx context.Context, target tunnellease.LeaseTa
 	if ctx == nil {
 		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured)
 	}
-	// The stable host runtime owns the authenticated data carrier. A CLI
-	// process only observes the server lease after hostd's DispatchManager has
-	// accepted the matching dispatch, so it can never create a competing
-	// carrier for the same machine identity.
+	// The daemon serves the tunnel, like every tunnel of this machine; a command only watches its lease on the server.
 	_ = target
 	_ = ownerSessionID
 	stateRoot, err := previewRuntimeStateRoot()

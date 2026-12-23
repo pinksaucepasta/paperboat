@@ -112,11 +112,17 @@ type EngineTunnels struct {
 	Prober tunnelmanager.OriginProber
 	// Events, when set, is the machine's tunnels topic; a tunnels change refetches at once.
 	Events *machineevents.Subscription
+	// Keeper holds the temporary tunnels: one is served only while its owner runs here.
+	Keeper *tunnellease.Keeper
 
 	mu             sync.Mutex
 	browserIngress tunnelmanager.IngressAuthorityFunc
-	tunnels        map[string]engineTunnel
-	routes         map[engineRouteKey]*engineRoute
+	// listed is the machine's list as last fetched; tunnels is what of it is served now.
+	listed, tunnels map[string]engineTunnel
+	// checked holds the on-demand tunnels whose app was asked before they are served, true once it was (appChecked).
+	checked map[string]bool
+	wake    chan struct{}
+	routes  map[engineRouteKey]*engineRoute
 	// origins probes each engine tunnel's route origins once (not per hub) and reports changes.
 	origins map[string]engineOrigins
 	// udp holds the local sockets of the public UDP routes' clients, above the carriers they arrive on.
@@ -143,6 +149,9 @@ type engineTunnel struct {
 	publicHost string
 	// capture is the inspector identity of each route (its generation), so a captured request can be replayed.
 	capture map[string]tunnelmanager.CaptureIdentity
+	// lease is set while the tunnel is temporary, lazy while it is an on-demand one that is held.
+	lease *runtimewire.TunnelLease
+	lazy  *tunnellease.LazyLifecycle
 }
 
 type engineOrigins struct {
@@ -169,10 +178,11 @@ type engineRouteConfig struct {
 	route      hoststate.TunnelConfigRoute
 	restricted bool
 	capture    tunnelmanager.CaptureIdentity
+	lazy       *tunnellease.LazyLifecycle
 }
 
 func (t engineTunnel) routeConfig(route hoststate.TunnelConfigRoute) engineRouteConfig {
-	return engineRouteConfig{route: route, restricted: t.restricted, capture: t.capture[route.ID]}
+	return engineRouteConfig{route: route, restricted: t.restricted, capture: t.capture[route.ID], lazy: t.lazy}
 }
 
 // Served reports whether tunnelID is served on the engine now.
@@ -194,14 +204,15 @@ func (e *EngineTunnels) Start(ctx context.Context) error {
 	}
 	// Without an origin transport every route would be refused at serve time and no tunnel served
 	// (dev-099c1c94, 2026-10-26: step 5 dropped the wiring); fail at startup instead.
-	if e.Forwarder.Transport == nil || e.Prober == nil {
-		return errors.New("engine tunnels need an origin transport and prober")
+	if e.Prober == nil || e.Keeper == nil {
+		return errors.New("engine tunnels need an origin prober and a keeper of temporary tunnels")
 	}
 	browserIngress, err := tunnelmanager.NewBrowserIngressAuthority(e.Service.config.ControlURL, e.Service.auth, e.Service.config.Transport)
 	if err != nil {
 		return err
 	}
 	e.browserIngress = browserIngress
+	e.wake = make(chan struct{}, 1)
 	runCtx, cancel := context.WithCancel(ctx)
 	e.Forwarder.Transport.Observe = func(observation tunnelmanager.OriginProbeObservation) { e.observeOrigin(runCtx, observation) }
 	e.cancel, e.done = cancel, make(chan struct{})
@@ -290,6 +301,8 @@ func (e *EngineTunnels) run(ctx context.Context) {
 		case <-again.C:
 			fetch.ask()
 		case <-hubsChanged:
+		case <-e.Keeper.Changed():
+		case <-e.wake:
 		}
 	}
 }
@@ -301,6 +314,9 @@ func (e *EngineTunnels) pass(ctx context.Context, fetch *engineFetch, served boo
 	e.passFailed.Store(false)
 	if fetch.due(served) && e.refresh(ctx, served) {
 		fetch.done(served)
+	}
+	if served {
+		e.hold(ctx)
 	}
 	e.reconcile(ctx, hubs)
 	if !e.passFailed.Load() && !e.undecodable.Load() {
@@ -351,10 +367,75 @@ func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 		}
 	}
 	e.mu.Lock()
-	e.tunnels = next
+	e.listed, e.tunnels = next, next
 	e.mu.Unlock()
 	e.undecodable.Store(undecodable)
 	return true
+}
+
+// hold keeps the listed temporary tunnels whose owner runs here; one whose owner ended, or is not here yet, is not served.
+func (e *EngineTunnels) hold(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	leased := make(map[string]*tunnellease.LeasedTunnel, len(e.listed))
+	for id, tunnel := range e.listed {
+		leased[id] = nil
+		if tunnel.lease != nil && len(tunnel.routes) == 1 {
+			route := tunnel.routes[0]
+			leased[id] = &tunnellease.LeasedTunnel{Lease: *tunnel.lease, Target: tunnellease.LeaseTarget{Scheme: route.OriginScheme, Address: route.OriginAddress}}
+			if route.HostOverride != nil {
+				leased[id].Target.HostHeader = *route.HostOverride
+			}
+		}
+	}
+	held := e.Keeper.Sync(leased)
+	e.tunnels = make(map[string]engineTunnel, len(e.listed))
+	for id, tunnel := range e.listed {
+		lazy, ok := held[id]
+		if tunnel.lease != nil && !ok {
+			continue
+		}
+		if tunnel.lazy = lazy; lazy != nil && !e.appChecked(ctx, id, tunnel.routes[0]) {
+			continue
+		}
+		e.tunnels[id] = tunnel
+	}
+	for id := range e.checked {
+		if _, ok := held[id]; !ok {
+			delete(e.checked, id)
+		}
+	}
+}
+
+// appChecked asks an on-demand tunnel's app once before the tunnel is served, and reports a dead one first: the visitor
+// who opened it is then told so, instead of being sent to an address that answers with an error. Callers hold e.mu.
+func (e *EngineTunnels) appChecked(ctx context.Context, tunnelID string, route hoststate.TunnelConfigRoute) bool {
+	if done, asked := e.checked[tunnelID]; asked {
+		return done
+	}
+	if e.checked == nil {
+		e.checked = map[string]bool{}
+	}
+	e.checked[tunnelID] = false
+	go func() {
+		defer safego.Report()
+		probeCtx, cancel := context.WithTimeout(ctx, tunnellease.LazyOriginConnectTimeout)
+		err := e.Prober.ProbeOrigin(probeCtx, route)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			_ = tunnelmanager.ReportOriginDown(ctx, e.Service, tunnelID, route.ID, err)
+		}
+		e.mu.Lock()
+		if _, held := e.checked[tunnelID]; held {
+			e.checked[tunnelID] = true
+		}
+		e.mu.Unlock()
+		select {
+		case e.wake <- struct{}{}:
+		default:
+		}
+	}()
+	return false
 }
 
 // fail records a failed fetch, decode or route of this pass: the machine's tunnels stay down or stale.
@@ -380,13 +461,10 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 	if err != nil {
 		return engineTunnel{}, err
 	}
-	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}}
+	tunnel := engineTunnel{generation: item.ConfigGeneration, hash: item.ConfigContentHash, restricted: parsed.AccessMode != "public", publicHost: strings.TrimPrefix(parsed.StableEndpoint, "https://"), capture: map[string]tunnelmanager.CaptureIdentity{}, lease: item.Lease}
 	// Replay re-checks a fresh server decision each time; this expiry only bounds the local binding. It is fixed, so
-	// that decoding the same configuration again gives an equal identity.
+	// that decoding the same configuration again, or one whose end time changed, gives an equal identity.
 	expires := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
-	if parsed.ExpiresAt != nil {
-		expires = *parsed.ExpiresAt
-	}
 	for routeID, generation := range item.RouteGenerations {
 		tunnel.capture[routeID] = tunnelmanager.CaptureIdentity{ResourceID: routeID, ResourceGeneration: generation, RouteGeneration: generation, TargetGeneration: generation, ExpiresAt: expires}
 	}
@@ -470,6 +548,11 @@ func (e *EngineTunnels) serve(ctx context.Context, hub *tunnellease.DataCarrierL
 	forwarder.UDP = &e.udp
 	forwarder.IngressAuthority = e.browserIngress
 	forwarder.Restricted = tunnel.restricted
+	if lazy := tunnel.lazy; lazy != nil {
+		forwarder.BeginStream = func(streamCtx context.Context) (context.Context, func()) {
+			return lazy.BeginStream(streamCtx, time.Time{})
+		}
+	}
 	if identity, ok := tunnel.capture[route.ID]; ok {
 		forwarder.CaptureIdentity = &identity
 	}
@@ -499,7 +582,7 @@ func (e *EngineTunnels) stopAll() {
 		current.stop()
 		delete(e.origins, tunnelID)
 	}
-	e.tunnels = nil
+	e.listed, e.tunnels = nil, nil
 	e.udp.Keep(nil)
 }
 

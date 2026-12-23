@@ -67,6 +67,8 @@ type OriginStreamForwarder struct {
 	// Restricted: the engine tunnel is team or private, so every stream must be an http_browser
 	// stream with a decision the agent re-checks; a plain public stream is refused.
 	Restricted bool
+	// BeginStream, when set, is told of every forwarded stream and bounds it: an on-demand tunnel ends after its last one.
+	BeginStream func(context.Context) (context.Context, func())
 	// UDP serves the public UDP routes; their clients outlive this forwarder and its carrier.
 	UDP *UDPOrigins
 	// cutAfter replaces inspector.CutAfter in tests.
@@ -253,6 +255,13 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 			defer stopCancel()
 			// The edge's reference for this visitor request: every line about this stream carries it.
 			streamCtx := supportref.WithContext(endCtx, open.SupportReference)
+			if f.BeginStream != nil {
+				counted, ended := f.BeginStream(streamCtx)
+				defer ended()
+				stopStream := context.AfterFunc(counted, func() { _ = stream.Close() })
+				defer stopStream()
+				streamCtx = counted
+			}
 			if f.IngressAuthority != nil && (!f.EngineRoutes || open.Kind == "http_browser") {
 				// The carrier stream itself, not a wrapper: admission checks the edge it arrived from.
 				authorized, release, err := f.admitIngress(streamCtx, stream, open, route)

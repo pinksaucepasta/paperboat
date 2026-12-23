@@ -177,7 +177,7 @@ func validateWireConfigRoute(route ConfigRoute) error {
 		return ErrInvalidInput
 	}
 	switch route.OriginScheme {
-	case "http", "https", "h2c", "unix", "tcp", "udp":
+	case "http", "https", "h2c", "unix", "file", "tcp", "udp":
 	default:
 		return ErrInvalidInput
 	}

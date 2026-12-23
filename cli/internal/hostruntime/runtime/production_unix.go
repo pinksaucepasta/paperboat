@@ -360,9 +360,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	leaseAssembly, err := newProductionLeaseAssembly(productionLeaseAssemblyConfig{
 		ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, MachineID: machineID, InstallationGeneration: machineRegistration.InstallationGeneration, BootID: lazyBootID, OSBootID: bootState.OSBootID,
 		LocalControlToken: localControlToken, Transport: transport, RunContext: ctx,
-		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry, InspectorHTTP: inspectorService, InboxPath: inboxPath,
+		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry,
 		PrivateRoutesEvents: machineEvents.Subscribe(machineevents.TopicPrivateRoutes),
-		LeasesChanged:       machineEvents.Subscribe(machineevents.TopicTunnels).Changed(),
 	})
 	if err != nil {
 		return nil, err
@@ -388,7 +387,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return server.BrowserTerminalIdentity{}, err
 		}
 		return productionBrowserTerminalIdentity(runtimeConfig.StateRoot, machineID, uint64(machineRegistration.InstallationGeneration))
-	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, LeaseDispatcher: leaseAssembly, CreateTunnel: leaseAssembly.createTunnel, LeaseRecovery: leaseAssembly, LeaseOwnerSessions: leaseAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
+	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PrivateTCPAccess: leaseAssembly.PrivateTCPAccess(), CreateTunnel: leaseAssembly.createTunnel, LeaseRecovery: leaseAssembly, LeaseOwnerSessions: leaseAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
 	if descriptor := environ("PAPERBOAT_RUNTIME_LISTEN_FD"); descriptor != "" {
 		dependencies.Listener = inheritedRuntimeListener(descriptor, listen)
 	}
@@ -400,10 +399,6 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		if attachErr != nil {
 			return nil, attachErr
 		}
-		// Temporary tunnels are endpoint routes on this agent's runtime carriers (PLAN 3a).
-		if bindErr := leaseAssembly.runtime.BindAgentCarriers(attachment); bindErr != nil {
-			return nil, errors.Join(ErrProductionInvalid, bindErr)
-		}
 		dependencies.RuntimeAttachmentService = attachment
 		runtimeObservation.sender.carriers = attachment
 		// Engine tunnels forward to their origins with the routes' TLS settings (custom CA, mTLS from
@@ -413,12 +408,12 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return nil, errors.Join(ErrProductionInvalid, originErr)
 		}
 		streams.Inspector, streams.Registry, streams.InspectorHTTP = inspectorStore, inspectorRegistry, inspectorService
-		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
+		streams.Transport.InboxPath = inboxPath
+		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Keeper: leaseAssembly.keeper, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
-	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(leaseAssembly.dispatcher)}
 	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, lazyBootID, machineRegistration.InstallationGeneration)
 	privateUDP := lanAccess.openUDP(&tunnelmanager.UDPOrigins{})
-	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService, lanAccess.validate)
+	nativePrivateValidators := []productionNativePrivateValidator{machineServiceObserver.validateMachineService, lanAccess.validate}
 	// Private access is open only while the policy leaves it on here: checked at admission and at every lease poll, so
 	// turning it off also ends the connections that run (both dispatch paths use these validators).
 	for index, validator := range nativePrivateValidators {

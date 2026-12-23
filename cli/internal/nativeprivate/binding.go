@@ -12,9 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const (
@@ -61,16 +58,8 @@ func (b Binding) Validate(now time.Time) error {
 	return nil
 }
 
-// leased: the binding is a temporary tunnel's.
-func (b Binding) leased() bool {
-	return b.ResourceKind == "tunnel" && connectorprotocol.LeasedRoute(b.ResourceID, b.RouteID)
-}
-
 // CaptureID is the route the request inspector keeps this connection under.
 func (b Binding) CaptureID() string {
-	if b.leased() {
-		return tunnelv1.DefaultRouteID(b.ResourceID)
-	}
 	return b.RouteID
 }
 
@@ -80,10 +69,7 @@ func (b Binding) ValidateShape() error {
 	if b.Schema != SchemaV1 || !id(b.ResourceID) || !id(b.RouteID) || !id(b.OwnerEndpointID) || b.ResourceGeneration == 0 || b.RouteGeneration == 0 || b.TargetGeneration == 0 || b.ExpiresAt.IsZero() {
 		return ErrInvalid
 	}
-	if b.ResourceKind != "tunnel" && !Fenced(b.ResourceKind) || b.Protocol != "http" && b.Protocol != "tcp" && b.Protocol != "udp" {
-		return ErrInvalid
-	}
-	if b.leased() && b.Protocol != "http" || b.ResourceKind == "tunnel" && b.Protocol == "udp" {
+	if !Fenced(b.ResourceKind) || b.Protocol != "http" && b.Protocol != "tcp" && b.Protocol != "udp" {
 		return ErrInvalid
 	}
 	// Only the LAN kinds leave the machine; every other kind targets its loopback.

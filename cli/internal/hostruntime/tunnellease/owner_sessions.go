@@ -36,6 +36,8 @@ type RuntimeOwnerSessionRegistry struct {
 	// before the control-plane dispatch supplies its account. The first
 	// dispatch binds the account permanently for that short-lived entry.
 	unbound map[string]*runtimeOwnerSession
+	// registered is called after a local owner session was registered (onRegister).
+	registered func()
 }
 
 type RuntimeOwnerSessionRegistryConfig struct {
@@ -91,61 +93,6 @@ func (r *RuntimeOwnerSessionRegistry) watchRuntime() {
 	defer safego.Report()
 	<-r.runtimeDone
 	_ = r.Close()
-}
-
-// OwnerSessionDone implements DispatchOwnerSessions. Foreground IDs are
-// registered on first dispatch, which is intentional because the dashboard
-// creates the opaque owner-session nonce, the server validates/persists/signs
-// it, and the authenticated host binds it here. No browser context is
-// accepted or retained here.
-func (r *RuntimeOwnerSessionRegistry) OwnerSessionDone(accountID, machineID, ownerSessionID, ownerSessionKind string) (<-chan struct{}, error) {
-	if r == nil {
-		return nil, ErrOwnerSessionRegistryInvalid
-	}
-	accountID = strings.TrimSpace(accountID)
-	machineID = strings.TrimSpace(machineID)
-	ownerSessionID = strings.TrimSpace(ownerSessionID)
-	if !validLeaseID(accountID) || !validLeaseID(machineID) || !validLeaseID(ownerSessionID) || ownerSessionKind != OwnerSessionLocalLease && ownerSessionKind != OwnerSessionForeground {
-		return nil, ErrOwnerSessionBinding
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.accountID != "" && accountID != r.accountID || machineID != r.machineID {
-		return nil, fmt.Errorf("%w: account or machine does not match authenticated runtime", ErrOwnerSessionBinding)
-	}
-	if r.closed {
-		return nil, ErrOwnerSessionRegistryClosed
-	}
-	key := runtimeOwnerSessionKey{accountID: accountID, ownerSessionID: ownerSessionID}
-	if existing := r.sessions[key]; existing != nil {
-		if ownerSessionKind != OwnerSessionForeground || existing.closed {
-			return nil, fmt.Errorf("%w: owner session is closed", ErrOwnerSessionBinding)
-		}
-		existing.refs++
-		return existing.done, nil
-	}
-	if existing := r.unbound[ownerSessionID]; existing != nil {
-		if ownerSessionKind != OwnerSessionLocalLease || existing.closed || existing.boundAccount != "" && existing.boundAccount != accountID {
-			return nil, fmt.Errorf("%w: owner session is closed or bound to another account", ErrOwnerSessionBinding)
-		}
-		existing.boundAccount = accountID
-		existing.everDispatched = true
-		existing.refs++
-		return existing.done, nil
-	}
-	if ownerSessionKind == OwnerSessionLocalLease {
-		// Local owners are capabilities issued by the local lease manager.
-		// An unknown one must never be treated like a dashboard nonce after its
-		// retirement record is gone, otherwise a delayed dispatch could revive a
-		// process that already released its local lease.
-		return nil, fmt.Errorf("%w: local owner session was not acquired", ErrOwnerSessionBinding)
-	}
-	if len(r.sessions)+len(r.unbound) >= r.max {
-		return nil, ErrOwnerSessionLimit
-	}
-	session := &runtimeOwnerSession{done: make(chan struct{}), refs: 1}
-	r.sessions[key] = session
-	return session.done, nil
 }
 
 // OwnerSessionDoneForTarget is the generation-safe form used by temporary tunnel
@@ -242,19 +189,17 @@ func (r *RuntimeOwnerSessionRegistry) RegisterMachineOwnerSession(machineID, own
 	}
 	session := &runtimeOwnerSession{done: make(chan struct{}), refs: 1, target: target, hasTarget: true}
 	r.unbound[ownerSessionID] = session
+	if r.registered != nil {
+		r.registered()
+	}
 	return session.done, ownerSessionID, nil
 }
 
-// LocalOwnerAcquired reports whether a local CLI holds this owner session. A
-// restarted runtime resumes a foreground temporary tunnel only once its CLI reattaches.
-func (r *RuntimeOwnerSessionRegistry) LocalOwnerAcquired(ownerSessionID string) bool {
-	if r == nil {
-		return false
-	}
+// onRegister sets what is told, without waiting, that a new local owner session is here: a listed tunnel may wait for it.
+func (r *RuntimeOwnerSessionRegistry) onRegister(registered func()) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	session := r.unbound[ownerSessionID]
-	return session != nil && !session.closed
+	r.registered = registered
 }
 
 // CloseMachineOwnerSession signals process loss immediately while retaining a
@@ -328,13 +273,6 @@ func newOwnerSessionID() (string, error) {
 		return "", err
 	}
 	return "session_" + id.String(), nil
-}
-
-// Register is an explicit spelling for composition code that wants to bind a
-// dispatch owner before sending a request. It has exactly the same account,
-// machine, limit, and shutdown guarantees as OwnerSessionDone.
-func (r *RuntimeOwnerSessionRegistry) Register(accountID, machineID, ownerSessionID, ownerSessionKind string) (<-chan struct{}, error) {
-	return r.OwnerSessionDone(accountID, machineID, ownerSessionID, ownerSessionKind)
 }
 
 // ReleaseOwnerSession drops one foreground temporary tunnel's reference to an owner
@@ -427,5 +365,3 @@ func (r *RuntimeOwnerSessionRegistry) Shutdown(ctx context.Context) error {
 	}
 	return nil
 }
-
-var _ DispatchOwnerSessions = (*RuntimeOwnerSessionRegistry)(nil)

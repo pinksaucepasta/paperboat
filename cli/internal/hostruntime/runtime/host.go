@@ -91,7 +91,7 @@ type HostDependencies struct {
 	// NetworkMonitor watches the platform network and records its changes.
 	NetworkMonitor     Service
 	LeaseRoutesChanged func()
-	LeaseDispatcher    server.LeaseDispatcher
+	PrivateTCPAccess   http.Handler
 	// CreateTunnel creates a tunnel with this machine's proof, for the web console (nil: not served).
 	CreateTunnel              server.TunnelCreator
 	LeaseRecovery             Service
@@ -126,14 +126,6 @@ type HostDependencies struct {
 	// FileTransfers is given the host's transfers once they exist.
 	FileTransfers    func(*filetransfer.Service)
 	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
-}
-
-func leasePrivateTCPAccessHandler(value any) http.Handler {
-	provider, ok := value.(interface{ PrivateTCPAccess() http.Handler })
-	if !ok {
-		return nil
-	}
-	return provider.PrivateTCPAccess()
 }
 
 type Host struct {
@@ -571,7 +563,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if dependencies.Inspector != nil && dependencies.LocalControlToken != "" {
 		mux.Handle("/v1/inspector/", dependencies.Inspector)
 	}
-	if handler := leasePrivateTCPAccessHandler(dependencies.LeaseDispatcher); handler != nil {
+	if handler := dependencies.PrivateTCPAccess; handler != nil {
 		mux.Handle("/v1/private-tcp-access", handler)
 		mux.Handle("/v1/private-tcp-access/", handler)
 	}
@@ -592,13 +584,6 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	}
 	mux.Handle("/v1/local-file-transfers", localTransferHandler)
 	mux.Handle("/v1/local-file-transfers/", localTransferHandler)
-	if dependencies.LeaseDispatcher != nil {
-		leaseDispatchHandler, dispatchErr := server.NewLeaseDispatchHandler(server.LeaseDispatchHandlerConfig{Authorizer: dependencies.Authorizer, Dispatcher: dependencies.LeaseDispatcher, MachineID: config.MachineID, Capabilities: dependencies.Capabilities})
-		if dispatchErr != nil {
-			return nil, dispatchErr
-		}
-		mux.Handle("/v1/tunnel-launches", adoptSupportReference(leaseDispatchHandler))
-	}
 	if dependencies.CreateTunnel != nil {
 		tunnelCreateHandler, createErr := server.NewTunnelCreateHandler(server.TunnelCreateHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, Create: dependencies.CreateTunnel})
 		if createErr != nil {

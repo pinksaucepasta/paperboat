@@ -7,11 +7,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -20,30 +18,24 @@ import (
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 )
 
-// productionLeaseAssembly owns the single tunnel carrier runtime used by
-// stable hostd. The dispatch manager, owner registry, and carrier provider
-// share this object so independent server dispatches cannot create competing
-// carriers for the same machine identity.
+// productionLeaseAssembly is what the daemon needs for temporary tunnels and private access: the owner sessions of local
+// commands, the keeper of the tunnels they hold open, and the machine's access to private tunnels.
 type productionLeaseAssembly struct {
 	runtime       *tunnellease.MachineLeaseRuntime
-	dispatcher    *tunnellease.DispatchManager
+	keeper        *tunnellease.Keeper
 	owners        *tunnellease.RuntimeOwnerSessionRegistry
 	ownerLeases   *tunnellease.OwnerSessionLeaseManager
 	privateAccess *privatetunnelproxy.AccessService
 	privateTCP    *tunnellease.PrivateTCPAccessManager
 	cancel        context.CancelFunc
-	runCtx        context.Context
 	runtimeDone   chan struct{}
 	once          sync.Once
 	createTunnel  server.TunnelCreator
@@ -60,20 +52,12 @@ type productionLeaseAssemblyConfig struct {
 	LocalControlToken string
 	Transport         http.RoundTripper
 	RunContext        context.Context
-	Carrier           connector.DataCarrierPoolConfig
-	OriginDial        tunnellease.LeaseOriginDialer
 	PrivatePAC        privatetunnelproxy.PACConfigurator
-	// InspectorStore and InspectorRegistry thread the daemon's one shared
-	// inspector capture store and replay bindings into ephemeral carriers.
-	// Nil disables ephemeral HTTP capture/replay.
+	// InspectorStore and InspectorRegistry hold what was captured; a temporary tunnel's ends with it. Nil: no capture.
 	InspectorStore    *inspector.Store
 	InspectorRegistry *inspector.Registry
-	InspectorHTTP     tunnelmanager.AuthenticatedInspectorHTTP
-	InboxPath         func() (string, error)
 	// PrivateRoutesEvents wakes when the machine's private routes change (nil: poll only).
 	PrivateRoutesEvents *machineevents.Subscription
-	// LeasesChanged wakes when one of the machine's temporary tunnels changed on the server (nil: next renewal).
-	LeasesChanged <-chan struct{}
 }
 
 func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*productionLeaseAssembly, error) {
@@ -85,19 +69,7 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 		StateRoot:           config.StateRoot,
 		RunContext:          config.RunContext,
 		Transport:           config.Transport,
-		Carrier:             config.Carrier,
-		OriginDial:          config.OriginDial,
-		Inspector:           config.InspectorStore,
-		Registry:            config.InspectorRegistry,
-		InspectorHTTP:       config.InspectorHTTP,
-		InboxPath:           config.InboxPath,
 		PrivateRoutesEvents: config.PrivateRoutesEvents,
-		ObserveStreamError: func(err error) {
-			if err != nil {
-				logLeaseStreamError(err)
-				errorreport.Current().CaptureFailure(config.RunContext, "paperboat-daemon", "tunnel", "delivery", "transport_failed", err)
-			}
-		},
 	})
 	if err != nil {
 		return nil, errors.Join(ErrProductionInvalid, err)
@@ -140,17 +112,6 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	readiness, err := tunnellease.NewHTTPDispatchReadinessObserver(tunnellease.HTTPDispatchReadinessObserverConfig{
-		ControlURL:   config.ControlURL,
-		AllowedHosts: []string{controlHostname(config.ControlURL)},
-		Identities:   authSource,
-		Proofs:       authSource,
-		Transport:    config.Transport,
-	})
-	if err != nil {
-		_ = runtime.Close(context.WithoutCancel(config.RunContext))
-		return nil, errors.Join(ErrProductionInvalid, err)
-	}
 	ctx, cancel := context.WithCancel(config.RunContext)
 	if config.InspectorStore != nil {
 		config.InspectorStore.SaveWhile(func() bool { return config.RunContext.Err() == nil && ctx.Err() == nil })
@@ -174,31 +135,21 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	background := &tunnellease.BackgroundResume{
-		Store:        tunnellease.NewBackgroundStore(filepath.Join(config.StateRoot, "tunnel", "background-tunnels.json")),
-		OSBootID:     config.OSBootID,
-		IsBackground: ownerLeases.IsBackground,
-		Current:      readiness.CurrentLease,
-	}
-	if store := config.InspectorStore; store != nil {
-		// A temporary tunnel deleted just before a restart never runs again to end its capture setting itself.
-		background.Dropped = func(tunnelID string) {
-			if err := store.Forget(tunnelv1.DefaultRouteID(tunnelID)); err != nil {
-				slog.Warn("inspector policy file was not rewritten for a temporary tunnel that will not resume", "tunnel", tunnelID, "error", err)
+	keeper, err := tunnellease.NewKeeper(tunnellease.KeeperConfig{
+		MachineID: config.MachineID, InstallationGeneration: config.InstallationGeneration, BootID: config.BootID, OSBootID: config.OSBootID,
+		Leases: leases, Owners: owners, RunContext: ctx, IsBackground: ownerLeases.IsBackground,
+		Store: tunnellease.NewBackgroundStore(filepath.Join(config.StateRoot, "tunnel", "background-tunnels.json")),
+		Dropped: func(tunnelID string) {
+			route := tunnelv1.DefaultRouteID(tunnelID)
+			if config.InspectorRegistry != nil {
+				config.InspectorRegistry.Unregister(route)
 			}
-		}
-	}
-	dispatcher, err := tunnellease.NewDispatchManager(tunnellease.DispatchManagerConfig{
-		MachineID:              config.MachineID,
-		InstallationGeneration: config.InstallationGeneration,
-		BootID:                 config.BootID,
-		Leases:                 leases,
-		Carriers:               runtime,
-		Readiness:              readiness,
-		Owners:                 owners,
-		RunContext:             ctx,
-		Background:             background,
-		Changed:                config.LeasesChanged,
+			if config.InspectorStore != nil {
+				if err := config.InspectorStore.Forget(route); err != nil {
+					slog.Warn("inspector policy file was not rewritten for a temporary tunnel that ended", "tunnel", tunnelID, "error", err)
+				}
+			}
+		},
 	})
 	if err != nil {
 		_ = ownerLeases.Close()
@@ -209,14 +160,14 @@ func newProductionLeaseAssembly(config productionLeaseAssemblyConfig) (*producti
 	}
 	privateTCP, err := tunnellease.NewPrivateTCPAccessManager(tunnellease.PrivateTCPAccessManagerConfig{Runtime: runtime, ControlToken: config.LocalControlToken, RunContext: ctx})
 	if err != nil {
-		_ = dispatcher.Shutdown(context.WithoutCancel(config.RunContext))
+		_ = keeper.Shutdown(context.WithoutCancel(config.RunContext))
 		_ = ownerLeases.Close()
 		_ = owners.Shutdown(context.WithoutCancel(config.RunContext))
 		cancel()
 		_ = runtime.Close(context.WithoutCancel(config.RunContext))
 		return nil, errors.Join(ErrProductionInvalid, err)
 	}
-	return &productionLeaseAssembly{runtime: runtime, dispatcher: dispatcher, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runCtx: ctx, runtimeDone: runtimeDone, createTunnel: apiClient.CreateTunnelV1}, nil
+	return &productionLeaseAssembly{runtime: runtime, keeper: keeper, owners: owners, ownerLeases: ownerLeases, privateAccess: privateService, privateTCP: privateTCP, cancel: cancel, runtimeDone: runtimeDone, createTunnel: apiClient.CreateTunnelV1}, nil
 }
 
 // daemonLANSource is the local daemon's LAN route table (published LAN services, subnets, exit node), which the
@@ -234,27 +185,10 @@ func daemonLANSource() privatetunnelproxy.LANSource {
 	return nil
 }
 
-func controlHostname(raw string) string {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return ""
-	}
-	return parsed.Hostname()
-}
-
-func (a *productionLeaseAssembly) Dispatch(ctx context.Context, authorization tunnellease.DispatchAuthorization, request tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error) {
-	if a == nil || a.dispatcher == nil {
-		return tunnellease.DispatchOutcome{}, tunnellease.ErrDispatchUnavailable
-	}
-	return a.dispatcher.Dispatch(ctx, authorization, request)
-}
-
 func (a *productionLeaseAssembly) Start(ctx context.Context) error {
 	if a == nil || a.privateAccess == nil || ctx == nil {
 		return ErrProductionInvalid
 	}
-	// Resuming background temporary tunnels waits for the control plane, so it must not hold up the start.
-	go a.dispatcher.RestoreBackground(a.runCtx)
 	return startLeasePrivateAccess(ctx, a.privateAccess)
 }
 
@@ -306,8 +240,8 @@ func (a *productionLeaseAssembly) Shutdown(ctx context.Context) error {
 		if a.cancel != nil {
 			a.cancel()
 		}
-		if a.dispatcher != nil {
-			result = errors.Join(result, a.dispatcher.Shutdown(ctx))
+		if a.keeper != nil {
+			result = errors.Join(result, a.keeper.Shutdown(ctx))
 		}
 		if a.ownerLeases != nil {
 			result = errors.Join(result, a.ownerLeases.Close())
@@ -340,31 +274,6 @@ func (a *productionLeaseAssembly) OwnerSessionLeases() *tunnellease.OwnerSession
 }
 
 var _ interface {
-	Dispatch(context.Context, tunnellease.DispatchAuthorization, tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error)
 	Start(context.Context) error
 	Shutdown(context.Context) error
 } = (*productionLeaseAssembly)(nil)
-
-// leaseStreamLog bounds the local log of tunnel streams the device closed with an error: one line per
-// leaseStreamLogEvery, with the count it held back, so a refused stream is never a silent EOF at the edge.
-var leaseStreamLog struct {
-	sync.Mutex
-	last       time.Time
-	suppressed int
-}
-
-const leaseStreamLogEvery = 30 * time.Second
-
-func logLeaseStreamError(err error) {
-	leaseStreamLog.Lock()
-	now := time.Now()
-	if !leaseStreamLog.last.IsZero() && now.Sub(leaseStreamLog.last) < leaseStreamLogEvery {
-		leaseStreamLog.suppressed++
-		leaseStreamLog.Unlock()
-		return
-	}
-	suppressed := leaseStreamLog.suppressed
-	leaseStreamLog.last, leaseStreamLog.suppressed = now, 0
-	leaseStreamLog.Unlock()
-	slog.Warn("tunnel stream closed with an error", "error", err, "suppressed", suppressed)
-}

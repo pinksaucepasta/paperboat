@@ -429,6 +429,10 @@ func (s *Service) Stop(ctx context.Context, request tunnelapi.RequestContext, tu
 	if requestHash == ([sha256.Size]byte{}) {
 		requestHash = hashMutationRequest(tunnelID, mutation.ExpectedGeneration)
 	}
+	if request.Actor.HostID != "" {
+		// Its owner ended: the machine ends the tunnel whatever was changed on it meanwhile.
+		mutation.ExpectedGeneration = current.Generation
+	}
 	result, err := s.repository.StopTunnelLeaseV1(ctx, tunnelstore.StopTunnelLeaseV1Input{
 		ManagementAccountID: managementAccount,
 		OperationID:         operationID, AuditEventID: auditID, AccountID: request.Actor.AccountID, ActorID: request.Actor.ActorID, ActorType: actorType(request.Actor),

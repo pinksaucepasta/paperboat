@@ -2,6 +2,7 @@ package tunnellease
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -46,20 +47,22 @@ func (c *APILeaseClient) CreateWithDomains(ctx context.Context, request LeaseReq
 	return LeaseFromAPI(lease), nil
 }
 
-func (c *APILeaseClient) Renew(ctx context.Context, lease Lease, _ string) (Lease, error) {
-	if c == nil || c.client == nil {
-		return Lease{}, fmt.Errorf("%w: API client is required", ErrSessionInvalid)
+// RenewLease renews one lease of this machine, in one request with the others that are due.
+func (c *APILeaseClient) RenewLease(ctx context.Context, tunnelID, ownerSessionID string) (LeaseTerm, error) {
+	renewed, err := c.renewer.renew(ctx, api.TunnelLeaseRenewal{TunnelID: tunnelID, OwnerSessionID: ownerSessionID})
+	var refusal *api.APIError
+	if errors.As(err, &refusal) && refusal.Code == "tunnel_permanent" {
+		return LeaseTerm{}, errors.Join(ErrLeasePermanent, err)
 	}
-	renewed, err := c.renewer.renew(ctx, api.TunnelLeaseRenewal{Lease: LeaseToAPI(lease), OwnerSessionID: lease.OwnerSessionID})
 	if err != nil {
-		return Lease{}, err
+		return LeaseTerm{}, err
 	}
-	result := LeaseFromAPI(renewed)
-	// Renew responses are resource projections and therefore do not repeat
-	// the immutable create operation. Preserve it across the in-memory lease
-	// update so a later carrier attachment remains bound to that operation.
-	result.CreateOperationID = lease.CreateOperationID
-	return result, nil
+	return LeaseTerm{Generation: leaseGenerationForID(renewed.ID, renewed.ETag), LeaseDeadline: renewed.LeaseDeadline, UserDeadline: renewed.UserDeadline}, nil
+}
+
+// EndLease ends a tunnel this machine holds, with the machine's own proof.
+func (c *APILeaseClient) EndLease(ctx context.Context, tunnelID string, generation int64, idempotencyKey string) error {
+	return c.client.EndTunnelLease(ctx, tunnelID, generation, idempotencyKey)
 }
 
 func (c *APILeaseClient) Stop(ctx context.Context, lease Lease, idempotencyKey string) error {
@@ -92,9 +95,8 @@ func LeaseFromAPI(value api.TunnelLease) Lease {
 		OwnerMachineID: value.OwnerMachineID, OwnerSessionID: value.OwnerSessionID, OwnerSessionKind: value.OwnerSessionKind,
 		Target: LeaseTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
 		Endpoint: value.Endpoint, EndpointState: value.EndpointState, DomainCount: len(value.Domains), LeaseDeadline: value.LeaseDeadline,
-		UserDeadline: value.UserDeadline, State: value.State, AllocationState: value.AllocationState,
-		EdgeState: value.EdgeState, OriginState: value.OriginState, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, Permanent: value.Permanent,
+		UserDeadline: value.UserDeadline, State: value.State, CreatedAt: value.CreatedAt,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL,
 	}
 	lease.Generation = leaseGenerationForID(lease.ID, lease.ETag)
 	return lease
@@ -107,9 +109,8 @@ func LeaseToAPI(value Lease) api.TunnelLease {
 		OwnerMachineID: value.OwnerMachineID, OwnerSessionID: value.OwnerSessionID, OwnerSessionKind: value.OwnerSessionKind,
 		Target: api.TunnelTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
 		Endpoint: value.Endpoint, EndpointState: value.EndpointState, LeaseDeadline: value.LeaseDeadline,
-		UserDeadline: value.UserDeadline, State: value.State, AllocationState: value.AllocationState,
-		EdgeState: value.EdgeState, OriginState: value.OriginState, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, Permanent: value.Permanent,
+		UserDeadline: value.UserDeadline, State: value.State, CreatedAt: value.CreatedAt,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL,
 		Generation: value.Generation,
 	}
 }
@@ -127,4 +128,5 @@ func (t LeaseTarget) origin() api.TunnelOriginInput {
 }
 
 var _ LeaseClient = (*APILeaseClient)(nil)
+var _ LeaseKeeping = (*APILeaseClient)(nil)
 var _ LeaseReader = (*APILeaseClient)(nil)

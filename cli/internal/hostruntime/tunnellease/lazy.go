@@ -5,37 +5,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/shared/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 const (
-	LazyIdleTimeout          = 5 * time.Minute
-	LazyAbsoluteLifetime     = 8 * time.Hour
-	LazyMaxStreamLifetime    = time.Hour
+	LazyIdleTimeout       = 5 * time.Minute
+	LazyAbsoluteLifetime  = 8 * time.Hour
+	LazyMaxStreamLifetime = time.Hour
+	// LazyOriginConnectTimeout bounds the check of its app before an on-demand tunnel is served.
 	LazyOriginConnectTimeout = 3 * time.Second
 )
-
-// LazyBinding fences a policy activation to the exact installed daemon boot.
-// The policy authorizes the port; application process identity is deliberately
-// outside this contract.
-type LazyBinding = leasedispatch.LazyBinding
-
-func validLazyBinding(b LazyBinding) bool {
-	return validLeaseID(b.PolicyID) && b.PolicyGeneration > 0 && b.InstallationGeneration > 0 && validLazyBootID(b.BootID)
-}
-
-func validLazyBootID(value string) bool {
-	if len(value) < 16 || len(value) > 64 {
-		return false
-	}
-	for _, r := range value {
-		if !(r == '_' || r == '-' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
-}
 
 // LazyLifecycle stops a lazy lease after five minutes with no active streams.
 // Each stream is independently capped at one hour and by the lease deadline.

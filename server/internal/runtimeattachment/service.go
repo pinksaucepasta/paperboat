@@ -849,17 +849,23 @@ func newCarrierSessionID(random io.Reader) (string, error) {
 }
 
 // Tunnels returns the calling machine's tunnels on the endpoint engine with their active config
-// snapshots: what its agent serves on its runtime carriers.
+// snapshots: what its agent serves on its runtime carriers. A temporary one comes with its lease.
 func (s *Service) Tunnels(ctx context.Context, proof carrierauth.MachineProof, request runtimewire.TunnelsRequest) ([]runtimewire.EngineTunnel, error) {
 	if proof.Validate() != nil || request.OperationID != proof.OperationID {
 		return nil, ErrInvalid
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT g.tunnel_id,g.generation,'sha256:'||encode(g.content_hash,'hex'),convert_from(g.snapshot,'UTF8'),
- COALESCE((SELECT jsonb_object_agg(r.id,r.generation) FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL),'{}'::jsonb)::text
+ COALESCE((SELECT jsonb_object_agg(r.id,r.generation) FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL),'{}'::jsonb)::text,
+ CASE WHEN l.tunnel_id IS NOT NULL THEN jsonb_build_object('account_id',t.account_id,'generation',t.generation,'owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,
+ 'lease_deadline',l.lease_deadline,'user_deadline',t.expires_at,'lazy',CASE WHEN a.policy_id IS NOT NULL THEN jsonb_build_object('policy_id',a.policy_id,
+ 'policy_generation',a.policy_generation,'installation_generation',p.installation_generation,'boot_id',a.boot_id) END)::text END
 FROM endpoints e JOIN tunnel_config_generations g ON g.tunnel_id=e.tunnel_id AND g.activation_state='active'
-JOIN tunnels t ON t.id=e.tunnel_id AND t.account_id=$2 AND t.created_by_host_id=$1
+JOIN tunnels t ON t.id=e.tunnel_id AND t.created_by_host_id=$1
+LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
+LEFT JOIN lazy_activations a ON l.owner_session_kind='lazy_runtime' AND a.owner_session_id=l.owner_session_id
+LEFT JOIN lazy_access_policies p ON p.id=a.policy_id
 WHERE e.agent_machine_id=$1 AND e.desired_state='active'
-ORDER BY g.tunnel_id`, proof.MachineID, proof.UserID)
+ORDER BY g.tunnel_id`, proof.MachineID)
 	if err != nil {
 		return nil, err
 	}
@@ -869,8 +875,14 @@ ORDER BY g.tunnel_id`, proof.MachineID, proof.UserID)
 		var tunnel runtimewire.EngineTunnel
 		var generation int64
 		var snapshot, routeGenerations string
-		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations); err != nil {
+		var lease *string
+		if err := rows.Scan(&tunnel.TunnelID, &generation, &tunnel.ConfigContentHash, &snapshot, &routeGenerations, &lease); err != nil {
 			return nil, err
+		}
+		if lease != nil {
+			if err := json.Unmarshal([]byte(*lease), &tunnel.Lease); err != nil {
+				return nil, err
+			}
 		}
 		if err := json.Unmarshal([]byte(routeGenerations), &tunnel.RouteGenerations); err != nil {
 			return nil, err

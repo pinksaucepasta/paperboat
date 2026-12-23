@@ -173,16 +173,12 @@ func StartForeground(ctx context.Context, config ForegroundConfig) (*Foreground,
 				}
 				target = tunnellease.LeaseTarget{Scheme: targetScheme, Address: net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))}
 			}
-			lifecycle := tunnellease.LeaseLifecycleOwned
-			if carrier, ok := config.Carrier.(tunnellease.LeaseLifecycleCarrier); ok {
-				lifecycle = carrier.LeaseLifecycleOwnership()
-			}
 			return tunnellease.Start(sessionCtx, tunnellease.SessionConfig{
 				LeaseClient: config.LeaseClient, Carrier: config.Carrier,
 				OwnerMachineID: config.OwnerMachineID, OwnerSessionID: config.OwnerSessionID, OwnerSessionKind: config.OwnerSessionKind,
 				Target:     target,
 				AccessMode: config.AccessMode, UserDeadline: config.UserDeadline,
-				Duration: config.Duration, LeaseLifecycle: lifecycle,
+				Duration:  config.Duration,
 				Interrupt: ctx, // sessionCtx is detached from Ctrl-C
 				Stderr:    config.Stderr,
 			})

@@ -133,11 +133,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pollError = previewConsoleFailureText("Status unavailable: "+userFacingError(v.err), fault, m.pollObserved)
 		} else {
-			if v.lease.Permanent { // made permanent from somewhere else: this view has nothing left to hold open
-				m.stopped = true
-				m.outcome.err = errPreviewMadePermanent
-				return m, tea.Quit
-			}
+
 			m.polls++
 			m.lease.State = v.lease.State
 			m.pollError = ""

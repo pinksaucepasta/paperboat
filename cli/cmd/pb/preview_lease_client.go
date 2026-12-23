@@ -45,7 +45,7 @@ func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (t
 		return tunnellease.Lease{}, errors.New("temporary tunnel domain lease client is unavailable")
 	}
 	lease, err := c.APILeaseClient.Get(ctx, previewID)
-	if errors.Is(err, tunnelv1.ErrNotLeased) || err == nil && lease.Permanent {
+	if errors.Is(err, tunnelv1.ErrNotLeased) {
 		c.permanent.Store(true)
 		return tunnellease.Lease{}, errPreviewMadePermanent
 	}

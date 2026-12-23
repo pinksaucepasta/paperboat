@@ -102,6 +102,13 @@ func StartOriginHealth(ctx context.Context, tunnelID string, routes []hoststate.
 	}
 }
 
+// ReportOriginDown reports one failed check of a route's app at once, without waiting for more failures.
+func ReportOriginDown(ctx context.Context, reporter OriginHealthReporter, tunnelID, routeID string, cause error) error {
+	ctx, cancel := context.WithTimeout(ctx, originHealthReportTimeout)
+	defer cancel()
+	return reporter.ReportOriginHealth(ctx, OriginHealthReport{TunnelID: tunnelID, Routes: []OriginHealthRoute{{RouteID: routeID, State: "unreachable", Code: originHealthCode(originhealth.Classify(cause), cause)}}})
+}
+
 // originHealthCode maps a probe failure to the finite code the control plane accepts.
 func originHealthCode(reason originhealth.Reason, err error) string {
 	var unknownAuthority x509.UnknownAuthorityError

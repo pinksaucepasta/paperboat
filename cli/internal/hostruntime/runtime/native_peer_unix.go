@@ -128,17 +128,6 @@ func (nativePeerListenerError) DiagnosticCode() string  { return "native_private
 
 type productionNativePrivateValidator func(context.Context, nativeprivate.Binding) error
 
-func localNativePrivateValidator(target interface {
-	ValidateNativePrivateTarget(nativeprivate.Binding) error
-}) productionNativePrivateValidator {
-	return func(_ context.Context, binding nativeprivate.Binding) error {
-		if err := target.ValidateNativePrivateTarget(binding); err != nil {
-			return errors.Join(server.ErrNativePrivateBinding, err)
-		}
-		return nil
-	}
-}
-
 // gateNativePrivate refuses a private-access binding while gate has private.access.v1 off.
 func gateNativePrivate(gate server.CapabilityGate, validator productionNativePrivateValidator) productionNativePrivateValidator {
 	return func(ctx context.Context, binding nativeprivate.Binding) error {

@@ -110,3 +110,7 @@ func (t Tunnel) Leased() (Leased, error) {
 		Generation: t.Generation, ETag: t.ETag,
 	}, nil
 }
+
+// EndLeaseHeader marks a DELETE of a tunnel by the machine that holds its lease: it ends a temporary tunnel, and never
+// deletes one that was made lasting in the meantime.
+const EndLeaseHeader = "X-Paperboat-End-Lease"

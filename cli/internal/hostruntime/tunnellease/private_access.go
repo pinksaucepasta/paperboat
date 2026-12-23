@@ -139,28 +139,9 @@ func (c *privateAccessGrantClient) issue(ctx context.Context, request privateAcc
 }
 
 type privateAccessRoute struct {
-	currentLease func() Lease // this machine's own temporary tunnel; nil for a discovered route
-	admission    CarrierAdmission
-	active       *connector.ActiveDataCarrier
-	identity     connector.DataCarrierIdentity
-	token        uint64
-	accessor     *accessorAdmission
-	otherEdge    *accessorAdmission // accessor's route on the other edge of the pair, tried when accessor's edge fails
-	matchType    string
-}
-
-// private reports whether the route takes the local private access proxy now: the owner of a running temporary tunnel may
-// change who can open it.
-func (r privateAccessRoute) private() bool {
-	return r.currentLease == nil || r.currentLease().AccessMode == "private"
-}
-
-// expiresAt: a temporary tunnel made permanent lost the time limit it was registered with; it is unregistered when it ends.
-func (r privateAccessRoute) expiresAt(now time.Time) time.Time {
-	if r.currentLease != nil && r.currentLease().Permanent {
-		return now.Add(privateEndpointRouteLifetime)
-	}
-	return r.admission.ExpiresAt
+	accessor  *accessorAdmission
+	otherEdge *accessorAdmission // accessor's route on the other edge of the pair, tried when accessor's edge fails
+	matchType string
 }
 
 // PrivateAccessSource is the stable hostd-owned PAC and CONNECT source. It
@@ -174,11 +155,9 @@ type PrivateAccessSource struct {
 	sessions  *MachineAttachmentSessionSource
 	now       func() time.Time
 
-	mu               sync.RWMutex
-	closed           bool
-	next             uint64
-	ownerRoutes      map[string]privateAccessRoute
-	discoveredRoutes map[string]privateAccessRoute
+	mu     sync.RWMutex
+	closed bool
+	routes map[string]privateAccessRoute
 }
 
 func (s *PrivateAccessSource) configureAccessor(discovery *accessorDiscoveryClient, sessions *MachineAttachmentSessionSource) error {
@@ -196,81 +175,8 @@ func newPrivateAccessSource(grants *privateAccessGrantClient) (*PrivateAccessSou
 	}
 	return &PrivateAccessSource{
 		grants: grants, now: func() time.Time { return serverclock.Now().UTC() },
-		ownerRoutes: make(map[string]privateAccessRoute), discoveredRoutes: make(map[string]privateAccessRoute),
+		routes: make(map[string]privateAccessRoute),
 	}, nil
-}
-
-// registerEndpoint makes a temporary tunnel served as an endpoint route (PLAN 3a) reachable, while it is private, from
-// this machine's browser over the hub's runtime carrier. An endpoint route is named by the temporary tunnel
-// id, has revision and lease generation 1, and is bound to the carrier's session and edge process.
-func (s *PrivateAccessSource) registerEndpoint(currentLease func() Lease, hub *DataCarrierLeaseHub) (func(), error) {
-	lease := currentLease()
-	nodeID, epoch := hub.Edge()
-	identity := hub.Identity()
-	if s == nil || nodeID == "" || epoch == "" || hub.active == nil {
-		return nil, ErrPrivateAccessInvalid
-	}
-	host, err := privateAccessEndpointHost(lease.Endpoint)
-	if err != nil {
-		return nil, err
-	}
-	expires := lease.LeaseDeadline
-	if lease.UserDeadline != nil {
-		expires = *lease.UserDeadline
-	}
-	if until := s.now().Add(privateEndpointRouteLifetime); expires.IsZero() || expires.After(until) {
-		expires = until
-	}
-	admission := CarrierAdmission{AccessMode: "private", ExpiresAt: expires, Binding: Binding{
-		AccountID: lease.AccountID, ResourceID: lease.ID, OperationID: lease.ID, RouteID: lease.ID, HostID: identity.HostID,
-		LeaseGeneration: 1, RouteGeneration: 1, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID,
-		SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation,
-		EdgeNodeID: nodeID, EdgeProcessEpoch: epoch,
-	}}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return nil, ErrPrivateAccessInvalid
-	}
-	if _, conflict := s.discoveredRoutes[host]; conflict {
-		return nil, ErrPrivateAccessInvalid
-	}
-	s.next++
-	token := s.next
-	s.ownerRoutes[host] = privateAccessRoute{currentLease: currentLease, admission: admission, active: hub.active, identity: identity, token: token}
-	return func() { s.unregister(host, token) }, nil
-}
-
-// privateEndpointRouteLifetime bounds an owner-local private route. It is registered once per attach,
-// so it matches the background temporary tunnel ceiling: a --background temporary tunnel without --ttl keeps working
-// past 24h. The server's grant still checks the live lease on every request.
-const privateEndpointRouteLifetime = BackgroundLeaseMaximumTTL
-
-func (s *PrivateAccessSource) unregister(host string, token uint64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if current, ok := s.ownerRoutes[host]; ok && current.token == token {
-		delete(s.ownerRoutes, host)
-	}
-}
-
-// mergedRoutesLocked preserves the two authority sources independently. A
-// hostname collision is an invalid control-plane state, never last-writer
-// wins. Callers must hold at least s.mu.RLock.
-func (s *PrivateAccessSource) mergedRoutesLocked() (map[string]privateAccessRoute, error) {
-	merged := make(map[string]privateAccessRoute, len(s.ownerRoutes)+len(s.discoveredRoutes))
-	for key, route := range s.ownerRoutes {
-		if route.private() {
-			merged[key] = route
-		}
-	}
-	for key, route := range s.discoveredRoutes {
-		if _, exists := merged[key]; exists {
-			return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-		}
-		merged[key] = route
-	}
-	return merged, nil
 }
 
 func (s *PrivateAccessSource) Snapshot(ctx context.Context) ([]privatetunnelproxy.AccessRoute, error) {
@@ -314,13 +220,7 @@ func (s *PrivateAccessSource) Snapshot(ctx context.Context) ([]privatetunnelprox
 		}
 		s.mu.Lock()
 		if !s.closed {
-			for key := range next {
-				if own, exists := s.ownerRoutes[key]; exists && own.private() {
-					s.mu.Unlock()
-					return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-				}
-			}
-			s.discoveredRoutes = next
+			s.routes = next
 		}
 		s.mu.Unlock()
 	}
@@ -329,17 +229,9 @@ func (s *PrivateAccessSource) Snapshot(ctx context.Context) ([]privatetunnelprox
 	if s.closed {
 		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
 	}
-	merged, err := s.mergedRoutesLocked()
-	if err != nil {
-		return nil, err
-	}
-	routes := make([]privatetunnelproxy.AccessRoute, 0, len(merged))
-	for host, entry := range merged {
-		matchType := entry.matchType
-		if matchType == "" {
-			matchType = privatetunnelproxy.AccessMatchExact
-		}
-		routes = append(routes, privatetunnelproxy.AccessRoute{MatchType: matchType, Hostname: strings.TrimPrefix(host, "*.")})
+	routes := make([]privatetunnelproxy.AccessRoute, 0, len(s.routes))
+	for host, entry := range s.routes {
+		routes = append(routes, privatetunnelproxy.AccessRoute{MatchType: entry.matchType, Hostname: strings.TrimPrefix(host, "*.")})
 	}
 	return routes, nil
 }
@@ -399,10 +291,9 @@ func (s *PrivateAccessSource) Open(ctx context.Context, host string) (io.ReadWri
 		return nil, privatetunnelproxy.ErrAccessForbidden
 	}
 	s.mu.RLock()
-	merged, mergeErr := s.mergedRoutesLocked()
-	entry, ok := merged[normalized]
+	entry, ok := s.routes[normalized]
 	if !ok {
-		for key, candidate := range merged {
+		for key, candidate := range s.routes {
 			if candidate.matchType == privatetunnelproxy.AccessMatchOneLabelWildcard && oneLabelPrivateMatch(normalized, strings.TrimPrefix(key, "*.")) {
 				entry, ok = candidate, true
 				break
@@ -411,98 +302,17 @@ func (s *PrivateAccessSource) Open(ctx context.Context, host string) (io.ReadWri
 	}
 	closed := s.closed
 	s.mu.RUnlock()
-	if mergeErr != nil {
-		return nil, mergeErr
-	}
 	if closed {
 		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
 	}
-	if !ok || !entry.expiresAt(s.now()).After(s.now()) {
-		if entry.accessor == nil {
-			return nil, privatetunnelproxy.ErrAccessForbidden
-		}
-	}
-	if entry.accessor != nil {
-		edges := []accessorAdmission{*entry.accessor}
-		if entry.otherEdge != nil {
-			edges = append(edges, *entry.otherEdge)
-		}
-		return eitherEdge(ctx, edges, func(a accessorAdmission) (io.ReadWriteCloser, error) { return s.openAccessor(ctx, normalized, a) })
-	}
-	identifier, err := newPrivateAccessIdentifier()
-	if err != nil {
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	requestID, err := newAttachmentTraceID("request")
-	if err != nil {
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	correlationID, err := newAttachmentTraceID("correlation")
-	if err != nil {
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	expires := s.now().Add(privateAccessGrantTTL)
-	if limit := entry.expiresAt(s.now()); limit.Before(expires) {
-		expires = limit
-	}
-	expires = expires.UTC().Truncate(time.Second)
-	binding := entry.admission.Binding
-	issue := privateAccessGrantIssue{
-		ResourceKind: "tunnel", ResourceID: binding.ResourceID, RouteID: binding.RouteID, Audience: "paperboat-tunnel-http",
-		ExpiresAt: expires, Nonce: "nonce_" + identifier, OperationID: binding.OperationID, CarrierSessionID: binding.SessionID,
-		RouteGeneration: binding.RouteGeneration, ProcessGeneration: binding.ProcessGeneration, ConfigGeneration: binding.ConfigGeneration,
-		SessionGeneration: binding.LeaseGeneration, AssignmentGeneration: binding.LeaseGeneration,
-		EdgeNodeID: binding.EdgeNodeID, EdgeProcessEpoch: binding.EdgeProcessEpoch, Protocol: "http", Method: http.MethodConnect,
-		Host: normalized, Path: "/", IdempotencyKey: "access_" + identifier, RequestID: requestID, CorrelationID: correlationID,
-	}
-	grant, err := s.grants.issue(ctx, issue)
-	if err != nil {
-		return nil, err
-	}
-	if !privateAccessRequestMatchesIssue(grant.Request, issue) || grant.Request.AccountID != entry.identity.AccountID || grant.Request.MachineID != entry.identity.HostID {
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	s.mu.RLock()
-	current, currentOK := s.ownerRoutes[normalized]
-	s.mu.RUnlock()
-	if !currentOK || current.token != entry.token || current.active != entry.active || current.identity != entry.identity {
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	stream, err := entry.active.OpenStream(ctx, connector.StreamOpen{
-		Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion,
-		AccountID: entry.identity.AccountID, TunnelID: entry.identity.TunnelID, ConnectorID: entry.identity.ConnectorID,
-		SessionID: entry.identity.SessionID, ProcessGeneration: entry.identity.ProcessGeneration, Generation: entry.identity.Generation,
-		RouteID: binding.RouteID, RequestID: issue.RequestID, Kind: connectorprotocol.PrivateAccessHTTP,
-	})
-	if err != nil {
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	if err := connectorprotocol.WritePrivateAccessOpen(stream, connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: grant.Grant, Request: grant.Request}); err != nil {
-		_ = stream.Close()
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	result, err := connectorprotocol.ReadPrivateAccessResult(stream, s.now())
-	if err != nil {
-		_ = stream.Close()
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-	}
-	switch result.Status {
-	case http.StatusOK:
-		if result.ExpiresAt.After(grant.Request.ExpiresAt) {
-			_ = stream.Close()
-			return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
-		}
-		return newPrivateAccessorStream(ctx, stream, s.revocation(), nil)
-	case http.StatusUnauthorized:
-		_ = stream.Close()
-		return nil, privatetunnelproxy.ErrAccessAuthentication
-	case http.StatusForbidden:
-		_ = stream.Close()
+	if !ok {
 		return nil, privatetunnelproxy.ErrAccessForbidden
-	default:
-		_ = stream.Close()
-		return nil, privatetunnelproxy.ErrAccessTemporarilyUnavailable
 	}
+	edges := []accessorAdmission{*entry.accessor}
+	if entry.otherEdge != nil {
+		edges = append(edges, *entry.otherEdge)
+	}
+	return eitherEdge(ctx, edges, func(a accessorAdmission) (io.ReadWriteCloser, error) { return s.openAccessor(ctx, normalized, a) })
 }
 
 func oneLabelPrivateMatch(host, suffix string) bool {
@@ -560,7 +370,7 @@ func (s *PrivateAccessSource) openAccessorProtocol(ctx context.Context, host str
 	if protocol == "tcp" {
 		audience, method, path, kind = "paperboat-tunnel-tcp", "", "", connectorprotocol.PrivateAccessTCP
 	}
-	issue := privateAccessGrantIssue{ResourceKind: a.ResourceKind, ResourceID: a.ResourceID, RouteID: a.RouteID, Audience: audience, ExpiresAt: expires, Nonce: "nonce_" + id, OperationID: a.OperationID, ConnectorID: a.ConnectorID, CarrierSessionID: a.CarrierSessionID, RouteGeneration: a.RouteGeneration, ProcessGeneration: a.ProcessGeneration, ConfigGeneration: a.ConfigGeneration, SessionGeneration: a.SessionGeneration, AssignmentGeneration: a.AssignmentGeneration, EdgeNodeID: a.EdgeNodeID, EdgeProcessEpoch: a.EdgeProcessEpoch, Protocol: protocol, Method: method, Host: host, Path: path, IdempotencyKey: "access_" + id, RequestID: requestID, CorrelationID: correlationID}
+	issue := privateAccessGrantIssue{ResourceKind: a.ResourceKind, ResourceID: a.ResourceID, RouteID: a.RouteID, Audience: audience, ExpiresAt: expires, Nonce: "nonce_" + id, ConnectorID: a.ConnectorID, CarrierSessionID: a.CarrierSessionID, RouteGeneration: a.RouteGeneration, ProcessGeneration: a.ProcessGeneration, ConfigGeneration: a.ConfigGeneration, SessionGeneration: a.SessionGeneration, AssignmentGeneration: a.AssignmentGeneration, EdgeNodeID: a.EdgeNodeID, EdgeProcessEpoch: a.EdgeProcessEpoch, Protocol: protocol, Method: method, Host: host, Path: path, IdempotencyKey: "access_" + id, RequestID: requestID, CorrelationID: correlationID}
 	grant, err := s.grants.issue(ctx, issue)
 	if err != nil {
 		_ = session.Release(context.WithoutCancel(ctx))
@@ -649,8 +459,7 @@ func (s *PrivateAccessSource) Close() {
 		close(s.revoked)
 	}
 	s.closed = true
-	s.ownerRoutes = make(map[string]privateAccessRoute)
-	s.discoveredRoutes = make(map[string]privateAccessRoute)
+	s.routes = make(map[string]privateAccessRoute)
 	s.mu.Unlock()
 }
 
@@ -685,7 +494,7 @@ func newPrivateAccessIdentifier() (string, error) {
 }
 
 func privateAccessRequestMatchesIssue(got connectorprotocol.PrivateAccessRequest, want privateAccessGrantIssue) bool {
-	return got.ResourceKind == want.ResourceKind && got.ResourceID == want.ResourceID && got.RouteID == want.RouteID && got.Audience == want.Audience && got.ExpiresAt.Equal(want.ExpiresAt) && got.Nonce == want.Nonce && got.OperationID == want.OperationID && got.ConnectorID == want.ConnectorID && got.CarrierSessionID == want.CarrierSessionID && got.RouteGeneration == want.RouteGeneration && got.ProcessGeneration == want.ProcessGeneration && got.ConfigGeneration == want.ConfigGeneration && got.SessionGeneration == want.SessionGeneration && got.AssignmentGeneration == want.AssignmentGeneration && got.EdgeNodeID == want.EdgeNodeID && got.EdgeProcessEpoch == want.EdgeProcessEpoch && got.Protocol == want.Protocol && got.Method == want.Method && got.Host == want.Host && got.Path == want.Path && got.IdempotencyKey == want.IdempotencyKey && got.RequestID == want.RequestID && got.CorrelationID == want.CorrelationID
+	return got.ResourceKind == want.ResourceKind && got.ResourceID == want.ResourceID && got.RouteID == want.RouteID && got.Audience == want.Audience && got.ExpiresAt.Equal(want.ExpiresAt) && got.Nonce == want.Nonce && got.ConnectorID == want.ConnectorID && got.CarrierSessionID == want.CarrierSessionID && got.RouteGeneration == want.RouteGeneration && got.ProcessGeneration == want.ProcessGeneration && got.ConfigGeneration == want.ConfigGeneration && got.SessionGeneration == want.SessionGeneration && got.AssignmentGeneration == want.AssignmentGeneration && got.EdgeNodeID == want.EdgeNodeID && got.EdgeProcessEpoch == want.EdgeProcessEpoch && got.Protocol == want.Protocol && got.Method == want.Method && got.Host == want.Host && got.Path == want.Path && got.IdempotencyKey == want.IdempotencyKey && got.RequestID == want.RequestID && got.CorrelationID == want.CorrelationID
 }
 
 var _ privatetunnelproxy.AccessSource = (*PrivateAccessSource)(nil)

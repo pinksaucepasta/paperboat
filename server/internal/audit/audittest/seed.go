@@ -74,7 +74,7 @@ func (l Log) Seed(t testing.TB, store *db.DB) {
 			metadata = map[string]any{"capability": "exec", "scope_set": false, "origin": "online", "peer_endpoint_id": "pep_" + id("p", who), "peer_account_id": account,
 				"occurred_at": e["created_at"], "installation_generation": 1, "operation_id": operation, "outcome": "completed", "duration_ms": r.Intn(90000), "exit_code": 0}
 		case kind < 88:
-			e["event_type"], e["idempotency_key"] = []string{"tunnel.started", "tunnel.published", "tunnel.stopped"}[r.Intn(3)], random()
+			e["event_type"], e["idempotency_key"] = []string{"tunnel.started", "tunnel.access_changed", "tunnel.stopped"}[r.Intn(3)], random()
 			e["resource_type"], e["resource_id"], target = "tunnel", "tunnel_"+random(), "https://p-"+random()[:8]+".example.test"
 			e["account_id"], e["actor_id"], e["request_id"], e["correlation_id"], e["source_machine_id"] = account, account, request, "corr_"+random(), Machine(machine)
 			metadata = map[string]any{"generation": 1, "state": "ready"}

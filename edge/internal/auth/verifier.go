@@ -79,15 +79,6 @@ type claims struct {
 	TargetAddress          string   `json:"target_address,omitempty"`
 	AccessMode             string   `json:"access_mode,omitempty"`
 	LeaseEndpoint          string   `json:"endpoint,omitempty"`
-	LeaseDeadline          int64    `json:"lease_deadline,omitempty"`
-	UserDeadline           *int64   `json:"user_deadline,omitempty"`
-	LeaseETag              string   `json:"lease_etag,omitempty"`
-	State                  string   `json:"state,omitempty"`
-	AllocationState        string   `json:"allocation_state,omitempty"`
-	EdgeState              string   `json:"edge_state,omitempty"`
-	OriginState            string   `json:"origin_state,omitempty"`
-	CreatedAt              int64    `json:"created_at,omitempty"`
-	LastRenewedAt          int64    `json:"last_renewed_at,omitempty"`
 	ExpectedGeneration     int64    `json:"expected_generation,omitempty"`
 	RequestHash            string   `json:"request_hash,omitempty"`
 	IntentID               string   `json:"intent_id"`

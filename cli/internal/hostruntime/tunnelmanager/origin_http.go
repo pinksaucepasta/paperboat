@@ -27,6 +27,8 @@ type OriginHTTPTransport struct {
 	Dialer  OriginDialer
 	TLS     OriginTLSProvider
 	Observe func(OriginProbeObservation)
+	// InboxPath is the machine's Inbox folder, whose files a "file" origin serves (file_origin.go).
+	InboxPath func() (string, error)
 	// KeepControlPlaneHeaders lets X-Paperboat-* headers through in both directions. It is for the
 	// machine's own runtime listener, where the control plane sends an operation id and reads a file
 	// name; a user's origin never sees or sets those headers.
@@ -132,11 +134,10 @@ func (t *OriginHTTPTransport) transportFor(ctx context.Context, route hoststate.
 		MaxResponseHeaderBytes: maximumOriginResponseHeaderBytes,
 	}
 	if route.OriginScheme == "unix" || route.OriginScheme == "file" {
-		// A "file" origin is served in process; only the tunnel carrier's dialer can reach it.
-		if route.OriginScheme == "file" && t.Dialer == nil {
-			return nil, ErrInvalidConfig
-		}
 		standard.DialContext = func(dialCtx context.Context, _, _ string) (net.Conn, error) {
+			if route.OriginScheme == "file" {
+				return dialFileOrigin(t.InboxPath, route.OriginAddress)
+			}
 			return dialer.DialContext(dialCtx, route.OriginScheme, route.OriginAddress)
 		}
 	}
@@ -217,7 +218,7 @@ func (t *OriginHTTPTransport) newGeneration() *OriginHTTPTransport {
 	if t == nil {
 		return nil
 	}
-	return &OriginHTTPTransport{Dialer: t.Dialer, TLS: t.TLS, Observe: t.Observe, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
+	return &OriginHTTPTransport{Dialer: t.Dialer, TLS: t.TLS, Observe: t.Observe, InboxPath: t.InboxPath, KeepControlPlaneHeaders: t.KeepControlPlaneHeaders, Stamp: t.Stamp, transports: make(map[string]originRoundTripper)}
 }
 
 func (t *OriginHTTPTransport) CloseIdleConnections() {

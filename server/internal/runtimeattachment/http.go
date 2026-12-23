@@ -57,7 +57,7 @@ func (h *Handler) tooOften(w http.ResponseWriter, r *http.Request, machineID str
 
 // OriginHealthRecorder stores a machine's report of which tunnel origins are reachable.
 type OriginHealthRecorder interface {
-	RecordOriginHealth(ctx context.Context, accountID, machineID, correlationID string, routes []tunnelv1.OriginRouteReport, now time.Time) error
+	RecordOriginHealth(ctx context.Context, machineID, correlationID string, routes []tunnelv1.OriginRouteReport, now time.Time) error
 }
 
 func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time) ([]tunnelv1.OriginRouteReport, bool) {
@@ -165,7 +165,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, 400, "invalid_request")
 			return
 		}
-		if err := h.OriginHealth.RecordOriginHealth(r.Context(), proof.UserID, proof.MachineID, proof.OperationID, reports, now); err != nil {
+		if err := h.OriginHealth.RecordOriginHealth(r.Context(), proof.MachineID, proof.OperationID, reports, now); err != nil {
 			serviceError(w, r, err)
 			return
 		}

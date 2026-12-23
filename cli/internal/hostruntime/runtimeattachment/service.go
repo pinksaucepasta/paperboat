@@ -88,30 +88,13 @@ type Service struct {
 	// (PLAN 3a step 4); tunnelsChanged is closed and replaced when it changes.
 	tunnelsServed  bool
 	tunnelsChanged chan struct{}
-	// answered is closed by the first successful attachment answer.
-	answered     chan struct{}
-	answeredOnce sync.Once
 	// leaving is set by the handover: no attachment round runs while the edges move to the next
 	// worker, so this one cannot take its carriers back. handover runs it once (drain or Shutdown).
 	leaving  atomic.Bool
 	handover sync.Once
 }
 
-// EndpointsServed implements tunnellease.AgentCarriers: every edge of the latest attachment admits
-// endpoint routes. Until the first attachment answer after a start it waits (bounded by ctx), so
-// a temporary tunnel resumed right after a host restart does not fall back to its own carrier.
-func (s *Service) EndpointsServed(ctx context.Context) bool {
-	select {
-	case <-s.answered:
-	case <-ctx.Done():
-		return false
-	}
-	s.hubsMu.Lock()
-	defer s.hubsMu.Unlock()
-	return s.served
-}
-
-// Hubs implements tunnellease.AgentCarriers: the stream hubs of the runtime carriers this agent holds
+// Hubs are the stream hubs of the runtime carriers this agent holds
 // now, and a channel closed when that set changes.
 func (s *Service) Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{}) {
 	s.hubsMu.Lock()
@@ -190,7 +173,6 @@ type admission struct {
 	TerminalEdgeNodeIDs    []string           `json:"terminal_edge_node_ids"`
 	ActiveEdgeNodeID       string             `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string             `json:"active_edge_process_epoch,omitempty"`
-	EndpointsServed        bool               `json:"endpoints_served,omitempty"`
 	TunnelEndpointsServed  bool               `json:"tunnel_endpoints_served,omitempty"`
 }
 
@@ -269,7 +251,7 @@ func New(config Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{hubs: map[string]*tunnellease.DataCarrierLeaseHub{}, goaways: map[string]func(){}, hubsChanged: make(chan struct{}), tunnelsChanged: make(chan struct{}), answered: make(chan struct{}), config: config, auth: auth, client: &http.Client{Transport: config.Transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("runtime attachment redirect refused") }}, sessions: sessions, processID: processID}, nil
+	return &Service{hubs: map[string]*tunnellease.DataCarrierLeaseHub{}, goaways: map[string]func(){}, hubsChanged: make(chan struct{}), tunnelsChanged: make(chan struct{}), config: config, auth: auth, client: &http.Client{Transport: config.Transport, Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("runtime attachment redirect refused") }}, sessions: sessions, processID: processID}, nil
 }
 
 func (s *Service) Start(ctx context.Context) error {
@@ -489,14 +471,12 @@ func (s *Service) run(ctx context.Context) {
 		var retryAt time.Time // when the first carrier that did not connect may be dialed again
 		if answered {
 			s.hubsMu.Lock()
-			s.served = response.EndpointsServed
 			if s.tunnelsServed != response.TunnelEndpointsServed {
 				s.tunnelsServed = response.TunnelEndpointsServed
 				close(s.tunnelsChanged)
 				s.tunnelsChanged = make(chan struct{})
 			}
 			s.hubsMu.Unlock()
-			s.answeredOnce.Do(func() { close(s.answered) })
 			ordered := response.carriers()
 			noTerminalEdge = response.TerminalEdgeNodeIDs != nil && len(response.TerminalEdgeNodeIDs) == 0
 			wanted = make(map[string]bool, len(ordered))

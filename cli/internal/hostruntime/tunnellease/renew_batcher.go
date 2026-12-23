@@ -70,11 +70,11 @@ func (b *renewBatcher) flushLocked() {
 	var batch, later []*pendingRenewal
 	seen := map[string]bool{}
 	for _, p := range b.pending {
-		if seen[p.item.Lease.ID] || len(batch) == api.MaxTunnelLeaseRenewals {
+		if seen[p.item.TunnelID] || len(batch) == api.MaxTunnelLeaseRenewals {
 			later = append(later, p)
 			continue
 		}
-		seen[p.item.Lease.ID] = true
+		seen[p.item.TunnelID] = true
 		batch = append(batch, p)
 	}
 	b.pending = later

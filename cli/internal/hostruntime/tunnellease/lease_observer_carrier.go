@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -50,9 +52,8 @@ type LeaseReader interface {
 }
 
 // LeaseObserverCarrier is the production CLI carrier. It never opens a data
-// connection: stable hostd receives the server dispatch and owns the one
-// authenticated machine carrier. This object only observes the server lease
-// until hostd has reported allocation, edge, and origin readiness.
+// connection: the daemon serves the tunnel, like every tunnel of the machine. This object only observes the lease on the
+// server until the tunnel's address answers.
 type LeaseObserverCarrier struct {
 	mu       sync.Mutex
 	reader   LeaseReader
@@ -100,32 +101,30 @@ func (c *LeaseObserverCarrier) SetLeaseReader(reader LeaseReader) error {
 	return nil
 }
 
-// CheckOrigin uses the same connection and TLS policy as the host carrier, except that an https app on localhost
+// CheckOrigin asks whether the app answers, with the machine's own origin prober, except that an https app on localhost
 // or an IP literal is only connected to: its TLS policy is the temporary tunnel's public name, which does not exist yet, and
 // an app that picks its site by SNI refuses a nameless handshake ("Nothing answers" for a running app).
-// The CLI calls it only after acquiring an authenticated local owner lease,
-// before publishing a temporary tunnel. It does not replace host/edge readiness.
+// The CLI calls it only after acquiring an authenticated local owner lease, before publishing a temporary tunnel.
 func (c *LeaseObserverCarrier) CheckOrigin(ctx context.Context, target LeaseTarget) error {
-	probeCtx, cancel := context.WithTimeout(ctx, defaultDataCarrierLeaseDialTimeout)
-	defer cancel()
-	if strings.EqualFold(strings.TrimSpace(target.Scheme), "https") && target.PublicHost == "" && connectorprotocol.OriginHostIsLocalhostOrIP(target.Address) {
-		target.Scheme = "tcp"
+	route := hoststate.TunnelConfigRoute{OriginScheme: strings.ToLower(strings.TrimSpace(target.Scheme)), OriginAddress: target.Address,
+		TLSVerification: "not_applicable", DesiredState: "active", ConnectTimeoutMs: 10_000}
+	if route.OriginScheme == "https" {
+		route.TLSVerification = "system"
+		if connectorprotocol.OriginHostIsLocalhostOrIP(target.Address) {
+			route.OriginScheme, route.TLSVerification = "tcp", "not_applicable"
+		}
 	}
-	connection, err := dialLeaseOrigin(probeCtx, target)
-	if err != nil {
-		return err
-	}
-	return connection.Close()
+	return tunnelmanager.NetworkOriginProber{}.ProbeOrigin(ctx, route)
 }
 
-// ReadinessDetail returns only dimensions from a validated owner-bound read.
+// ReadinessDetail returns only the state of a validated owner-bound read.
 func (c *LeaseObserverCarrier) ReadinessDetail() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.observed.ID == "" {
 		return "No readiness response was received; check `pb doctor` and retry."
 	}
-	return fmt.Sprintf("Last readiness: allocation %s, edge %s, origin %s. Check `pb doctor` and retry.", c.observed.AllocationState, c.observed.EdgeState, c.observed.OriginState)
+	return fmt.Sprintf("Last state: %s. Check `pb doctor` and retry.", c.observed.State)
 }
 
 // MachineAuthSource exposes the renewable machine identity used for create,
@@ -149,12 +148,6 @@ func (c *LeaseObserverCarrier) MachineAuthSource() (api.MachineAuthSource, error
 // must acquire a host-owned local lifetime before it asks the control plane
 // to create the temporary tunnel; injected carriers used by tests may omit this seam.
 func (c *LeaseObserverCarrier) NeedsOwnerSessionLease() bool { return c != nil }
-
-// LeaseLifecycleOwnership makes stable hostd the sole authority for renew and
-// stop. The CLI continues to observe state and owns only its local owner lease.
-func (c *LeaseObserverCarrier) LeaseLifecycleOwnership() LeaseLifecycleOwnership {
-	return LeaseLifecycleObserved
-}
 
 func (c *LeaseObserverCarrier) Run(ctx context.Context, lease Lease, ready func(Lease) error) error {
 	if c == nil || ctx == nil || ready == nil {
@@ -197,7 +190,7 @@ func (c *LeaseObserverCarrier) Run(ctx context.Context, lease Lease, ready func(
 			stop()
 		}
 	}()
-	lastETag := ""
+	lastSeen := "" // a state change moves no generation
 	delay, pending := poll, 0
 	for {
 		observed, err := reader.Get(runCtx, lease.ID)
@@ -219,11 +212,11 @@ func (c *LeaseObserverCarrier) Run(ctx context.Context, lease Lease, ready func(
 		observed.CreateOperationID = lease.CreateOperationID
 		switch {
 		case isPublishedLease(observed):
-			if observed.ETag != lastETag {
+			if seen := observed.ETag + observed.State; seen != lastSeen {
 				if err := ready(observed); err != nil {
 					return err
 				}
-				lastETag = observed.ETag
+				lastSeen = seen
 			}
 			if waiter, ok := reader.(LeaseChangeWaiter); ok && changeHub == nil {
 				hub, hubErr := machineevents.NewWithWaiter(machineevents.UserWaiter(func(waitCtx context.Context, known map[string]int64) (map[string]int64, error) {
@@ -242,7 +235,7 @@ func (c *LeaseObserverCarrier) Run(ctx context.Context, lease Lease, ready func(
 		case observed.State == "stopped", observed.State == "owner_disconnected":
 			return ErrLeaseObserverTerminal
 		}
-		if lastETag != "" {
+		if lastSeen != "" {
 			if !changes.Wait(runCtx, leaseObserverIdleRefresh) {
 				return nil
 			}
@@ -327,5 +320,4 @@ func classifyLeaseObserverError(err error) error {
 }
 
 var _ Carrier = (*LeaseObserverCarrier)(nil)
-var _ LeaseLifecycleCarrier = (*LeaseObserverCarrier)(nil)
 var _ LeaseReader = (*APILeaseClient)(nil)

@@ -11,17 +11,15 @@ import (
 	"sync"
 )
 
-const backgroundStoreSchema = "paperboat.background-tunnels/v1"
+const backgroundStoreSchema = "paperboat.background-tunnels/v2"
 
-// BackgroundRecord is what a restarted host runtime needs to resume one
-// background temporary tunnel with the same URL: the secret-free dispatch the server sent
-// and the operating-system boot it belongs to. A temporary tunnel is never restored after
-// a reboot, so a record from another boot is dropped.
+// BackgroundRecord is what a restarted daemon needs to go on holding a command's temporary tunnel: its owner session,
+// and the operating-system boot it belongs to. After a reboot it is not resumed, so a record from another boot is dropped.
 type BackgroundRecord struct {
-	OSBootID string          `json:"os_boot_id"`
-	Request  DispatchRequest `json:"request"`
-	// Foreground temporary tunnels belong to a running pb preview/tunnel; they resume
-	// when that CLI reattaches to the restarted runtime.
+	OSBootID       string `json:"os_boot_id"`
+	TunnelID       string `json:"tunnel_id"`
+	OwnerSessionID string `json:"owner_session_id"`
+	// Foreground: the tunnel belongs to a running command and resumes when that reattaches to the restarted daemon.
 	Foreground bool `json:"foreground,omitempty"`
 }
 
@@ -39,19 +37,19 @@ type backgroundFile struct {
 
 func NewBackgroundStore(path string) *BackgroundStore { return &BackgroundStore{path: path} }
 
-// Save adds or replaces the record for the request's operation.
+// Save adds or replaces the record of a tunnel.
 func (s *BackgroundStore) Save(record BackgroundRecord) error {
 	return s.update(func(records map[string]BackgroundRecord) {
-		records[record.Request.OperationID] = record
+		records[record.TunnelID] = record
 	})
 }
 
-// Remove forgets one operation; removing an unknown operation is not an error.
-func (s *BackgroundStore) Remove(operationID string) error {
-	return s.update(func(records map[string]BackgroundRecord) { delete(records, operationID) })
+// Remove forgets one tunnel; removing an unknown one is not an error.
+func (s *BackgroundStore) Remove(tunnelID string) error {
+	return s.update(func(records map[string]BackgroundRecord) { delete(records, tunnelID) })
 }
 
-// Load returns every stored record, oldest operation first. A missing file is empty.
+// Load returns every stored record, in tunnel order. A missing file is empty.
 func (s *BackgroundStore) Load() ([]BackgroundRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -88,7 +86,7 @@ func (s *BackgroundStore) read() (map[string]BackgroundRecord, error) {
 	}
 	records := make(map[string]BackgroundRecord, len(file.Records))
 	for _, record := range file.Records {
-		records[record.Request.OperationID] = record
+		records[record.TunnelID] = record
 	}
 	return records, nil
 }
@@ -117,6 +115,6 @@ func sortedBackgroundRecords(records map[string]BackgroundRecord) []BackgroundRe
 	for _, record := range records {
 		sorted = append(sorted, record)
 	}
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Request.OperationID < sorted[j].Request.OperationID })
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].TunnelID < sorted[j].TunnelID })
 	return sorted
 }
