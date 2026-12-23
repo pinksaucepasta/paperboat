@@ -151,7 +151,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		if !roots.AppendCertsFromPEM(raw) {
 			return errors.New("control CA contains no certificates")
 		}
-		controlHTTP = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: httptransport.DialIPv4First, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}}
+		controlHTTP = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DialContext: httptransport.DialIPv4First, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}}
 	}
 	var controlTrace func(context.Context, string) (string, string, func(string, string))
 	if reporter != nil {
