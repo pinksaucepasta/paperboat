@@ -5,7 +5,7 @@ import Term from "../components/Term.astro"
 import Install from "../components/Install.astro"
 import Closing from "../components/Closing.astro"
 import { features } from "../features"
-import { previewDomain, sourceUrl } from "../site"
+import { tunnelDomain, sourceUrl } from "../site"
 import { breadcrumbSchema } from "../schema"
 
 const steps = [
@@ -37,7 +37,7 @@ const steps = [
   {
     title: "Share something",
     text: "Start any web server and give it a public address. Press Ctrl+C to take it down.",
-    term: ["$ pb preview 3000", "Tunnel ready", `https://quiet-river-lantern-4821.${previewDomain}`, "", "Press Ctrl+C to stop"],
+    term: ["$ pb 3000", "Tunnel ready", `https://quiet-river-lantern-4821.${tunnelDomain}`, "", "Press Ctrl+C to stop"],
   },
 ]
 
