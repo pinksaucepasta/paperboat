@@ -445,7 +445,7 @@ func (s *Service) DeleteRegion(ctx context.Context, actor string, scope Scope, i
 			return err
 		}
 		if machines {
-			return &regionError{message: fmt.Sprintf("%s still has machines. Remove them (or drain and remove them) first, then remove the region.", name), base: ErrRegionInUse}
+			return &regionError{message: fmt.Sprintf("%s still has servers. Remove them first, then remove the region.", name), base: ErrRegionInUse}
 		}
 		if pairs {
 			return &regionError{message: fmt.Sprintf("Workspaces still use %s. Switch their regions first, then remove it.", name), base: ErrRegionInUse}

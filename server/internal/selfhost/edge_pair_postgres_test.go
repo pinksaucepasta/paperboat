@@ -392,7 +392,8 @@ func TestOneRegionServesAndASecondIsOptional(t *testing.T) {
 	if _, err := edgeset.Sweep(f.ctx, f.store, time.Now(), true); err != nil {
 		t.Fatal(err)
 	}
-	if _, regions, _ := f.stored(f.personal); !slices.Equal(regions, []string{f.ra, f.rb}) {
+	// Any second region: other tests' regions are in the same database.
+	if _, regions, _ := f.stored(f.personal); len(regions) != 2 || regions[0] != f.ra {
 		t.Fatalf("Paperboat's second region was not taken up: %v", regions)
 	}
 }

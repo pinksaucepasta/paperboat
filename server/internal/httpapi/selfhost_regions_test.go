@@ -63,13 +63,15 @@ func TestSelfhostRegionWritesAreStrict(t *testing.T) {
 // The queries are the ones console/lib/network.ts sends (console/lib/inventory-pages.test.ts has the same ones). Every region page
 // was refused while the handler had a second list of parameters without region.
 func TestInstallationsTakeTheConsolesQueries(t *testing.T) {
-	for _, query := range []string{
-		"scope_kind=account&region=eu&limit=50",
-		"scope_kind=team&scope_id=t1&region=eu&q=fra&limit=50&cursor=abc",
-		"scope_kind=account&capability=relay&q=edge&limit=200",
+	for _, path := range []string{
+		"installations?scope_kind=account&capability=relay&q=edge&limit=200",
+		"installations?scope_kind=team&scope_id=t1&capability=tunnel&limit=200&cursor=abc",
+		"servers?scope_kind=account",
+		"servers?scope_kind=team&scope_id=t1",
+		"regions?scope_kind=account",
 	} {
-		if response, _ := regionRequest(t, "GET", "/v1/selfhost/installations?"+query, "", "", ""); response.Code == http.StatusBadRequest {
-			t.Errorf("%s: %s", query, response.Body.String())
+		if response, _ := regionRequest(t, "GET", "/v1/selfhost/"+path, "", "", ""); response.Code == http.StatusBadRequest {
+			t.Errorf("%s: %s", path, response.Body.String())
 		}
 	}
 	if response, _ := regionRequest(t, "GET", "/v1/selfhost/installations?owner=x", "", "", ""); response.Code != http.StatusBadRequest {

@@ -202,6 +202,8 @@ func joinFailure(err error, address string) error {
 	switch {
 	case err == nil || errors.As(err, &refused):
 		return err
+	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrExpired):
+		return &JoinError{"join_refused", fmt.Sprintf("Another machine answers at %s. Run the install line with --endpoint-host and this server’s own public IP address.", address)}
 	case errors.Is(err, ErrUnreachable) || errors.As(err, &node) && node.status == 0:
 		return &JoinError{"join_unreachable", fmt.Sprintf("Paperboat can’t reach this server at %s. Open TCP %s in your cloud provider’s firewall.", address, port)}
 	case errors.As(err, &region):
@@ -210,18 +212,24 @@ func joinFailure(err error, address string) error {
 		return &JoinError{"join_refused", "This machine was added before. Run `sudo pbh uninstall --remove-data --confirm-remove-data` on it, then the install line again."}
 	case errors.Is(err, ErrInvalid):
 		return &JoinError{"join_refused", fmt.Sprintf("%s is not a public address Paperboat can use. Run the install line with --endpoint-host and the server’s public IP address.", address)}
-	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrExpired):
-		return &JoinError{"join_refused", fmt.Sprintf("Another machine answers at %s. Run the install line with --endpoint-host and this server’s own public IP address.", address)}
 	}
 	return err
 }
 
-// reserveServer stores the server the machine with key becomes, or finds it on a retry, and marks the token as this machine's: from here
-// on no other machine can use it. The machine itself may try again until its claim is complete.
+// reserveServer marks the token as the machine's with key, and stores the server that machine becomes, or finds it on a retry: from here on
+// no other machine can use the token. The machine itself may try again until its claim is complete.
 func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, claimAddress string, now time.Time) (string, error) {
 	address, err := netip.ParseAddrPort(claimAddress)
 	if err != nil {
 		return "", ErrInvalid
+	}
+	taken, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET installation_public_key=$2 WHERE id=$1 AND used_at IS NULL AND expires_at>$3
+ AND (installation_public_key IS NULL OR installation_public_key=$2)`, j.id, key, now.UTC())
+	if err != nil {
+		return "", err
+	}
+	if n, err := taken.RowsAffected(); err != nil || n == 0 {
+		return "", errors.Join(err, errJoinUsed)
 	}
 	var server string
 	err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND state='active' AND server_id IS NOT NULL LIMIT 1`, key).Scan(&server)
@@ -235,13 +243,6 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 	case err != nil:
 		return "", err
 	}
-	taken, err := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET installation_public_key=$2,server_id=$3 WHERE id=$1 AND used_at IS NULL AND expires_at>$4
- AND (installation_public_key IS NULL OR installation_public_key=$2)`, j.id, key, server, now.UTC())
-	if err != nil {
-		return "", err
-	}
-	if n, err := taken.RowsAffected(); err != nil || n == 0 {
-		return "", errors.Join(err, errJoinUsed)
-	}
-	return server, nil
+	_, err = tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET server_id=$2 WHERE id=$1`, j.id, server)
+	return server, err
 }
