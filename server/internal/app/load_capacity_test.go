@@ -368,6 +368,10 @@ func TestCapacityRun(t *testing.T) {
 		if _, err := store.SQL().Exec(`SELECT public.pg_stat_statements_reset()`); err != nil {
 			t.Error(err)
 		}
+		// Every phase starts like the time after a checkpoint: the first change of a page writes the whole page to the WAL.
+		if _, err := store.SQL().Exec(`CHECKPOINT`); err != nil {
+			t.Error(err)
+		}
 		pg, srv, at := cgroupCores(t, postgres), cgroupCores(t, server), time.Now()
 		wal := queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)
 		peak, busyPeak := int64(0), int64(0)
@@ -396,6 +400,7 @@ func TestCapacityRun(t *testing.T) {
 		c.report(t, name, elapsed, (cgroupCores(t, postgres)-pg)/elapsed.Seconds(), (cgroupCores(t, server)-srv)/elapsed.Seconds(), machines)
 		t.Logf("CAPACITY %s: database connections peak %d (%d busy, this test's own included), WAL %.0f KB/s, memory server %s, postgres %s",
 			name, peak, busyPeak, float64(queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)-wal)/1024/elapsed.Seconds(), capacityMemory(server), capacityMemory(postgres))
+		c.walReport(t, store, name, postgres, wal, elapsed)
 		// The database is what runs out first: its costliest statements of this phase, per second.
 		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),110)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 14`, elapsed.Seconds())
 		if err != nil {
@@ -422,6 +427,12 @@ func TestCapacityRun(t *testing.T) {
 	}
 	sleepFor(ctx, 20*time.Second)
 	measure("at rest", window, nil)
+	if os.Getenv("PAPERBOAT_CAPACITY_RESTART") == "0" {
+		t.Log("CAPACITY rest only")
+		cancel()
+		wg.Wait()
+		return
+	}
 	if os.Getenv("PAPERBOAT_CAPACITY_RESTART") != "0" {
 		var up time.Time
 		measure("restart", 100*time.Second, func() {
@@ -487,6 +498,31 @@ func TestCapacityRun(t *testing.T) {
 		}
 	}
 	c.report(t, "one at a time on an idle server", time.Second, 0, 0, machines)
+}
+
+// walReport logs which statements wrote the WAL since the position from, and its size as pgBackRest stores it (zstd level 3).
+func (c *capacity) walReport(t *testing.T, store *db.DB, name, postgres string, from int64, elapsed time.Duration) {
+	rows, err := store.SQL().Query(`SELECT format('%s KB/s, %s page copies/s, %s calls/s  %s',round(wal_bytes/1024/$1::numeric,1),round((wal_fpi/$1)::numeric,1),round((calls/$1)::numeric,1),left(regexp_replace(query,'\s+',' ','g'),110)) FROM public.pg_stat_statements WHERE wal_bytes>0 ORDER BY wal_bytes DESC LIMIT 25`, elapsed.Seconds())
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Error(err)
+		}
+		t.Logf("WAL %s: %s", name, line)
+	}
+	var files string
+	if err := store.SQL().QueryRow(`SELECT coalesce(string_agg(pg_walfile_name('0/0'::pg_lsn+n),' '),'') FROM generate_series($1::numeric+16777216,(pg_current_wal_lsn()-'0/0')-16777216,16777216) n`, from).Scan(&files); err != nil {
+		t.Error(err)
+		return
+	}
+	// A checkpoint may have recycled the oldest: only whole files still there count.
+	out, err := exec.Command("docker", "exec", postgres, "sh", "-c", `cd "$PGDATA/pg_wal"; n=0; z=0; for f in $1; do [ -f "$f" ] || continue; n=$((n+1)); z=$((z+$(zstd -q -3 -c "$f" | wc -c))); done; echo "$n files of 16 MB, $((z/1024/(n>0?n:1))) KB each after zstd -3"`, "sh", files).CombinedOutput()
+	t.Logf("CAPACITY %s: WAL sample %s %v", name, strings.TrimSpace(string(out)), err)
 }
 
 func queryInt(t *testing.T, store *db.DB, query string) (n int64) {

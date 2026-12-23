@@ -16,7 +16,7 @@ sudo sysctl -qw net.ipv4.ip_local_port_range="10000 65535" net.core.somaxconn=81
 sudo prlimit --pid $$ --nofile=200000:200000 || true
 # The database settings are the live ones.
 docker run -d --name $PG --cpus "${DB_CPUS:-2}" --memory "${DB_MEMORY:-4g}" -p 127.0.0.1:55434:5432 -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=paperboat_fleet_test postgres:17 \
-  -c max_connections=100 -c shared_buffers=768MB -c work_mem=8MB -c effective_cache_size=2GB -c random_page_cost=1.1 -c max_wal_size=2GB \
+  -c max_connections=100 -c shared_buffers=768MB -c work_mem=8MB -c effective_cache_size=2GB -c random_page_cost=1.1 -c max_wal_size=2GB -c wal_compression=zstd -c checkpoint_timeout=15min \
   -c max_locks_per_transaction=256 -c shared_preload_libraries=pg_stat_statements,auto_explain -c pg_stat_statements.track=top >/dev/null
 until docker logs $PG 2>&1 | grep -q "init process complete" && docker exec $PG pg_isready -q -U postgres; do sleep 1; done
 psql() { docker exec -i $PG psql -U postgres -d paperboat_fleet_test -qAt -F' | ' "$@"; }
