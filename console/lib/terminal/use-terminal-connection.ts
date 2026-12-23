@@ -37,7 +37,7 @@ import {
   type MobileModifiers,
 } from "@/lib/terminal/mobile-keys"
 import { HeldInput, holdsInput } from "@/lib/terminal/held-input"
-import { applyAttachedScreen, attachOutcome, drawsOwnSize, sameSize, terminalText, type TerminalSize } from "@/lib/terminal/reattach"
+import { applyAttachedScreen, attachOutcome, drawsOwnSize, sameSize, sizedElsewhere, terminalText, type TerminalSize } from "@/lib/terminal/reattach"
 import { detailsOf, type TerminalDetails } from "@/lib/terminal/details"
 import { createLivenessProbe } from "@/lib/terminal/liveness-probe"
 import { endedMessage, nextReconnectDelay, reconnectWait, terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
@@ -230,6 +230,8 @@ export function useTerminalConnection({
   // The host's size as of displaySequenceRef (attach screens and size changes in the output), and the end of a
   // resumed reattach's replay still to come (the page's own fit and size offers wait for it).
   const hostSizeRef = useRef<TerminalSize | null>(null)
+  const ownerTimerRef = useRef<number | undefined>(undefined)
+  const [otherWindowSize, setOtherWindowSize] = useState(false)
   const replayEndRef = useRef<string | null>(null)
   const reconnectTimerRef = useRef<number | undefined>(undefined)
   const resizeTimerRef = useRef<number | undefined>(undefined)
@@ -261,17 +263,27 @@ export function useTerminalConnection({
     terminalRef.current?.setThemeColors(terminalThemeColors(theme))
   }, [theme])
 
-  // The machine sizes the shell to the typing window that was last active; focusing counts, typing
-  // does on its own. Viewers have no say.
+  // The machine sizes the shell to the typing window that was last used: a click counts, typing does on its own, showing
+  // or focusing the window does not (a phone may be in use on the same terminal). Viewers have no say.
   // The machine only knows a window's size once it has been told, and a window it knows nothing about
-  // can never become the one the size follows: offer ours after every attach and before focus.
+  // can never become the one the size follows: offer ours after every attach and before a click.
+  // The hint waits: right after this window changed size, the machine still has the old one.
+  const checkOwner = useCallback(() => {
+    window.clearTimeout(ownerTimerRef.current)
+    const elsewhere = () => sizedElsewhere(hostSizeRef.current, offeredSizeRef.current)
+    if (!elsewhere()) return setOtherWindowSize(false)
+    ownerTimerRef.current = window.setTimeout(() => setOtherWindowSize(elsewhere()), 500)
+  }, [])
+  useEffect(() => () => window.clearTimeout(ownerTimerRef.current), [])
+
   const offerSize = useCallback(async () => {
     const browser = apiRef.current
     const own = ownSizeRef.current?.()
     if (!browser || !own || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer" || replayEndRef.current !== null) return
     offeredSizeRef.current = own
+    checkOwner()
     checkResult(await browser.resize(connectionIDRef.current, own.columns, own.rows))
-  }, [])
+  }, [checkOwner])
 
   const markActive = useCallback(() => {
     const browser = apiRef.current
@@ -562,9 +574,7 @@ export function useTerminalConnection({
     )
     probeRef.current = probe
     const onActive = () => {
-      if (document.visibilityState !== "visible") return
-      markActive()
-      void probe.start()
+      if (document.visibilityState === "visible") void probe.start()
     }
     const onPasteCapture = (event: ClipboardEvent) => {
       const selection = classifyFilePaste(event.clipboardData)
@@ -694,6 +704,7 @@ export function useTerminalConnection({
         window.addEventListener("offline", onOffline)
         window.addEventListener("online", onOnline)
         document.addEventListener("visibilitychange", onActive)
+        host.addEventListener("click", markActive)
         host.addEventListener("paste", onPasteCapture, true)
         host.addEventListener("keydown", onOptionArrowCapture, true)
         host.addEventListener("dragenter", onDragEnter, true)
@@ -726,6 +737,7 @@ export function useTerminalConnection({
       window.removeEventListener("offline", onOffline)
       window.removeEventListener("online", onOnline)
       document.removeEventListener("visibilitychange", onActive)
+      host.removeEventListener("click", markActive)
       host.removeEventListener("paste", onPasteCapture, true)
       host.removeEventListener("keydown", onOptionArrowCapture, true)
       host.removeEventListener("dragenter", onDragEnter, true)
@@ -936,6 +948,7 @@ export function useTerminalConnection({
             if (!geometry || Number(geometry[1]) > 200 || Number(geometry[2]) > 500) throw new Error("invalid geometry")
             hostSizeRef.current = { columns: Number(geometry[2]), rows: Number(geometry[1]) }
             terminal?.resize(hostSizeRef.current.columns, hostSizeRef.current.rows)
+            checkOwner()
           } else if (data.byteLength) {
             writeTerminal(data)
           }
@@ -959,6 +972,7 @@ export function useTerminalConnection({
       heldInput,
       scheduleReconnect,
       offerSize,
+      checkOwner,
       setPhaseValue,
       syncInputLock,
       writeTerminal,
@@ -1146,6 +1160,8 @@ export function useTerminalConnection({
     controlRecording,
     reconnect,
     fitToWindow,
+    /** Another window (a phone) has the size: this one is drawn at that size until it is used or fitted. */
+    sizedElsewhere: otherWindowSize && phase === "attached" && role !== "viewer",
     focus,
     paste: { lines: pendingPaste === null ? 0 : pasteLineCount(pendingPaste), answer: answerPendingPaste },
     upload: {

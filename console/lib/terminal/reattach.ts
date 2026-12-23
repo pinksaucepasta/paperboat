@@ -37,6 +37,10 @@ export const sameSize = (a: TerminalSize | null, b: TerminalSize | null) => a?.c
  *  at any other size land in the wrong place. */
 export const drawsOwnSize = (host: TerminalSize | null, offered: TerminalSize | null) => host !== null && sameSize(host, offered)
 
+/** Whether another window has the size, so this one is drawn at a size that is not its own. */
+export const sizedElsewhere = (host: TerminalSize | null, offered: TerminalSize | null) =>
+  host !== null && offered !== null && !sameSize(host, offered)
+
 type TextCore = Pick<
   TerminalCore,
   | "getRows"

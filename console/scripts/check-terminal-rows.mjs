@@ -308,7 +308,7 @@ async function f314() {
   const narrow = await sttyCols(b)
   log(wide > 0 && narrow > 0 && narrow < wide, "size: typing in the smaller window makes the shell its size", `${wide} -> ${narrow} columns`)
   await a.bringToFront()
-  await a.evaluate(() => window.dispatchEvent(new Event("focus"))) // Playwright keeps every page focused: a real return does this
+  await a.locator(".terminal-host").click() // coming back is not enough: a click or a key takes the size
   const back = await sttyCols(a)
   log(back === wide, "size: typing in the first window gives the size back", `${narrow} -> ${back} columns`)
   const phases = [await attr(a, "data-terminal-phase"), await attr(b, "data-terminal-phase")]

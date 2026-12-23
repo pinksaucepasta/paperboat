@@ -487,6 +487,19 @@ function StatusLine({ connection, theme }: { connection: TerminalConnection; the
     >
       {problem && <span style={{ color: theme.ansi[3] }}>{problem}</span>}
       {role === "viewer" && <span>Watching only</span>}
+      {connection.sizedElsewhere && (
+        <button
+          type="button"
+          onClick={() => {
+            connection.fitToWindow()
+            connection.focus()
+          }}
+          className="shrink-0 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          style={{ color: theme.foreground }}
+        >
+          Sized by another window. Fit to this one
+        </button>
+      )}
       <span className="min-w-0 flex-1 truncate">{place}</span>
       {live && (
         <span

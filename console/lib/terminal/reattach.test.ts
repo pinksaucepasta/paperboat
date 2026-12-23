@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { loadGhosttyCores } from "./ghostty-core"
-import { applyAttachedScreen, attachOutcome, drawsOwnSize, terminalText } from "./reattach"
+import { applyAttachedScreen, attachOutcome, drawsOwnSize, sizedElsewhere, terminalText } from "./reattach"
 
 describe("reattach", () => {
   test("a resumed reattach keeps the screen and counts as a replay; a gap fallback resets and counts a gap", () => {
@@ -65,6 +65,14 @@ describe("reattach", () => {
     expect(drawsOwnSize({ columns: 45, rows: 30 }, own)).toBe(false) // a phone has it
     expect(drawsOwnSize(own, null)).toBe(false) // nothing offered yet
     expect(drawsOwnSize(null, null)).toBe(false)
+  })
+
+  test("another window has the size when the host's is not the one this window offered", () => {
+    const own = { columns: 120, rows: 40 }
+    expect(sizedElsewhere({ columns: 45, rows: 30 }, own)).toBe(true)
+    expect(sizedElsewhere({ ...own }, own)).toBe(false)
+    expect(sizedElsewhere(own, null)).toBe(false) // nothing offered yet
+    expect(sizedElsewhere(null, own)).toBe(false)
   })
 
   test("terminal text joins soft-wrapped rows and trims trailing spaces", () => {

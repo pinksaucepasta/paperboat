@@ -92,31 +92,43 @@ const step = async (what, test) => {
   }
 }
 const focus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")))
+const click = () => page.locator(".terminal-host").click({ position: { x: 5, y: 5 } })
 const phone = () => page.locator(".terminal-host textarea").press("p")
+const hint = page.getByRole("button", { name: "Sized by another window" })
 
 await page.goto(`${origin}/terminals/term_1`)
 await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
 let own
-await step("opened while the phone has the size: drawn at the phone's, this window's offered", async () => {
+await step("opened while the phone has the size: drawn at the phone's, this window's offered, and the page says so", async () => {
   own = await until((now) => now.offers > 0)
-  await page.waitForTimeout(500)
+  await hint.waitFor()
   own = await state()
   if (own.drawn !== 30 || own.columns <= 45 || own.rows <= 30) throw new Error(JSON.stringify(own))
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
 })
-await step("focus gives it this window's size", async () => {
+await step("focus leaves the phone its size", async () => {
   await focus()
-  await until((now) => now.drawn === own.rows)
+  await page.waitForTimeout(500)
+  const now = await state()
+  if (now.drawn !== 30) throw new Error(JSON.stringify(now))
 })
-await step("a touch on the phone gives it the phone's, and focus gives this window's back", async () => {
+await step("a click gives it this window's size", async () => {
+  await click()
+  await until((now) => now.drawn === own.rows)
+  await hint.waitFor({ state: "hidden" })
+})
+await step("a touch on the phone gives it the phone's, and the hint gives this window's back", async () => {
   await phone()
   await until((now) => now.drawn === 30)
-  await focus()
+  await hint.click()
   const now = await until((now) => now.drawn === own.rows)
   if (now.columns !== own.columns) throw new Error(JSON.stringify(now))
 })
-await step("a smaller window is drawn at its new size", async () => {
+await step("a smaller window is drawn at its new size, without the hint", async () => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await until((now) => now.drawn < own.rows && now.drawn === now.rows)
+  await page.waitForTimeout(700)
+  if (await hint.isVisible()) throw new Error("the page says another window has the size")
 })
 await step("a window resized while the phone has the size only offers it", async () => {
   await phone()
