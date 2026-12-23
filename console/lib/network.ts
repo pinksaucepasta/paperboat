@@ -3,6 +3,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query"
 import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
+import { normalizeName } from "@/lib/enrollment"
 import { queryKeys } from "@/lib/query-keys"
 import { pauseTunnelById, stopPreview } from "@/lib/tunnels"
 
@@ -129,9 +130,13 @@ export async function pairNode(input: {
   return Array.isArray(result) ? result : (result.installations ?? [])
 }
 
-/** Creates a region; the server derives its slug from the name (409 `region_exists` names the existing one). */
-export const createRegion = (scope: ReturnType<typeof scopeOf>, name: string) =>
-  write<Region>(`selfhost/regions?${scopeQuery(scope)}`, "POST", { name })
+/** Creates a region; its ID never changes (409 `region_exists`: the ID is taken, or the name, which it then names). */
+export const createRegion = (scope: ReturnType<typeof scopeOf>, name: string, id: string) =>
+  write<Region>(`selfhost/regions?${scopeQuery(scope)}`, "POST", { name, id })
+
+/** The ID suggested for a name ("São Paulo" is sao-paulo). Mirrors regionIDPattern in server/internal/selfhost/regions.go. */
+export const regionIdFor = (name: string) => normalizeName(name).replace(/^[^a-z]+/, "").slice(0, 40).replace(/-+$/, "")
+export const validRegionId = (id: string) => /^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)
 
 /** Renames only the display name; the slug, machines, pairs and pools are untouched. */
 export const renameRegion = (scope: ReturnType<typeof scopeOf>, region: Region, name: string) =>
@@ -264,8 +269,8 @@ export const edgePairQuery = (workspace: string) =>
     refetchInterval: 30_000,
   })
 
-/** What to save: both regions are Paperboat's (`managed`) or both are your own (`self_hosted`). */
-export type PairChoice = { kind: PairKind; primaryRegion: string; fallbackRegion: string }
+/** What to save: a region and, if there is one, its backup, of Paperboat (`managed`) or your own (`self_hosted`). */
+export type PairChoice = { kind: PairKind; primaryRegion: string; fallbackRegion?: string }
 
 export const saveEdgePair = (workspace: string, choice: PairChoice) =>
   write<EdgePair>(`edges/pair?${new URLSearchParams({ workspace })}`, "PUT", {

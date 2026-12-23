@@ -21,7 +21,7 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
 import { AddMachineToRegionDialog, type Role } from "@/components/network/add-machine-to-region-dialog"
 import { MachineTable } from "@/components/network/machine-table"
-import { RegionNameDialog, RemoveRegionAction } from "@/components/network/region-dialogs"
+import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
 import { ListPager } from "@/components/list-pager"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -182,7 +182,7 @@ export function RegionPage({ id }: { id?: string }) {
       </main>
 
       {region && dialog?.kind === "rename" && (
-        <RegionNameDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
+        <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
       {region && dialog?.kind === "add" && (
         <AddMachineToRegionDialog

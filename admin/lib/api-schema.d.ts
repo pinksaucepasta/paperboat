@@ -1536,7 +1536,7 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -6854,7 +6854,7 @@ export interface paths {
         put?: never;
         /**
          * Create one of your own regions
-         * @description Derives the slug from the name (NFKD, non-ASCII dropped, lowercase, runs of anything but a-z0-9 become -, a leading letter guaranteed with the prefix r-, at most 40 characters; selfhost, Paperboat's region ids and the scope's existing slugs get -2, -3 ...). 409 region_exists names the region that already has the name (stored, or an implicit region under its slug). 429 selfhost_limit past 64 stored regions.
+         * @description Without an id, derives it from the name (NFKD, non-ASCII dropped, lowercase, runs of anything but a-z0-9 become -, a leading letter guaranteed with the prefix r-, at most 40 characters; selfhost, Paperboat's region ids and the scope's existing slugs get -2, -3 ...). 409 region_exists: the id is taken, or it names the region that already has the name (stored, or an implicit region under its slug). 429 selfhost_limit past 64 stored regions.
          */
         post: operations["post_v1_selfhost_regions"];
         delete?: never;
@@ -6882,7 +6882,7 @@ export interface paths {
         head?: never;
         /**
          * Rename one of your own regions
-         * @description Changes only the display name; the slug, the servers, pairs and pools are untouched. A region that has no stored name yet (it exists only as its servers' region string) is stored by its first rename. 404 region_not_found; 409 region_exists names the region that already has the name.
+         * @description Changes only the display name; the slug, the servers, pairs and pools are untouched. A region that has no stored name yet (it exists only as its servers' region string) is stored by its first rename. 404 region_not_found; 409 region_exists: the id is taken, or it names the region that already has the name.
          */
         patch: operations["patch_v1_selfhost_regions_region_id"];
         trace?: never;
@@ -14268,6 +14268,8 @@ export interface components {
         SelfhostRegionCreate: {
             /** @description Display name, 1 to 48 printable characters (surrounding spaces are trimmed). Unique within the scope without regard to case, counting each region without a stored name under its slug. */
             name: string;
+            /** @description The region's id: a DNS label, unique in the scope and not one of Paperboat's regions. It is part of the addresses of TCP and UDP tunnels (<id>.<domain>:<port>) and never changes. Derived from the name when left out. */
+            id?: string;
             scope?: components["schemas"]["SelfhostScope"];
         };
         SelfhostRegionRename: {
@@ -20589,7 +20591,8 @@ export interface operations {
                     /** @enum {string} */
                     kind: "managed" | "self_hosted";
                     primary_region: string;
-                    fallback_region: string;
+                    /** @description The backup region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed. */
+                    fallback_region?: string;
                 };
             };
         };

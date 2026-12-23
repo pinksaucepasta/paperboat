@@ -6,7 +6,7 @@ import { useApiQuery, type Workspace } from "@/lib/api"
 import { regionsQuery, regionState, regionStateLabel, regionWarns, scopeOf } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
-import { RegionNameDialog } from "@/components/network/region-dialogs"
+import { NewRegionDialog } from "@/components/network/region-dialogs"
 import { StatusDot } from "@/components/machine-status"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
@@ -45,7 +45,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               <GlobeHemisphereWestIcon />
             </EmptyMedia>
             <EmptyTitle>Run your own servers in a region you name</EmptyTitle>
-            <EmptyDescription>Create a region, then add a relay or an edge to it.</EmptyDescription>
+            <EmptyDescription>Create a region, then add a server to it.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{create}</EmptyContent>
         </Empty>
@@ -114,7 +114,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
           </tbody>
         </table>
       )}
-      {creating && <RegionNameDialog scope={scope} onClose={() => setCreating(false)} />}
+      {creating && <NewRegionDialog workspace={workspace?.id ?? ""} scope={scope} onClose={() => setCreating(false)} />}
     </section>
   )
 }
