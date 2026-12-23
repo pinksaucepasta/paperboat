@@ -5,7 +5,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d) id=pb-restore-$$
-cleanup() { docker rm -f "$id-old" "$id-new" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1; sudo rm -rf "$work" 2>/dev/null || rm -rf "$work"; }
+cleanup() { docker rm -f "$id-old" "$id-new" "$id-sftp" >/dev/null 2>&1; docker network rm "$id" >/dev/null 2>&1
+  docker run --rm -v "$work:/work" debian:13 find /work -mindepth 1 -delete; rmdir "$work"; } # root's files
 trap cleanup EXIT
 if [ -n "${BIN:-}" ]; then cp "$BIN/machine.test" "$BIN/paperboat-server" "$work/"; else
   (cd helper && CGO_ENABLED=0 go test -c -o "$work/machine.test" ./internal/database) &
@@ -29,7 +30,7 @@ machine() { # NAME IMAGE STEP TEST
   docker exec "$id-$1" sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates' >/dev/null 2>&1
   docker exec -e PAPERBOAT_TEST_MACHINE="$3" "$id-$1" /shared/machine.test -test.v -test.run "^$4\$" > "$work/$1.log" 2>&1 || {
     grep -v ' INFO: ' "$work/$1.log" | tail -n 60
-    [ ! -f "$work/got.sql" ] || sudo diff "$work/expected.sql" "$work/got.sql" | head -n 20
+    docker exec "$id-$1" sh -c '[ ! -f /shared/got.sql ] || diff /shared/expected.sql /shared/got.sql | head -n 20' || true
     echo "test_selfhost_restore: FAIL ($4)" >&2; exit 1
   }
   grep -q -- "--- PASS: $4" "$work/$1.log" || { echo "test_selfhost_restore: FAIL: $4 did not run" >&2; exit 1; }
