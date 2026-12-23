@@ -135,7 +135,10 @@
     failures = []
     window.next.router.push(route)
     const arrived = await until(
-      () => location.pathname === route || (route !== "/" && location.pathname.startsWith(route)),
+      () => {
+        const at = location.pathname + (route.includes("?") ? location.search : "")
+        return at === route || (route !== "/" && at.startsWith(route))
+      },
       30000,
     )
     if (!arrived) {

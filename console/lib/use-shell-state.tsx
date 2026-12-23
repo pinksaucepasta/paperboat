@@ -17,6 +17,9 @@ const held = new Map<string, unknown>()
 /** What a shell held, during the commit that replaces it: the page may have rendered before the last change. */
 const leaving = new Map<string, unknown>()
 
+/** The mounted copy of each state, for a shell's copy that is set after the page replaced it (a dialog closed by its save). */
+const live = new Map<string, (next: never) => void>()
+
 type Caret = { selector: string; start: number | null; end: number | null; el: HTMLElement }
 /** The text field the user last focused in a shell, with its caret: the swap removes that element and focus with it. */
 let caret: Caret | null = null
@@ -133,9 +136,22 @@ export function useShellState<T>(key: string, initial?: T | (() => T)): [T, (nex
       shell.add(key)
     }
   }, [shell, key, value])
-  const set = useCallback((next: SetStateAction<T>) => {
-    touched.current = true
-    setValue(next)
-  }, [])
+  const replaced = useRef(false)
+  const set = useCallback(
+    (next: SetStateAction<T>) => {
+      if (replaced.current) return (live.get(key) as typeof set | undefined)?.(next)
+      touched.current = true
+      setValue(next)
+    },
+    [key],
+  )
+  useLayoutEffect(() => {
+    replaced.current = false
+    live.set(key, set)
+    return () => {
+      replaced.current = shell !== null
+      if (live.get(key) === set) live.delete(key)
+    }
+  }, [shell, key, set])
   return [value, set]
 }
