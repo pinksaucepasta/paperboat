@@ -68,7 +68,7 @@ func TestUpgradeKeepsStoredRegion(t *testing.T) {
 	}{{nil, false}, {[]string{"--region", "eu-west"}, false}, {[]string{"--region", "us-east"}, true}} {
 		fs := flag.NewFlagSet("install", flag.ContinueOnError)
 		fs.String("region", defaultRegion, "")
-		for _, n := range []string{"endpoint-host", "name", "claim-listen", "preview-domain", "tunnel-domain", "runtime-domain", "browser-access", "failure-domain"} {
+		for _, n := range []string{"endpoint-host", "name", "claim-listen", "tunnel-domain", "runtime-domain", "browser-access", "failure-domain"} {
 			fs.String(n, "", "")
 		}
 		fs.Bool("relay", false, "")

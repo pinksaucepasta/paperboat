@@ -138,13 +138,13 @@ func TestPreviousReleaseInstallationKeepsBrowserAccessAndItsOrigin(t *testing.T)
 	}
 }
 
-func setDomains(t *testing.T, dir, preview, tunnel, runtime string) {
+func setDomains(t *testing.T, dir, tunnel, runtime string) {
 	t.Helper()
 	state, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.Config.PreviewDomain, state.Config.TunnelDomain, state.Config.RuntimeDomain = preview, tunnel, runtime
+	state.Config.TunnelDomain, state.Config.RuntimeDomain = tunnel, runtime
 	if err := save(dir, state); err != nil {
 		t.Fatal(err)
 	}
@@ -153,12 +153,12 @@ func setDomains(t *testing.T, dir, preview, tunnel, runtime string) {
 func TestGlobalEdgeClaimNeedsRouteDomainsAndCustomerEdgeDoesNot(t *testing.T) {
 	const d = "d.example.test"
 	for _, tc := range []struct {
-		scope                    string
-		preview, tunnel, runtime string
-		want                     int
-	}{{"global", "", d, d, 400}, {"global", d, "", d, 400}, {"global", d, d, "", 400}, {"global", d, d, d, 400}, {"global", d, d, "runtime.d.example.test", 400}, {"global", d, d, "r.example.test", 200}, {"account", "", "", "", 200}} {
+		scope           string
+		tunnel, runtime string
+		want            int
+	}{{"global", "", d, 400}, {"global", d, "", 400}, {"global", d, d, 400}, {"global", d, "runtime.d.example.test", 400}, {"global", d, "r.example.test", 200}, {"account", "", "", 200}} {
 		dir, secret, client, server := testInstallation(t, true)
-		setDomains(t, dir, tc.preview, tc.tunnel, tc.runtime)
+		setDomains(t, dir, tc.tunnel, tc.runtime)
 		claim := testClaim(true)
 		claim.ScopeType, claim.ScopeID = tc.scope, "scope-1"
 		if status, body := post(t, client, server.URL+"/v1/selfhost/claim", secret, claim); status != tc.want {

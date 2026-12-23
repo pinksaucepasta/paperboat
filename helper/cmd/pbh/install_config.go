@@ -51,7 +51,7 @@ func existingInstallConfig(dir string, fs *flag.FlagSet) (selfhost.Config, bool,
 	if err != nil {
 		return c, false, err
 	}
-	expected := map[string]string{"endpoint-host": c.EndpointHost, "name": c.Name, "claim-listen": c.Listen, "preview-domain": c.PreviewDomain, "tunnel-domain": c.TunnelDomain, "runtime-domain": c.RuntimeDomain, "browser-access": strconv.FormatBool(c.BrowserAccess)}
+	expected := map[string]string{"endpoint-host": c.EndpointHost, "name": c.Name, "claim-listen": c.Listen, "tunnel-domain": c.TunnelDomain, "runtime-domain": c.RuntimeDomain, "browser-access": strconv.FormatBool(c.BrowserAccess)}
 	staged := map[string]struct {
 		file   trustFile
 		stored string
@@ -103,8 +103,8 @@ func freshInstallConfig(ctx context.Context, fs *flag.FlagSet, mode, region stri
 	if failure == "" {
 		failure = host
 	}
-	c := selfhost.Config{Name: name, EndpointHost: host, Listen: value("claim-listen"), PreviewDomain: value("preview-domain"), TunnelDomain: value("tunnel-domain"), RuntimeDomain: value("runtime-domain"), BrowserAccess: value("browser-access") == "true"}
-	if err := edgeports.CheckRouteDomains(c.PreviewDomain, c.TunnelDomain, c.RuntimeDomain); err != nil {
+	c := selfhost.Config{Name: name, EndpointHost: host, Listen: value("claim-listen"), TunnelDomain: value("tunnel-domain"), RuntimeDomain: value("runtime-domain"), BrowserAccess: value("browser-access") == "true"}
+	if err := edgeports.CheckRouteDomains(c.TunnelDomain, c.RuntimeDomain); err != nil {
 		return c, err
 	}
 	for _, v := range edgeports.NodeComponents(mode) {
@@ -113,8 +113,8 @@ func freshInstallConfig(ctx context.Context, fs *flag.FlagSet, mode, region stri
 	return c, nil
 }
 
-// browserAccessNotice names what an edge with browser access still needs: browsers sign in only on preview and
-// tunnel hostnames, so without those base domains browser access has nothing to apply to.
+// browserAccessNotice names what an edge with browser access still needs: browsers sign in only on tunnel hostnames, so
+// without their base domain browser access has nothing to apply to.
 func browserAccessNotice(c selfhost.Config) string {
 	if !c.BrowserAccess {
 		return ""
@@ -123,17 +123,10 @@ func browserAccessNotice(c selfhost.Config) string {
 	for _, component := range c.Components {
 		edge = edge || component.Capability == "tunnel"
 	}
-	var missing []string
-	if c.PreviewDomain == "" {
-		missing = append(missing, "--preview-domain")
-	}
-	if c.TunnelDomain == "" {
-		missing = append(missing, "--tunnel-domain")
-	}
-	if !edge || len(missing) == 0 {
+	if !edge || c.TunnelDomain != "" {
 		return ""
 	}
-	return fmt.Sprintf("Browser access is on, but this edge has no %s: browsers cannot sign in to private tunnels until it does. Reinstall with %s set (or --browser-access=false to turn browser access off).", strings.Join(missing, " or "), strings.Join(missing, " and "))
+	return "Browser access is on, but this edge has no --tunnel-domain: browsers cannot sign in to private tunnels until it does. Reinstall with --tunnel-domain set (or --browser-access=false to turn browser access off)."
 }
 
 // regionName is the rule the server enforces at enrol (selfhost.validRegion).

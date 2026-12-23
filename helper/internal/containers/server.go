@@ -336,7 +336,7 @@ func (r serverRoute) upstream() string {
 // answered: only /v1/edge/*, JSON, headers and TLS fields dropped (credentials), 20 MiB per file, 100 files, 7 days
 // (with 5 files it kept ~9 h, too short to split the 2026-12-08 16:12Z redeem into edge->proxy and proxy->server time).
 const apiRules = "@compressible expression `(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', " +
-	"'/v1/terminal-sessions', '/v1/previews', '/v1/tunnels', '/v1/machine-services')) || " +
+	"'/v1/terminal-sessions', '/v1/tunnels', '/v1/machine-services')) || " +
 	"(method('POST') && path('/v1/machine-peer-identity/status'))`" + `
 encode @compressible zstd gzip
 @not_edge not path /v1/edge/*
