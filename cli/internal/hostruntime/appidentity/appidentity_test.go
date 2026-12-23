@@ -3,6 +3,7 @@ package appidentity
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -485,7 +486,8 @@ type sameAddress struct {
 
 func (c *sameAddress) LocalAddr() net.Addr { return c.address }
 
-// BenchmarkTransfer compares a big download through Serve with a plain copy (Join), as it was before.
+// BenchmarkTransfer compares a big download through Serve with a plain copy (Join), as it was before. The peer's side is
+// encrypted, as a private connection is.
 func BenchmarkTransfer(b *testing.B) {
 	const size = 256 << 20
 	block := make([]byte, 64<<10)
@@ -501,6 +503,8 @@ func BenchmarkTransfer(b *testing.B) {
 		send(w)
 	}))
 	defer web.Close()
+	secure := httptest.NewTLSServer(nil) // for its certificate
+	defer secure.Close()
 	raw := tcpApp(b, func(conn net.Conn) { _, _ = conn.Read(make([]byte, 1)); send(conn) })
 	for _, test := range []struct {
 		name, address, request string
@@ -515,6 +519,7 @@ func BenchmarkTransfer(b *testing.B) {
 			b.SetBytes(size)
 			for b.Loop() {
 				peer, client := tcpPair(b)
+				peer, client = tls.Client(peer, &tls.Config{InsecureSkipVerify: true}), tls.Server(client, secure.TLS)
 				app, err := net.Dial("tcp", test.address)
 				if err != nil {
 					b.Fatal(err)
