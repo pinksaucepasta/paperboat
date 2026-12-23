@@ -318,3 +318,13 @@ func TestDarwinGuardKernel(t *testing.T) {
 	}
 	t.Logf("fixed 127.100/16 range passed; root caller and broker UID70 bytes passed; UID501 denied and disjoint ownership passed; %d authorized accepts", accepted.Load())
 }
+
+func TestGuardUDPForeignProbe(t *testing.T) {
+	destination := os.Getenv("PAPERBOAT_GUARD_UDP_PROBE")
+	if destination == "" {
+		t.Skip("subprocess fixture")
+	}
+	if answer, err := askUDP(destination, "foreign"); err == nil {
+		t.Fatalf("another OS user got %q", answer)
+	}
+}
