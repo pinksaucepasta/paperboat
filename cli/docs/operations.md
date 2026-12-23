@@ -137,7 +137,9 @@ names, and allocates deterministic `-2`, `-3`, and later suffixes under account-
 transaction serialization. Local inventory rejects absent or malformed aliases.
 
 Managed SSH uses the canonical OpenSSH host `<machine>.<local access domain>` (the local access
-domain is the one your Paperboat server publishes, `ppr.boats` on the hosted service; `pb config local-access show` prints it). SSH aliases are
+domain is the one your Paperboat server publishes, `ppr.boats` on the hosted service; `pb config local-access show` prints it).
+A workspace's own private domain is a second name for the same machine: the configuration lists each machine under it by name and
+has no rule for the whole domain, so other hosts of the domain stay yours. SSH aliases are
 handled by the installed Paperboat `ProxyCommand`; they do not depend on local DNS or the
 browser gateway. `pb ssh <machine>` delegates to the system OpenSSH client as
 `<setup-user>@<machine>.<local access domain>`, where the setup user is the operating-system account that

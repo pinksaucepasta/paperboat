@@ -149,8 +149,10 @@ func (i *Inventory) Run(ctx context.Context) error {
 				refresh(ReadAll)
 			case time.Since(listed) >= i.eventFallback:
 				refresh(readFallback)
+			case i.accountFailed.Load():
+				refresh(readInbox)
 			}
-			if healthy && !i.failed.Load() {
+			if healthy && !i.failed.Load() && !i.accountFailed.Load() {
 				outages = 0
 			} else {
 				outages = min(outages+1, 32)

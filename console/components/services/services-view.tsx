@@ -19,6 +19,7 @@ import { useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/a
 import { copyWithToast } from "@/lib/clipboard"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { useLastCount } from "@/lib/last-count"
+import { useShownService } from "@/lib/machine-domains"
 import { connectLines, portsText } from "@/lib/service-commands"
 import {
   allServicesQuery,
@@ -296,7 +297,7 @@ function what(service: Service): string {
 }
 
 function Row({
-  service,
+  service: listed,
   machine,
   team,
   onOpen,
@@ -307,6 +308,7 @@ function Row({
   onOpen: () => void
 }) {
   const ws = useWorkspace()?.id ?? ""
+  const service = useShownService(listed)
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useShellState<"rename" | "port" | "open-port" | "remove" | null>(
     `services/services-view.tsx:dialog:${service.id}`,

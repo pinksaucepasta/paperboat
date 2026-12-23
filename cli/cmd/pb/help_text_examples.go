@@ -17,8 +17,6 @@ var exampleHelpTexts = map[string]helpText{
 	"pb config force": {Example: `
   pb config force pull homelab
   pb config force push homelab .zshrc --yes`},
-	"pb config local-access domain set": {Example: `
-  pb config local-access domain set boats.example.com`},
 	"pb config repository connect": {Example: `
   pb config repository connect https://git.example.com/me/dotfiles.git --name dotfiles`},
 	"pb config repository credentials remove": {Example: `

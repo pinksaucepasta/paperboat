@@ -112,7 +112,7 @@ func removeDarwinLocalTrust(ctx context.Context, cfg Config, certificatePEM []by
 	if err != nil {
 		return err
 	}
-	requested := ownedRoot{suffix: localTrustDomain(certificate), pem: certificatePEM, certificate: certificate}
+	requested := ownedRoot{suffix: localRootName, pem: certificatePEM, certificate: certificate}
 	known, err := uninstallRoots(cfg.StateDir)
 	if err != nil {
 		return err

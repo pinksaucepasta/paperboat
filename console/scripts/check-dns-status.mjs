@@ -64,7 +64,7 @@ const scenarios = {
 }
 let state = "healthy"
 const domain = () => ({
-  id: "wsd_000000000001", hostname: HOST, workspace: "personal", state: "verified", observed_records: [], next_check_at: new Date(Date.now() + 60_000).toISOString(),
+  id: "wsd_000000000001", hostname: HOST, workspace: "personal", purpose: "tunnels", state: "verified", observed_records: [], next_check_at: new Date(Date.now() + 60_000).toISOString(),
   last_checked_at: new Date().toISOString(), certificate: { state: "ready", expires_at: new Date(Date.now() + 60 * 86400_000).toISOString() }, used_by: [], used_by_others: 0, created_at: new Date().toISOString(),
   records: scenarios[state].records, dns_health: scenarios[state].health,
 })
