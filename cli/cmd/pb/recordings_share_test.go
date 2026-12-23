@@ -43,7 +43,7 @@ func TestRecordingsShareMakesShowsChangesAndStopsALink(t *testing.T) {
 		var out any
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/client-configuration":
-			out = map[string]any{"console_url": "https://dashboard.example.test", "api_url": "https://api.example.test"}
+			out = map[string]any{"version": "1", "machines_url": "https://dashboard.example.test/machines", "console_url": "https://dashboard.example.test", "api_url": "https://api.example.test"}
 		case "GET /v1/recordings/" + id + "/share":
 			out = state
 		case "POST /v1/recordings/" + id + "/share":

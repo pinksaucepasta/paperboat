@@ -149,10 +149,11 @@ func TestPortDomainsFollowTheTunnelsRegionPostgres(t *testing.T) {
  SELECT $1,$2,'play','endpoint_'||x.u,'https://'||x.u||'.tunnels.example.test',$3,$2,'paused',$4 FROM (SELECT gen_random_uuid()::text AS u) x`, tunnel, owner, machine, region)
 	f.exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)
  VALUES($1,$1,'game','tcp','managed','play.example.test','tcp','127.0.0.1:9000',false,'t','t',$1,28501)`, tunnel)
+	wsd := "wsd_" + f.stamp[:8]
 	host := "play-" + f.stamp[:8] + ".example.net"
-	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+owner, owner, host)
+	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, wsd, owner, host)
 	f.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id)
- VALUES($1,$2,$3,$3,$4,'exact',$1,'before.tunnels.example.test','none','not_applicable','ready','clear',$5)`, domain, owner, tunnel, host, "wsd_"+owner)
+ VALUES($1,$2,$3,$3,$4,'exact',$1,'before.tunnels.example.test','none','not_applicable','ready','clear',$5)`, domain, owner, tunnel, host, wsd)
 	n := &NodeNames{DB: f.store}
 	if err := n.syncPortDomains(t.Context()); err != nil {
 		t.Fatal(err)
