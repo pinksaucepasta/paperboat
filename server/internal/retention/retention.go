@@ -126,6 +126,8 @@ var policies = []policy{
 	// An edge's admission past the time its late usage reports are still accepted. Each admission used to delete its own
 	// node's rows, so a retired edge's stayed forever and every admission walked past them (87,000 on prod, 100 ms).
 	{"usage_accounting_authorities", batchOf("usage_accounting_authorities", `retain_until <= now()`), none},
+	// The same for the authorities of computers' own reports, which every report used to clear.
+	{"native_usage_authorities", batchOf("native_usage_authorities", `retain_until < now()`), none},
 	// A removed self-hosted node, hard-deleted with its removed installations and their placements (its usage keys
 	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
 	// live against the active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its

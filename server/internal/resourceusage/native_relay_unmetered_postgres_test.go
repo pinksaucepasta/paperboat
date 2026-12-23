@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -115,9 +116,18 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 	}
 	wg.Wait()
 	want(1500, 1150, "a report replayed concurrently is recorded once")
-	// Hosted relay growth: 300+50 on the first stream, 200+100 on the burst stream; the replays and the lower report add nothing.
+	// One batch: a stream that grows and is replayed within it, and between them a report nothing permits.
+	unknown := report("batch", "relay", node, 5000, 5000)
+	unknown.AccessSessionID = "relay_debit_nobody_" + x
+	receipt, err := service.RecordNative(ctx, machine, 1, NativeBatch{Reports: []NativeReport{report("batch", "relay", node, 10, 10), unknown, report("batch", "relay", node, 30, 10), report("batch", "relay", node, 10, 10)}})
+	if err != nil || receipt.Accepted != 3 || !slices.Equal(receipt.RejectedIndices, []int{1}) {
+		t.Fatalf("mixed batch: %+v %v", receipt, err)
+	}
+	want(1530, 1160, "a batch records the growth within it once and refuses only the report nothing permits")
+	// Hosted relay growth: 300+50 on the first stream, 200+100 on the burst stream, 30+10 in the batch; the replays and the lower
+	// reports add nothing.
 	var observed int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(observed_bytes),0) FROM billing_workspace_usage_periods WHERE workspace_id='personal:'||$1`, user).Scan(&observed); err != nil || observed != 650 {
-		t.Fatalf("workspace observed %d bytes (err %v), want 650: relay growth only, once, no direct bytes", observed, err)
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(observed_bytes),0) FROM billing_workspace_usage_periods WHERE workspace_id='personal:'||$1`, user).Scan(&observed); err != nil || observed != 690 {
+		t.Fatalf("workspace observed %d bytes (err %v), want 690: relay growth only, once, no direct bytes", observed, err)
 	}
 }

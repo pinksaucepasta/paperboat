@@ -9,10 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/nativeusage"
-	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/shared/nativeusage"
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
@@ -89,77 +93,66 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 	}
 	// READ COMMITTED, like control usage reports: the workspace's period row is debited under its row lock, so
 	// concurrent machines queue instead of aborting each other with 40001. This machine's batches are serialized by
-	// an advisory lock, so the previous-value and capacity reads below cannot be raced by a replay of the same report.
+	// an advisory lock, so what record_native_bandwidth compares a report with cannot be raced by a replay of the same report.
 	err := s.Store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('native-usage:'||$1,0))`, machine); err != nil {
-			return fmt.Errorf("lock native usage: %w", err)
-		}
-		// Reports are packed by hour once it is over (756); those of the minutes in this batch must be rows to be compared below.
-		minutes := make([]time.Time, len(batch.Reports))
-		for i, r := range batch.Reports {
-			minutes[i] = r.IntervalStart
-		}
-		if _, err := tx.Exec(ctx, `SELECT unpack_bandwidth($1,$2)`, machine, minutes); err != nil {
-			return fmt.Errorf("unpack native usage: %w", err)
-		}
 		receipt = NativeReceipt{RejectedIndices: []int{}}
+		authorities, err := nativeAuthorities(ctx, tx, machine, generation, batch.Reports, now)
+		if err != nil {
+			return err
+		}
+		records, recorded := &pgx.Batch{}, []int{}
+		nodes := map[[2]string][2]string{}
 		for index, r := range batch.Reports {
-			var ws, kind, id, name, machineName, admittedNode, resourceRoute string
-			var allowed bool
-			var actor sql.NullString
-			var err error
-			if r.PeerAccountID == "" {
-				err = tx.QueryRow(ctx, `SELECT workspace_id,resource_kind,resource_id,resource_name,machine_name,$4=ANY(capabilities),edge_node_id,resource_route_id,actor_account_id FROM native_usage_authorities WHERE access_session_id=$1 AND machine_id=$2 AND installation_generation=$3 AND retain_until>$5 AND admitted_at<=$6 AND expires_at>=$6 AND ($7<>'edge' OR (edge_node_id<>'' AND ($8='' OR edge_node_id=$8))) FOR SHARE`, r.AccessSessionID, machine, generation, ConsumerCapability(r.Consumer), now, r.IntervalEnd, r.Mode, r.NodeID).Scan(&ws, &kind, &id, &name, &machineName, &allowed, &admittedNode, &resourceRoute, &actor)
-			} else {
-				// A host-rules stream is attributed like its audit event: by the access decision online descriptors use
-				// for the peer the host's native session proved, in the workspace that decides it.
-				// shortcut: decided at report time, so bytes reported after the peer lost access are dropped (not charged).
-				err = tx.QueryRow(ctx, `SELECT d.workspace,'machine',m.id,m.alias,m.alias,d.reason IS NULL AND $1=m.id,'','',$4::text FROM user_machines m CROSS JOIN paperboat.machine_access_decision($4,m.id,$5,false,NULL) d WHERE m.id=$2 AND m.installation_generation=$3 AND m.deleted_at IS NULL`, r.AccessSessionID, machine, generation, r.PeerAccountID, ConsumerCapability(r.Consumer)).Scan(&ws, &kind, &id, &name, &machineName, &allowed, &admittedNode, &resourceRoute, &actor)
-			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if err != nil || !allowed {
+			a := &authorities[index]
+			if !a.allowed {
 				receipt.RejectedIndices = append(receipt.RejectedIndices, index)
 				continue
 			}
-			if kind == "machine" {
-				kind = r.Consumer
-				name = machineName + " · " + strings.ReplaceAll(kind, "_", " ")
+			if a.kind == "machine" {
+				a.kind = r.Consumer
+				a.name = a.machineName + " · " + strings.ReplaceAll(a.kind, "_", " ")
 			}
 			if r.Mode == "edge" {
-				r.NodeID = admittedNode
+				r.NodeID = a.node
 			}
 			hosting, nodeName := "none", ""
 			if r.Mode == "relay" && r.NodeID == "" {
 				hosting = "unknown"
 			}
 			if (r.Mode == "relay" || r.Mode == "edge") && r.NodeID != "" {
-				// A machine can observe bytes but cannot disclose an arbitrary
-				// private operator's identity by naming its node. Scope visibility
-				// deliberately survives node retirement and session revocation;
-				// current placement/readiness is not historical reporting authority.
-				err := tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(i.name,n.id)
- FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
- WHERE n.id=$1 AND (i.id IS NULL OR $4='edge' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)))`, r.NodeID, machine, generation, r.Mode).Scan(&hosting, &nodeName)
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return err
+				node, known := nodes[[2]string{r.Mode, r.NodeID}]
+				if !known {
+					if node, err = nativeNode(ctx, tx, machine, generation, r); err != nil {
+						return err
+					}
+					nodes[[2]string{r.Mode, r.NodeID}] = node
 				}
-				if errors.Is(err, sql.ErrNoRows) {
-					hosting = "unknown"
-					nodeName = r.NodeID
-				}
+				hosting, nodeName = node[0], node[1]
 			}
+			a.hosted = r.Mode == "relay" && hosting == "managed"
 			// Stable per-minute cumulative records permit replay and out-of-order
 			// updates without creating additional billable measurements.
 			key, _ := json.Marshal([]any{machine, generation, r.AccessSessionID, r.StreamID, r.Consumer, r.Mode, r.NodeID, r.IntervalStart.UTC(), r.PeerAccountID})
 			digest := sha256.Sum256(key)
-			operation := "native:" + hex.EncodeToString(digest[:])
-			var capacity bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bandwidth_events WHERE operation=bandwidth_key($1)) OR (SELECT count(*) FROM bandwidth_events WHERE machine_hash=hashtextextended($2,0) AND interval_end BETWEEN $3 AND $3::timestamptz+interval '1 minute' AND interval_start=$3)<8192`, operation, machine, r.IntervalStart).Scan(&capacity); err != nil {
-				return err
+			records.Queue(`SELECT record_native_bandwidth($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, "native:"+hex.EncodeToString(digest[:]), a.workspace, a.kind, a.id, a.name, a.route,
+				machine, a.machineName, r.Mode, hosting, r.NodeID, nodeName, r.UploadBytes, r.DownloadBytes, r.IntervalStart, r.IntervalEnd, a.actor)
+			recorded = append(recorded, index)
+		}
+		refused := len(receipt.RejectedIndices)
+		queueNativeReportingStatus(records, machine, generation, batch, refused, now)
+		added := make([]sql.NullInt64, len(recorded))
+		results := tx.SendBatch(ctx, records)
+		for i := range recorded {
+			if err := results.QueryRow().Scan(&added[i]); err != nil {
+				return errors.Join(fmt.Errorf("persist native usage: %w", err), results.Close())
 			}
-			if !capacity {
+		}
+		if err := results.Close(); err != nil {
+			return fmt.Errorf("record native usage: %w", err)
+		}
+		for i, index := range recorded {
+			r, a := batch.Reports[index], authorities[index]
+			if !added[i].Valid {
 				receipt.RejectedIndices = append(receipt.RejectedIndices, index)
 				continue
 			}
@@ -167,38 +160,90 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			// stored record is charged, and only relay bytes carried by a hosted (managed) node: they count against the same
 			// workspace pool as edge traffic (one allowance for both); direct traffic is free and customer-run relays never
 			// consume Paperboat's allowance.
-			var previousUp, previousDown int64
-			if err := tx.QueryRow(ctx, `SELECT upload_bytes,download_bytes FROM bandwidth_events WHERE operation=bandwidth_key($1)`, operation).Scan(&previousUp, &previousDown); err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			grown := max(previousUp, r.UploadBytes) + max(previousDown, r.DownloadBytes) - previousUp - previousDown
-			if s.Debiter != nil && r.Mode == "relay" && hosting == "managed" && grown > 0 {
+			if s.Debiter != nil && a.hosted && added[i].Int64 > 0 {
 				// The workspace row exists for edge traffic from the first byte; a relay-only workspace gets it here.
-				if _, err := tx.Exec(ctx, `INSERT INTO billing_workspaces(id,user_id,team_id) SELECT $1::text,CASE WHEN $1 LIKE 'personal:%' THEN substr($1,10) END,CASE WHEN $1 LIKE 'team:%' THEN substr($1,6) END WHERE NOT EXISTS(SELECT 1 FROM billing_workspaces WHERE id=$1) ON CONFLICT DO NOTHING`, ws); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO billing_workspaces(id,user_id,team_id) SELECT $1::text,CASE WHEN $1 LIKE 'personal:%' THEN substr($1,10) END,CASE WHEN $1 LIKE 'team:%' THEN substr($1,6) END WHERE NOT EXISTS(SELECT 1 FROM billing_workspaces WHERE id=$1) ON CONFLICT DO NOTHING`, a.workspace); err != nil {
 					return fmt.Errorf("create workspace for native relay bandwidth: %w", err)
 				}
-				if _, _, err := s.Debiter.DebitWorkspaceBandwidthTx(ctx, tx, ws, grown, r.IntervalEnd); err != nil {
+				if _, _, err := s.Debiter.DebitWorkspaceBandwidthTx(ctx, tx, a.workspace, added[i].Int64, r.IntervalEnd); err != nil {
 					return fmt.Errorf("debit native relay bandwidth: %w", err)
 				}
 			}
-			_, err = tx.Exec(ctx, `SELECT record_bandwidth($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, operation, ws, kind, id, name, resourceRoute, machine, machineName, r.Mode, hosting, r.NodeID, nodeName, r.UploadBytes, r.DownloadBytes, r.IntervalStart, r.IntervalEnd, actor)
-			if err != nil {
-				return fmt.Errorf("persist native usage: %w", err)
-			}
 			receipt.Accepted++
-			if feature := usageFeatures[r.Consumer]; feature != "" && actor.Valid {
-				s.Analytics.CaptureDaily(posthogcapture.Event{Name: "feature_used", Distinct: actor.String, Props: map[string]string{"feature": feature}})
+			if feature := usageFeatures[r.Consumer]; feature != "" && a.actor.Valid {
+				s.Analytics.CaptureDaily(posthogcapture.Event{Name: "feature_used", Distinct: a.actor.String, Props: map[string]string{"feature": feature}})
 			}
 		}
-		if err := recordNativeReportingStatus(ctx, tx, machine, generation, batch, len(receipt.RejectedIndices), now); err != nil {
-			return err
+		if over := len(receipt.RejectedIndices) - refused; over > 0 { // refused by record_native_bandwidth
+			slices.Sort(receipt.RejectedIndices)
+			late := &pgx.Batch{}
+			queueNativeReportingStatus(late, machine, generation, batch, over, now)
+			if err := tx.SendBatch(ctx, late).Close(); err != nil {
+				return fmt.Errorf("record refused native usage: %w", err)
+			}
 		}
-		// Bounded opportunistic retention avoids a new maintenance service and
-		// never erases retry keys inside the accepted delivery window.
-		_, err := tx.Exec(ctx, `DELETE FROM native_usage_authorities WHERE access_session_id IN (SELECT access_session_id FROM native_usage_authorities WHERE retain_until<$1 LIMIT 500)`, now)
-		return err
+		return nil
 	})
 	return receipt, err
+}
+
+// nativeAuthority is whom a report is attributed to; allowed is false when nothing permits it.
+type nativeAuthority struct {
+	workspace, kind, id, name, machineName, node, route string
+	actor                                               sql.NullString
+	allowed                                             bool
+	hosted                                              bool // carried by one of Paperboat's own relays
+}
+
+// nativeAuthorities takes the machine's usage lock and reads the authority of every report, in one round trip.
+func nativeAuthorities(ctx context.Context, tx *db.Tx, machine string, generation int64, reports []NativeReport, now time.Time) ([]nativeAuthority, error) {
+	reads := &pgx.Batch{}
+	reads.Queue(`SELECT pg_advisory_xact_lock(hashtextextended('native-usage:'||$1,0))`, machine)
+	// Reports are packed by hour once it is over (756); those of the minutes in this batch must be rows to be compared with.
+	minutes := make([]time.Time, len(reports))
+	for i, r := range reports {
+		minutes[i] = r.IntervalStart
+	}
+	reads.Queue(`SELECT unpack_bandwidth($1,$2) WHERE EXISTS(SELECT 1 FROM unnest($2::timestamptz[]) minute CROSS JOIN (VALUES (interval '0'),(interval '1 minute')) v(span)
+ JOIN bandwidth_packed b ON b.machine_hash=hashtextextended($1,0) AND b.bucket_start=date_trunc('hour',(minute+span) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`, machine, minutes)
+	for _, r := range reports {
+		if r.PeerAccountID == "" {
+			reads.Queue(`SELECT workspace_id,resource_kind,resource_id,resource_name,machine_name,$4=ANY(capabilities),edge_node_id,resource_route_id,actor_account_id FROM native_usage_authorities WHERE access_session_id=$1 AND machine_id=$2 AND installation_generation=$3 AND retain_until>$5 AND admitted_at<=$6 AND expires_at>=$6 AND ($7<>'edge' OR (edge_node_id<>'' AND ($8='' OR edge_node_id=$8))) FOR SHARE`, r.AccessSessionID, machine, generation, ConsumerCapability(r.Consumer), now, r.IntervalEnd, r.Mode, r.NodeID)
+			continue
+		}
+		// A host-rules stream is attributed like its audit event: by the access decision online descriptors use
+		// for the peer the host's native session proved, in the workspace that decides it.
+		// shortcut: decided at report time, so bytes reported after the peer lost access are dropped (not charged).
+		reads.Queue(`SELECT d.workspace,'machine',m.id,m.alias,m.alias,d.reason IS NULL AND $1=m.id,'','',$4::text FROM user_machines m CROSS JOIN paperboat.machine_access_decision($4,m.id,$5,false,NULL) d WHERE m.id=$2 AND m.installation_generation=$3 AND m.deleted_at IS NULL`, r.AccessSessionID, machine, generation, r.PeerAccountID, ConsumerCapability(r.Consumer))
+	}
+	results := tx.SendBatch(ctx, reads)
+	for _, step := range []string{"lock", "unpack"} {
+		if _, err := results.Exec(); err != nil {
+			return nil, errors.Join(fmt.Errorf("%s native usage: %w", step, err), results.Close())
+		}
+	}
+	authorities := make([]nativeAuthority, len(reports))
+	for i := range authorities {
+		a := &authorities[i]
+		err := results.QueryRow().Scan(&a.workspace, &a.kind, &a.id, &a.name, &a.machineName, &a.allowed, &a.node, &a.route, &a.actor)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, errors.Join(err, results.Close())
+		}
+	}
+	return authorities, results.Close()
+}
+
+// nativeNode is the hosting and name of the relay or edge a report names. A machine can observe bytes but cannot disclose an
+// arbitrary private operator's identity by naming its node. Scope visibility deliberately survives node retirement and session
+// revocation; current placement/readiness is not historical reporting authority.
+func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, r NativeReport) (node [2]string, err error) {
+	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(i.name,n.id)
+ FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
+ WHERE n.id=$1 AND (i.id IS NULL OR $4='edge' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
+	if errors.Is(err, sql.ErrNoRows) {
+		return [2]string{"unknown", r.NodeID}, nil
+	}
+	return node, err
 }
 
 // RecordBrowserAttached keeps a browser terminal attachment counted until until (it is still attached);
