@@ -97,11 +97,6 @@ func TestPortTunnelOnOwnDomainOnPostgres(t *testing.T) {
 			t.Errorf("%s at a name in use: %v", what, err)
 		}
 	}
-	// The name's own DNS record is looked for at once, not an hour later.
-	var due bool
-	if err := f.database.SQL().QueryRowContext(ctx, `SELECT dns_next_check_at<=$2 FROM paperboat.workspace_domains WHERE hostname=$1`, base, f.now).Scan(&due); err != nil || !due {
-		t.Fatalf("DNS check due = %v, %v", due, err)
-	}
 	// Past every check in Go, PostgreSQL refuses the other account by itself.
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,
  certificate_strategy,certificate_state,workspace_domain_id,port_only) SELECT $1,$2,r.tunnel_id,r.id,$3,'exact',$1,$3,'none','not_applicable',wd.id,true

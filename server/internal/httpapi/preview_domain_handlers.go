@@ -239,7 +239,7 @@ func writePreviewDomainError(w http.ResponseWriter, r *http.Request, err error) 
 	case expectedHTTPErrorOnly(err, previewdomain.ErrGenerationConflict):
 		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The tunnel domain changed; refresh it and retry.", "unchanged", false, "fetch_current_domain"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrDomainConflict):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", "The hostname is already claimed. Choose another hostname or remove the conflicting publication on port 443.", "unchanged", false, "choose_different_hostname"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", "The hostname is already claimed, or is the address of your TCP and UDP tunnels in a region. Choose another hostname or remove the conflicting publication on port 443.", "unchanged", false, "choose_different_hostname"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrIdempotencyConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "idempotency_conflict", "The idempotency key conflicts with an earlier operation.", "unchanged", false, "retry_with_new_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrLeaseNotActive):

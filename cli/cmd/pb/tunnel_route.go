@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -52,11 +51,8 @@ func routeListCommand() *cobra.Command {
 				match += *route.PathPrefix
 			}
 			endpoint := match
-			if route.PublicTCPPort != 0 {
-				endpoint = net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicTCPPort)))
-			}
-			if route.PublicUDPPort != 0 {
-				endpoint = udpEndpoint(route)
+			if port := publicRoutePort(route); port != "" {
+				endpoint = portEndpoint(route, port)
 			}
 			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s://%s\t%s\n", route.ID, route.Name, route.Protocol, endpoint, route.Origin.Scheme, route.Origin.Address, route.DesiredState); err != nil {
 				return err
@@ -95,6 +91,10 @@ func routeAddCommand() *cobra.Command {
 			return errors.New("a udp route has no --path")
 		}
 		proxyProtocol, e := proxyProtocolFlag(command, protocol)
+		if e != nil {
+			return e
+		}
+		region, e := regionFlag(command, protocol)
 		if e != nil {
 			return e
 		}
@@ -206,7 +206,7 @@ func routeAddCommand() *cobra.Command {
 			}
 		}
 		out, e := retryTunnelRead(ctx, func() (api.TunnelRouteMutation, error) {
-			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol})
+			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol, Region: region})
 		})
 		if e != nil {
 			return e
@@ -243,6 +243,7 @@ func routeAddCommand() *cobra.Command {
 	command.Flags().String("path", "", "HTTP path prefix, optionally ending in *")
 	command.Flags().String("protocol", "http", "route protocol (http, tcp, udp, tls passthrough, or tcp_private)")
 	addProxyProtocolFlag(command)
+	addRegionFlag(command)
 	addYesFlag(command)
 	tunnelRouteOriginFlags(command, true)
 	tunnelRouteRuleFlags(command, false)

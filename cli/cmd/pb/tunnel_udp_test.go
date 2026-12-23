@@ -94,11 +94,11 @@ func TestTunnelCreateTCPAndUDP(t *testing.T) {
 	command, out := tunnelCobraCommandV1(), &strings.Builder{}
 	command.SetOut(out)
 	command.SetErr(io.Discard)
-	command.SetArgs([]string{"create", "game", "--tcp", "25565", "--udp", "25565", "--subdomain", "my-game", "--domain", "play.example.test"})
+	command.SetArgs([]string{"create", "game", "--tcp", "25565", "--udp", "25565", "--domain", "play.example.test"})
 	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
 		t.Fatal(err)
 	}
-	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.Subdomain != "my-game" || sent.AccessMode != "public" {
+	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.AccessMode != "public" {
 		t.Fatalf("sent %+v", sent)
 	}
 	if !slices.Equal(bound, []string{"route_tcp_1", "route_udp_1"}) {
@@ -142,6 +142,25 @@ func TestUDPTunnelAddressIsHostAndPort(t *testing.T) {
 	}
 	if ids := itemIDs(linkItems(shareLink{kind: "tunnel", url: udpAddress})); slices.Contains(ids, "open") || !slices.Contains(ids, "copy") {
 		t.Errorf("the link menu offers %v", ids)
+	}
+}
+
+// A route whose region is gone has a port but no host: the list says so instead of printing ":24567".
+func TestRouteListSaysWhenAPortHasNoAddress(t *testing.T) {
+	route := udpCommandRoute("127.0.0.1:9000")
+	route.HostMatch.Hostname = ""
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}}})
+	})
+	command, out := tunnelCobraCommandV1(), &strings.Builder{}
+	command.SetOut(out)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"route", "list", "tun_1"})
+	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\tNo address (port 24567)\t") {
+		t.Fatalf("printed %q", out)
 	}
 }
 

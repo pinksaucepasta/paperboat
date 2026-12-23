@@ -39,13 +39,12 @@ const scannedPorts: Record<number, string> = {
 /** What a port most likely needs: both, but for a well-known service that speaks TCP alone. */
 export const likelyProtocol = (port: number): Service => (scannedPorts[port] ? "tcp" : "both")
 
-/** How many public TCP or UDP tunnels the workspace's plan allows when all are in use; undefined while one is left, or not known. */
+/** How many TCP and UDP tunnels the workspace's plan allows when all are in use; undefined while one is left, or not known. */
 export function useFullPlan(service: Service) {
   const limits = useApiQuery(billingQuery(useWorkspace())).data?.limits
   if (service === "web" || !limits) return
-  return (service === "both" ? (["tcp", "udp"] as const) : [service])
-    .map((each) => limits[`public_${each}`])
-    .find(({ used, limit }) => limit !== null && used >= limit)?.limit ?? undefined
+  const { used, limit } = limits.raw_tunnels
+  return limit !== null && used >= limit ? limit : undefined
 }
 
 /**

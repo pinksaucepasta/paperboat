@@ -216,6 +216,8 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			need = "required: proves you control the domain"
 		case "routing":
 			need = "required: sends names under it to Paperboat"
+		case "region_routing":
+			need = "optional: the address of your TCP and UDP tunnels in that region"
 		case "apex_routing":
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}

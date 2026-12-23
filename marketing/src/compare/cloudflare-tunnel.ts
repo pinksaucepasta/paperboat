@@ -67,7 +67,7 @@ export const cloudflare: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, HTTPS, TCP, SSH, RDP and SMB", source: sources.routing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP.",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP.",
     },
     {
       label: "From a browser",

@@ -250,6 +250,8 @@ export const createTunnel = (input: {
   scheme: "http" | "tcp" | "udp"
   /** Which of your own regions a TCP or UDP one enters through; the primary one without. */
   region?: string
+  /** It gets a name on your domain next, which needs a port that is free in every region. */
+  ownDomain?: boolean
   /** A TCP one that serves UDP too, on the same port. */
   alsoUdp?: boolean
   /** Its time limit; 0 for none. */
@@ -269,6 +271,7 @@ export const createTunnel = (input: {
       ...(input.subdomain && { subdomain: input.subdomain }),
       access_mode: input.access,
       ...(input.region && { region: input.region }),
+      ...(input.ownDomain && { own_domain: true }),
       ...(input.hours > 0 && { expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString() }),
       origin: origin(input.scheme),
       ...(input.alsoUdp && { udp_origin: origin("udp") }),

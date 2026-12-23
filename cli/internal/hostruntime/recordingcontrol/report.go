@@ -25,7 +25,7 @@ type ledger struct {
 	mu      sync.Mutex
 	Sent    map[string]string `json:"sent"`
 	Deleted map[string]string `json:"deleted,omitempty"`
-	// Archived is how many leading segments of each recording are in the team bucket.
+	// Archived is how many leading segments of each recording need no copy: they are in the team bucket, pruned or personal.
 	Archived map[string]int `json:"archived,omitempty"`
 }
 

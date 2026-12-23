@@ -4208,6 +4208,11 @@
               "every"
             ],
             "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
           }
         }
       },
@@ -5235,7 +5240,7 @@
           "stable_endpoint": {
             "type": "string",
             "maxLength": 512,
-            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports."
+            "description": "The tunnel's address: an https link, or <region>.<base>:<port> when the tunnel serves only public TCP or UDP ports; that one is fixed until the tunnel is deleted."
           },
           "created_by_host_id": {
             "type": "string",
@@ -5303,6 +5308,27 @@
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "region": {
+            "type": "object",
+            "description": "The region visitors of the tunnel's public TCP and UDP ports come in on: every edge of it listens, and the tunnel keeps it. Absent for a tunnel without such ports.",
+            "required": [
+              "id",
+              "name",
+              "online"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean",
+                "description": "An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down."
+              }
+            }
           },
           "target": {
             "type": "object",
@@ -5594,12 +5620,21 @@
             "maxLength": 63,
             "description": "personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection."
           },
+          "region": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
+          },
+          "own_domain": {
+            "type": "boolean",
+            "description": "Public TCP and UDP tunnels: a name on a domain of the workspace is added next, so the tunnel gets a port that is free in every region. Without it, adding the name is refused with public_port_taken when another tunnel has the port in another region."
+          },
           "subdomain": {
             "type": "string",
             "minLength": 3,
             "maxLength": 63,
             "pattern": "^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$",
-            "description": "The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available where the workspace serves tunnels on its own edges."
+            "description": "The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges."
           },
           "udp_origin": {
             "allOf": [
@@ -10928,13 +10963,12 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp",
-              "public_udp"
+              "raw_tunnels"
             ],
             "properties": {
               "machines": {
@@ -11033,7 +11067,7 @@
                   }
                 }
               },
-              "public_tcp": {
+              "raw_tunnels": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
@@ -11053,39 +11087,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
-                  },
-                  "granted": {
-                    "type": "boolean",
-                    "description": "The limit is an operator's override, not the plan's."
-                  },
-                  "self_hosted": {
-                    "type": "boolean",
-                    "description": "The workspace runs its own edges, so what goes through them is not limited (limit is null)."
-                  }
-                }
-              },
-              "public_udp": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "used",
-                  "limit"
-                ],
-                "properties": {
-                  "used": {
-                    "type": "integer"
-                  },
-                  "limit": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "description": "Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
+                    "description": "Plan limit on concurrent TCP and UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
                   },
                   "granted": {
                     "type": "boolean",
@@ -11568,10 +11570,9 @@
                   "machines",
                   "publications",
                   "browser_terminals",
-                  "public_tcp",
-                  "public_udp"
+                  "raw_tunnels"
                 ],
-                "description": "Count limits; null is unlimited. public_tcp and public_udp are per seat for a team.",
+                "description": "Count limits; null is unlimited. raw_tunnels is per seat for a team.",
                 "properties": {
                   "machines": {
                     "type": [
@@ -11591,13 +11592,7 @@
                       "null"
                     ]
                   },
-                  "public_tcp": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "public_udp": {
+                  "raw_tunnels": {
                     "type": [
                       "integer",
                       "null"
@@ -18295,10 +18290,10 @@
                   "enum": [
                     "verification",
                     "routing",
-                    "apex_routing",
-                    "port_routing"
+                    "region_routing",
+                    "apex_routing"
                   ],
-                  "description": "port_routing: one name with a TCP or UDP tunnel's port, at that tunnel's own address."
+                  "description": "region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is a name of Paperboat's, and dns_health does not count it."
                 },
                 "required": {
                   "type": "boolean"
@@ -21823,8 +21818,7 @@
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp",
-              "public_udp",
+              "raw_tunnels",
               "seats",
               "viewers_per_terminal",
               "sso",
@@ -30896,6 +30890,121 @@
           }
         },
         "operationId": "put_v1_edges_pair"
+      }
+    },
+    "/v1/regions/own": {
+      "get": {
+        "summary": "List the regions of a workspace's own edges",
+        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Workspace whose regions these are: personal or a canonical team slug. Defaults to personal. Validated against current authority."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The regions, the primary one first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "regions",
+                        "default_hostname"
+                      ],
+                      "properties": {
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "online",
+                              "primary",
+                              "hostname"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "online": {
+                                "type": "boolean",
+                                "description": "An edge of the region serves now."
+                              },
+                              "primary": {
+                                "type": "boolean",
+                                "description": "The one a tunnel gets when its creator names none."
+                              },
+                              "hostname": {
+                                "type": "string",
+                                "description": "The host of the region's tunnel addresses, hostname:port, formed as default_hostname."
+                              }
+                            }
+                          }
+                        },
+                        "default_hostname": {
+                          "type": "string",
+                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain by name whose record for the region is in DNS (region_routing on GET /v1/domains), unless a web tunnel or preview has that name; without one it is a name of Paperboat's."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No region can serve the workspace yet (code edge_pair_unassigned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_own_tunnel_regions"
       }
     },
     "/v1/relays": {
@@ -52370,7 +52479,7 @@
           }
         ],
         "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, public_tcp, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, raw_tunnels, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.",
         "requestBody": {
           "required": true,
           "content": {
@@ -64230,7 +64339,7 @@
             }
           },
           "409": {
-            "description": "bucket_not_configured: the team has no bucket chosen for recordings.",
+            "description": "bucket_not_configured: the team has no bucket chosen for recordings; the machine asks again when its recording policy is announced. recording_is_personal: a personal recording is never copied.",
             "content": {
               "application/json": {
                 "schema": {
@@ -71688,7 +71797,7 @@
         "x-operator-capability": "operations",
         "responses": {
           "200": {
-            "description": "The latest report of each source; a source that never reported is absent.",
+            "description": "The latest report of each source; a source that never reported is absent. The server adds ports: how full each pool of Paperboat's public port numbers is.",
             "content": {
               "application/json": {
                 "schema": {
@@ -71718,7 +71827,7 @@
                             "properties": {
                               "source": {
                                 "type": "string",
-                                "pattern": "^(hosts|canary|deploy)$"
+                                "pattern": "^(hosts|canary|deploy|ports)$"
                               },
                               "payload": {
                                 "type": "object",

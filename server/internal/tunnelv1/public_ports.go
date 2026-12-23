@@ -3,24 +3,152 @@ package tunnelv1
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // publicPortProtocol reports whether a route of protocol has a public port of its own.
 func publicPortProtocol(protocol string) bool { return protocol == "tcp" || protocol == "udp" }
 
-// checkPublicPortLimit refuses one more public TCP, or public UDP, tunnel over the plan.
-func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope, protocol string) error {
-	switch protocol {
-	case "tcp":
-		return planlimits.CheckTx(ctx, tx, scope, planlimits.PublicTCP)
-	case "udp":
-		return planlimits.CheckTx(ctx, tx, scope, planlimits.PublicUDP)
+// checkPublicPortLimit refuses a route of protocol that makes one more tunnel with public TCP or UDP than the plan has.
+func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope, tunnelID, protocol string) error {
+	if !publicPortProtocol(protocol) {
+		return nil
+	}
+	return planlimits.CheckRawTunnelTx(ctx, tx, scope, tunnelID)
+}
+
+// EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.
+type EntryRegion struct {
+	tunnelshared.Region
+	// host is the host of the tunnel's public ports, <host>:<port> (paperboat.tunnel_region_host_v1).
+	host string
+}
+
+// EntryRegions reads the entry region of each tunnel that has public TCP or UDP ports.
+func EntryRegions(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, tunnelIDs []string) (map[string]EntryRegion, error) {
+	rows, err := q.Query(ctx, `SELECT t.id,e.id,e.host,e.name,e.online FROM unnest($1::text[]) t(id) CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e`, tunnelIDs)
+	if err != nil {
+		return nil, translate(err)
+	}
+	defer rows.Close()
+	regions := make(map[string]EntryRegion, len(tunnelIDs))
+	for rows.Next() {
+		var id string
+		var region EntryRegion
+		if err := rows.Scan(&id, &region.ID, &region.host, &region.Name, &region.Online); err != nil {
+			return nil, translate(err)
+		}
+		regions[id] = region
+	}
+	return regions, translate(rows.Err())
+}
+
+// EntryRegion is EntryRegions for one tunnel; the zero value when it has none.
+func (r *SQLRepository) EntryRegion(ctx context.Context, tunnelID string) (EntryRegion, error) {
+	regions, err := EntryRegions(ctx, r.db.Pool(), []string{tunnelID})
+	return regions[tunnelID], err
+}
+
+// ErrRegionChoice refuses the entry region a create request names; the error text says why, for the user.
+var ErrRegionChoice = errors.New("the region cannot be chosen")
+
+type regionChoiceError struct{ message string }
+
+func (e regionChoiceError) Error() string { return e.message }
+func (e regionChoiceError) Unwrap() error { return ErrRegionChoice }
+
+// ErrPublicPortTaken refuses a name on the owner's domain for a tunnel whose port another tunnel has in another region, and
+// ErrRegionHostname a web name that is a region's under the owner's domain; the error texts say why, for the user.
+var (
+	ErrPublicPortTaken = errors.New("the public port is taken in another region")
+	ErrRegionHostname  = errors.New("the hostname is a region's")
+)
+
+type publicPortTakenError struct{ message string }
+
+func (e publicPortTakenError) Error() string { return e.message }
+func (e publicPortTakenError) Unwrap() error { return ErrPublicPortTaken }
+
+type regionHostnameError struct{ message string }
+
+func (e regionHostnameError) Error() string { return e.message }
+func (e regionHostnameError) Unwrap() error { return ErrRegionHostname }
+
+// checkRegionProtocol refuses a chosen region for anything without a public port of its own.
+func checkRegionProtocol(region, protocol string) error {
+	if region != "" && !publicPortProtocol(protocol) {
+		return regionChoiceError{"A region can be chosen for public TCP and UDP tunnels only."}
 	}
 	return nil
+}
+
+// checkAddressChoice refuses what does not fit the kind of address: a port is at its region's name, a web app at a name of its own.
+func checkAddressChoice(input CreateTunnelRequest, protocol string) error {
+	if input.Subdomain != "" && publicPortProtocol(protocol) {
+		return ErrAddressUnavailable
+	}
+	return checkRegionProtocol(input.Region, protocol)
+}
+
+// chooseEntryRegionTx makes region, an id or exact name of one of the workspace's own edge regions, the tunnel's entry before its
+// first public port is claimed there. Empty leaves the default, the workspace's primary region (tunnel_port_pools_v1).
+func chooseEntryRegionTx(ctx context.Context, tx *db.Tx, tunnelID, region string) error {
+	if region == "" {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT r.id,r.name,coalesce(e.id,''),coalesce(e.name,'') FROM paperboat.tunnels t
+CROSS JOIN LATERAL paperboat.own_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) r
+LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1 ORDER BY r.rank`, tunnelID)
+	if err != nil {
+		return translate(err)
+	}
+	defer rows.Close()
+	var ids, names, matches []string
+	var current, currentName string
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name, &current, &currentName); err != nil {
+			return translate(err)
+		}
+		ids, names = append(ids, id), append(names, name)
+		if name == region {
+			matches = append(matches, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return translate(err)
+	}
+	if slices.Contains(ids, region) {
+		matches = []string{region}
+	}
+	switch {
+	case len(ids) == 0:
+		return regionChoiceError{"This workspace uses Paperboat's edges, where the region follows the workspace's primary region. A region can be chosen only among your own edges."}
+	case len(matches) == 0:
+		return regionChoiceError{"No region of your own edges is called " + strconv.Quote(region) + ". Choose one of: " + strings.Join(names, ", ") + "."}
+	case len(matches) > 1:
+		return regionChoiceError{"Several of your regions are called " + strconv.Quote(region) + ". Name one by its id: " + strings.Join(matches, ", ") + "."}
+	case current != "" && current != matches[0]:
+		return regionChoiceError{"This tunnel's TCP and UDP ports are in " + currentName + ". Create another tunnel to use a different region."}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.tunnels SET entry_region=$2 WHERE id=$1`, tunnelID, matches[0]); err != nil {
+		return translate(err)
+	}
+	// Ports it already has go with it, such as those of a member who left the team and came back.
+	_, err = tx.Exec(ctx, `SELECT paperboat.move_public_ports_v1(t.id,CASE WHEN t.owner_team_id IS NULL THEN 'account:'||t.account_id ELSE 'team:'||t.owner_team_id END,
+ paperboat.tunnel_port_pools_v1(t.id)) FROM paperboat.tunnels t WHERE t.id=$1`, tunnelID)
+	return translate(err)
 }
 
 // ErrAbusedService is a UDP target that needs its owner's confirmation (tunnelrouterules.AbusedService); the error text is the

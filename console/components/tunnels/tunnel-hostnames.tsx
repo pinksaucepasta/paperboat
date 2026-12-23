@@ -81,6 +81,7 @@ export function routeHost(route: TunnelRoute) {
 /** A name a route is reached at: with its port, for a TCP or UDP one. */
 const withPort = (hostname: string, route: TunnelRoute) => {
   const port = publicPort(route)
+  if (port && !hostname) return `No address (port ${port})` // no region is left for it to enter through
   return `${hostname}${port ? `:${port}` : ""}`
 }
 

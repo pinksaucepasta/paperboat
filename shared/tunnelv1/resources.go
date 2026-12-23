@@ -43,12 +43,21 @@ type Tunnel struct {
 	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// Region is where visitors of its public TCP and UDP ports come in; absent for a tunnel without any.
+	Region *Region `json:"region,omitempty"`
 	// Target is where the tunnel's first route leads on its machine; RouteCount is how many routes it has. Read and list
 	// responses only, absent for a tunnel without routes.
 	Target     *Target `json:"target,omitempty"`
 	RouteCount int     `json:"route_count,omitempty"`
 	// Protocols are what all its routes serve, sorted: http, tcp, tls and udp. With Target.
 	Protocols []string `json:"protocols,omitempty"`
+}
+
+// Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.
+type Region struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
 }
 
 // Target is a service on a machine: "http" and "127.0.0.1:3000".

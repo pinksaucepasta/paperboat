@@ -39,8 +39,7 @@ var GrantKinds = map[Kind]struct{ Personal, Team bool }{
 	Machines:           {true, true},
 	Publications:       {true, true},
 	BrowserTerminals:   {true, true},
-	PublicTCP:          {true, true},
-	PublicUDP:          {true, true},
+	RawTunnels:         {true, true},
 	Seats:              {false, true},
 	ViewersPerTerminal: {true, true},
 	SSO:                {false, true},
@@ -239,7 +238,7 @@ type LimitRow struct {
 	Used     int  `json:"used"`
 	Plan     int  `json:"plan"`
 	Override *int `json:"override,omitempty"`
-	// Limit is what is enforced: nil only for a team without an override (advertised unlimited) or a self-hosted public TCP edge.
+	// Limit is what is enforced: nil only for a team without an override (advertised unlimited) or a self-hosted tunnel edge.
 	Limit *int `json:"limit"`
 }
 
@@ -263,11 +262,11 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	}
 	set := current.Load()
 	out := []LimitRow{}
-	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP} {
+	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, RawTunnels} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
-		if kind == PublicTCP || kind == PublicUDP {
+		if kind == RawTunnels {
 			if !usage[kind].SelfHosted {
-				row.Plan = publicPortLimit(set.limits, kind, plan, seats)
+				row.Plan = rawTunnelLimit(set.limits, plan, seats)
 			}
 		} else {
 			row.Plan = limitFor(set.limits, kind, plan)

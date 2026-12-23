@@ -65,12 +65,9 @@ WITH allocator AS MATERIALIZED (
   SELECT pg_advisory_xact_lock(1885686836)
   WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
-  SELECT candidate::integer AS port
-  FROM generate_series(sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer) AS candidate
-  WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
-    AND (SELECT count(*) FROM allocator) = 1
-    AND NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
-  ORDER BY candidate LIMIT 1
+  -- FROM allocator: the lock is held before a number is chosen.
+  SELECT paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text, sqlc.arg(every_region)::boolean)::integer AS port
+  FROM allocator
 )
 INSERT INTO tunnel_routes
   (id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix, path_prefix,
