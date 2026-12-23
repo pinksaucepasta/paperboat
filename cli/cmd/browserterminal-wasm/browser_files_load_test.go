@@ -83,7 +83,7 @@ func TestBrowserFilesMachine(t *testing.T) {
 			role, claims.CredentialClass, claims.Scope = machinechannel.Role, machinechannel.CredentialClass, machinechannel.Scopes(true)
 		} else {
 			// Each terminal is a shell of its own that echoes what is typed.
-			created, err := m.sessions.Create(ctx, session.CreateRequest{ID: "load" + strconv.Itoa(n), Name: "load", Command: pty.Command{Path: m.shell, Args: []string{"-c", "exec cat >/dev/null"}, CWD: m.root, Env: []string{"PATH=/usr/bin:/bin", "TERM=xterm"}, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
+			created, err := m.sessions.Create(ctx, session.CreateRequest{ID: "load" + strconv.Itoa(n), Name: "load" + strconv.Itoa(n), Command: pty.Command{Path: m.shell, Args: []string{"-c", "exec cat >/dev/null"}, CWD: m.root, Env: []string{"PATH=/usr/bin:/bin", "TERM=xterm"}, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
 			if fail(w, err) {
 				return
 			}

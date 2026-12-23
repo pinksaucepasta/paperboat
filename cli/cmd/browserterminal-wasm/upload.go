@@ -1,16 +1,13 @@
 package main
 
-import (
-	"math"
-	"time"
-)
+import "time"
 
 const (
 	uploadFrameBytes = 64 << 10 // one input frame of a file; typing waits for at most this much of it here
 	uploadReadBytes  = 1 << 20  // one read of the chosen file
 
 	uploadWindowStart = 512 << 10
-	uploadWindowMin   = 256 << 10
+	uploadWindowMin   = 128 << 10
 	uploadWindowMax   = 16 << 20
 	// uploadQueueTarget is the delay an upload may add on the way to the machine. Typing shares that way, so this is
 	// also the most a key waits behind it.
@@ -31,8 +28,9 @@ type uploadPace struct {
 	probing int           // rounds left of measuring base again
 	resume  int64         // the window to return to after that
 
-	roundEnd int64 // the round ends when the machine has this offset
-	fastest  time.Duration
+	roundEnd int64         // the round ends when the machine has this offset
+	total    time.Duration // of the round trips of this round, and how many
+	trips    int
 	full     bool // the window held the sender back in this round
 	sent     []uploadFrame
 }
@@ -50,7 +48,7 @@ func (p *uploadPace) begin(offset int64) {
 	if p.probing > 0 {
 		p.probing, p.window = 0, p.resume
 	}
-	p.roundEnd, p.fastest, p.full, p.sent = offset, math.MaxInt64, false, nil
+	p.roundEnd, p.total, p.trips, p.full, p.sent = offset, 0, 0, false, nil
 }
 
 func (p *uploadPace) sending(end int64, now time.Time) {
@@ -61,14 +59,15 @@ func (p *uploadPace) sending(end int64, now time.Time) {
 func (p *uploadPace) received(offset, sent int64, now time.Time) {
 	arrived := 0
 	for arrived < len(p.sent) && p.sent[arrived].end <= offset {
-		p.fastest = min(p.fastest, max(now.Sub(p.sent[arrived].at), time.Millisecond))
+		p.total += max(now.Sub(p.sent[arrived].at), time.Millisecond)
+		p.trips++
 		arrived++
 	}
 	p.sent = p.sent[arrived:]
-	if offset < p.roundEnd || p.fastest == math.MaxInt64 {
+	if offset < p.roundEnd || p.trips == 0 {
 		return
 	}
-	rtt := p.fastest
+	rtt := p.total / time.Duration(p.trips)
 	switch {
 	case p.probing > 0:
 		if p.probing--; p.probing == 0 {
@@ -85,5 +84,5 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 		next := int64(float64(p.window) * float64(p.base+uploadQueueTarget) / float64(rtt))
 		p.window = min(max(next, uploadWindowMin), 2*p.window, uploadWindowMax)
 	}
-	p.roundEnd, p.fastest, p.full = sent, math.MaxInt64, false
+	p.roundEnd, p.total, p.trips, p.full = sent, 0, 0, false
 }

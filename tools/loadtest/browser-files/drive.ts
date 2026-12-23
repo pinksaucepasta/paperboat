@@ -52,7 +52,7 @@ for (const [name, delay, mbit] of scenarios) {
   page.on("console", (message: { text(): string }) => console.log(`page: ${message.text()}`))
   await page.goto(`http://127.0.0.1:${pages.port}/?control=${control}`)
   const run = async (what: string, size: number) => {
-    const result = await page.evaluate(([what, size, limit]: [string, number, number]) => (window as any).pages[what](size, limit), [what, size, 90_000]).catch((error: Error) => ({ failed: error.message }))
+    const result = await page.evaluate(([what, size, limit]: [string, number, number]) => (window as any).pages[what](size, limit), [what, size, 90_000]).catch((error: Error) => ({ failed: error.message.split("\n")[0] }))
     console.log(`RESULT ${JSON.stringify({ label, line: name, what, size: what === "idle" ? undefined : size / MB, ...result })}`)
   }
   await run("idle", 6000)

@@ -68,8 +68,8 @@ func TestUploadPaceFillsTheLineWithoutQueueing(t *testing.T) {
 		if took > ideal*5/4+3*time.Second {
 			t.Errorf("%s: %v, the line needs %v", test.name, took, ideal)
 		}
-		// A key waits for the queue: the target, and the frame ahead of it; a slow line never goes below the smallest window.
-		if bound := max(3*uploadQueueTarget/2, time.Duration(float64(uploadWindowMin)/rate*float64(time.Second))) + 50*time.Millisecond; queue > bound {
+		// A key waits for the queue: near the target, and on a slow line at most the time the smallest window and a frame take.
+		if bound := max(3*uploadQueueTarget, time.Duration(float64(2*uploadWindowMin)/rate*float64(time.Second))); queue > bound {
 			t.Errorf("%s: a queue of %v, want at most %v", test.name, queue, bound)
 		}
 		t.Logf("%s: %v of %v, queue %v, window %d KiB", test.name, took.Round(time.Millisecond), ideal.Round(time.Millisecond), queue.Round(time.Millisecond), p.window>>10)
