@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -607,13 +609,6 @@ func resolveAuthority(ctx context.Context, tx *db.Tx, host, account string, now 
 	}
 	return authority{}, ErrNotAuthorized
 }
-func resolveBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
-	a, e := resolveResource(ctx, tx, host, kind, id, route, now)
-	if e != nil {
-		return a, e
-	}
-	return applyPrincipal(ctx, tx, a, account)
-}
 
 // joinLease joins the lease l of a temporary tunnel t (null for a lasting one); leaseServes is true while it runs. A
 // machine's own name belongs to its lazy policy, never to the tunnel that serves it at the moment.
@@ -626,7 +621,7 @@ const (
 // the tunnel's id there (endpoints.RegisterLeaseTx).
 func tunnelRoute(id, route string) string {
 	if route != "" && route == id {
-		return "rte_" + id + "_default"
+		return tunnelv1.DefaultRouteID(id)
 	}
 	return route
 }

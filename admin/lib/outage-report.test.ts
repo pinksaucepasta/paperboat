@@ -57,6 +57,35 @@ describe("one event per streak", () => {
   })
 })
 
+describe("the problems of our own production", () => {
+  const mute = (origin: string, seq = "7") =>
+    status.POST(new Request(`https://admin.example.test/api/status/problems/${seq}/mute`, { method: "POST", headers: { ...cookie, origin }, body: '{"muted":true}' }) as never, context(["problems", seq, "mute"]))
+  const as = (role: string, calls: string[]) => (url: string) => {
+    calls.push(url)
+    return Promise.resolve(url.endsWith("/v1/operator/me") ? Response.json({ data: { role, mfa: "verified" } }) : Response.json({ open: [], at: 1 }))
+  }
+
+  test("admin and operations read them; support and billing never reach the service", async () => {
+    for (const [role, code] of [["admin", 200], ["operations", 200], ["support", 403], ["billing", 403]] as const) {
+      const calls: string[] = []
+      answer = as(role, calls)
+      const response = await status.GET(asNext("https://admin.example.test/api/status/problems"), context(["problems"]))
+      expect(response.status).toBe(code)
+      expect(calls.includes("https://status.example.test/api/admin/problems")).toBe(code === 200)
+    }
+  })
+
+  test("muting needs the panel's own origin and a problem's number", async () => {
+    const calls: string[] = []
+    answer = as("admin", calls)
+    expect((await mute("https://evil.example.test")).status).toBe(403)
+    expect((await mute("https://admin.example.test", "..")).status).toBe(404)
+    expect(calls).toHaveLength(0)
+    expect((await mute("https://admin.example.test")).status).toBe(200)
+    expect(calls.at(-1)).toBe("https://status.example.test/api/admin/problems/7/mute")
+  })
+})
+
 describe("the panel's sites", () => {
   test("an unreachable control plane is a 502 with a reference, reported once per streak", async () => {
     answer = refused

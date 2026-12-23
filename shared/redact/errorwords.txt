@@ -232,6 +232,7 @@ again
 against
 age
 age_s
+age_seconds
 agent
 agent-skill
 agent_refused
@@ -1707,6 +1708,7 @@ deadline_unix
 deadlock
 debian
 debit
+debug
 decided_at
 decided_machine_requests
 decision
@@ -1926,6 +1928,7 @@ discover
 discovery
 disk
 disk_quota_mb
+disks
 diskspace
 dispatch
 dispatch_attempts
@@ -2553,6 +2556,7 @@ fewer
 field
 fields
 file
+file-nr
 file-secret
 file_busy
 file_bytes
@@ -2928,8 +2932,6 @@ health_monitor
 health_ping_missed
 health_probe
 health_protocol
-health_report_token
-health_report_unauthorized
 healthy
 healthy_choice_retained
 heartbeat
@@ -2996,7 +2998,6 @@ host_draining
 host_goaway
 host_gone
 host_header
-host_health_unavailable
 host_id
 host_identity
 host_key_conflict
@@ -3034,7 +3035,6 @@ hostd_api_min
 hostdproto
 hosted
 hosted_relay
-hosthealth
 hostinstall
 hostname
 hostname_not_available
@@ -4076,6 +4076,7 @@ managed_digest
 managed_endpoint
 managed_exact
 managed_file
+managed_host_usage_not_recorded
 managed_hostname_reserved
 managed_ingress_ipv6_check_failed
 managed_ingress_ipv6_published
@@ -4536,6 +4537,7 @@ nodelifecycle
 nodemesh
 nodemetrics
 nodes
+nodes_near_traffic_limit
 nodetls
 nominated
 non
@@ -5049,6 +5051,7 @@ paperboat_edge_watchdog_failures_total
 paperboat_encryption_key
 paperboat_github_client_id
 paperboat_github_client_secret
+paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
 paperboat_mail_record_only
@@ -5297,6 +5300,7 @@ per_collector_timeout_millis
 per_page
 per_publication
 per_second
+percent
 percent_off
 percentages
 perf
@@ -6386,7 +6390,7 @@ report_id
 report_test
 reportcause
 reported
-reported_at
+reported_ip
 reported_ready
 reporter_email
 reporter_sha256
@@ -6976,6 +6980,8 @@ selfhost_command
 selfhost_command_failed
 selfhost_drain_move_wake_failed
 selfhost_failed
+selfhost_ingress_changed
+selfhost_ingress_recheck_failed
 selfhost_installations
 selfhost_limit
 selfhost_port_probe_burst
@@ -7542,6 +7548,8 @@ stripe_webhook_secret
 strong
 structure
 structured
+stuck
+stuck_operations
 stun
 sub_profile
 subdomain
@@ -7752,6 +7760,8 @@ team_subscription
 team_subscription_active
 team_subscription_required
 team_suspended
+team_topic_base
+team_topic_bumps
 team_unban
 teambucket
 teamidentity
@@ -8211,6 +8221,7 @@ unavailable_retryable
 unbalanced
 unbound
 uncertain
+uncertain_billing
 uncertainty
 unchanged
 unclassified_log
@@ -8301,6 +8312,7 @@ unsafe_or_unavailable
 unsafe_permissions
 unsafe_source
 unsaved_outputs
+unsent_mail
 unset
 unsigned
 unsupported
@@ -8594,6 +8606,7 @@ warm-up
 warming
 warmup_attempts
 warmup_timeouts
+warn
 warning
 warning_revision
 warnings

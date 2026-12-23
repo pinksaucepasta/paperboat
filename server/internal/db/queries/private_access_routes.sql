@@ -1,7 +1,7 @@
 -- name: ListPrivateAccessRoutesForMachineV1 :many
 WITH private_routes AS (
   SELECT a.account_id,
-         'preview'::text AS resource_kind,
+         'tunnel'::text AS resource_kind,
          a.route_id AS resource_id,
          ''::text AS tunnel_name,
          ''::text AS route_name,
@@ -28,6 +28,7 @@ WITH private_routes AS (
 	         ''::text AS wildcard_suffix
 	         ,a.edge_carrier_server_spki_sha256
 	         ,a.edge_carrier_server_certificate_chain_pem
+	         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM leased_tunnel_routes AS a
   JOIN leased_tunnels AS p ON p.id = a.tunnel_id AND p.account_id = a.account_id
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
@@ -61,6 +62,7 @@ WITH private_routes AS (
          CASE WHEN r.match_type = 'one_label_wildcard' THEN regexp_replace(r.match_hostname, '^\\*\\.', '') ELSE '' END AS wildcard_suffix
          ,n.carrier_server_spki_sha256 AS edge_carrier_server_spki_sha256
          ,n.carrier_server_certificate_chain_pem AS edge_carrier_server_certificate_chain_pem
+         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM endpoint_edge_assignments AS x
   JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
   JOIN tunnels AS t ON t.id = e.tunnel_id
@@ -96,7 +98,7 @@ ORDER BY routes.resource_kind, routes.resource_id, routes.route_id;
 
 -- name: ListPrivateAccessCarrierAdmissionsForEdgeV1 :many
 WITH private_routes AS (
-  SELECT a.account_id, 'preview'::text AS resource_kind, a.route_id AS resource_id,
+  SELECT a.account_id, 'tunnel'::text AS resource_kind, a.route_id AS resource_id,
          ''::text AS tunnel_name, ''::text AS route_name,
          a.route_id AS operation_id, ''::text AS connector_id, a.connector_session_id AS carrier_session_id,
          a.route_id, a.route_generation, 1::bigint AS session_generation,
@@ -107,6 +109,7 @@ WITH private_routes AS (
 	         'exact'::text AS match_type, ''::text AS wildcard_suffix
 	         ,a.edge_carrier_server_spki_sha256
 	         ,a.edge_carrier_server_certificate_chain_pem
+	         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM leased_tunnel_routes AS a
   JOIN leased_tunnels AS p ON p.id = a.tunnel_id AND p.account_id = a.account_id
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
@@ -137,6 +140,7 @@ WITH private_routes AS (
          CASE WHEN r.match_type = 'one_label_wildcard' THEN regexp_replace(r.match_hostname, '^\\*\\.', '') ELSE '' END AS wildcard_suffix
          ,n.carrier_server_spki_sha256 AS edge_carrier_server_spki_sha256
          ,n.carrier_server_certificate_chain_pem AS edge_carrier_server_certificate_chain_pem
+         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM endpoint_edge_assignments AS x
   JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
   JOIN tunnels AS t ON t.id = e.tunnel_id

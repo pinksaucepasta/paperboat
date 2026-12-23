@@ -189,7 +189,7 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL
  WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL
-  AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL
+  AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
 ), serving AS (
  SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
  CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1

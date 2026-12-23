@@ -295,7 +295,7 @@ func TestPolicySimpleViewAndDepartures(t *testing.T) {
 	}
 	var grants []MachineGrant
 	f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		p, err := teamPolicyTx(ctx, tx, f.team)
+		p, err := teamPolicyTx(ctx, tx, f.team, nil)
 		grants = machineGrants(p)
 		return err
 	})

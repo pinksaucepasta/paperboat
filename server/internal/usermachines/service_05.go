@@ -1092,7 +1092,7 @@ func (s *Service) RevokeUserSessions(ctx context.Context, userID, reason string)
 // revokeMachinePeerCredentials revokes the machine's CLI sessions (its enrollment's) and its peer authority (its own
 // and those sessions' certificates) before the serializable revoke, in a short READ COMMITTED transaction under the
 // same account removal lock. Both bump the peer identities of the account's other machines (triggers
-// advance_peer_network_for_cli_session and advance_peer_network_for_certificate), rows those machines' configuration
+// end_cli_sessions and advance_peer_network_for_certificates), rows those machines' configuration
 // requests update all the time: in the serializable revoke the bumps lost every retry to them (40001, a restored prod
 // dump, 2026-11-20); at READ COMMITTED they wait for the writers' row locks and apply. The serializable revoke then
 // finds no active CLI session and no unrevoked certificate left and writes none of those rows. Invariants:
@@ -1113,6 +1113,6 @@ func (s *Service) revokeMachinePeerCredentials(ctx context.Context, userID, user
 		if err != nil {
 			return err
 		}
-		return db.RevokeMachinePeerCredentialsTx(ctx, tx, machine.UserID, machine.ID, s.now().UTC())
+		return db.RevokeMachinesPeerCredentialsTx(ctx, tx, []string{machine.ID}, s.now().UTC())
 	})
 }

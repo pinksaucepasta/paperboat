@@ -31,11 +31,6 @@ func (p *portPools) text(q string, args ...any) (out string) {
 	return out
 }
 
-func refusedBy(err error, constraint string) bool {
-	var refused *pgconn.PgError
-	return errors.As(err, &refused) && refused.ConstraintName == constraint
-}
-
 // webName binds hostname, under the verified domain base of the tunnel's workspace, to the tunnel's website.
 func (p *portPools) webName(tunnel, base, hostname string) error {
 	return p.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id)
@@ -92,6 +87,24 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	want("no edge serves", older)
 	serves(node, true)
 	serves(spareNode, true)
+	reachable := func(node string, yes bool) {
+		p.must(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_failed_at=CASE WHEN NOT $2 THEN now() END WHERE id=$1`, node, yes)
+	}
+	up := func() string {
+		return p.text(`SELECT concat(e.online,' ',(SELECT r.online FROM paperboat.own_tunnel_regions_v1('team',$2) r WHERE r.id=e.id)) FROM paperboat.tunnel_entry_v1($1) e`, p.tteam, p.team)
+	}
+	reachable(node, false)
+	want("the first edge does not answer from outside", spare)
+	if got := up(); got != "t t" {
+		t.Fatalf("one edge still answers: online = %q", got)
+	}
+	reachable(spareNode, false)
+	want("no edge answers from outside", "")
+	if got := up(); got != "f f" {
+		t.Fatalf("no edge answers: online = %q", got)
+	}
+	reachable(node, true)
+	reachable(spareNode, true)
 	ip(node, "", older6)
 	want("the first edge has IPv6 only", spare)
 	ip(spareNode, "", spare6)

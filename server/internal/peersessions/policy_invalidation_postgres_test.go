@@ -109,7 +109,10 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 	const publishService = `INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine',$2,$3,$4,$5)`
 
 	// Every case is one write and the parties it must name; "" cases must name none of the listed parties.
-	teamKeys := []string{"account:" + owner, "account:" + member, host}
+	// A team's change names the team, a key of every document of its members and machines (teamKeys); a write that ties an
+	// account or machine to it, or unties it, names that one too, for the documents built before.
+	teamKeys := []string{"team:" + team}
+	hostKeys := []string{"team:" + team, host, "account:" + owner}
 	cases := []struct {
 		name  string
 		query string
@@ -139,11 +142,20 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 		{"previews topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'previews')`, []any{owner}, []string{"account:" + owner}, true},
 		{"peer network topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'peer_network')`, []any{owner}, []string{"account:" + owner}, false},
 		{"machine peer network topic", `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'peer_network')`, []any{host}, []string{host}, false},
-		{"member role", `UPDATE paperboat.team_members SET role='auditor' WHERE team_id=$1 AND account_id=$2`, []any{team, member}, teamKeys, false},
+		{"member role", `UPDATE paperboat.team_members SET role='auditor' WHERE team_id=$1 AND account_id=$2`, []any{team, member}, []string{"team:" + team, "account:" + member}, false},
 		{"member sign-in only", `UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, []any{team, member}, []string{"account:" + member}, true},
 		{"member joins", `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, []any{team, other}, append([]string{"account:" + other}, teamKeys...), false},
 		{"member leaves", `DELETE FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, []any{team, other}, append([]string{"account:" + other}, teamKeys...), false},
-		{"binding generation", `UPDATE paperboat.team_resource_bindings SET generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, []any{team, host}, teamKeys, false},
+		{"binding generation", `UPDATE paperboat.team_resource_bindings SET generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, []any{team, host}, hostKeys, false},
+		{"machine unshared", `UPDATE paperboat.team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, []any{team, host}, hostKeys, false},
+		{"machine binding removed", `DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_id=$2`, []any{team, host}, hostKeys, false},
+		{"machine shared", `INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, []any{team, host, owner}, hostKeys, false},
+		{"member deactivated", `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, []any{team, member}, []string{"team:" + team, "account:" + member}, false},
+		{"member back", `UPDATE paperboat.team_members SET active=true,membership_generation=2 WHERE team_id=$1 AND account_id=$2`, []any{team, member}, []string{"team:" + team, "account:" + member}, false},
+		{"machine given to the team", `UPDATE paperboat.user_machines SET owner_team_id=$1 WHERE id=$2`, []any{team, host}, hostKeys, false},
+		{"machine taken from the team", `UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$2 AND owner_team_id=$1`, []any{team, host}, hostKeys, false},
+		{"team ownership", `UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, []any{team, member}, []string{"team:" + team, "account:" + owner, "account:" + member}, false},
+		{"team ownership back", `UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, []any{team, owner}, []string{"team:" + team, "account:" + owner, "account:" + member}, false},
 		// A terminal session is read only through an active access session naming it: without one, a write names nobody
 		// (a terminal opened or closed must not drop every document of the account or of the machine's mesh peers).
 		{"terminal session without access sessions", `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'one')`, []any{terminal, host, owner}, []string{host, "account:" + owner}, true},
@@ -156,14 +168,19 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 		{"terminal grant withdrawn", `UPDATE paperboat.team_terminal_session_grants SET active=false,generation=2 WHERE team_id=$1`, []any{team}, teamKeys, false},
 		{"workspace policy", `INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'x','d')`, []any{team}, teamKeys, false},
 		{"workspace policy rule", `INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,1,false,'all','','machine',$2,'terminal','[1,65536)'::int4range FROM paperboat.workspace_policies WHERE team_id=$1`, []any{team, host}, teamKeys, false},
+		{"workspace policy group", `INSERT INTO paperboat.workspace_policy_groups(policy_id,group_name,account_id) SELECT id,'g',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, []any{team, member}, teamKeys, false},
+		{"workspace policy tag", `INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) SELECT id,'t',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, []any{team, host}, teamKeys, false},
+		{"workspace policy version", `UPDATE paperboat.workspace_policies SET version=version+1 WHERE team_id=$1`, []any{team}, teamKeys, false},
 		{"workspace policy rule removed", `DELETE FROM paperboat.workspace_policy_rules WHERE policy_id=(SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, []any{team}, teamKeys, false},
 		{"personal workspace policy", `INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,'x','d')`, []any{owner}, []string{"account:" + owner}, false},
 		{"recording key", `INSERT INTO paperboat.recording_keys(team_id,generation,public_key,signing_public_key,created_by) VALUES($1,1,decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),$2)`, []any{team, owner}, teamKeys, false},
 		{"team grant", `WITH b AS (INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'env',$1||'_env',$2)) SELECT 1`, []any{team, owner}, teamKeys, false},
 		{"team grant row", `INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'env',$1||'_env','read',1,true)`, []any{team, member}, teamKeys, false},
+		{"team grant withdrawn", `UPDATE paperboat.team_resource_grants SET active=false,generation=2 WHERE team_id=$1 AND account_id=$2`, []any{team, member}, teamKeys, false},
 		{"team billing period", `INSERT INTO paperboat.billing_workspaces(id,team_id,state,period_start,period_end) VALUES($1||'_billing',$1,'active',now()-interval '1 hour',now()+interval '1 hour')`, []any{team}, teamKeys, false},
 		{"team billing period ends", `UPDATE paperboat.billing_workspaces SET period_end=now() WHERE team_id=$1`, []any{team}, teamKeys, false},
 		{"team suspended", `UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, []any{team, owner}, teamKeys, false},
+		{"team deleted", `UPDATE paperboat.teams SET deleted_at=now() WHERE team_id=$1`, []any{team}, teamKeys, false},
 		{"access session", `INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,capabilities,operation_id,expires_at) VALUES('control_plane_signed',$1||'_as',$1,$2,$3,$4,'https://m.example.test',$1||'_t',$1||'_f',ARRAY['exec'],$1||'_op',now()+interval '5 minutes')`, []any{host, owner, env, cli}, []string{"self:" + host, "self:" + cli}, false},
 		{"access session leaves the account's other documents", `UPDATE paperboat.user_machine_access_sessions SET expires_at=expires_at+interval '1 second' WHERE id=$1||'_as'`, []any{host}, []string{"account:" + owner, host, cli}, true},
 		{"access session revoked", `UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),revocation_reason='test' WHERE id=$1||'_as'`, []any{host}, []string{"self:" + host, "self:" + cli}, false},

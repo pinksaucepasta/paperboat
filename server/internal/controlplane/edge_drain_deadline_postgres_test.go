@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
@@ -72,6 +73,20 @@ func (f *drainHeartbeatFixture) row() (state string, ready bool, deadline *time.
 		f.t.Fatal(err)
 	}
 	return
+}
+
+// The address a heartbeat comes from is kept with it, and only while heartbeats say it.
+func TestHeartbeatKeepsWhereItCameFrom(t *testing.T) {
+	f := newDrainHeartbeatFixture(t)
+	for _, ip := range []string{"93.184.216.35", ""} {
+		if _, err := f.service.Heartbeat(audit.WithClient(t.Context(), audit.Client{IP: ip}), edgeNodeObservation{NodeID: f.node, ProcessEpoch: "epoch", Ready: true, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce(observation->>'reported_ip','') FROM paperboat.control_tunnel_nodes WHERE id=$1`, f.node).Scan(&got); err != nil || got != ip {
+			t.Fatalf("a heartbeat from %q keeps %q, %v", ip, got, err)
+		}
+	}
 }
 
 func TestHeartbeatAnswerCarriesOperatorDrainDeadline(t *testing.T) {

@@ -212,6 +212,21 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 	return out, err
 }
 
+// NamedAccounts lists the accounts a stored file names; ok is false when the file does not parse or names a member by
+// email, which only the whole member list resolves.
+func NamedAccounts(src []byte) (accounts []string, ok bool) {
+	ok = true
+	_, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
+		if account, id := strings.CutPrefix(s, "user:#"); id {
+			accounts = append(accounts, account)
+		} else if strings.HasPrefix(s, "user:") {
+			ok = false
+		}
+		return s, true
+	})
+	return accounts, ok && err == nil
+}
+
 // LosesDeny reports whether a deny of a stored file names a service inv no longer knows, which Externalize would drop.
 func LosesDeny(src []byte, inv Inventory) bool {
 	x, lost := newIndex(inv), false

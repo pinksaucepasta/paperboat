@@ -22,6 +22,7 @@
     "edge_status": 404,
     "edge_expect": "Page not found"
   },
+  "status": {"url": "https://<status page host>", "key_file": "~/.config/paperboat-status/host-deploy.key"},
   "regions": [
     {"name": "india", "host": "root@<india node>"},
     {"name": "eu", "host": "root@<eu node>"},

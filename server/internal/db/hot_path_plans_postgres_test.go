@@ -55,7 +55,8 @@ func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
 func TestHotAccessFunctionsKeepTheirPlansOnPostgres(t *testing.T) {
 	store := hotPathStore(t)
 	hot := []string{"machine_capability_allowed", "machine_management_allowed", "machine_policy_denies", "machine_policy_denies_port",
-		"machines_audience_accounts", "node_pool_eligible", "node_preview_eligible", "selfhost_handoff_node_held",
+		"machines_audience_accounts", "peer_mesh_signal",
+		"peer_network_access_sessions", "peer_network_config_compares", "peer_network_recording_admissions", "publish_machines_audience", "waited_topics", "node_pool_eligible", "node_preview_eligible", "selfhost_handoff_node_held",
 		"selfhost_preview_handoff_held", "team_machine_bound_for", "team_machine_capability_allowed", "team_member_sso_ok", "team_paid_entitled",
 		"workspace_edge_set_allows", "workspace_navigation_gated", "workspace_policy_ports", "workspace_policy_rule_ports",
 		"workspace_publisher_host_capability_allowed"}

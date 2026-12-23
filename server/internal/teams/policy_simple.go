@@ -17,12 +17,13 @@ import (
 
 // setPolicyTx applies edit to the current file (with current names) and saves the result as
 // an explicit user change. Lock must be held; callers check rights.
-func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.WorkspacePolicy, actor, message string, edit func([]byte, policy.Inventory) ([]byte, error)) error {
+// target is the member edit looks up, if any: inv names only the members the file or target does (policyInventoryForTx).
+func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.WorkspacePolicy, actor, target, message string, edit func([]byte, policy.Inventory) ([]byte, error)) error {
 	cur, err := policyTx(ctx, tx, w)
 	if err != nil {
 		return err
 	}
-	inv, err := policyInventoryTx(ctx, tx, w)
+	inv, others, err := policyInventoryForTx(ctx, tx, w, cur.source, []string{target})
 	if err != nil {
 		return err
 	}
@@ -30,7 +31,7 @@ func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Workspa
 	if err != nil {
 		return err
 	}
-	_, _, err = savePolicyTx(ctx, tx, w, cfg, policySave{actor: actor, source: next, message: message, kind: "saved", confirmed: true})
+	_, _, err = savePolicyTx(ctx, tx, w, cfg, policySave{actor: actor, source: next, message: message, kind: "saved", confirmed: true, inv: &inv, others: others})
 	return err
 }
 
@@ -38,7 +39,7 @@ func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Workspa
 // machine (r.Active false or no capabilities removes it). The caller has checked that actor may
 // manage the machine's access and that the machine is bound to the team.
 func ApplyMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r MachineGrantRequest) error {
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Machine access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, r.AccountID, "Machine access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		bound := false
 		for _, m := range inv.Machines {
 			bound = bound || m.ID == r.MachineID
@@ -77,7 +78,7 @@ func ApplyENVAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy
 	if !ok {
 		return ErrInvalid
 	}
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Team ENV access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, account, "Team ENV access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		for _, m := range inv.Members {
 			if m.AccountID == account {
 				return policy.SetSimpleRule(ext, "user:"+strings.ToLower(m.Email), "env:team", actions)
@@ -121,7 +122,7 @@ func machineGrants(p teamPolicy) []MachineGrant {
 // SetAllowPrivateAccessTx sets the team's "Allow private access" switch in its policy file.
 func SetAllowPrivateAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, on bool) error {
 	message := map[bool]string{true: "Private access turned on", false: "Private access turned off"}[on]
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, message, func(ext []byte, _ policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "", message, func(ext []byte, _ policy.Inventory) ([]byte, error) {
 		return policy.SetAllowPrivateAccess(ext, on)
 	})
 }
@@ -145,7 +146,8 @@ func (p teamPolicy) compiled() policy.Compiled {
 	return c
 }
 
-func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, error) {
+// teamPolicyTx reads a team's policy to answer for accounts (policyInventoryForTx).
+func teamPolicyTx(ctx context.Context, tx *db.Tx, team string, accounts []string) (teamPolicy, error) {
 	var p teamPolicy
 	var source string
 	err := tx.QueryRow(ctx, `SELECT source,version FROM workspace_policies WHERE team_id=$1`, team).Scan(&source, &p.version)
@@ -155,7 +157,7 @@ func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, erro
 	if err != nil {
 		return p, err
 	}
-	if p.inv, err = policyInventoryTx(ctx, tx, Workspace{TeamID: team}); err != nil {
+	if p.inv, _, err = policyInventoryForTx(ctx, tx, Workspace{TeamID: team}, source, accounts); err != nil {
 		return p, err
 	}
 	var errs policy.Errors
@@ -204,7 +206,7 @@ func policyGrants(p teamPolicy, team string) []Grant {
 // on one tunnel bound to the team, in the member's rule for it. The caller has checked
 // rights and the binding.
 func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r GrantRequest) error {
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, r.AccountID, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		subject, target := "", ""
 		for _, m := range inv.Members {
 			if m.AccountID == r.AccountID {
