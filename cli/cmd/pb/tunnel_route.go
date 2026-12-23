@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -52,11 +51,8 @@ func routeListCommand() *cobra.Command {
 				match += *route.PathPrefix
 			}
 			endpoint := match
-			if route.PublicTCPPort != 0 {
-				endpoint = net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicTCPPort)))
-			}
-			if route.PublicUDPPort != 0 {
-				endpoint = udpEndpoint(route)
+			if port := publicRoutePort(route); port != "" {
+				endpoint = portEndpoint(route, port)
 			}
 			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s://%s\t%s\n", route.ID, route.Name, route.Protocol, endpoint, route.Origin.Scheme, route.Origin.Address, route.DesiredState); err != nil {
 				return err

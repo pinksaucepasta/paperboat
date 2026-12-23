@@ -142,6 +142,25 @@ func TestUDPTunnelAddressIsHostAndPort(t *testing.T) {
 	}
 }
 
+// A route whose region is gone has a port but no host: the list says so instead of printing ":24567".
+func TestRouteListSaysWhenAPortHasNoAddress(t *testing.T) {
+	route := udpCommandRoute("127.0.0.1:9000")
+	route.HostMatch.Hostname = ""
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}, Total: 1}})
+	})
+	command, out := tunnelCobraCommandV1(), &strings.Builder{}
+	command.SetOut(out)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"route", "list", "tun_1"})
+	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\tNo address (port 24567)\t") {
+		t.Fatalf("printed %q", out)
+	}
+}
+
 // A service that is often abused is shared only after a yes: without a terminal the refusal says why and names --yes.
 func TestAbusedUDPServiceNeedsAConfirmation(t *testing.T) {
 	var sent []api.TunnelRouteInput
