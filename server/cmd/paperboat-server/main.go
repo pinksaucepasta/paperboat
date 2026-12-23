@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
