@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
+	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 )
 
 // After a maintenance the events Stripe could not deliver are fetched, page after page, and worked through oldest first,
