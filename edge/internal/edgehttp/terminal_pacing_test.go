@@ -288,7 +288,7 @@ func TestCountedTerminalCountsWhatTheHostSends(t *testing.T) {
 			_ = bridgeBrowserTerminal(r.Context(), accept(w, r), host, sub, nil, nil, terminalPacing{fileBytes: func(n int) { billed.Add(int64(n)) }, counted: counted})
 		}))
 		browser := dial(ctx, edge)
-		if _, data, err := browser.Read(ctx); err != nil || len(data) != 1000 {
+		if _, data, err := browser.Read(ctx); err != nil || len(data) != 1001 { // the stream byte and the frame
 			t.Fatalf("counted %v: read %d bytes, %v", counted, len(data), err)
 		}
 		if got := billed.Load(); got != map[bool]int64{true: 1000}[counted] {
