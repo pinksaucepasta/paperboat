@@ -17,7 +17,8 @@ func isStaffKind(kind string) bool { return strings.HasPrefix(kind, "operator_")
 
 // auditResource is what the audit event is about: for an invitation the new operator, otherwise the target.
 func auditResource(kind, target string, result Result) string {
-	if kind == "operator_create" || kind == "ip_block_add" {
+	// Made by the action, or a host name as it is stored, not as it was typed.
+	if kind == "operator_create" || kind == "ip_block_add" || strings.HasPrefix(kind, "publication_") {
 		return result.ResourceID
 	}
 	return target

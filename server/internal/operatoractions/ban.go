@@ -184,7 +184,7 @@ type ownedTeam struct {
 
 // ownedTeamsTx locks the live teams the account owns.
 func ownedTeamsTx(ctx context.Context, tx *db.Tx, account string) ([]ownedTeam, error) {
-	rows, err := tx.Query(ctx, `SELECT team_id,display_name,generation,suspended FROM teams WHERE owner_account=$1 AND deleted_at IS NULL ORDER BY team_id FOR UPDATE`, account)
+	rows, err := tx.Query(ctx, `SELECT team_id,coalesce(display_name,''),generation,suspended FROM teams WHERE owner_account=$1 AND deleted_at IS NULL ORDER BY team_id FOR UPDATE`, account)
 	if err != nil {
 		return nil, err
 	}
