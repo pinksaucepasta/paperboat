@@ -111,7 +111,7 @@ revocation_reason=CASE WHEN id=$1||'_cut' THEN 'machine_permission_revoked' ELSE
 	exec(`INSERT INTO paperboat.account_e2ee_keys(key_id,user_id,public_key,fingerprint,cli_client_session_id) VALUES('aek_'||md5($1),$1,sha256(convert_to('pk'||$1,'UTF8')),sha256(convert_to('fp'||$1,'UTF8')),$2)`, user, cli)
 	step("CLI's E2EE key revoked", `UPDATE paperboat.account_e2ee_keys SET revoked_at=now(),revocation_reason='machine_removed' WHERE user_id=$1`, cli)
 	step("machine reinstalled", `UPDATE paperboat.user_machines SET installation_generation=2 WHERE user_id=$1`, machine)
-	// Revoking the session also revokes its access sessions (revoke_access_sessions_on_client_revocation): an
+	// Revoking the session also revokes its access sessions (end_cli_sessions): an
 	// explicit pair revocation, which fences both ends.
 	step("CLI session revoked", `UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE user_id=$1`, cli, machine)
 	// Revoking the machine revokes its environment too (revoke_machine_environment), which fences both ends.
