@@ -757,6 +757,11 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		}
 		var coded interface{ LocalAPICode() string }
 		if errors.As(err, &coded) {
+			if refusal := coded.LocalAPICode(); value.Consumer == "exec" && wire.StartRefusal(refusal) {
+				// A refusal to act on, not a failed service: 409.
+				writeError(writer, http.StatusConflict, requestID, refusal, "the machine refused to record this run; the command did not run")
+				return
+			}
 			switch coded.LocalAPICode() {
 			case "peer_setup_unconfirmed":
 				message = "the connection to the machine did not finish setting up; try again"
@@ -774,10 +779,6 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 			case "environment_unavailable":
 				code = "environment_unavailable"
 				message = "Managed environment variables could not be delivered on the target. Check ENV delivery and retry."
-			case wire.ErrorUnavailable, wire.ErrorForbidden:
-				if value.Consumer == "exec" {
-					code, message = coded.LocalAPICode(), "the machine refused to record this run; the command did not run"
-				}
 			case "resource_limit":
 				if value.Consumer == "exec" {
 					code = "exec_limit_reached"

@@ -28,18 +28,31 @@ const json = { "content-type": "application/json" }
 export const recordingSentences: Record<string, string> = {
   team_plan_required: "This team needs the Teams plan to record. Your personal recordings are free.",
   recording_forbidden: "You can't replay recordings on this machine. In a team, ask an admin for replay access.",
-  recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts in a web terminal.",
+  recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
   recording_key_conflict: "Something changed while you were here. Reload and try again.",
   recording_not_found: "This recording doesn't exist or isn't shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
   machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
-  recording_unavailable: "Recording isn't available for this terminal: the machine cannot record, or recordings are not enabled for its workspace.",
+  recording_unavailable: "Paperboat on the machine cannot record right now. Run pb doctor there.",
+  recording_storage_failed: "The machine could not write the recording to its disk. Free some space there, then try again.",
+  recording_policy_pending: "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
+  recording_off: "This machine's team is suspended, so it does not record. The team's owner can fix that.",
+  recording_key_unverified:
+    "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
+  recording_owner_only: "Only this machine's owner can record it.",
   recording_active: "This terminal is already being recorded.",
   recording_inactive: "This terminal isn't being recorded.",
   credential_expired: "The replay link expired. Open the recording again.",
 }
+
+/** A machine's refusal to start or stop a recording: the table above, but for the code replay words differently. */
+export const recordingControlSentence = (code: string) =>
+  code === "recording_forbidden" ? "Only a team owner or admin can do that on this machine. Ask one of them." : (recordingSentences[code] ?? code)
+
+/** Refusals that may only mean the machine still waits for its workspace's first key (shared/recording SetupRefusal). */
+const setupRefusals = new Set(["recording_key_unavailable", "recording_policy_pending", "team_plan_required", "recording_off"])
 
 /** The error's sentence from the table above, else its own message. */
 export const recordingMessage = (error: unknown) =>
@@ -190,32 +203,30 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
   })
 }
 
-export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
+export const recordingNeedsEnv = "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
 
 /** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
 export const recordingNeedsViewer = "Nobody on this team can replay recordings yet. Allow replay first, then start the recording again."
 
 /** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
 export const recordingNeedsAdmin =
-  "This machine records with its team's recording key, and the team has none yet. A team owner or admin creates it by starting a recording in one of their own web terminals on a team machine."
+  "This machine's team has no recording key yet. A team owner or admin creates it by recording once."
 
 /**
- * Generation 1 is made when the first recording needs it, never by a separate step. Resolves false when the key was
- * already there, true when it was just made. Two browsers at once: the server keeps one generation 1 and refuses the
+ * Generation 1 is made when the first recording needs it, never by a separate step. Two browsers at once: the server keeps one generation 1 and refuses the
  * other (recording_key_conflict), which goes on with the winner's key.
  */
-export async function ensureRecordingKey(teamId: string): Promise<boolean> {
+export async function ensureRecordingKey(teamId: string): Promise<void> {
   const state = await api<RecordingKeyState>(`${team(teamId)}/recording-key`)
-  if (state.key) return false
+  if (state.key) return
+  if (!state.can_create) throw new Error(recordingNeedsAdmin)
   if (state.viewers.length === 0) throw new Error(recordingNeedsViewer)
   const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key))
   if (sealable.length === 0) throw new Error(recordingNeedsEnv)
   try {
     await createRecordingKey(teamId, sealable)
-    return true
   } catch (error) {
-    if (error instanceof ApiError && error.code === "recording_key_conflict") return true
-    throw error
+    if (!(error instanceof ApiError && error.code === "recording_key_conflict")) throw error
   }
 }
 
@@ -230,13 +241,16 @@ const started = (code: string | undefined) => (code === "recording_active" ? und
 export async function startRecording(
   control: (action: "record-start") => Promise<string | undefined>,
   teamId: string | undefined,
-  ensure: (teamId: string) => Promise<boolean> = ensureRecordingKey,
+  ensure: (teamId: string) => Promise<void> = ensureRecordingKey,
 ): Promise<string | undefined> {
   const code = await control("record-start")
-  if (code !== "recording_unavailable" || !teamId) return started(code)
-  let made: boolean
+  if (!code || !setupRefusals.has(code)) return started(code)
+  if (!teamId) {
+    if (code === "recording_key_unavailable") throw new Error(recordingNeedsAdmin)
+    return code
+  }
   try {
-    made = await ensure(teamId)
+    await ensure(teamId)
   } catch (error) {
     // A plain member's machine shared into a team: the server refuses them the team's first key (recording_forbidden),
     // whose own sentence is about replay access.
@@ -245,13 +259,12 @@ export async function startRecording(
     if (error instanceof ApiError && error.code === "recording_not_found") return code
     throw error
   }
-  if (!made) return code
   for (let attempt = 0; attempt < 40; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 250))
     const retried = await control("record-start")
-    if (retried !== "recording_unavailable") return started(retried)
+    if (!retried || !setupRefusals.has(retried)) return started(retried)
   }
-  return "recording_unavailable"
+  return "recording_policy_pending" // the server has the key and allows recording: only the machine is behind
 }
 
 /** Seals the caller's own copy (opened in the unlocked vault) for the viewers still waiting. */

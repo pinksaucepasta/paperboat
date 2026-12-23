@@ -14,9 +14,10 @@ each once). --timeout bounds the whole run, including its start (at most 24h). -
 a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
 
-On a team machine that records, a team rule records the runs of the people it names. --record asks
-the machine to record this run, when the team lets you start recordings (pb recordings start's
-rule); a refusal stops the command before it runs. A recording holds the output, never the input,
+--record records this run, on your own machine or where your team lets you start recordings. The
+first recording sets up its encryption key, and asks for a vault password if you have none. A
+refusal says why and stops the command before it runs. On a team machine, a team rule can also
+record the runs of the people it names. A recording holds the output, never the input,
 and plays with pb recordings play. With --json the started event names it ("recording").
 
 Ctrl-C cancels the remote command; a second Ctrl-C stops waiting and exits at once. A short
@@ -49,7 +50,7 @@ pb exec <machine> [flags] -- <argv...>
   -h, --help               help for exec
       --json               emit paperboat.exec-event/v1 JSON Lines
       --pty                allocate a remote terminal sized like this one
-      --record             record this run (team recordings; output only, never input)
+      --record             record this run (output only, never input)
       --timeout duration   stop the command after this long, including its start (maximum 24h)
 ```
 

@@ -36,23 +36,12 @@ func TestExecRecordingIsAJSONFieldOnlyAndOnlyWhenRecorded(t *testing.T) {
 	}
 }
 
-func TestExecRecordRefusalUsesTheRecordingsStartWording(t *testing.T) {
-	for _, code := range []string{wire.ErrorForbidden, wire.ErrorUnavailable} {
-		if !execRecordingRefusal(code) || recordingRefusals[code] == "" {
-			t.Fatalf("%s is not a --record refusal", code)
-		}
-	}
-	if execRecordingRefusal("exec_failed") {
-		t.Fatal("another failure counted as a --record refusal")
-	}
-}
-
 // A refused --record is a refusal, never a usage error: exit 125, pb recordings start's wording, no command usage,
 // with and without --json; a machine that cannot start an asked-for recording answers the same way (not exec_failed).
 func TestExecRecordRefusalExits125WithItsWording(t *testing.T) {
-	for _, code := range []string{wire.ErrorForbidden, wire.ErrorUnavailable} {
-		want := sentence(recordingRefusals[code])
-		remote := &localapi.RemoteError{Code: code, Message: "refused", StatusCode: 403}
+	for _, code := range []string{wire.ErrorForbidden, wire.ErrorUnavailable, wire.ErrorStorage, wire.ErrorOwnerOnly, wire.ErrorTeamPlanRequired, recordingNeedsVault} {
+		want := recordingRefusals[code]
+		remote := &localapi.RemoteError{Code: code, Message: "refused", StatusCode: 409}
 		for _, presented := range []bool{false, true} {
 			err := execCommandFailure{cause: remote, code: 125, presented: presented}
 			failure := classifyCommandFailure(err)
@@ -74,7 +63,7 @@ func TestExecRecordRefusalExits125WithItsWording(t *testing.T) {
 		if kind := classifyCommandFailure(err).kind; kind != commandRejected {
 			t.Fatalf("json=%v: a recording that could not start is classified %v, not a refusal", jsonOutput, kind)
 		}
-		if !errors.As(err, &failure) || failure.code != 125 || !jsonOutput && !strings.Contains(stderr.String(), sentence(recordingRefusals[wire.ErrorUnavailable])) {
+		if !errors.As(err, &failure) || failure.code != 125 || !jsonOutput && !strings.Contains(stderr.String(), recordingRefusals[wire.ErrorUnavailable]) {
 			t.Fatalf("json=%v: %v stderr=%q", jsonOutput, err, stderr.String())
 		}
 	}
