@@ -402,7 +402,7 @@ func operatorFeatures(opts Options) []string {
 		name string
 		has  bool
 	}{
-		{"billing", opts.Providers["stripe"]},
+		{"billing", !planlimits.NoPlans()},
 		{"status_page", opts.StatusNodesToken != ""},
 		{"releases", opts.Config.ReleaseDirectory != ""},
 		{"error_tracker", opts.OperatorReporting != nil},

@@ -105,7 +105,7 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 			t.Fatalf("paying accounts: %+v", got)
 		}
 		record := read("support", "account", ann, "", 1).(AccountRecord)
-		if record.Billing == nil || record.Billing.StripeCustomerID != "cus_"+x || len(record.Teams) != 1 || record.Teams[0].Role != "owner" || record.OpenAbuseReports != 1 {
+		if record.Billing == nil || record.Billing.ProviderCustomerID != "cus_"+x || len(record.Teams) != 1 || record.Teams[0].Role != "owner" || record.OpenAbuseReports != 1 {
 			t.Fatalf("the account's page: %+v", record)
 		}
 		if got := read("support", "account", bob, "", 1).(AccountRecord); got.Billing != nil || got.OpenAbuseReports != 0 || got.Teams[0].Role != "member" {

@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -331,6 +332,8 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/logout", "{}", false); r.Code != 403 {
 		t.Fatalf("operator logout accepted without CSRF: %d", r.Code)
 	}
+	planlimits.Configure(config.Default().WithoutPlans().Billing.Limits, "")
+	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
 	if r := request("GET", "/v1/operator/me", "", false); r.Code != 200 || !strings.Contains(r.Body.String(), `"features":[]`) {
 		t.Fatalf("a server someone runs themselves offers what only ours has: %d %s", r.Code, r.Body.String())
 	}

@@ -100,11 +100,11 @@ function PlanDialog({ plan, ...control }: { plan: Plan } & DialogControl) {
       {plan.plan !== "free" && (
         <div className="flex flex-col gap-2">
           <div className="grid gap-4 sm:grid-cols-2">{planFields.filter((f) => f.price).map(field)}</div>
-          <p className="text-xs text-muted-foreground">New customers pay a new price. Who already pays keeps theirs.</p>
+          <p className="text-xs text-muted-foreground">New customers pay a new price. Anyone already paying keeps theirs.</p>
         </div>
       )}
       <div className="grid items-start gap-4 sm:grid-cols-2">{planFields.filter((f) => !f.price).map(field)}</div>
-      {lower && <p className="text-xs text-muted-foreground">Nothing stops: who has more keeps it and can’t add another. Less traffic counts from each customer’s next month.</p>}
+      {lower && <p className="text-xs text-muted-foreground">Nothing stops: anyone with more keeps it and can’t add another. Less traffic counts from each customer’s next month.</p>}
     </ActionDialog>
   )
 }
@@ -138,13 +138,13 @@ export function Plans() {
           empty="No plans."
           columns={[
             { header: "Plan", cell: (p) => <PlanName plan={p} /> },
-            { header: "Price", cell: planPrice },
+            { header: "Price", className: "max-sm:whitespace-normal", cell: planPrice },
             { header: "Traffic included", className: "hidden w-44 sm:table-cell", cell: (p) => `${formatBytes(p.limits.traffic_bytes)}${p.plan === "team" ? " per seat" : ""}` },
           ]}
         />
       </Panel>
       <Panel title="Extras">
-        <Table items={sold && extraRows(sold)} placeholders={4} rowKey={(r) => r.name} empty="No extras." columns={[{ header: "Extra", cell: (r) => <Name title={r.name} /> }, { header: "Price", cell: (r) => r.price }]} />
+        <Table items={sold && extraRows(sold)} placeholders={4} rowKey={(r) => r.name} empty="No extras." columns={[{ header: "Extra", cell: (r) => <Name title={r.name} /> }, { header: "Price", className: "max-sm:whitespace-normal", cell: (r) => r.price }]} />
       </Panel>
     </>
   )

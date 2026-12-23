@@ -71,10 +71,10 @@ const addons: Record<string, string> = { sso: "SSO", scim: "SCIM", sso_scim: "SS
 /** What they pay for or were given. */
 export function Plan({ record, team }: { record?: { plan: string; billing?: Schemas["OperatorBilling"] }; team?: boolean }) {
   const billing = record?.billing
-  const stripe = stripeUrl(billing?.stripe_customer_id)
+  const stripe = stripeUrl(billing?.provider_customer_id)
   const plan = record?.plan ?? ""
   // On Free the line under the name says it all.
-  if (record && !plan && !billing?.stripe_customer_id && !billing?.addon) return null
+  if (record && !plan && !billing?.provider_customer_id && !billing?.addon) return null
   return (
     <Panel title="Plan">
       <Facts
@@ -84,14 +84,14 @@ export function Plan({ record, team }: { record?: { plan: string; billing?: Sche
           Boolean(plan && billing?.period_end) && [billing?.granted || billing?.cancel_at_period_end ? "Ends" : "Renews", billing?.period_end && <Time key="t" iso={billing.period_end} day />],
           Boolean(team && plan) && ["Seats bought", billing?.quantity],
           Boolean(billing?.addon) && ["Add-on", addons[billing?.addon ?? ""] ?? billing?.addon],
-          Boolean(billing?.stripe_customer_id) && [
+          Boolean(billing?.provider_customer_id) && [
             "Stripe",
             stripe ? (
               <a key="a" href={stripe} target="_blank" rel="noopener noreferrer" className="rounded-sm underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
                 Open in Stripe
               </a>
             ) : (
-              billing?.stripe_customer_id
+              billing?.provider_customer_id
             ),
           ],
         ]}
