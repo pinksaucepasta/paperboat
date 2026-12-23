@@ -219,6 +219,9 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
   }
 }
 
+/** Asked to record what is already recorded (another window, a rule): that is what was wanted. */
+const started = (code: string | undefined) => (code === "recording_active" ? undefined : code)
+
 /**
  * Starts a recording. A workspace with no recording key gets generation 1 here first (ensureRecordingKey), then the
  * start is retried while the machine picks the new key up from its policy (the server publishes it at once). Resolves
@@ -230,7 +233,7 @@ export async function startRecording(
   ensure: (teamId: string) => Promise<boolean> = ensureRecordingKey,
 ): Promise<string | undefined> {
   const code = await control("record-start")
-  if (code !== "recording_unavailable" || !teamId) return code
+  if (code !== "recording_unavailable" || !teamId) return started(code)
   let made: boolean
   try {
     made = await ensure(teamId)
@@ -243,10 +246,10 @@ export async function startRecording(
     throw error
   }
   if (!made) return code
-  for (let attempt = 0; attempt < 10; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
     const retried = await control("record-start")
-    if (retried !== "recording_unavailable") return retried
+    if (retried !== "recording_unavailable") return started(retried)
   }
   return "recording_unavailable"
 }

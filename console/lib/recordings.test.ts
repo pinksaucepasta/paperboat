@@ -196,3 +196,7 @@ test("a team whose key cannot be read (suspended) answers with the machine's ref
   }
   expect(await startRecording(async () => "recording_unavailable", "team-1", gone)).toBe("recording_unavailable")
 })
+
+test("asking to record a terminal that is already recorded is no error", async () => {
+  expect(await startRecording(async () => "recording_active", "team-1")).toBeUndefined()
+})
