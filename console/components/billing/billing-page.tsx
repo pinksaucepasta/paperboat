@@ -207,7 +207,6 @@ function Plan({
       {!compared && (
         <Row label="Traffic included">
           {formatAllowance(billing)}
-          {billing.allowance_bytes !== null && monthly}
         </Row>
       )}
       {!compared && billing.limits && (
@@ -483,7 +482,6 @@ function PlansSkeleton({ team }: { team?: boolean }) {
 }
 
 const planValue = (width: string) => <Skeleton className={`my-[4px] ml-auto h-3 ${width}`} />
-const monthly = <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
 const planLimits = planLabels.slice(2)
 
 /** The page of a workspace without a plan before billing is known: Free, and what it can buy. */
@@ -510,7 +508,6 @@ function BillingSkeleton() {
         {["Plan", "Renews", "Traffic included", ...planLimits].map((label) => (
           <Row key={label} label={label}>
             {planValue("w-24")}
-            {label === "Traffic included" && monthly}
           </Row>
         ))}
         <Row label="Billing period">{button("w-40")}</Row>
