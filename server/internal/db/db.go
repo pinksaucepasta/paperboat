@@ -679,7 +679,9 @@ func rollbackFailedTx(tx pgx.Tx) error {
 }
 
 func (d *DB) runInTx(ctx context.Context, options pgx.TxOptions, fn func(context.Context, *Tx) error) error {
-	return runInTxOn(ctx, d.sealer, d.pool, options, fn)
+	after := &afterTx{}
+	defer after.run()
+	return runInTxOn(context.WithValue(ctx, afterTxKey{}, after), d.sealer, d.pool, options, fn)
 }
 
 // txBeginner is a pool or one held connection.
