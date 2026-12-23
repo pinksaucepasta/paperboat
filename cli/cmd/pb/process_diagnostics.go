@@ -33,13 +33,9 @@ func openProcessDiagnostics(ctx context.Context, args []string, reporter *errorr
 	var storageErr error
 	var recorder *diagnostics.Recorder
 	command, _, findErr := newRootCommand().Find(args)
-	// Every step Paperboat itself re-runs as root through sudo (install, update, man pages, purge, ...) acts for
-	// the invoking user; a disk segment would land in root's home, where no uninstall removes it. An admin's own
-	// `sudo pb ...` has no PAPERBOAT_INVOKING_UID and keeps disk diagnostics.
-	elevated := runtime.GOOS != "windows" && hostDependenciesOf(ctx).euid() == 0 && os.Getenv("PAPERBOAT_INVOKING_UID") != ""
-	removesStorage := elevated || findErr == nil && diagnosticsStayInMemory(command, args, runtime.GOOS)
+	removesStorage := findErr == nil && diagnosticsStayInMemory(command, args, runtime.GOOS)
 	// A short-lived pb gives its reports to the daemon at exit and does not wait for the network. Commands that
-	// remove the daemon or run elevated, and the daemon's own processes, send them in-process as before; so does
+	// remove the daemon, and the daemon's own processes, send them in-process as before; so does
 	// every pb the daemon does not take them from (not installed, refused, too slow): see FlushHandingOff.
 	handsOff := !removesStorage && processComponent(args) == "pb"
 	if handsOff {

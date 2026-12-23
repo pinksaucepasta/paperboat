@@ -292,7 +292,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 // on sourceMachineID, or an app without one. audited is off for a list that only shows the session.
 func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsqlc.CreateUserMachineAccessSessionParams, sourceMachineID string, want teams.TerminalSessionDecision, audited bool) error {
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		if err := lockAccessEndpointsTx(ctx, tx, in.UserID, in.CLIClientSessionID, sourceMachineID, in.UserMachineID); err != nil {
@@ -329,7 +329,7 @@ func (s *Service) createSharedTerminalAccessSession(ctx context.Context, in dbsq
 		if !audited {
 			return nil
 		}
-		return teams.AuditTx(ctx, tx, in.UserID, want.TeamID, "terminal_session_access_authorized", in.ID, map[string]any{"terminal_session_id": want.SessionID, "role": want.Role, "access_session_id": in.ID})
+		return teams.AuditTx(ctx, tx, in.UserID, want.TeamID, "terminal.join_authorized", in.ID, map[string]any{"terminal_session_id": want.SessionID, "role": want.Role, "access_session_id": in.ID})
 	})
 	if err != nil {
 		return err

@@ -120,9 +120,9 @@ func validRuntimeBoot(boot string) bool {
 type Activator struct {
 	DB     *db.DB
 	Leases *previewv1.Service
-	// OwnerLease is how long a runtime owner stays valid without a new observation (the server sets the
-	// machine offline cutoff). An unchanged observation renews it only once less than half is left. Zero
-	// means 30 s.
+	// OwnerLease is how long a runtime owner stays valid without a new observation (the server sets
+	// machineservices.LeaseFor: it must outlive a host's longest gap between reports; every use also requires the machine
+	// online). An unchanged observation renews it only once less than half is left. Zero means 30 s.
 	OwnerLease time.Duration
 }
 

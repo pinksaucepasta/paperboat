@@ -140,7 +140,7 @@ async function main(argv) {
     }
     return text
   }
-  const openPlan = () => open("/billing", () => main_().getByText("Traffic included", { exact: true }).waitFor({ timeout: 90000 }))
+  const openPlan = () => open("/billing", () => main_().getByText("Traffic included", { exact: true }).first().waitFor({ timeout: 90000 }))
 
   async function card(expected) {
     const billing = await overview()

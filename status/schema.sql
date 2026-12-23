@@ -33,9 +33,22 @@ CREATE TABLE IF NOT EXISTS webhooks (
 CREATE TABLE IF NOT EXISTS webhook_queue (
   id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS webhook_queue_next ON webhook_queue (next_at);
--- alerts: canary alert and recovery lines posted by the node probes (signed like a report), kept bounded (newest 1000, 30 days) for the pull endpoint;
--- (vantage, id) is the dedup key: a line is stored and mailed once however often it is posted. mailed = 1 once its mail was handed to the provider.
+-- mails still owed for an incident update: one row per (update, subscriber), sent and retried by the cron (lib/mail.ts).
+CREATE TABLE IF NOT EXISTS mail_queue (
+  update_id TEXT NOT NULL, token TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, queued INTEGER NOT NULL, next_at INTEGER NOT NULL,
+  PRIMARY KEY (update_id, token));
+CREATE INDEX IF NOT EXISTS mail_queue_next ON mail_queue (next_at);
+-- alerts: canary alert and recovery lines posted by the probe devices (signed like a report), kept bounded (newest 1000, 30 days) for the pull endpoint;
+-- (vantage, id) is the dedup key: a line is stored once however often it is posted. The Worker writes its own opened and solved problems here too (vantage 'status').
 CREATE TABLE IF NOT EXISTS alerts (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, vantage TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, step TEXT NOT NULL, text TEXT NOT NULL,
-  at TEXT NOT NULL, received INTEGER NOT NULL, mailed INTEGER NOT NULL DEFAULT 0, UNIQUE (vantage, id));
+  at TEXT NOT NULL, received INTEGER NOT NULL, UNIQUE (vantage, id));
 CREATE INDEX IF NOT EXISTS alerts_received ON alerts (vantage, received);
+-- sources: the latest state of everything that reports to us (lib/hub.ts): one row each, replaced, never a history.
+CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, seen INTEGER NOT NULL, state TEXT NOT NULL DEFAULT '{}');
+-- problems: one row while it is open (shown = 0 until it has lasted long enough), kept 14 days after it ended. mailed: 0 no, 1 in a morning mail, 2 at once.
+CREATE TABLE IF NOT EXISTS problems (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, source TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, link TEXT NOT NULL DEFAULT '',
+  level TEXT NOT NULL, since INTEGER NOT NULL, ended INTEGER, shown INTEGER NOT NULL DEFAULT 0, mailed INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS problems_open ON problems (key) WHERE ended IS NULL;
+CREATE INDEX IF NOT EXISTS problems_ended ON problems (ended);

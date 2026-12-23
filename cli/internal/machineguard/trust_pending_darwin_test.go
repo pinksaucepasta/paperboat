@@ -13,7 +13,7 @@ import (
 )
 
 func TestDarwinTrustApprovalDenialIsPending(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	pemPath := filepath.Join(t.TempDir(), "root.pem")
 	if err := os.WriteFile(pemPath, rootPEM, 0644); err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestDarwinTrustApprovalDenialIsPending(t *testing.T) {
 
 // A remote Mac: the add-trusted-cert prompt waits for a click nobody makes. The bound ends it as pending.
 func TestDarwinTrustUnansweredPromptIsPendingWithinBound(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	pemPath := filepath.Join(t.TempDir(), "root.pem")
 	if err := os.WriteFile(pemPath, rootPEM, 0644); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestDarwinGuardStartNeverPrompts(t *testing.T) {
 	if uid := darwinPromptUID(t.Context(), Config{}); uid != -1 {
 		t.Fatalf("a guard start may prompt user %d", uid)
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	pemPath := filepath.Join(t.TempDir(), "root.pem")
 	if err := os.WriteFile(pemPath, rootPEM, 0644); err != nil {
 		t.Fatal(err)

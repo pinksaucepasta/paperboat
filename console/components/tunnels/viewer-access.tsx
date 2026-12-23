@@ -49,7 +49,7 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
     <ViewerAccess
       key={route.id}
       target={{ kind: "tunnel", id: tunnel.id, routeId: route.id }}
-      title={web.length > 1 ? `People you choose for ${route.host_match.hostname ?? hostOf(tunnel.stable_endpoint)}${route.path_prefix ?? ""}` : undefined}
+      title={web.length > 1 ? `People I choose for ${route.host_match.hostname ?? hostOf(tunnel.stable_endpoint)}${route.path_prefix ?? ""}` : undefined}
       teamOwned={Boolean(tunnel.owner_team_id)}
       publicResource={tunnel.access_mode === "public"}
       gated={isGated(tunnel)}
@@ -63,7 +63,7 @@ export function TunnelViewers({ tunnel }: { tunnel: Tunnel }) {
  */
 export function ViewerAccess({
   target,
-  title = "People you choose",
+  title = "People I choose",
   teamOwned,
   publicResource = false,
   gated = false,
@@ -137,7 +137,11 @@ function ViewerForm({
   // A running public preview takes a list or everyone, never its owner alone (server ensurePolicyEdgeMode).
   const needsSomeone = target.kind === "preview" && publicResource && !gated && dirty && draft.length === 0
   const problem = needsSomeone ? "Add someone, or open it to anyone." : viewerListProblem(draft)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: viewerPolicyQuery(target).queryKey })
+  // The link says who can open it by this list, on its page and in the list of tunnels.
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
+    return queryClient.invalidateQueries({ queryKey: [target.kind, target.id] })
+  }
   const save = useMutation({
     mutationFn: (mutation: Parameters<typeof saveViewerPolicy>[1]) => saveViewerPolicy(target, mutation),
     onSuccess: async () => {
@@ -166,7 +170,7 @@ function ViewerForm({
         {limited && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="min-w-0 flex-1 text-muted-foreground">
-              Only you and the people listed here can open it in a browser. APIs and webhooks pass.
+              Only you and the people listed here can open it.
             </p>
             {!gated && (
               <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={save.isPending}>
@@ -184,9 +188,9 @@ function ViewerForm({
           onChange={setDraft}
           hint={
             open && gated
-              ? "Add people to let them open it in a browser too. APIs and webhooks pass without signing in."
+              ? "Add people to let them open it too."
               : open
-              ? "Add people so only you and they can open it in a browser. APIs and webhooks keep passing."
+              ? "Add people so only you and they can open it."
               : teamOwned && !publicResource
                 ? "They sign in with a verified email, and also need the team’s access. You can always open it."
                 : publicResource
@@ -203,7 +207,7 @@ function ViewerForm({
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Open this {target.kind} to anyone?</AlertDialogTitle>
+            <AlertDialogTitle>Open this tunnel to anyone?</AlertDialogTitle>
             <AlertDialogDescription>
               Anyone with the link can reach this service without signing in. Only the app’s own login protects it.
             </AlertDialogDescription>

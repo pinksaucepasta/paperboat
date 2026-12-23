@@ -28,8 +28,8 @@ type diagnosticRepositoryStub struct {
 	completeErr error
 }
 
-func (s *diagnosticRepositoryStub) UploadedForCorrelation(context.Context, string, string) (bool, error) {
-	return false, nil
+func (s *diagnosticRepositoryStub) UploadedForCorrelation(context.Context, string, string) (string, error) {
+	return "", nil
 }
 
 func (s *diagnosticRepositoryStub) Reserve(_ context.Context, request diagnosticuploads.CreateRequest, hash [32]byte, proposed diagnosticuploads.Intent, _ diagnosticuploads.DailyByteLimits) (diagnosticuploads.Intent, error) {
@@ -408,8 +408,8 @@ func (s *countingDiagnosticRepository) Get(context.Context, string, string) (dia
 func (s *countingDiagnosticRepository) Complete(context.Context, string, string, diagnosticuploads.ObjectMetadata, time.Time) (diagnosticuploads.Intent, error) {
 	return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
 }
-func (s *countingDiagnosticRepository) UploadedForCorrelation(context.Context, string, string) (bool, error) {
-	return false, nil
+func (s *countingDiagnosticRepository) UploadedForCorrelation(context.Context, string, string) (string, error) {
+	return "", nil
 }
 
 // Intent requests are limited per machine (CLI session) and per account after authentication: an unauthenticated

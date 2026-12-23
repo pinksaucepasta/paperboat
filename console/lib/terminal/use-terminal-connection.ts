@@ -992,7 +992,7 @@ export function useTerminalConnection({
         apiRef.current = browser
         const ticketPath = `terminal-sessions/${encodeURIComponent(current.id)}/${accessMethod === "code" ? "guest-browser-ticket" : "browser-ticket"}`
         const opened = await openBrowserConnection(browser, {
-          session: { id: current.id, machineId: current.target.machine_id },
+          session: { id: current.id, name: current.name, machineId: current.target.machine_id },
           // Resume from what is painted: an ACK still in flight must not make the host replay bytes already shown.
           fromSequence: displaySequenceRef.current ?? ackSequenceRef.current,
           canceled: () => disposedRef.current,
@@ -1135,7 +1135,7 @@ export function useTerminalConnection({
   const controlRecording = useCallback(async (action: "record-start" | "record-stop"): Promise<string | undefined> => {
     const browser = apiRef.current
     if (!browser || !connectionIDRef.current) return "connection_closed"
-    const reply = await browser.recordingControl(connectionIDRef.current, action).catch(() => ({ error: "recording_unavailable", result: undefined }))
+    const reply = await browser.recordingControl(connectionIDRef.current, action).catch(() => ({ error: "connection_closed", result: undefined }))
     if (reply.error) return reply.error
     // The "recording" event follows for every attached client; start answers the state at once.
     if (action === "record-start") setRecording(validRecording((reply.result as { recording?: unknown })?.recording))

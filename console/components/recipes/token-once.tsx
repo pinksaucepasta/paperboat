@@ -1,7 +1,7 @@
 "use client"
 
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { SecretOnce } from "@/components/secret-once"
 import { SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"

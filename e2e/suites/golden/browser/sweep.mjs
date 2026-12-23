@@ -12,12 +12,12 @@ export const LOAD_FETCHES = 3
 export const RESTORED = ["/access", "/recipes"]
 
 const tab = (...names) => names.map((name) => `/machines/<machine>${name ? "/" + name : ""}`)
-const machineTabs = tab("", "terminals", "previews", "tunnels", "services", "files", "environment", "config", "usage", "logs", "recordings")
+const machineTabs = tab("", "terminals", "tunnels", "services", "files", "environment", "config", "usage", "logs", "recordings")
 
 // <machine> becomes the paired machine's id. Mirrors console/lib/sections.ts (sections, networkTabs, environmentTabs, machineTabs)
 // plus the settings and account pages of console/app.
 export const ROUTES = [
-  "/", "/terminals", "/files", "/previews", "/tunnels", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
+  "/", "/terminals", "/files", "/tunnels", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network", "/network/domains", "/network/regions", "/usage", "/logs",
   "/access?tab=tokens", "/settings/agents", "/team", "/billing", ...RESTORED,
   "/access/tokens/new", "/account", "/account/delete",
   ...machineTabs,
@@ -39,6 +39,8 @@ export const NOT_SWEPT = {
   "/tunnels/[id]": "needs a tunnel",
   "/tunnels/[id]/inspect": "needs a tunnel",
   "/recordings/[id]": "needs a recording",
+  "/r/[id]": "needs a recording shared by link",
+  "/auth/switch": "signs the account out",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/new": "starts a terminal session (G-10, G-23)",
@@ -58,7 +60,7 @@ export const NOT_SWEPT = {
 // source = the file with the refetchInterval, pages = the routes that mount it ("all": every console page; [] = only a
 // dialog or a state a first session does not reach), n = queries of that path with their own interval.
 const poll = (path, every, source, pages = [], n = 1) => ({ path: `/api/v1/${path}`, every, source, pages, n })
-const pickers = ["/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"] // machine picker
+const pickers = ["/terminals", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"] // machine picker
 export const POLLS = [
   poll("team-inbox/requests", 60, "lib/requests.ts", "all"),
   poll("team-invitations", 60, "lib/requests.ts", "all"),
@@ -70,15 +72,14 @@ export const POLLS = [
   poll("machines/running-counts", 30, "lib/api.ts", ["/"]),
   poll("machines/:id", 3, "lib/presence.ts", [...machineTabs, "/files", "/previews/[id]", "/previews/[id]/inspect", "/tunnels/[id]/inspect", "/tunnels/[id]", "/terminals/[id]"]),
   poll("machines/:id/network-latency", 120, "lib/api.ts", ["/machines/<machine>"]),
-  poll("previews", 10, "lib/tunnels.ts", ["/previews", "/machines/<machine>/previews"], 3), // page + active and ended counts
-  poll("tunnels", 15, "lib/tunnels.ts", ["/tunnels", "/machines/<machine>/tunnels"]),
+  poll("publications", 15, "lib/tunnels.ts", ["/tunnels", "/machines/<machine>/tunnels"]),
   poll("tunnels/:id", 3, "lib/tunnels.ts", ["/tunnels/[id]", "/tunnels/[id]/inspect"]),
   poll("tunnels/:id/status", 10, "lib/tunnels.ts", ["/tunnels/[id]"], 2),
   poll("tunnels/:id/domains", 15, "lib/tunnels.ts", ["/tunnels/[id]"]),
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the create dialog, until it is connected
   poll("previews/:id", 10, "components/tunnels/preview-page.tsx", ["/previews/[id]"]),
   poll("previews/:id", 10, "components/tunnels/inspector-page.tsx", ["/previews/[id]/inspect"]),
-  poll("previews/:id", 1, "components/tunnels/new-preview.tsx", []), // the create dialog, until routing
+  poll("previews/:id", 1, "components/tunnels/starting.tsx", []), // the create dialog, until routing
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the same for a tunnel
   poll("selfhost/installations", 10, "lib/network.ts", ["/network/regions"]), // pool servers, once there is a region
   poll("selfhost/installations", 5, "components/network/region-page.tsx", ["/network/regions/[region]"]),
@@ -103,7 +104,7 @@ export const POLLS = [
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/previews/[id]/inspect", "/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel
-export const NOT_HTTP = ["lib/use-now.ts", "lib/inspector/feed.ts", "components/files/request-files.tsx"]
+export const NOT_HTTP = ["lib/inspector/feed.ts", "components/files/request-files.tsx"]
 // Requests the server holds until something changes (lib/presence-live.ts), at most `seconds`: one after the other, not a poll.
 export const HELD = { "/api/v1/machines/events": 25 }
 

@@ -91,7 +91,7 @@ function Destination({
 }) {
   const time = useTimeFormat()
   const queryClient = useQueryClient()
-  const [editing, setEditing] = useShellState("logs/audit-streams.tsx:editing", false)
+  const [editing, setEditing] = useShellState(`logs/audit-streams.tsx:editing:${kind}`, false)
   const [removing, setRemoving] = useState(false)
   const test = useMutation({
     mutationFn: () => testAuditStream(team, kind),

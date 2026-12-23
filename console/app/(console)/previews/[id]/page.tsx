@@ -4,7 +4,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { PreviewPage } from "@/components/tunnels/preview-page"
 import { WithSession } from "@/components/with-session"
 
-export const metadata: Metadata = { title: "Preview" }
+export const metadata: Metadata = { title: "Tunnel" }
 
 export default function Page({ params }: PageProps<"/previews/[id]">) {
   return (

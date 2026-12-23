@@ -8,7 +8,8 @@ fast, obvious. These rules come from product review; follow them for every new s
 - The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
   Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
   main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
-  files" on a phone that receives files. "Device" stays only for the sign-in device code and other products' own words.
+  files" on a phone that receives files. "Device" stays only for the sign-in device code, other products' own words, and
+  a **device on a machine's network** (a NAS, a printer) that has no Paperboat: in Services it is never called a host.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
   list item, like "Default". A short hint under a field
@@ -39,8 +40,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
 ## Theme and components
 
 - Use shadcn/ui (Base UI, `base-mira`) components as the registry ships them. Change look through
-  the tokens in `app/globals.css`, not by restyling components. Check with
-  `bunx shadcn add <name> --diff` before editing a component in `components/ui`.
+  the tokens in `packages/ui/styles/globals.css`, not by restyling components. Check with
+  `bunx shadcn add <name> --diff` before editing a component in `packages/ui/components/ui`.
 - Neutrals are pure greys; blue (the logo's mid blue, `--brand`) is only for primary actions and
   focus. No gradients on controls. The one gradient is the sidebar's brand bar (the logo
   gradient, with the boat animation on page load; `.brand-bar` in globals.css).
@@ -58,6 +59,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
 - A command people copy is a `CommandBlock` (in `add-machine-dialog.tsx`), never inline body text.
   Commands never wrap: one line per command, scrolling sideways under the copy icon. Copyable
   values (addresses, IDs) are a `CopyRow`, one line, truncated.
+- No text arrows (→ ← ▸ ›) on screen: steps are words with Phosphor's `ArrowRightIcon` between them, as on the
+  marketing site: the text's size (`size-[1em]`), muted, `aria-hidden`, and "then" for a screen reader.
 - Icons: Phosphor. `regular` by default, `fill` for the selected item. Server-imported modules use
   `@phosphor-icons/react/dist/ssr`.
 
@@ -78,7 +81,7 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   height overrides.
 - **Empty states.** A list that has never had items uses `Empty` (`className="py-16"`, icon, title,
   one line, the action). A search or filter with no matches is one muted centered line in the table.
-- **Load errors.** A list or page that couldn't load shows `LoadError` (`components/load-error.tsx`):
+- **Load errors.** A list or page that couldn't load shows `LoadError` (`packages/ui/components/load-error.tsx`):
   "Couldn't load X." with Retry, or the server's sentence for a refusal. Errors from an action sit
   under the control that failed, in `text-destructive`.
 
@@ -93,7 +96,7 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   text is its line height: a `Skeleton` of the text's cap height with `my-*` making up the rest
   (`my-0.5 h-4` for `text-sm`). Text that depends on data ("No tags" against a list of tags) is a
   value.
-- Reuse `components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`,
+- Reuse `packages/ui/components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`,
   `TableRowsSkeleton`: one cell per column with the header cell's responsive classes) or render
   the real component with an empty body; never a generic grey box.
 - What every page needs (user, workspaces, billing) is read on the server in the layout
@@ -142,8 +145,11 @@ Model every dialog on **Add machine** (`components/add-machine-dialog.tsx`):
 - **Sharing** reads the same everywhere: "Share <name>" as the title, one main button in the footer, "Shared with" and
   "Stop sharing" for what is shared, a toast that names the team. Never a button that only opens another page, except
   "Create a team" for someone who has none. A machine is shared from either side in `components/share-machine-dialog.tsx`.
+- **What can be found is offered, not asked for.** New service lists what listens on the machine and what its scan saw,
+  as rows that fill in the fields; the scan's button is beside them. A name shows as the address it makes, live.
 - Footer buttons (`DialogFooter`, Cancel + primary, `size="lg"`) only for forms that commit on
-  submit. Destructive confirmations use `AlertDialog` with a `destructive` action.
+  submit. A "New" dialog always is one: nothing in it saves on a switch. Destructive confirmations use `AlertDialog`
+  with a `destructive` action.
 - Mount dialog bodies only while open, so each opening starts from current data.
 - **Leaving a page ends its flows.** Next keeps visited pages mounted but hidden, so a dialog's
   `open`, a wizard's step and a draft would return with the page. Every route directory with two or
@@ -175,25 +181,27 @@ object's name.
   identifiers (hostname, IP), so right-clicking anywhere on the row reaches them.
 - Anything copyable copies when its value is clicked; the copy icon shows the result.
 
+- Kinds of the same thing share one table with a Type column (icon and word) and a Type filter: apps, devices, networks
+  and exit nodes are all Services. No section, empty state or button of its own per kind.
+
 ## Tabs and filters
 
 One tab bar, one toolbar, one filter control, in one order on every page: **object title → tabs → toolbar
 (search, Filter, actions on the right) → applied filters as chips → the list**.
 
-- **Tabs** are `PageTabs` (`components/page-tabs.tsx`), the first thing above the content they switch, never
+- **Tabs** are `PageTabs` (`packages/ui/components/page-tabs.tsx`), the first thing above the content they switch, never
   inside or after the search row. Use them for views of a page, including views of one list (Open / Closed)
   with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
   the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
   `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
   In a form or dialog it is `variant="segmented"`: the full width, equal parts, the inputs' height. Beside other
   controls (a section's heading, a player, a row of inputs) it is `variant="outline" spacing={0}`.
-- **Toolbar** is `ListToolbar` (`components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
+- **Toolbar** is `ListToolbar` (`packages/ui/components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
   as children. Every list uses it, also when it only has a search.
-- **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
+- **Filters** are a `ListFilter[]` (`packages/ui/components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. A list that starts narrowed (previews: Live) names that option as `initial`, so the
-  menu marks it while the filter is off. A setting that always has a value (a period) is a `FilterChip` with
-  `required`.
+  applied, so there is no "All …" option. What a list leaves out until it is filtered for (ended tunnels) is counted in its
+  toolbar. A setting that always has a value (a period) is a `FilterChip` with `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">
@@ -210,20 +218,23 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 </section>
 ```
 
-- **Explanations** the page can do without go in an `InfoTip` (`components/info-tip.tsx`, the ⓘ of a
+- **Explanations** the page can do without go in an `InfoTip` (`packages/ui/components/info-tip.tsx`, the ⓘ of a
   `SectionHeading` too): it opens on hover, tap and keyboard. No sentence above a list.
 - **Times** in a table are `<Time relative>`; it never wraps, so give its column at least `w-36`.
 
 ## Navigation
 
-- Help (Docs, Support, Status) is the "?" beside the account menu at the foot of the sidebar, and in ⌘K.
+- Docs, Support and Status are in the account menu at the foot of the sidebar, and in ⌘K. No button of their own there.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
-- Tunnels holds two lists as tabs, Tunnels | Previews, there and on a machine's page: a preview is a temporary tunnel. What
-  both have is asked and shown under the same names, in the same order (`components/tunnels/link-settings.tsx`).
+- **One word: tunnel.** The interface never says "preview": that is the server's name for a tunnel that ends by itself. Tunnels
+  is one list, there and on a machine's page; Status is a filter and what runs comes first.
+- One New tunnel dialog makes every tunnel (`components/tunnels/link-settings.tsx`): Web app or TCP / UDP, then the same fields.
+- **One field style in dialogs**: a `Field` with its `FieldLabel` above and one boxed control (`Input`, `<Choice field>`,
+  `<MachinePicker field>`, `fieldBox`), all of one height. A value with a caret and no box is for a page's own line.
 - Pickers that can grow (machines) show a short smart list and search the server when typing.
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
-  (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
+  (`packages/ui/components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
   popover with a search field, rows with the name on the left and one muted detail on the right
   (IP, role), and the current item in bold instead of a check. In a form or dialog the machine picker is
   a field (`<MachinePicker field>`): full width, bordered, the inputs' height.

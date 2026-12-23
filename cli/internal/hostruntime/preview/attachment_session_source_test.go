@@ -45,7 +45,7 @@ func acquireAdmittedCarrier(source *MachineAttachmentSessionSource, ctx context.
 
 func prepareTestAdmission(s *MachineAttachmentSessionSource, a CarrierAdmission, now time.Time) (machineAttachmentSessionKey, connector.DataCarrierIdentity, tls.Certificate, connector.NetworkDialerConfig, connector.DataCarrierPoolConfig, error) {
 	b := a.Binding
-	return s.prepareCarrier(b.AccountID, b.HostID, b.MachineIdentityPublicKey, b.TunnelID, b.ConnectorID, b.SessionID, b.ProcessGeneration, b.ConfigGeneration, b.EdgeNodeID, b.EdgeProcessEpoch, b.EdgeCarrierServerSPKISHA256, b.EdgeCarrierServerCertificateChainPEM, a.EdgeEndpoints, a.ExpiresAt, now)
+	return s.prepareCarrier(b.AccountID, b.HostID, b.MachineIdentityPublicKey, b.TunnelID, b.ConnectorID, b.SessionID, b.ProcessGeneration, b.ConfigGeneration, b.EdgeNodeID, b.EdgeProcessEpoch, b.EdgeCarrierServerSPKISHA256, b.EdgeCarrierServerCertificateChainPEM, a.EdgeEndpoints, "", a.ExpiresAt, now)
 }
 
 func testEndpointConfigs(s *MachineAttachmentSessionSource, a CarrierAdmission, expected connector.DataCarrierIdentity, leaf tls.Certificate) (connector.NetworkDialerConfig, bool, bool, error) {

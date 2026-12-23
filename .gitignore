@@ -19,6 +19,7 @@ coverage.*
 **/node_modules/
 **/.next/
 **/.astro/
+**/.turbo/
 **/__pycache__/
 
 # Device smoke results (local evidence)

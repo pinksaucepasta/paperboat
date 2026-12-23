@@ -211,7 +211,7 @@ func sameWrite(a Announcement, in Input) bool {
 }
 
 func (s *Service) record(ctx context.Context, tx *db.Tx, actor, key, event string, a Announcement) error {
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator." + event, ResourceType: "announcement", ResourceID: a.ID, IdempotencyKey: key,
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "announcement", ResourceID: a.ID, IdempotencyKey: key,
 		Metadata: map[string]any{"kind": a.Kind, "audience_kind": a.AudienceKind, "audience_value": a.AudienceValue, "starts_at": a.StartsAt, "ends_at": a.EndsAt}})
 }
 
@@ -268,7 +268,7 @@ func (s *Service) Create(ctx context.Context, actor, key string, in Input) (Anno
 		if err != nil {
 			return err
 		}
-		return s.record(ctx, tx, actor, key, "announcement_create", out)
+		return s.record(ctx, tx, actor, key, "announcement.created", out)
 	})
 	return out, err
 }
@@ -315,7 +315,7 @@ func (s *Service) Update(ctx context.Context, actor, key, id string, in Input) (
 		if err != nil {
 			return err
 		}
-		return s.record(ctx, tx, actor, key, "announcement_update", out)
+		return s.record(ctx, tx, actor, key, "announcement.changed", out)
 	})
 	return out, err
 }
@@ -339,7 +339,7 @@ func (s *Service) Retract(ctx context.Context, actor, key, id string) (Announcem
 		if err != nil {
 			return err
 		}
-		return s.record(ctx, tx, actor, key, "announcement_retract", out)
+		return s.record(ctx, tx, actor, key, "announcement.retracted", out)
 	})
 	return out, err
 }

@@ -9,23 +9,23 @@ import { previewDomain } from "../../site"
 const faq = [
   {
     q: "What does the address look like?",
-    a: `Three words and four digits under ${previewDomain}, made for you and never given to anyone else. It stays the same while the preview runs. For a name of your own, add <code>--domain demo.example.com</code> on a domain you added.`,
+    a: `Three words and four digits under ${previewDomain}, made for you and never given to anyone else. It stays the same while the tunnel runs. For a name of your own, add <code>--domain demo.example.com</code> on a domain you added.`,
   },
   {
-    q: "How long does a preview last?",
-    a: "Until you press Ctrl+C, or for the time you give with <code>--ttl</code>, up to 24 hours. To keep it for good, press <kbd>t</kbd> while it runs, or use <code>pb preview make-permanent</code>: it becomes a <a href=\"/features/tunnels/\">tunnel</a> with the same link.",
+    q: "How long does it last?",
+    a: "Until you press Ctrl+C, or for the time you give with <code>--ttl</code>, up to 24 hours. To keep it for good, press <kbd>t</kbd> while it runs, or use <code>pb preview make-permanent</code>: it becomes a <a href=\"/features/tunnels/\">permanent tunnel</a> with the same link.",
   },
   {
     q: "Do WebSockets and HTTP/3 work?",
-    a: "Yes. Previews carry HTTP/1.1, HTTP/2, HTTP/3 and WebSocket, including large uploads and downloads.",
+    a: "Yes. Tunnels carry HTTP/1.1, HTTP/2, HTTP/3 and WebSocket, including large uploads and downloads.",
   },
   {
     q: "My dev server refuses the public name. What now?",
     a: 'Vite, Next.js, Django and most proxies check the host name. <a href="/docs/put-any-server-behind-paperboat/">Put any server behind Paperboat</a> has the one setting each needs.',
   },
   {
-    q: "How many previews can I run?",
-    a: "10 previews and tunnels at once on Free, 100 on Pro and no limit on Team.",
+    q: "How many can I run?",
+    a: "10 tunnels at once on Free, 100 on Pro and no limit on Team.",
   },
   {
     q: "Where are inspected requests kept?",
@@ -102,7 +102,7 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="who-title" title="Public, private or team" flip points={["Anyone with the link, on Pro and Team", "Only you, once you sign in", "Teammates you give access to"]}>
-    <p>Decide who can open it when you start it, or change it later. On Free, browser visitors of a public link sign in: you, and the people you add. APIs and webhooks pass. A private preview never answers a stranger.</p>
+    <p>Decide who can open it when you start it, or change it later. On Free, a link is open only to you and the people you add. Scripts and webhooks use an access key. A private link never answers a stranger.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
@@ -133,11 +133,11 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="all-title" title="Every preview in one place" flip points={["Who can open each one", "When it stops", "In pb, press t to make it a tunnel"]}>
-    <p>The console lists every live preview across your machines. When one should stay, turn it into a <a href="/features/tunnels/">tunnel</a>.</p>
+  <Row id="all-title" title="Every tunnel in one place" flip points={["Who can open each one", "When it stops", "In pb, press t to keep it for good"]}>
+    <p>The console lists every tunnel across your machines. When one should stay, make it <a href="/features/tunnels/">permanent</a>.</p>
     <Fragment slot="stage">
       <figure class="solo shot">
-        <Image src={previews} alt="The console's Previews page: three live previews on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="png" />
+        <Image src={previews} alt="The console's list of what is shared: three live links on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="png" />
       </figure>
     </Fragment>
   </Row>

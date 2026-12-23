@@ -112,7 +112,7 @@ func (a *Authorizer) SetWriteToolsets(ctx context.Context, userID, id string, to
 		}
 		gained, lost := diff(toolsets, c.WriteToolsets), diff(c.WriteToolsets, toolsets)
 		out.WriteToolsets, out.WriteUpdatedAt = toolsets, &now
-		return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "mcp.authorization.toolsets_changed",
+		return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "agent.permissions_changed",
 			ResourceType: "user", ResourceID: userID, Metadata: clientDetails(c, map[string]any{"toolsets": toolsets, "gained": gained, "lost": lost})})
 	})
 	if err != nil {
@@ -178,8 +178,8 @@ func (a *Authorizer) Disconnect(ctx context.Context, userID, id string) (Client,
 			if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_approvals SET state='expired' WHERE consent_id=$1 AND state IN ('pending','approved')`, e.id); err != nil {
 				return fmt.Errorf("end the approvals of the MCP authorization: %w", err)
 			}
-			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "mcp.authorization.disconnected",
-				ResourceType: "user", ResourceID: userID, IdempotencyKey: "mcp.authorization.disconnected:" + e.id,
+			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "agent.disconnected",
+				ResourceType: "user", ResourceID: userID, IdempotencyKey: "agent.disconnected:" + e.id,
 				Metadata: clientDetails(ec, map[string]any{"reason": reason})}); err != nil {
 				return err
 			}
@@ -257,7 +257,7 @@ func (a *Authorizer) RecordToolCall(ctx context.Context, userID string, c ToolCa
 	if c.ConsentID != "" {
 		details["authorization_id"] = c.ConsentID
 	}
-	event := audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "mcp.tool.called", ResourceType: "user", ResourceID: userID, Metadata: details}
+	event := audit.Event{ActorUserID: userID, ActorType: audit.ActorAgent, ActorTokenID: c.ConsentID, EventType: "agent.tool_called", ResourceType: "user", ResourceID: userID, Metadata: details}
 	if c.Outcome == "denied" {
 		event.Result, event.Reason = audit.ResultDenied, c.Reason
 	}
