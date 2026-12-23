@@ -17,7 +17,8 @@ import { StripedPanel } from "@/components/striped-panel"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
-import { bucketsOf, namedPaths, PathName, paths, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
+import { BarChartFrame } from "@/components/bar-chart"
+import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
@@ -325,7 +326,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             ))}
           </dl>
         </div>
-        <TrafficChartFrame className="h-40" />
+        <BarChartFrame className="h-40" />
       </StripedPanel>
       <div className="flex flex-col gap-3">
         <SectionHeading title={perMachine ? "By machine" : "By resource"} />

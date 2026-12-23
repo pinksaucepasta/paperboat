@@ -11,6 +11,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
@@ -43,13 +44,15 @@ export function AppSidebar({
 
 export type NavigationItem = { href: string; title: string; icon: Icon }
 
-/** The sidebar's links, in groups; `isActive` says which of them the open page belongs to. */
+/** The sidebar's links, in groups; `isActive` says which of them the open page belongs to, `badge` how much waits there. */
 export function NavigationGroups({
   groups,
   isActive,
+  badge,
 }: {
   groups: readonly { label?: string; items: readonly NavigationItem[] }[]
   isActive: (href: string) => boolean
+  badge?: (href: string) => number | undefined
 }) {
   const { setOpenMobile } = useSidebar()
   const item = ({ href, title, icon: Icon }: NavigationItem) => (
@@ -59,6 +62,7 @@ export function NavigationGroups({
         <Icon weight={isActive(href) ? "fill" : "regular"} />
         <span>{title}</span>
       </SidebarMenuButton>
+      {badge?.(href) !== undefined && <SidebarMenuBadge>{badge(href)}</SidebarMenuBadge>}
     </SidebarMenuItem>
   )
   return groups.map((group, index) => (
