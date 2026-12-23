@@ -103,6 +103,7 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 		}
 	}
 	if options.Volatile {
+		//paperboat:allow-source-policy atomic-replacement owner=atomicfile reason=same-directory-unflushed-volatile-replacement
 		if err := errors.Join(pending.Close(), os.Rename(pending.Name(), path)); err != nil {
 			return &Error{Stage: StageReplace, Path: path, Err: err}
 		}
