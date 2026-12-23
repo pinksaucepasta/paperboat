@@ -1,5 +1,5 @@
 -- +goose Up
--- See migration 753. Removing a machine deletes its carriers, which notify themselves.
+-- See migration 765. Removing a machine deletes its carriers, which notify themselves.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.notify_machine_carriers() RETURNS trigger LANGUAGE plpgsql AS $$

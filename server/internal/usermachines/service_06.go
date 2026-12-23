@@ -385,7 +385,7 @@ func applyDetectedDeviceType(ctx context.Context, tx *db.Tx, row dbsqlc.UserMach
 }
 
 func mapMachine(row dbsqlc.UserMachine) UserMachine {
-	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait (migration 764)
+	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait (migration 776)
 		row.LastSeenAt.Time = now
 	}
 	diagnostics := RuntimeDiagnostics{WorkerGeneration: uint64(row.WorkerGeneration), OSBootID: row.OsBootID.String, WorkerServiceScope: row.WorkerServiceScope, ConnectorState: row.ConnectorState, ConnectorGeneration: uint64(row.ConnectorGeneration)}

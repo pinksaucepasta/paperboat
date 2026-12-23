@@ -1,7 +1,7 @@
 -- +goose Up
 -- An edge's carrier pull reads again only the carriers something changed about (runtimeattachment PullSince). Everything
 -- runtime_carrier_valid reads therefore notifies 'carrier:<route>' in the transaction that changes it, or 'carrier:' alone when
--- many routes may be concerned (migrations 754 to 761); a missing notice costs at most the minute until the next whole read.
+-- many routes may be concerned (migrations 766 to 773); a missing notice costs at most the minute until the next whole read.
 -- An observation that changed nothing else writes only observed_at, which no pull shows.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin

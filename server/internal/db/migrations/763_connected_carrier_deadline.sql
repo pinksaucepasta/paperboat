@@ -1,7 +1,7 @@
 -- +goose Up
 -- A carrier that is up has no deadline of its own any more (runtimeattachment connectedDeadline), so its machine does not
 -- renew one every five minutes. What the view hands on is an answer's deadline, and that stays ten minutes. Otherwise the
--- view of migration 748.
+-- view of migration 760.
 SET LOCAL lock_timeout = '5s';
 CREATE OR REPLACE VIEW paperboat.preview_routes AS
  SELECT p.id AS preview_id,
