@@ -148,7 +148,7 @@ for edge in "$@"; do
 	[ -z "$refs" ] || sql "select o.support_reference from paperboat.support_report_occurrences o join paperboat.support_report_groups g on g.owner_id=o.owner_id and g.fingerprint=o.fingerprint where o.support_reference in ($refs) and g.code = 'edge_error_page';" >"$work/pages-$target"
 	edge5xx=$(grep -c . "$work/5xx-$target" || true)
 	[ -s "$work/pages-$target" ] && edge5xx=$(grep -v -F -f "$work/pages-$target" "$work/5xx-$target" | grep -c . || true)
-	echo "edge $target: temporary failures=$probes control=$control carrier=$carrier attach=$attach edge5xx=$edge5xx"
+	echo "edge $target: temporary tunnel failures=$probes control=$control carrier=$carrier attach=$attach edge5xx=$edge5xx"
 	grep -h 'carrier_connection_failed' "$log" | grep -o '"reason":"[a-z_]*"' | sort | uniq -c | sed 's/^/  carrier refusals: /' || true
 	[ "$probes$control$carrier$attach$edge5xx" = 00000 ] || fail=1
 	for component in edge:7278 relay:7280; do

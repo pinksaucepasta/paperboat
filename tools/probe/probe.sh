@@ -196,7 +196,7 @@ visit() {
   [ -z "$bad" ] || echo "$bad" >&2
   return 1
 }
-temporary() { # a new temporary of its own origin, fetched from here without credentials (and through each edge address), then stopped
+temporary() { # a new temporary tunnel of its own origin, fetched from here without credentials (and through each edge address), then stopped
   local side=${TEMPORARY_ON:-A} p # its own short-lived origin in a private directory: concurrent probes never share a marker file
   local ip ws_ips= life=90 ttl=2m
   for ip in ${CANARY_EDGES:-}; do ! wanted "ws_$ip" || ws_ips="$ws_ips $ip"; done

@@ -1942,7 +1942,7 @@ class TeamFamily(unittest.TestCase):
             finally:
                 events.append(('closed', port))
 
-        check.pbj = lambda *args: events.append(args) or {'endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
+        check.pbj = lambda *args: events.append(args) or {'stable_endpoint': 'https://audit.example.test', 'id': 'tunnel_1'}
         with patch.object(winhost, 'device', lambda: SimpleNamespace(forward=forward)):
             self.assertEqual(('https://audit.example.test', 'tunnel_1'), team_business.tunnel(check, '8099'))
             self.assertEqual([('open', 8099), ('preview', '18099', '--background')], events)
