@@ -11,9 +11,9 @@ import (
 func TestServingEdgesAreAnnouncedWhenTheyChangeOnPostgres(t *testing.T) {
 	f := newNearestFixture(t)
 	node := f.node("announced")
-	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4='192.0.2.7' WHERE id=$1`, node)
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4='192.0.2.7',public_ingress_verified_at=now() WHERE id=$1`, node)
 	f.exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,'Announced',true)`, region(node))
-	f.exec(`INSERT INTO paperboat.managed_node_authority(node_id,region_id) VALUES($1,$2)`, node, region(node))
+	f.exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'fixture','managed','tunnel','global','global',$1,true)`, node)
 	own := f.node("own")
 	f.exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1||'k')||md5($1||'kk'),'hex'),decode(md5($1||'h')||md5($1||'hh'),'hex'),'fixture','own','tunnel','account',$2,$1,true)`, own, f.account)
 	f.exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2]::text[])`, f.account, own)
@@ -26,7 +26,7 @@ func TestServingEdgesAreAnnouncedWhenTheyChangeOnPostgres(t *testing.T) {
 		} {
 			_, _ = f.db.SQL().ExecContext(f.ctx, query, f.account)
 		}
-		_, _ = f.db.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.managed_node_authority WHERE node_id=$1`, node)
+		_, _ = f.db.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.selfhost_installations WHERE node_id=$1`, node)
 		_, _ = f.db.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.operator_regions WHERE id=$1`, region(node))
 	})
 	hub := machineevents.NewHub(f.db.Pool(), nil)
