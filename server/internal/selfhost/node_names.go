@@ -281,7 +281,7 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 		}
 	}
 	dialed, err := netip.ParseAddrPort(claimAddress)
-	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressIP(dialed.Addr()) {
+	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressFor(scope.Kind)(dialed.Addr()) {
 		return nil, nil, ErrNodeAddress
 	}
 	v4 := dialed.Addr().Unmap()

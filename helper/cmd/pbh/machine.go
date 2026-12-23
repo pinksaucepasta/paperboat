@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"slices"
@@ -190,12 +189,6 @@ func dropNode(ctx context.Context, dir string, out io.Writer) error {
 		err = containers.SaveServerConfig(dir, c)
 	}
 	return errors.Join(append(errs, err, installService(ctx))...)
-}
-
-// privateAddress reports an address inside a private network, as PAPERBOAT_ADDRESS of an installation nobody reaches from outside.
-func privateAddress(address string) bool {
-	ip, err := netip.ParseAddr(address)
-	return err == nil && ip.Unmap().IsPrivate()
 }
 
 // installMachine is pbh install with the line of the admin panel's Main servers: the parts and the server's address go into the

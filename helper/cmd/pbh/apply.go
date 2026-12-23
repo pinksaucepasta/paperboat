@@ -127,7 +127,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return checkSettings(ctx, *dir, c, file, out)
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
-	env, err := serverSettings(file, serverExtra(file), containers.ServerSecretsDir(*dir))
+	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -147,15 +147,6 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		machine.controlCA = containers.ProxyCAFile(*dir)
 	}
 	return applyMachine(ctx, machine, out)
-}
-
-// serverExtra are the settings the server gets because of what else the file says.
-func serverExtra(file *settings.File) map[string]string {
-	extra := map[string]string{}
-	if privateAddress(file.Get(installation.Address)) { // an installation inside a private network has its nodes there too
-		extra["PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS"] = "true"
-	}
-	return extra
 }
 
 // shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
@@ -178,7 +169,7 @@ func shownSettings(file *settings.File) []installation.ShownSetting {
 
 // checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.
 func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, out io.Writer) error {
-	env, err := serverSettings(file, serverExtra(file), containers.ServerSecretsDir(dir))
+	env, err := serverSettings(file, nil, containers.ServerSecretsDir(dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
