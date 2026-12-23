@@ -35,7 +35,7 @@ var (
 	ErrConflict        = errors.New("domain is verified in another workspace")
 	ErrNotFound        = errors.New("domain not found")
 	ErrForbidden       = errors.New("only team owners and admins add or remove team domains")
-	ErrInUse           = errors.New("domain is used by tunnels or previews")
+	ErrInUse           = errors.New("domain is used by tunnels")
 	ErrNotCovered      = errors.New("hostname is not under a domain of this workspace")
 	ErrNotVerified     = errors.New("domain is not verified yet")
 	ErrUnavailable     = errors.New("workspace domains are not configured on this server")

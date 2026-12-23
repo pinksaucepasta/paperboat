@@ -67,7 +67,7 @@ func writeWorkspaceDomainError(w http.ResponseWriter, r *http.Request, err error
 	var inUse *workspacedomain.InUseError
 	switch {
 	case errors.As(err, &inUse):
-		writeErrorDetails(w, r, http.StatusConflict, "domain_in_use", "Tunnels or previews use names under this domain. Remove those hostnames first.", map[string]any{"used_by": inUse.Uses})
+		writeErrorDetails(w, r, http.StatusConflict, "domain_in_use", "Tunnels use names under this domain. Remove those hostnames first.", map[string]any{"used_by": inUse.Uses})
 	case errors.Is(err, workspacedomain.ErrInvalidHostname):
 		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Enter a domain you control, such as example.com or dev.example.com (no wildcard, no https://).")
 	case errors.Is(err, workspacedomain.ErrReserved):

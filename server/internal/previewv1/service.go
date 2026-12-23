@@ -1288,7 +1288,7 @@ func operationView(row dbsqlc.Operation, requestID string) previewtunnelapi.Oper
 	if row.ErrorCode.Valid {
 		view.Error = &previewtunnelapi.APIError{
 			Schema: Schema, Kind: "error", Code: row.ErrorCode.String, Component: "control",
-			Message: "The preview operation did not complete.", Outcome: row.Outcome, Retryable: row.Retrying,
+			Message: "The tunnel operation did not complete.", Outcome: row.Outcome, Retryable: row.Retrying,
 			RepairAction: "inspect_operation", RequestID: requestID, CorrelationID: row.CorrelationID,
 		}
 	}

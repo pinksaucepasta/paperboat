@@ -26,9 +26,9 @@ export const ngrok: Product = {
   slug: "ngrok",
   label: "ngrok",
   tagline: "Terminals, SSH and files on the machines behind your public links.",
-  description: "Paperboat vs ngrok: previews, tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
+  description: "Paperboat vs ngrok: tunnels and your own domains, plus terminals, SSH and files. Differences and pricing.",
   verdict:
-    "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus previews and tunnels, and the two run side by side.",
+    "ngrok puts a service on a public address and adds a gateway in front of it, with sign-in, rules and logs. Paperboat gives you the machine behind the link, with terminals, SSH, files and secrets, plus tunnels, and the two run side by side.",
   pickThem: [
     "You want sign-in, rate limits or URL rewrites at the edge, written as Traffic Policy rules.",
     "You want a searchable request log in the cloud, kept up to 90 days with an add-on.",
@@ -80,11 +80,11 @@ export const ngrok: Product = {
   gains: [
     {
       title: "The machine behind the link",
-      body: "Open a terminal that keeps running and replays what you missed, run a command, send a file or read a secret on the same machine that serves your preview.",
+      body: "Open a terminal that keeps running and replays what you missed, run a command, send a file or read a secret on the same machine that serves your tunnel.",
     },
     {
       title: "Your own domains on every plan",
-      body: "Add a domain on Free with two CNAME records and Paperboat issues the certificate. Previews and tunnels run on every plan.",
+      body: "Add a domain on Free with two CNAME records and Paperboat issues the certificate. Tunnels run on every plan.",
     },
     {
       title: "SSH without keys to copy",
@@ -122,7 +122,7 @@ export const ngrok: Product = {
     },
   ],
   together:
-    "Keep ngrok where you want its gateway, such as OAuth in front of a staging app, and use Paperboat for the terminals, SSH, files, secrets, previews and tunnels on the same machines. The two run side by side.",
+    "Keep ngrok where you want its gateway, such as OAuth in front of a staging app, and use Paperboat for the terminals, SSH, files, secrets and tunnels on the same machines. The two run side by side.",
   cells: cells(sources, {
     terminal_persistent: ["No", "agent"],
     terminal_replay: ["No", "agent"],
@@ -181,7 +181,7 @@ export const ngrok: Product = {
   },
   switching: [
     { text: "Install Paperboat on the machine that runs your service." },
-    { text: "Replace ngrok http 3000 with a Paperboat preview for short-lived links.", code: "pb preview 3000" },
+    { text: "Replace ngrok http 3000 with a Paperboat tunnel for short-lived links.", code: "pb preview 3000" },
     { text: "For a lasting address, create a tunnel, add your domain, and point its two CNAME records at the tunnel." },
     { text: "Set each link to public, just you, or your team in place of ngrok's sign-in rules." },
     { text: "Stop the ngrok agent and remove the domain from your ngrok account once nothing points at it." },
