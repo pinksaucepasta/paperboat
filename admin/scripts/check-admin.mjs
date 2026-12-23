@@ -68,7 +68,25 @@ const fixtureSession = (c) => ({ id: c.repeat(64), created_at: new Date(Date.now
 // What the panel changed, and the state the fixture serves back (so a write is visible on the next read).
 const writes = []
 const world = {
-  hostHealth: [],
+  problems: {
+    open: [
+      { seq: 1, title: "Edge in us-west is not answering", detail: "Machine. No report, and no answer from outside.", link: "", level: "now", since: Date.now() - 4 * 60e3, ended: null, muted: 0 },
+      { seq: 2, title: "Tests fail on main", detail: "GitHub. The test workflow is red.", link: "https://github.example.test/run/1", level: "today", since: Date.now() - 22 * 60e3, ended: null, muted: 0 },
+      { seq: 3, title: "Database disk is 82% full", detail: "Machine. Full in about 9 days.", link: "", level: "today", since: Date.now() - 2 * 3600e3, ended: null, muted: 1 },
+      { seq: 4, title: "New issue: the menu bar shows an old name", detail: "GitHub.", link: "https://github.example.test/issues/9", level: "later", since: Date.now() - 5 * 3600e3, ended: null, muted: 0 },
+    ],
+    fixed: [{ seq: 5, title: "Console error on the Tunnels page", detail: "Errors. Seen 14 times in an hour.", link: "", level: "today", since: Date.now() - 5 * 3600e3, ended: Date.now() - 4.3 * 3600e3, muted: 0 }],
+    watched: [
+      { id: "machines", title: "Machines", note: "5 of 6 fine", open: 1, rows: [
+        { name: "Server", seen: Date.now() - 20e3, note: "Processor 12%, memory 41%, disk 70%", ok: true }, { name: "Database", seen: Date.now() - 20e3, note: "Processor 4%, memory 38%, disk 82%", ok: true },
+        { name: "us-west", seen: Date.now() - 5 * 60e3, note: "Processor 3%, memory 22%, disk 31%", ok: false }] },
+      { id: "site", title: "Site and sign-in checks", note: "All fine", open: 0, rows: [{ name: "Console", seen: Date.now() - 60e3, note: "2 checked", ok: true }] },
+      { id: "github", title: "Tests and GitHub issues", note: "2 open", open: 2, rows: [{ name: "GitHub", seen: Date.now() - 9 * 60e3, note: "6 workflows known", ok: false }] },
+      { id: "errors", title: "Errors and crashes", note: "Nothing new", open: 0, rows: [{ name: "Error tracking", seen: Date.now() - 3 * 60e3, note: "3 seen today", ok: true }] },
+      { id: "backups", title: "Backups", note: "All fine", open: 0, rows: [{ name: "Last backup", seen: Date.now() - 3 * 3600e3, note: "", ok: true }] },
+      { id: "releases", title: "Releases", note: "Last one went fine", open: 0, rows: [{ name: "release abc1234def56", seen: Date.now() - 26 * 3600e3, note: "", ok: true }] },
+    ],
+  },
   regionsFail: true,
   regions: [{ id: "eu", display_name: "Europe", enabled: true, revision: 2, updated_at: "2026-11-17T09:00:00Z" }],
   nodes: [{ id: "node_1", protocol_version: "1.0", region_id: "eu", edge_pool: "a", failure_domain: "x", state: "ready", endpoint_host: "edge.example.test", endpoint_tcp_port: 443, endpoint_quic_port: 443, roles: ["relay"], transports: ["tcp"], revision: 1, node_generation: 1, registry_expires_at: "2026-11-18T00:00:00Z", ready: true, observed_at: "2026-11-17T09:00:00Z" },
@@ -360,7 +378,6 @@ function route(req, url) {
   if (p === "/v1/admin/config/billing") return world.policy
   if (p === "/v1/admin/client-update-policy") return world.floor
   if (p === "/v1/admin/node-notices") return { notices: [] }
-  if (p === "/v1/admin/host-health") return { reports: world.hostHealth }
   if (p.startsWith("/v1/admin/release-authority/") && process.env.__FIXTURE_RELEASE === "off") return { __status: 503, code: "release_authority_not_configured", message: "Release authority has not been configured on this server." }
   if (p === "/v1/admin/release-authority/requests") return { requests: world.requests, pagination: { limit: 50, offset: 0, total: world.requests.length, next_offset: null } }
   if (p === "/v1/admin/release-authority/bundles") return { bundles: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }
@@ -435,7 +452,7 @@ function route(req, url) {
     return {
       workspace_id: workspace,
       bandwidth: { plan_bytes: 5e9, granted_bytes: granted, usage_bytes: 1.2e9 },
-      limits: [limit("machines", 2, 100), limit("publications", 1, 100), limit("browser_terminals", 0, 10), limit("public_tcp", 0, 1), limit("public_udp", 0, 1)],
+      limits: [limit("machines", 2, 100), limit("publications", 1, 100), limit("browser_terminals", 0, 10), limit("raw_tunnels", 0, 1)],
       ...(team ? { seats: { bought: 3, used: 4, ...(running("seats") ? { override: running("seats").amount } : {}) } } : {}),
       grants: [...grants].reverse(),
     }
@@ -465,6 +482,15 @@ const fixture = http.createServer((req, res) => {
   req.on("data", (c) => (body += c))
   req.on("end", () => {
     const json = body ? JSON.parse(body) : {}
+    // The status service the Problems page reads through the panel (STATUS_API_URL below).
+    if (url.pathname.startsWith("/api/admin/")) {
+      if (req.headers.authorization !== "Bearer status-fixture-token") return send(401, { error: "unauthorized" })
+      if (url.pathname === "/api/admin/problems") return send(200, { now: Date.now(), at: world.problemsAt ?? Date.now(), ...world.problems })
+      const problem = world.problems.open.find((x) => url.pathname === `/api/admin/problems/${x.seq}/mute`)
+      if (!problem || req.method !== "POST" || typeof json.muted !== "boolean") return send(404, { error: "This problem is no longer open." })
+      problem.muted = json.muted ? 1 : 0
+      return send(200, { ok: true })
+    }
     if (url.pathname === "/v1/operator/email") return send(200, { data: { next: json.email === "first@example.test" ? "setup_password" : "password" } })
     if (url.pathname === "/v1/operator/setup") {
       seen.setup = json
@@ -527,7 +553,7 @@ await new Promise((resolve) => fixture.listen(FIXTURE_PORT, "127.0.0.1", resolve
 
 // ---- the built app ---------------------------------------------------------------------------------
 const app = spawn("bunx", ["next", "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
-  env: { ...process.env, ADMIN_ORIGIN: ORIGIN, ADMIN_PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE_PORT}`, NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next" },
+  env: { ...process.env, ADMIN_ORIGIN: ORIGIN, ADMIN_PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE_PORT}`, STATUS_API_URL: `http://127.0.0.1:${FIXTURE_PORT}`, STATUS_ADMIN_TOKEN: "status-fixture-token", NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next" },
   stdio: "ignore",
 })
 async function appUp() {
@@ -623,18 +649,36 @@ try {
     await p.waitForSelector("[data-overview-ready]")
     expect((await text('[data-stat="Accounts"]')).includes("120"), "accounts total")
     await p.waitForSelector('[data-analytics-state="ready"]')
-    expect((await text('[data-stat="Visitors"]')).includes("↑ 20%"), "visitors change against the previous range")
+    expect((await text('[data-stat="Visitors"]')).includes("+20%"), "visitors change against the previous range")
     expect((await text("[data-build]")).includes("dev-abc1234"), "server build version not shown")
     await p.screenshot({ path: `${shots}/overview-light.png`, fullPage: true })
   })
-  await step("overview lists what needs attention, and each line opens the list behind it", async () => {
+  await step("problems: open ones first, mails stop and start per problem, every source opens to its last reports", async () => {
     await p.goto(`${ORIGIN}/overview`)
-    await p.waitForSelector('[data-attention-item="abuse"]')
-    expect((await text('[data-attention-item="abuse"]')).includes("open abuse report"), "open reports are not listed")
-    await p.waitForSelector('[data-attention-item="machines"]')
-    await p.locator('[data-attention-item="capacity"]').click()
-    await p.waitForSelector("[data-capacity-ready]")
-    expect(new URL(p.url()).search === "?tab=capacity", `opened ${p.url()}`)
+    await p.waitForSelector('[data-open-problems="4"]')
+    expect((await text('[data-stat="Open problems"]')).includes("1 urgent"), "the overview does not count urgent problems")
+    expect((await text('[data-stat="Open abuse reports"]')).match(/\d/), "open abuse reports are not counted")
+    await p.locator("[data-open-problems]").click()
+    await p.waitForSelector('[data-problems="4"]')
+    expect((await p.locator("[data-problem]").first().getAttribute("data-level")) === "now", "the urgent one is not first")
+    expect((await p.locator('[data-problem="4"] button').count()) === 0, "a problem that is never mailed offers to stop mails")
+    await p.locator('[data-problem="1"]').getByRole("button", { name: "Stop mails" }).click()
+    await p.locator('[data-problem="1"]').getByRole("button", { name: "Mail again" }).waitFor()
+    expect(world.problems.open[0].muted === 1, "the service was not told")
+    await p.locator('[data-watched="machines"] summary').click()
+    await p.getByText("Processor 3%, memory 22%, disk 31%").waitFor()
+    await p.screenshot({ path: `${shots}/problems-light.png`, fullPage: true })
+    await p.setViewportSize({ width: 390, height: 844 })
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page scrolls sideways on a phone")
+    await p.screenshot({ path: `${shots}/problems-phone.png`, fullPage: true })
+    await p.emulateMedia({ colorScheme: "dark" })
+    await p.screenshot({ path: `${shots}/problems-phone-dark.png`, fullPage: true })
+    await p.emulateMedia({ colorScheme: "light" })
+    await p.setViewportSize({ width: 1280, height: 800 })
+    world.problemsAt = Date.now() - 20 * 60e3
+    await p.reload()
+    await p.getByText("The checks have stopped").waitFor()
+    world.problemsAt = undefined
   })
   await step("search from any page finds a user, keeps to the keyboard, and opens the record", async () => {
     await p.goto(`${ORIGIN}/machines`)
@@ -675,10 +719,10 @@ try {
   await step("money: MRR, movement, cash, lists with View all, a failing section named, events paged", async () => {
     await p.goto(`${ORIGIN}/money`)
     await p.waitForSelector('[data-money-state="ready"]')
-    expect((await text('[data-stat="MRR"]')).includes("$1,234.56") && (await text('[data-stat="MRR"]')).includes("↑ 23%"), "MRR with its change")
+    expect((await text('[data-stat="MRR"]')).includes("$1,234.56") && (await text('[data-stat="MRR"]')).includes("+23%"), "MRR with its change")
     expect((await text('[data-stat="ARR"]')).includes("$14,814.72"), "ARR")
     const movement = await text("[data-money-movement]")
-    expect(movement.includes("Churn rate") && movement.includes("8.3%") && movement.includes("↓ 11.7 pts") && !movement.includes("changes_unavailable"), `movement: ${JSON.stringify(movement)}`)
+    expect(movement.includes("Churn rate") && movement.includes("8.3%") && movement.includes("-11.7 pts") && !movement.includes("changes_unavailable"), `movement: ${JSON.stringify(movement)}`)
     expect((await text("[data-money-cash]")).includes("$1,450.00"), "net revenue")
     expect((await text("[data-insight-error=\"balance_and_payouts\"]")).includes("Stripe refused the API key"), "failing section named in words")
     expect(await p.locator('[data-money-list="customers"] tbody tr').count() === 5, "top customers shows five rows")
@@ -697,7 +741,7 @@ try {
     await p.goto(`${ORIGIN}/analytics`)
     await p.waitForSelector('[data-analytics-app="site"]')
     const site = await text('[data-analytics-app="site"]')
-    expect(site.includes("↓ 20%") && site.includes("10.0% of visitors"), "signups change and conversion")
+    expect(site.includes("-20%") && site.includes("10.0% of visitors"), "signups change and conversion")
     expect(site.includes("news.example.test") && site.includes("Direct") && site.includes("/pricing"), "referrers and pages")
     expect(!site.includes("Campaigns") && !site.includes("Countries"), "empty widgets are hidden")
     expect((await text('[data-insight-error="countries"]')).includes("Couldn’t load countries. PostHog is down") && (await text('[data-insight-error="countries"]')).includes("provider_unavailable"), "partial insight failure is named in words with its code")
@@ -706,7 +750,7 @@ try {
     await p.getByRole("tab", { name: "Console" }).click()
     await p.waitForSelector('[data-analytics-app="console"]')
     const product = await text('[data-analytics-app="console"]')
-    expect(product.includes("Weekly active") && product.includes("↑ 50%") && product.includes("63%") && product.includes("↑ 30 pts"), "active accounts and week-1 retention")
+    expect(product.includes("Weekly active") && product.includes("+50%") && product.includes("63%") && product.includes("+30 pts"), "active accounts and week-1 retention")
     expect((await text("[data-dropoff]")).includes("Used a terminal, command, transfer or tunnel"), "the step with the largest loss is highlighted")
     expect((await text("[data-adoption]")).includes("Terminals") && (await text("[data-adoption]")).includes("35%"), "feature use as a share of active accounts")
     await p.screenshot({ path: `${shots}/analytics-console-light.png`, fullPage: true })
@@ -825,22 +869,6 @@ try {
     await p.getByRole("tab", { name: "Relay health" }).click()
     await waitReady("relay health")
     world.regionsFail = false
-  })
-  await step("admin bell: an automatic rollback is an alert with what to do", async () => {
-    const at = new Date().toISOString()
-    world.hostHealth = [
-      { source: "deploy", payload: { rolled_back: true, kept_migrated: false, what: "server 2", reason: "no green canary run within 300 s of the switch", green_after: true, rollback_ok: true, at }, reported_at: at },
-    ]
-    try {
-      await p.goto(`${ORIGIN}/audit`)
-      await p.waitForSelector('[data-admin-notices="1"]')
-      await p.locator("[data-admin-notices]").click()
-      const rollback = await text('[data-alert="deploy:rolled-back"]')
-      expect(rollback.includes("A deploy was rolled back automatically") && rollback.includes("Fix the cause and deploy again"), `rollback alert was: ${rollback}`)
-      await p.keyboard.press("Escape")
-    } finally {
-      world.hostHealth = []
-    }
   })
   // ---- writes -----------------------------------------------------------------------------------
   const dialog = (title) => p.locator(`[data-action-dialog="${title}"]`)

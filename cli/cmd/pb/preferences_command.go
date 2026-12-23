@@ -359,7 +359,7 @@ func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 		if item.ID == "done" {
 			return nil
 		}
-		value, err := preferenceText(c, "Key for "+item.Title, "Use e.g. ctrl+j, alt+k, f2; preview actions also accept letters. Enter/Esc/Ctrl+C stay reserved.", doc.TUI.Keys[item.ID], func(value string) error {
+		value, err := preferenceText(c, "Key for "+item.Title, "Use e.g. ctrl+j, alt+k, f2; tunnel actions also accept letters. Enter/Esc/Ctrl+C stay reserved.", doc.TUI.Keys[item.ID], func(value string) error {
 			copy := preferences.Clone(*doc)
 			if copy.TUI.Keys == nil {
 				copy.TUI.Keys = map[string]string{}
@@ -385,7 +385,7 @@ var preferenceColumnCatalog = map[string][]string{"machines": preferences.Column
 
 func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "previews", Title: "Preview list details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live preview panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
+		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "previews", Title: "Temporary tunnel list details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}
@@ -393,7 +393,7 @@ func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 			return nil
 		}
 		if choice.ID == "panels" {
-			doc.TUI.PreviewPanels, err = editPreferenceOrder(c, "Live preview panels", preferences.PreviewPanelIDs(), nil, doc.TUI.PreviewPanels, nil)
+			doc.TUI.PreviewPanels, err = editPreferenceOrder(c, "Live tunnel panels", preferences.PreviewPanelIDs(), nil, doc.TUI.PreviewPanels, nil)
 		} else {
 			if doc.TUI.Columns == nil {
 				doc.TUI.Columns = map[string][]string{}

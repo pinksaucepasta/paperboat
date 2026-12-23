@@ -1,6 +1,6 @@
 import '../core/models.dart';
 
-/// The first page of each list the person has looked at (terminals, previews and tunnels, by machine, filter and
+/// The first page of each list the person has looked at (terminals and tunnels, by machine, filter and
 /// search), kept while the app runs: a list shows at once when it is opened again, and refreshes behind it. The app
 /// held nothing between visits, so every list, and Back to one, started from a skeleton. Tailscale's app keeps what
 /// it last knew in memory in the same way. A workspace or account switch and a sign-out empty it: the rows belong to

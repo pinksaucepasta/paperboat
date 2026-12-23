@@ -74,6 +74,7 @@ var errorCodes = map[string]error{
 	"recordings.ErrNotRecording":       recordings.ErrNotRecording,
 	"recordings.ErrInvalid":            recordings.ErrInvalid,
 	"recordings.ErrStopped":            recordings.ErrStopped,
+	"recordings.ErrStorage":            recordings.ErrStorage,
 	"recordings.ErrNotFound":           recordings.ErrNotFound,
 }
 

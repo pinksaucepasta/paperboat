@@ -74,7 +74,8 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	hostname := "dev-" + suffix + ".example.com"
 
-	for _, bad := range []string{"*.example.com", "com", "co.uk", "10.0.0.1", "a..example.com", "tunnels.example.test", "x.challenges.example.test"} {
+	for _, bad := range []string{"*.example.com", "com", "co.uk", "10.0.0.1", "a..example.com", "tunnels.example.test", "x.challenges.example.test",
+		"eu.tunnels.example.test", "x.eu.tunnels.example.test", "own-garage-1a2b3c4d.tunnels.example.test"} { // a region's name and everything under it
 		if _, err := service.Add(personal, owner, owner, bad); !errors.Is(err, ErrInvalidHostname) && !errors.Is(err, ErrReserved) {
 			t.Fatalf("Add(%q) = %v, want invalid or reserved", bad, err)
 		}

@@ -10,7 +10,6 @@ import 'workspace_switcher.dart';
 enum Destination {
   machines('Machines', Icons.laptop_mac_outlined, Icons.laptop_mac),
   terminals('Terminals', Icons.terminal_outlined, Icons.terminal),
-  previews('Previews', Icons.visibility_outlined, Icons.visibility),
   tunnels('Tunnels', Icons.cable_outlined, Icons.cable),
   files('Files', Icons.folder_outlined, Icons.folder),
 
@@ -28,7 +27,7 @@ enum Destination {
 typedef WebPage = ({String label, IconData icon, String path});
 
 /// The console sidebar (console/lib/sections.ts) 1:1: the same entries under the same headings, in the same order.
-/// Machines stands alone; Connect is Terminals, Previews, Tunnels, Files; Usage is the app's own, first under Monitor;
+/// Machines stands alone; Connect is Terminals, Tunnels, Files; Usage is the app's own, first under Monitor;
 /// the rest open the console.
 const webGroups = <(String, List<WebPage>)>[
   (

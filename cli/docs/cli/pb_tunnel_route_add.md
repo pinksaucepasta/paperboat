@@ -4,8 +4,8 @@ Add a tunnel route
 
 ### Synopsis
 
-Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
+Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
+the hostname it answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -57,6 +57,7 @@ pb tunnel route add <tunnel> [flags]
       --protocol string                      route protocol (http, tcp, udp, tls passthrough, or tcp_private) (default "http")
       --proxy-protocol string                udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every) (default "off")
       --redirect stringArray                 redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
+      --region string                        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
       --request-header stringArray           request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
       --response-header stringArray          response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
       --rewrite-path stringArray             rewrite a path prefix before the app sees it: '/from -> /to'

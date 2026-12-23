@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordingcontrol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"time"
 )
@@ -116,8 +117,8 @@ func (d *Dispatcher) exec(ctx context.Context, authorization Authorization, payl
 	}
 }
 
-// execRecording asks the recording controller whether this run is recorded and carries its answer beside the start; a
-// refused --record is the typed refusal of pb recordings start, and the command does not run.
+// execRecording asks the recording controller whether this run, or with --record this terminal, is recorded and carries
+// its answer beside the start; a refused --record is the typed refusal of pb recordings start, and nothing starts.
 func (d *Dispatcher) execRecording(ctx context.Context, accountID string, manual bool) (context.Context, string) {
 	if d.config.Recordings == nil {
 		if manual {
@@ -129,7 +130,7 @@ func (d *Dispatcher) execRecording(ctx context.Context, accountID string, manual
 	if err != nil {
 		return ctx, recordingcontrol.Code(err)
 	}
-	return execprocess.WithRecording(ctx, request), ""
+	return recordings.WithRequest(ctx, request), ""
 }
 
 func execAttachmentResult(ctx context.Context, execution execprocess.ExecutionService, replay bool) operation.Outcome {

@@ -98,7 +98,7 @@ func Start(ctx context.Context, config Config) (*Proxy, error) {
 		return nil, err
 	}
 	runCtx, cancel := context.WithCancel(ctx)
-	proxy := &Proxy{URL: "http://" + listener.Addr().String(), listener: listener, dial: config.Dial, permits: make(chan struct{}, config.MaximumConnections), cancel: cancel, done: make(chan error, 1), active: make(map[io.Closer]struct{}), gate: gate, failed: config.Failed}
+	proxy := &Proxy{URL: "http://" + listener.Addr().String(), listener: newOwnerListener(listener, gate), dial: config.Dial, permits: make(chan struct{}, config.MaximumConnections), cancel: cancel, done: make(chan error, 1), active: make(map[io.Closer]struct{}), gate: gate, failed: config.Failed}
 	go proxy.run(runCtx)
 	go func() {
 		<-runCtx.Done()
@@ -156,10 +156,6 @@ func (p *Proxy) run(ctx context.Context) {
 			}
 			result = err
 			return
-		}
-		if !p.gate.allow(local) {
-			_ = local.Close() // before any stream is opened for another user
-			continue
 		}
 		select {
 		case p.permits <- struct{}{}:

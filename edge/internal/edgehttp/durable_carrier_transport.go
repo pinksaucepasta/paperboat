@@ -447,6 +447,11 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 	return eligible, nil
 }
 
+// assignedCarrier is the carrier a rule's assignment names.
+func assignedCarrier(rule route.RouteRule) datacarrier.Identity {
+	return datacarrier.Identity{AccountID: rule.AccountID, HostID: rule.HostID, TunnelID: rule.TunnelID, ConnectorID: rule.ConnectorID, SessionID: rule.ConnectorSessionID, ProcessGeneration: rule.ConnectorProcessGeneration, Generation: rule.ConfigGeneration}
+}
+
 // entryForExactAssignment resolves a private-access request to the one
 // connector assignment authorized by its signed grant. Public routing may
 // select among healthy replicas, but private TCP must not switch to a sibling
@@ -455,7 +460,7 @@ func (r *DataCarrierRouteRegistry) entryForExactAssignment(rule route.RouteRule)
 	if r == nil || rule.AccountID == "" || rule.HostID == "" || rule.TunnelID == "" || rule.ConnectorID == "" || rule.ConnectorSessionID == "" || rule.ConnectorProcessGeneration == 0 || rule.ConfigGeneration == 0 {
 		return nil, ErrDataCarrierRouteInvalid
 	}
-	identity := datacarrier.Identity{AccountID: rule.AccountID, HostID: rule.HostID, TunnelID: rule.TunnelID, ConnectorID: rule.ConnectorID, SessionID: rule.ConnectorSessionID, ProcessGeneration: rule.ConnectorProcessGeneration, Generation: rule.ConfigGeneration}
+	identity := assignedCarrier(rule)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	entry := r.byKey[carrierRouteIdentityKey(identity)]

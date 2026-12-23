@@ -14,6 +14,7 @@ const purposes: Record<string, string> = {
   verification: "Proves you control the domain",
   routing: "Needed to serve names under it",
   apex_routing: "Serves the domain itself",
+  port_routing: "Leads this name to its TCP or UDP tunnel",
 }
 
 const pills: Record<Exclude<RecordStatus, "not_checked">, { label: string; tone: string; icon: React.ReactNode }> = {
@@ -83,14 +84,21 @@ export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHe
   const entry = list.data
     .filter((domain) => name === domain.hostname || name.endsWith(`.${domain.hostname}`))
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
-  if (hideHealthy && entry?.dns_health === "healthy") return null
+  // A TCP or UDP name has a record of its own; its state is that record's.
+  const own = entry?.records.find((record) => record.purpose === "port_routing" && record.name === name)
+  const status = own && own.record_status !== "not_checked" ? own.record_status : undefined
+  if (hideHealthy && (status ? status === "verified" : entry?.dns_health === "healthy")) return null
   return (
     <Link
       href="/network/domains#domains"
       aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
       className="shrink-0 rounded-full text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     >
-      {entry ? (
+      {status ? (
+        <span data-dns-record-of={name}>
+          <Pill status={status} label={status === "verified" ? "Healthy" : undefined} />
+        </span>
+      ) : entry ? (
         <DnsHealth health={entry.dns_health} />
       ) : (
         <span data-dns-not-added className="text-muted-foreground underline-offset-2 hover:underline">
@@ -104,6 +112,8 @@ export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHe
 /** What the user must do about a record, in a sentence. Nothing for a verified or pending one. */
 function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
+  if (record.record_status === "missing" && record.purpose === "port_routing")
+    return "Not in DNS yet. Connections to this name can fail until it is."
   if (record.record_status === "missing")
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
@@ -114,6 +124,22 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
   return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
+}
+
+/** What to copy into the DNS provider, inside a `dl` of two columns. */
+function NameAndValue({ record }: { record: DomainRecord }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">Name</dt>
+      <dd className="min-w-0">
+        <CommandBlock command={record.name} label="Copy name" />
+      </dd>
+      <dt className="text-muted-foreground">Value</dt>
+      <dd className="min-w-0">
+        <CommandBlock command={record.value} label="Copy value" />
+      </dd>
+    </>
+  )
 }
 
 /** One expected DNS record with its status. Name and value stay whole on one line and copy on click. */
@@ -128,14 +154,7 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Type</dt>
         <dd className="font-mono text-code">{record.type === "ANAME" ? "ALIAS / ANAME" : record.type}</dd>
-        <dt className="text-muted-foreground">Name</dt>
-        <dd className="min-w-0">
-          <CommandBlock command={record.name} label="Copy name" />
-        </dd>
-        <dt className="text-muted-foreground">Value</dt>
-        <dd className="min-w-0">
-          <CommandBlock command={record.value} label="Copy value" />
-        </dd>
+        <NameAndValue record={record} />
       </dl>
       {record.type === "ANAME" && (
         <p data-dns-apex-note className="text-sm text-muted-foreground">
@@ -160,6 +179,24 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
           {note}
         </p>
       )}
+    </div>
+  )
+}
+
+/** The record a TCP or UDP name still needs beside its domain's own; nothing on your own edges, where those serve it. */
+export function PortDnsRecord({ hostname }: { hostname: string }) {
+  const workspace = useWorkspace()
+  const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
+  const record = list.data
+    ?.flatMap((domain) => domain.records)
+    .find((each) => each.purpose === "port_routing" && each.name === hostname)
+  if (!record || record.record_status === "verified") return null
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-3 text-left">
+      <p className="text-xs font-medium text-foreground">Add this {record.type} record at your DNS provider</p>
+      <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
+        <NameAndValue record={record} />
+      </dl>
     </div>
   )
 }

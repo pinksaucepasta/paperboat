@@ -71,14 +71,14 @@ func TestCursorTerminalTellsARecordingObserverAtOnce(t *testing.T) {
 	}
 	terminal := newCursorTerminal(context.Background(), helper, &atomic.Int64{}, func(int) {})
 	defer func() { _ = terminal.Close(); _ = message.Close(); helper.finish(0, nil) }()
-	helper.recordingState.report(true)
-	var got []bool
-	terminal.ObserveRecording(func(recording bool) { got = append(got, recording) })
-	if len(got) != 1 || !got[0] {
-		t.Fatalf("observer told %v at registration, want [true]", got)
+	helper.recordingState.report("rec_a")
+	var got []string
+	terminal.ObserveRecording(func(id string) { got = append(got, id) })
+	if len(got) != 1 || got[0] != "rec_a" {
+		t.Fatalf("observer told %v at registration, want [rec_a]", got)
 	}
-	helper.recordingState.report(false)
-	if len(got) != 2 || got[1] {
+	helper.recordingState.report("")
+	if len(got) != 2 || got[1] != "" {
 		t.Fatalf("a change was not delivered in order: %v", got)
 	}
 }
@@ -86,12 +86,12 @@ func TestCursorTerminalTellsARecordingObserverAtOnce(t *testing.T) {
 // The reconnect supervisor and the local API both observe one link; neither may replace the other's registration.
 func TestRecordingStateTellsEveryObserver(t *testing.T) {
 	var state recordingState
-	var first, second []bool
-	state.observe(func(recording bool) { first = append(first, recording) })
-	state.report(true)
-	state.observe(func(recording bool) { second = append(second, recording) })
-	state.report(false)
-	if fmt.Sprint(first) != "[true false]" || fmt.Sprint(second) != "[true false]" {
+	var first, second []string
+	state.observe(func(id string) { first = append(first, id) })
+	state.report("rec_a")
+	state.observe(func(id string) { second = append(second, id) })
+	state.report("")
+	if fmt.Sprint(first) != "[rec_a ]" || fmt.Sprint(second) != "[rec_a ]" {
 		t.Fatalf("first %v second %v", first, second)
 	}
 }
@@ -109,5 +109,54 @@ func TestRecordingOutcomeKeepsAnAnswerThatArrivedBeforeDoneOrCancel(t *testing.T
 		if state, err := connection.recordingOutcome(ctx, wire.ActionStop, response); err != nil || state != nil {
 			t.Fatalf("draw %d: a received answer was reported as %+v %v", i, state, err)
 		}
+	}
+}
+
+// --record on the first attach: the host is asked with the create, a terminal that already ran says the recording
+// starts there, a refusal keeps its code, and an answer without a recording never becomes an unrecorded terminal.
+func TestRecordAttachesOnlyToARecordedTerminal(t *testing.T) {
+	open := func(create, attach string) ([]string, *helperTerminalConn, map[string]any, error) {
+		message := newEarlyOutputMessageConnection()
+		message.answers = map[string]string{"create": create, "attach": attach}
+		t.Cleanup(func() { _ = message.Close() })
+		var notices []string
+		target := &resolver.TerminalTarget{SessionID: "ses_rec", CWD: "/workspace", RestartIfNotRunning: true, Record: true, LaunchWarningSink: func(codes []string) { notices = append(notices, codes...) }}
+		link, err := newInitializedHelperTerminalConn(context.Background(), message, target, 4)
+		return notices, link, message.asked["create"], err
+	}
+	const recorded = `{"result":{"stream_id":7,"attachment_lease":1,"attachment_id":"att_1","session":{"snapshot":{"generation":1,"recording":{"id":"rec_00000000-0000-4000-8000-000000000001","trigger":"manual","started_at":"2026-11-11T00:00:00Z"}}}}}`
+	const unrecorded = `{"result":{"stream_id":7,"attachment_lease":1,"attachment_id":"att_1","session":{"snapshot":{"generation":1}}}}`
+	for name, c := range map[string]struct {
+		create, attach string
+		notices        []string
+		refusal        string
+	}{
+		"fresh":            {`{"result":{"generation":1}}`, recorded, nil, ""},
+		"already running":  {`{"result":{"generation":1,"state":"running","existing":true,"recording_started":true}}`, recorded, []string{resolver.TerminalRecordingFromHere}, ""},
+		"already recorded": {`{"result":{"generation":1,"state":"running","existing":true}}`, recorded, nil, ""},
+		"refused":          {`{"code":"recording_owner_only","retryable":false}`, recorded, nil, wire.ErrorOwnerOnly},
+		"not recorded":     {`{"result":{"generation":1}}`, unrecorded, nil, wire.ErrorUnavailable},
+	} {
+		notices, link, asked, err := open(c.create, c.attach)
+		if asked["record"] != true || fmt.Sprint(notices) != fmt.Sprint(c.notices) {
+			t.Errorf("%s: asked %v, notices %v", name, asked["record"], notices)
+		}
+		var refused *helperRemoteError
+		if c.refusal != "" {
+			if !errors.As(err, &refused) || refused.LocalAPICode() != c.refusal {
+				t.Errorf("%s: %v, want %s", name, err, c.refusal)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var id string
+		link.ObserveRecording(func(current string) { id = current })
+		if id != "rec_00000000-0000-4000-8000-000000000001" {
+			t.Errorf("%s: recording %q", name, id)
+		}
+		link.finish(0, nil)
 	}
 }

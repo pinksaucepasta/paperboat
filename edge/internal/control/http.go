@@ -34,13 +34,12 @@ var (
 	// ErrNodeRefused: register got 409. The server holds this node out (retired, its region disabled, or an endpoint
 	// other than the enrolled one); registering again changes nothing until an operator acts.
 	ErrNodeRefused = errors.New("the control plane refused this edge node: it is retired, its region is disabled, or its endpoint differs from its enrolment; re-enrol the node (pbh install) or enable its region, then restart it")
+	// ErrCredentialRefused: register or heartbeat got 401. The server does not accept this node's credential, whatever
+	// the request; it is the cause of an ErrControlUnavailable failure, so the edge keeps serving what it holds.
+	ErrCredentialRefused = errors.New("the control plane refused this edge node's credential; re-enrol the node (pbh install), or restart it if its credential was just replaced")
 	// ErrUpdateRequired: the server answered 426, this release is below the minimum supported version. The edge
 	// keeps serving; the response excerpt carries the server's reason.
 	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
-	// ErrRuntimeCarrierStale: the server stored the current carrier observations and some
-	// reported carriers were already replaced (409 runtime_carrier_stale); the next pull
-	// replaces them here, so it is an expected answer, not a control failure.
-	ErrRuntimeCarrierStale = errors.New("runtime carrier observation is stale")
 	// ErrCertificateNotIssuedYet: the on-demand certificate request got 409. The server has no
 	// leaf to give for that host now: not one it issues (a stray name, a revoked or changed domain),
 	// or one still being issued, not ready, or waiting for DNS. The handshake falls back to the
@@ -54,7 +53,7 @@ var (
 // malformed request (401 on node identity, 400) still is, because it is an edge bug.
 func expectedAnswer(err error) bool {
 	var refused *BrowserTerminalRefused
-	for _, answer := range []error{context.Canceled, ErrNodeObservationStale, ErrRuntimeCarrierStale, ErrCertificateNotIssuedYet,
+	for _, answer := range []error{context.Canceled, ErrNodeObservationStale, ErrCertificateNotIssuedYet,
 		ErrBrowserUnauthenticated, ErrBrowserDenied, ErrBrowserRouteUnavailable, ErrBrowserCapacity, ErrLazyHostOffline, ErrLazyOriginUnavailable, ErrLazyGenerationConflict,
 		ErrLazyCooldown, ErrLazyCapacity, ErrPrivateAccessGrantUnauthorized, ErrPrivateAccessGrantForbidden, ErrInspectorAccessDenied} {
 		if errors.Is(err, answer) {
@@ -119,6 +118,8 @@ type HTTPClient struct {
 	// process epoch: the old one reports until it releases, the new one from then on, so the
 	// server never sees a re-registration (which resets the node to not ready) or two views.
 	silent atomic.Bool
+	// credentialRefused is set while the last register or heartbeat got 401 (heldRequest).
+	credentialRefused atomic.Bool
 }
 
 // SetSilent turns this process's node state reports off or on. Pulls and usage are unaffected.
@@ -322,6 +323,7 @@ type routeAssignmentWire struct {
 	Protocol                   string                  `json:"protocol"`
 	PublicTCPListenerID        string                  `json:"public_tcp_listener_id"`
 	PublicTCPPort              uint16                  `json:"public_tcp_port"`
+	Entry                      string                  `json:"entry"`
 	OriginScheme               string                  `json:"origin_scheme"`
 	AccessMode                 string                  `json:"access_mode"`
 	ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
@@ -462,7 +464,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			NodeID: wire.NodeID, Kind: wire.Kind, PublicHost: wire.PublicHost, MatchType: matchType,
 			MatchHostname: wire.MatchHostname, WildcardSuffix: wire.WildcardSuffix, PathPrefix: wire.PathPrefix,
 			Priority: wire.Priority, Protocol: wire.Protocol, OriginScheme: wire.OriginScheme, AccessMode: wire.AccessMode,
-			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort,
+			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort, Entry: wire.Entry,
 			ViewerPolicyGeneration: wire.ViewerPolicyGeneration, OriginAddress: originAddress,
 			PreserveHost: wire.PreserveHost, HostOverride: wire.HostOverride, RewriteRules: wire.RewriteRules, DomainBindings: append([]DomainBinding(nil), wire.DomainBindings...), State: wire.State,
 			DesiredState: wire.DesiredState, ObservedState: wire.ObservedState, TargetHost: wire.Target.Host,
@@ -499,7 +501,26 @@ func (c *HTTPClient) JWKS(ctx context.Context) ([]byte, error) {
 	return c.trustDocument(ctx, "/v1/trust/jwks", maxControlDocument)
 }
 
+// heldRequest answers a background request here while the server refuses this node's credential: each would only be
+// refused too, and every loop asked every interval for as long as that lasted. The heartbeat (and the registration it
+// may need) keeps asking on the node worker's backoff and ends it; the ingress decisions have a backoff of their own.
+func (c *HTTPClient) heldRequest(path string) error {
+	if !c.credentialRefused.Load() || nodeStatePath(path) || path == ingressDecisionsPath {
+		return nil
+	}
+	return &RequestFailure{Path: path, Status: http.StatusUnauthorized, Category: "http_status", Err: ErrControlUnavailable, Cause: ErrCredentialRefused}
+}
+
+// nodeStatePath: the server refuses these with 401 only for the credential itself. Other paths also answer 401 to a
+// process it has not recorded as registered or ready.
+func nodeStatePath(path string) bool {
+	return path == "/v1/nodes/register" || path == "/v1/nodes/heartbeat"
+}
+
 func (c *HTTPClient) trustDocument(ctx context.Context, path string, maximum int64) (data []byte, resultErr error) {
+	if err := c.heldRequest(path); err != nil {
+		return nil, err
+	}
 	ctx, finish := c.startRequest(ctx, "dependency_health", path)
 	defer func() { finish(resultErr) }()
 	endpoint := c.base.ResolveReference(&url.URL{Path: path})
@@ -618,6 +639,9 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 	} else if strings.Contains(path, "/nodes/") || strings.Contains(path, "/trust/") {
 		operation = "dependency_health"
 	}
+	if err := c.heldRequest(path); err != nil {
+		return err
+	}
 	ctx, finish := c.startRequest(ctx, operation, path)
 	defer func() { finish(resultErr) }()
 	if maximum <= 0 || maximum > connectorprotocol.MaximumSnapshotBytes {
@@ -654,17 +678,20 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 		return &RequestFailure{Path: path, Category: "transport", SupportReference: controlReference(ctx), Err: ErrControlUnavailable, Cause: err}
 	}
 	defer response.Body.Close()
+	if nodeStatePath(path) {
+		c.credentialRefused.Store(response.StatusCode == http.StatusUnauthorized)
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		failure := responseFailure(ctx, path, response, int64(maximum))
 		switch {
+		case nodeStatePath(path) && response.StatusCode == http.StatusUnauthorized:
+			failure.Cause = ErrCredentialRefused
 		case response.StatusCode == http.StatusUpgradeRequired:
 			failure.Err = ErrUpdateRequired
 		case path == "/v1/nodes/heartbeat" && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrNodeObservationStale
 		case path == "/v1/nodes/register" && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrNodeRefused
-		case path == runtimewire.EdgeObservePath && response.StatusCode == http.StatusConflict:
-			failure.Err = ErrRuntimeCarrierStale
 		case path == CertificateDistributionRequestPath && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrCertificateNotIssuedYet
 		case path == InspectorAccessPath && response.StatusCode == http.StatusForbidden:

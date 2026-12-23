@@ -1,7 +1,7 @@
-// Browser check: a preview started from the console goes live, loads, and its Inspector shows requests, on each
+// Browser check: a tunnel started from the console goes live, loads, and its Inspector shows requests, on each
 // machine given. For every <machine name>:<port> (an app must already listen on that port on the machine): runs
-// check-previews.js on /previews (New preview dialog, Live, the address answers) keeping the preview, then
-// check-preview-inspector.js on its Inspector page, then stops that preview by exact id. Prints PASS/FAIL per step;
+// check-previews.js on /tunnels (New tunnel dialog, Live, the address answers) keeping the tunnel, then
+// check-preview-inspector.js on its Inspector page, then deletes that tunnel by exact id. Prints PASS/FAIL per step;
 // exits 1 when a step failed.
 // usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> PW_CHROMIUM=<chromium path>
 //        [PW_MODULE=<playwright-core index.mjs>] node check-preview-console.mjs <machine>:<port> [<machine>:<port> ...]
@@ -45,26 +45,26 @@ const run = async (path, globals, script) => {
 
 for (const target of targets) {
   const [, machine, port] = /^(.+):(\d+)$/.exec(target)
-  const created = await run("/previews", { __machine: machine, __port: port, __keep: true }, createCheck)
+  const created = await run("/tunnels", { __machine: machine, __port: port, __keep: true }, createCheck)
   print(machine, created.steps)
-  const id = await created.page.evaluate(() => window.__previewId).catch(() => undefined)
+  const id = await created.page.evaluate(() => window.__tunnelId).catch(() => undefined)
   const address = await created.page.evaluate(() => window.__previewAddress).catch(() => undefined)
   if (id && address) {
-    const inspected = await run(`/previews/${encodeURIComponent(id)}/inspect`, { __previewHost: address }, inspectorCheck)
+    const inspected = await run(`/tunnels/${encodeURIComponent(id)}/inspect`, { __previewHost: address }, inspectorCheck)
     print(machine, inspected.steps)
     await inspected.page.close()
   }
   if (id) {
-    // Stop exactly the preview this check started (the lease's ETag comes from reading it).
+    // Delete exactly the tunnel this check created (its ETag comes from reading it).
     const stopped = await created.page.evaluate(async (id) => {
-      const path = `/api/v1/previews/${encodeURIComponent(id)}`
+      const path = `/api/v1/tunnels/${encodeURIComponent(id)}`
       const read = await fetch(path, { headers: { accept: "application/json" } })
       const etag = read.headers.get("etag")
       if (!etag) return read.status === 404
       const stop = await fetch(path, { method: "DELETE", headers: { "if-match": etag, "idempotency-key": crypto.randomUUID().replaceAll("-", "") } })
       return stop.ok
     }, id)
-    print(machine, [{ step: "the check's preview is stopped", ok: stopped, detail: id }])
+    print(machine, [{ step: "the check's tunnel is deleted", ok: stopped, detail: id }])
   }
   await created.page.close()
 }

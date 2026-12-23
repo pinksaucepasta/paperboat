@@ -4,6 +4,7 @@ import {
   CircleNotchIcon,
   MagnifyingGlassIcon,
   PauseIcon,
+  PushPinIcon,
   PlayIcon,
   ShieldWarningIcon,
   WarningCircleIcon,
@@ -16,9 +17,11 @@ import { toast } from "sonner"
 import {
   addressChangeReason,
   hostOf,
+  isPrivatePort,
   isWebAddress,
   originLabel,
   routesQuery,
+  tunnelAddress,
   tunnelHealthQuery,
   tunnelQuery,
   type Tunnel,
@@ -26,13 +29,15 @@ import {
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
+import { AccessKeys } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
+import { isPort } from "@/components/tunnels/free-browser-gate"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { addressRows, bothLabel, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
@@ -77,7 +82,8 @@ export function TunnelPage({ id }: { id: string }) {
 
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
-  const { toggle, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const { toggle, keep, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
+  const address = tunnelAddress(tunnel)
   const routes = useApiQuery(routesQuery(tunnel.id)) // the same query as TunnelHostnames below
 
   return (
@@ -87,8 +93,8 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         link={<AddressValue tunnel={tunnel} />}
         state={
           <>
-            <TunnelStatus tunnel={tunnel} />
-            <OnMachine id={tunnel.created_by_host_id} tab="tunnels" />
+            <TunnelStatus tunnel={tunnel} named />
+            <OnMachine id={tunnel.created_by_host_id} />
             {tunnel.expires_at && (
               <>
                 <span aria-hidden>·</span>
@@ -104,7 +110,13 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
           {paused ? "Resume" : "Pause"}
         </Button>
-        {isWebAddress(tunnel.stable_endpoint) && (
+        {tunnel.expires_at && (
+          <Button variant="secondary" size="lg" onClick={() => keep.mutate()} disabled={keep.isPending}>
+            <PushPinIcon data-icon="inline-start" />
+            Make permanent
+          </Button>
+        )}
+        {isWebAddress(address) && (
           <Button
             variant="secondary"
             size="lg"
@@ -115,7 +127,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
             See requests
           </Button>
         )}
-        <LinkActions href={tunnel.stable_endpoint} />
+        <LinkActions href={address} command={isPrivatePort(tunnel)} />
       </LinkHeader>
 
       <HealthNotice tunnel={tunnel} />
@@ -123,10 +135,15 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       <TunnelHostnames tunnel={tunnel} />
 
-      <Section title="Who can open it">
-        <AccessValue link={tunnel} />
-        <TunnelViewers tunnel={tunnel} />
-      </Section>
+      {/* Nobody signs in to a TCP or UDP address: only a web hostname has people to choose. */}
+      {(!isPort(tunnel) || routes.data?.some((route) => route.protocol === "http")) && (
+        <Section title="Who can open it">
+          <AccessValue link={tunnel} />
+          <TunnelViewers tunnel={tunnel} />
+        </Section>
+      )}
+
+      <AccessKeys link={tunnel} />
 
       <IpRules kind="tunnel" id={tunnel.id} />
 
@@ -145,9 +162,10 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
               <Skeleton className="h-4 w-32 max-w-full" />
             ) : (
               // One per service: hostnames of a tunnel can lead to several.
-              [...new Set(routes.data?.map((route) => originLabel(route.origin)))].join(", ")
+              [...new Set(addressRows(routes.data ?? []).map(({ route, udp }) => (udp ? bothLabel(route) : originLabel(route.origin))))].join(", ")
             )}
           </Detail>
+          {tunnel.region && <Detail label="Region">{tunnel.region.name}</Detail>}
           <Detail label="Created">
             <Time iso={tunnel.created_at} />
           </Detail>
@@ -212,11 +230,15 @@ function FloodNotice({ tunnel }: { tunnel: Tunnel }) {
 function AddressValue({ tunnel }: { tunnel: Tunnel }) {
   const change = tunnel.address_change
   useAddressMoveDone(tunnel)
+  // Only the address Paperboat gave it can be changed here: not a name on your own domain, nor the pb command of a private one.
+  const routes = useApiQuery(routesQuery(tunnel.id)).data
+  const onDomain = !isWebAddress(tunnel.stable_endpoint) && routes?.[0]?.host_match.hostname !== hostOf(tunnel.stable_endpoint).replace(/:\d+$/, "")
+  const ownName = !isPrivatePort(tunnel) && !onDomain
   return (
     <div className="flex min-w-0 flex-col gap-1" data-address-change={change?.state ?? "none"}>
       <div className="flex min-w-0 items-center gap-1">
-        <LinkAddress href={tunnel.stable_endpoint} />
-        <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />
+        <LinkAddress href={tunnelAddress(tunnel)} />
+        {ownName && <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />}
       </div>
       {change?.state === "moving" && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status">

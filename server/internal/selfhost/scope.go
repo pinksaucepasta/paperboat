@@ -234,7 +234,7 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 		return err
 	})
 	if err != nil {
-		return p, err
+		return p, portTaken(err) // refused at the commit
 	}
 	// The pool is stored; a failed wake-up leaves machines to see the new edges when their attachment next refreshes.
 	if flipped {
@@ -365,7 +365,7 @@ func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope 
 	if err = removeTx(ctx, tx, id, actor, authorizedScope); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return portTaken(tx.Commit())
 }
 
 // removeTx removes installation id inside tx: the caller has authorized authorizedScope and holds its write lock.

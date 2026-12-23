@@ -140,12 +140,7 @@
    },
    "viewers_per_shared_terminal": 50,
    "self_hosted_ceiling": 10000,
-   "public_tcp": {
-    "free": 0,
-    "pro": 10,
-    "team_per_seat": 10
-   },
-   "public_udp": {
+   "raw_tunnels": {
     "free": 0,
     "pro": 10,
     "team_per_seat": 10
@@ -244,7 +239,7 @@
  "break_glass": {
   "pickup_threshold": 0.9,
   "pickup_timeout": 1200000000000,
-  "online_window": 1800000000000,
+  "online_window": 7200000000000,
   "mint_drain": 3900000000000,
   "batch": 500,
   "interval": 2000000000
@@ -458,11 +453,12 @@
   "idempotency_records": 86400000000000,
   "finished_operations": 604800000000000,
   "ended_sessions": 2592000000000000,
+  "ended_access_sessions": 1296000000000000,
   "ended_publications": 2592000000000000,
   "finished_enrollments": 604800000000000,
   "abandoned_enrollments": 2592000000000000,
   "account_deletion_jobs": 7776000000000000,
-  "usage_receipts": 1209600000000000,
+  "usage_receipts": 691200000000000,
   "tunnel_logs": 604800000000000,
   "decided_machine_requests": 7776000000000000,
   "inbox_requests": 2592000000000000,
@@ -521,7 +517,6 @@
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
-  "health_report_token": "health-report-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",
   "sentry_dsn": "https://public@sentry.example.test/1",
   "session_keys": [

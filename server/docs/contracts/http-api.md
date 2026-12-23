@@ -343,6 +343,25 @@ ENV injection default on; a deny rule in the machine's home access policy turns 
 (for its owner too). Turning an incoming service off does not disable outgoing access, and it
 never replaces exact-resource authorization, revocation or readiness.
 
+### Tunnels and previews as one list
+
+- `GET /v1/publications` (`workspace`, `q`, `state=live|paused|ended`, `owner`, `machine_id`, `cursor`,
+  `limit`) returns the workspace's tunnels and previews together, told apart by `kind`. Each row is exactly what
+  `GET /v1/tunnels` or `GET /v1/previews` returns to the same person, and needs both `tunnels:read` and `previews:read`.
+  What runs comes first, newest first, then paused tunnels; ended previews and tunnels past their time limit are listed
+  only with `state=ended`. `counts` says how many are live, paused and ended under the other filters.
+
+### A new tunnel's address
+
+- `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
+  with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
+  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>`.
+- Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
+  public port number. Both routes are created, or neither.
+- `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can
+  have the label (limited like address changes) and names the `domain` the address is under. An empty `subdomain` asks only for
+  that domain. Clients show this domain and never build an address themselves.
+
 ### Preview Leases
 
 - `POST /v1/previews` creates one durable `preview_lease` plus a resumable create
@@ -432,6 +451,12 @@ regions. The managed hostname is always admitted; a custom alias is admitted
 only while its exact domain binding is ownership-verified with certificate
 strategy `none`. The origin presents and owns the certificate. Wildcards,
 missing SNI, HTTP paths/headers, and edge HTTP authentication do not apply.
+
+A public `tcp` or `udp` route takes domain bindings too (`POST /v1/tunnels/{id}/domains`), under a verified workspace
+domain like every other and without a certificate. The edge routes those protocols by port alone, so the binding only
+names the address: a tunnel of such ports answers `stable_endpoint` as `host:port`, with the bound name once there is
+one. The same workspace may use one name for a web tunnel and for ports; no other workspace can. The port belongs to the
+tunnel until its route is deleted, whatever edge serves it and however often it is paused.
 
 - HTTPS origins use system CA and hostname verification by default. `custom_ca` trusts
   the route's own CA: `ca_pem`, PEM CA certificates (at most 8, 16 KiB), validated on write. Optional

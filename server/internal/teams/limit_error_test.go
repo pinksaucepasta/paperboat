@@ -11,7 +11,7 @@ import (
 func TestTeamRefusalsNameTheirLimit(t *testing.T) {
 	for kind, want := range map[string]string{
 		"machine":          "team limit reached: 5 of 5 machines",
-		"tunnel":           "team limit reached: 5 of 5 previews and tunnels",
+		"tunnel":           "team limit reached: 5 of 5 tunnels",
 		"terminal_session": "team limit reached: 5 of 5 shared terminal sessions",
 		"member":           "team limit reached: 5 of 5 members",
 		"invitation":       "team limit reached: 5 of 5 pending invitations",

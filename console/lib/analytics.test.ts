@@ -7,7 +7,8 @@ Object.assign(globalThis, {
 })
 process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test"
 process.env.NEXT_PUBLIC_POSTHOG_HOST = "https://analytics.example.test"
-const { client, pageleave, pageview, routePath, track } = await import("@/lib/analytics")
+// Its own copy: the module reads the build's key once, and another test may have loaded it without one.
+const { client, pageleave, pageview, routePath, track } = (await import(`${import.meta.dir}/analytics.ts?keyed`)) as typeof import("@/lib/analytics")
 
 const sent: { url: string; body: Record<string, unknown> }[] = []
 const realFetch = globalThis.fetch

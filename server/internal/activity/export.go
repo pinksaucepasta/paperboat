@@ -14,8 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// exportPageRows is how many events one export transaction reads.
-const exportPageRows = 500
+// exportPageRows is how many events one export transaction reads: as many as a chunk holds, so none is opened often.
+const exportPageRows = audit.ChunkEvents
 
 // ErrExportNeedsTeam means export is a Team plan feature (PLAN F19, user decision 2026-10-23).
 var ErrExportNeedsTeam = errors.New("audit log export is available in team workspaces")
@@ -49,18 +49,14 @@ func (s *Service) Export(ctx context.Context, account string, scope workspace.Sc
 	var before int64
 	for rows < s.cfg.AuditExportMaxRows {
 		want := min(exportPageRows, s.cfg.AuditExportMaxRows-rows)
-		page := make([]Event, 0, want)
-		var last int64
+		var page []audit.Row
 		if err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			page = page[:0]
+			page = nil
 			retention, err := s.authorizeTx(ctx, tx, account, scope)
 			if err != nil {
 				return err
 			}
-			last, err = scan(ctx, tx, ws, retention, before, q, want, func(e Event) bool {
-				page = append(page, e)
-				return true
-			})
+			page, err = q.read(ws, retention, before).PageTx(ctx, tx, want)
 			return err
 		}); err != nil {
 			return err
@@ -69,12 +65,12 @@ func (s *Service) Export(ctx context.Context, account string, scope workspace.Sc
 			out = newEncoder(format, w)
 		}
 		for _, e := range page {
-			if err = out.event(e); err != nil {
+			if err = out.event(view(e, ws)); err != nil {
 				return err
 			}
+			before = e.Sequence
 		}
 		rows += len(page)
-		before = last
 		if len(page) < want {
 			break
 		}
