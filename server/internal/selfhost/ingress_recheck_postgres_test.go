@@ -130,19 +130,44 @@ func TestOwnEdgeAddressFollowsItsServerOnPostgres(t *testing.T) {
 	reports(next6)
 	pass("its IPv6 address changed", ingressRecheckEvery, 3, old+" "+next6)
 
-	// Its relay is dialed by name until an address is verified, and again once none answers.
+	// Its relay is dialed by name while it answers there, and at an address only when it does not; its machines hear of each change.
 	edge = scopedInstallationFixture(t, store, key, owner, "relay")
-	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='relay.invalid',endpoint_tcp_port=8443,state='ready',ready=true,last_heartbeat_at=now()+interval '10 minutes',public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL WHERE id=$1`, edge.NodeID)
-	answers = map[string]bool{}
-	reports(old)
-	pass("a relay that does not answer", 0, 1, "")
-	answers[old] = true
-	pass("a relay that answers", ingressRecheckEvery, 1, old)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host=$2,endpoint_tcp_port=8443,state='ready',ready=true,last_heartbeat_at=now()+interval '10 minutes' WHERE id=$1`, edge.NodeID, old)
+	news := func() (n int) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.account_topic_bumps WHERE account_id=$1 AND topic='peer_network'`, owner).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	told := func(what string, before int, want bool) {
+		t.Helper()
+		if got := news() != before; got != want {
+			t.Fatalf("%s: machines told %v, want %v", what, got, want)
+		}
+	}
+	answers = map[string]bool{old: true, proxy: true}
+	reports(proxy)
+	before := news()
+	pass("a relay that answers at its name", 0, 2, "")
+	told("it answers at its name", before, false)
 	answers = map[string]bool{next: true}
 	reports(next)
 	pass("a relay that moved", time.Minute, 2, next)
+	told("it moved", before, true)
 	answers = map[string]bool{}
-	pass("a relay, one failure", ingressRecheckEvery, 1, next)
-	pass("a relay, two failures", time.Minute, 1, next)
-	pass("a relay that answers nowhere", time.Minute, 1, "")
+	before = news()
+	pass("a relay, one failure", ingressRecheckEvery, 2, next)
+	pass("a relay, two failures", time.Minute, 2, next)
+	told("a short break", before, false)
+	pass("a relay that answers nowhere", time.Minute, 2, "")
+	told("it answers nowhere", before, true)
+	answers = map[string]bool{next: true}
+	pass("a relay that is back", time.Minute, 2, next)
+	answers = map[string]bool{old: true, next: true}
+	pass("its name leads to it again", ingressRecheckEvery, 2, "")
+	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='192.168.1.10' WHERE id=$1`, edge.NodeID)
+	pass("a relay whose name is for its own network", ingressRecheckEvery, 0, "")
+	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='relay.invalid' WHERE id=$1`, edge.NodeID)
+	pass("a relay whose name only its own network may know", ingressRecheckEvery, 0, "")
 }

@@ -16,11 +16,11 @@ import (
 )
 
 // TestE2EEdgeMoves runs a workspace's own edge and relay on a server of its own (a container) whose public IP address changes, as a
-// home connection's does. Nobody does anything: the shown address follows, the machine behind the tunnel finds the edge again, and a
-// visitor reaches the tunnel at the new address on the same port.
+// home connection's does. Nobody does anything: the shown address follows, the machine behind the tunnel finds the edge again, a visitor
+// reaches the tunnel at the new address on the same port, and two machines with no direct path reach each other through the relay again.
 func TestE2EEdgeMoves(t *testing.T) {
-	const machine, own = "e2e-a", "e2e-own-edge"
-	e := startE2E(t, []string{machine})
+	const machine, other, own = "e2e-a", "e2e-b", "e2e-own-edge"
+	e := startE2E(t, []string{machine, other})
 	database, err := db.Open(config.Database{Driver: "postgres", DSN: os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")})
 	if err != nil {
 		t.Fatal(err)
@@ -81,15 +81,22 @@ exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.tim
 			if err != nil {
 				return err
 			}
+			ids := map[any]any{}
 			list, _ := data["installations"].([]any)
 			for _, item := range list {
-				node, _ := item.(map[string]any)
-				if node["capability"] == "tunnel" && node["ready"] == true {
-					_, err = api(http.MethodPut, "/v1/selfhost/pools/tunnel", map[string]any{"mode": "self-hosted-only", "installation_ids": []any{node["installation_id"]}})
+				if node, _ := item.(map[string]any); node["ready"] == true {
+					ids[node["capability"]] = node["installation_id"]
+				}
+			}
+			if len(ids) != 2 {
+				return fmt.Errorf("its edge and relay are not ready: %v", list)
+			}
+			for _, capability := range []string{"tunnel", "relay"} {
+				if _, err = api(http.MethodPut, "/v1/selfhost/pools/"+capability, map[string]any{"mode": "self-hosted-only", "installation_ids": []any{ids[capability]}}); err != nil {
 					return err
 				}
 			}
-			return fmt.Errorf("its edge is not ready: %v", list)
+			return nil
 		})
 	})
 	// shown is the address a new TCP tunnel gets.
@@ -102,17 +109,8 @@ exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.tim
 			return err
 		})
 	}
-	// relayAt waits until machines are told to dial its relay at want.
-	relayAt := func(want string) error {
-		return waitFor(2*time.Minute, func() error {
-			var at string
-			err := database.SQL().QueryRowContext(t.Context(), `SELECT coalesce(host(n.public_ingress_ipv4),'') FROM paperboat.control_tunnel_nodes n JOIN paperboat.selfhost_installations i ON i.node_id=n.id
- WHERE i.capability='relay' AND i.scope_kind='account'`).Scan(&at)
-			if err == nil && at != want {
-				err = fmt.Errorf("its relay is at %q, want %s", at, want)
-			}
-			return err
-		})
+	relayed := func() error {
+		return waitFor(4*time.Minute, func() error { return e.pbWant("relay-ok", machine, "exec", other, "--", "echo", "relay-ok") })
 	}
 	// visit reads the machine's page through the tunnel, over a new connection.
 	visit := func() error {
@@ -130,7 +128,8 @@ exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.tim
 		})
 	}
 	e.step("its address is checked", func() error { return shown(address) })
-	e.step("its relay's address is checked", func() error { return relayAt(address) })
+	e.step("the machines have no direct path", e.blockDirect)
+	e.step("they reach each other through its relay", relayed)
 	e.step("a TCP tunnel to "+machine, func() error {
 		if err := e.serveMarker(machine, "8081", "at home"); err != nil {
 			return err
@@ -165,5 +164,13 @@ ip address del "$old" dev eth0; ip address add "`+ip.String()+`/${old#*/}" dev e
 	})
 	e.step("the shown address follows", func() error { return shown(address) })
 	e.step("a visitor reaches the same port at the new address", visit)
-	e.step("the relay's address follows", func() error { return relayAt(address) })
+	e.step("the machines reach each other through the relay again", relayed)
+	e.step("the relay is dialed at its new address", func() error {
+		var at string
+		if err := database.SQL().QueryRowContext(t.Context(), `SELECT coalesce(host(n.public_ingress_ipv4),'') FROM paperboat.control_tunnel_nodes n JOIN paperboat.selfhost_installations i ON i.node_id=n.id
+ WHERE i.capability='relay' AND i.scope_kind='account'`).Scan(&at); err != nil || at != address {
+			return fmt.Errorf("its relay is at %q (%v), want %s", at, err, address)
+		}
+		return nil
+	})
 }

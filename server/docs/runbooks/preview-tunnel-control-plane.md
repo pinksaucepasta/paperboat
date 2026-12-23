@@ -124,8 +124,9 @@ noticed by itself (`selfhost.RecheckIngress`): the address its heartbeat comes f
 own key and credential, and replaces the old one only when that no longer answers; DNS and the shown IP follow, the port stays. Every
 own edge is also tried each 10 minutes. After three failures, a minute apart, with no other address that answers, its region is down
 (`region_down`) and shows no IP until it answers again; websites are not taken off the edge for it. Machines are told the checked address
-(`edge_address`) and dial it before the edge's name, so their connections follow too. A workspace's own relay is kept the same way: its TLS
-key proves it on its TCP port, and one that answers nowhere is dialed by name.
+(`edge_address`) and dial it before the edge's name, so their connections follow too. A workspace's own relay is
+dialed by name while it answers there; when it does not, the same check (its TLS key on its TCP port) finds its address, and the
+machines that use it are told at once.
 
 Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's
 first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed

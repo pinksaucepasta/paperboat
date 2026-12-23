@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 )
 
@@ -52,8 +53,9 @@ func (e verifiedEdge) moved() bool {
 // there that it is the same node. An edge no address of which answers is marked (public_ingress_failed_at), not withdrawn: a mistake of
 // this server's own network must not take a customer's websites down. Machines dial the address too (own_edge_address_v1).
 //
-// Their own relays are kept the same way, since machines dial a relay at its verified address (peernetwork.RegionalNode); one with none
-// is dialed by name. Run by the worker leader only.
+// Their own relays get an address only while their name leads nowhere: machines dial a relay with an address there alone
+// (peernetwork.RegionalNode.DialHost), and its name may follow the server by itself or lead to it inside its own network. The machines
+// that use one hear of a change at once. Run by the worker leader only.
 //
 // Prior art: pangolin (server/routers/gerbil/createExitNode.ts), headscale's embedded relay (hscontrol/derp/server) and netbird's
 // relay publish the address their operator configured and notice no change; netbird keeps the address a peer connects from as
@@ -118,15 +120,15 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 	if err != nil {
 		return check, err
 	}
-	v4, v6 := s.answering(ctx, e, credential)
+	v4, v6, byName := s.answering(ctx, e, credential)
 	if ctx.Err() != nil {
 		return check, ctx.Err()
 	}
-	lost := v4 == "" && e.v4 != "" || v6 == "" && e.v6 != ""
+	failed := v4 == "" && v6 == "" && !byName
+	lost := !byName && (v4 == "" && e.v4 != "" || v6 == "" && e.v6 != "") || failed
 	if lost {
 		check.failures, check.next = last.failures+1, now.Add(ingressRecheckSoon)
 	}
-	failed := v4 == "" && v6 == ""
 	if lost && check.failures < ingressFailures { // it may be a short break: only a new address counts yet
 		failed = e.failed && failed
 		if v4 == "" {
@@ -137,7 +139,7 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 		}
 	}
 	if e.relayPort != 0 {
-		failed = false // machines look its name up again
+		failed = false // machines dial its name
 	}
 	if failed {
 		v4, v6 = e.v4, e.v6 // tried again until one answers
@@ -146,16 +148,26 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 		return check, nil
 	}
 	// Fenced on all that was probed: an edge that changed meanwhile is looked at again on the next pass.
-	tag, err := s.database.Pool().Exec(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=NULLIF($5,'')::inet,public_ingress_ipv6=NULLIF($6,'')::inet,
+	changed := false
+	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=NULLIF($5,'')::inet,public_ingress_ipv6=NULLIF($6,'')::inet,
  public_ingress_verified_at=CASE WHEN $7 THEN n.public_ingress_verified_at WHEN $5||$6<>'' THEN now() END,public_ingress_failed_at=CASE WHEN $7 THEN now() END
  WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$3
  AND coalesce(host(n.public_ingress_ipv4),'')=$8 AND coalesce(host(n.public_ingress_ipv6),'')=$9
  AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=$4 AND i.node_id=n.id AND i.state='active' AND i.runtime_hash=$10)`,
-		e.node, e.epoch, e.host, e.id, v4, v6, failed, e.v4, e.v6, e.runtimeHash)
+			e.node, e.epoch, e.host, e.id, v4, v6, failed, e.v4, e.v6, e.runtimeHash)
+		changed = err == nil && tag.RowsAffected() != 0
+		if err != nil || !changed || e.relayPort == 0 { // a machine that lost an edge asks where it is by itself
+			return err
+		}
+		_, err = tx.Exec(ctx, `SELECT paperboat.publish_account_topic(ARRAY(SELECT i.scope_id FROM paperboat.selfhost_installations i WHERE i.id=$1 AND i.scope_kind='account'
+ UNION SELECT m.account_id FROM paperboat.selfhost_installations i JOIN paperboat.team_members m ON m.team_id=i.scope_id AND m.active WHERE i.id=$1 AND i.scope_kind='team'),'peer_network')`, e.id)
+		return err
+	})
 	if err != nil {
 		return check, err
 	}
-	if tag.RowsAffected() == 0 {
+	if !changed {
 		return ingressCheck{}, nil
 	}
 	slog.InfoContext(ctx, "selfhost_ingress_changed", "installation_id", e.id, "answers", !failed)
@@ -163,8 +175,9 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 }
 
 // answering is the address of each family at which the edge answers as itself, "" for none: the one it has, else the one its heartbeat
-// comes from, else the one DNS has for its name.
-func (s *Service) answering(ctx context.Context, e verifiedEdge, credential string) (v4, v6 string) {
+// comes from, else the one DNS has for its name. byName: a relay that needs no address, because it answers at its name or only its own
+// network can use that name.
+func (s *Service) answering(ctx context.Context, e verifiedEdge, credential string) (v4, v6 string, byName bool) {
 	var candidates []netip.Addr
 	add := func(ip netip.Addr) {
 		if ip = ip.Unmap(); s.ingressIP(ip) && !slices.Contains(candidates, ip) {
@@ -178,9 +191,14 @@ func (s *Service) answering(ctx context.Context, e verifiedEdge, credential stri
 	}
 	lookup, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	named, _ := net.DefaultResolver.LookupNetIP(lookup, "ip", e.host) // its own DNS may be gone: the other addresses count
-	for _, ip := range named[:min(len(named), 2)] {
+	named, lookupErr := net.DefaultResolver.LookupNetIP(lookup, "ip", e.host) // its own DNS may be gone: the other addresses count
+	named = named[:min(len(named), 2)]
+	for i, ip := range named {
+		named[i] = ip.Unmap()
 		add(ip)
+	}
+	if e.relayPort != 0 && (lookupErr != nil && e.v4 == "" && e.v6 == "" || slices.ContainsFunc(named, func(ip netip.Addr) bool { return !s.ingressIP(ip) })) {
+		return "", "", true
 	}
 	answers := make([]bool, len(candidates))
 	var probes sync.WaitGroup
@@ -191,6 +209,8 @@ func (s *Service) answering(ctx context.Context, e verifiedEdge, credential stri
 	for i, ip := range candidates {
 		switch {
 		case !answers[i]:
+		case e.relayPort != 0 && slices.Contains(named, ip):
+			return "", "", true
 		case ip.Is4() && v4 == "":
 			v4 = ip.String()
 		case ip.Is6() && v6 == "":
@@ -200,7 +220,7 @@ func (s *Service) answering(ctx context.Context, e verifiedEdge, credential stri
 	if v4 != "" && e.v6 == "" && v6 == e.reported {
 		v6 = "" // an edge verified on IPv4 alone does not get an IPv6 address because it reports over it
 	}
-	return v4, v6
+	return v4, v6, false
 }
 
 func (s *Service) answersAt(ctx context.Context, e verifiedEdge, credential string, ip netip.Addr) bool {
