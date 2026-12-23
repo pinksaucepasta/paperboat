@@ -351,6 +351,7 @@ func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error)
 		if current != nil {
 			desired.Machines, desired.Account = current.Machines, current.Account
 			desired.SSHDomain, desired.SSHEndings = current.SSHDomain, current.SSHEndings
+			desired.OwnDomain, desired.OwnNames = current.OwnDomain, current.OwnNames
 		}
 		if sourceErr == nil {
 			desired.Machines = preserveLocalObservations(mapMachines(machines), current)

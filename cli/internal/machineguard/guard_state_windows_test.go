@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
+	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
 // This gate must run in the same ordinary elevated administrator context as
@@ -19,8 +20,8 @@ func TestElevatedAdministratorLocalCAState(t *testing.T) {
 	if os.Getenv("PB_TEST_ELEVATED_LOCAL_CA") != "1" {
 		t.Skip("opt-in native elevated administrator gate")
 	}
-	if err := requireInstallerPrivilege(); err != nil {
-		t.Fatal(err)
+	if !elevation.IsCurrentProcessElevated() {
+		t.Fatal("run as an elevated administrator")
 	}
 	if err := requirePrivilege(); err == nil {
 		t.Fatal("gate must run as elevated administrator, not LocalSystem")
@@ -34,11 +35,11 @@ func TestElevatedAdministratorLocalCAState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	caDir := filepath.Join(dir, "certificates", testBrowserDomain)
+	caDir := filepath.Join(dir, "certificates", localRootName)
 	if err := protectedDirectory(caDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	ca, err := splitdns.LoadOrCreateConstrainedCA(caDir, testBrowserDomain)
+	ca, err := splitdns.LoadOrCreateRoot(caDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,18 +56,18 @@ func TestElevatedAdministratorLocalCAState(t *testing.T) {
 			t.Fatalf("installer state not acceptable to guard (%s): %v", name, err)
 		}
 	}
-	journal := filepath.Join(dir, "local-ca-renewal.pem")
-	if err := writeRenewalJournal(journal, ca.CertPEM()); err != nil {
+	journal := filepath.Join(dir, "browser-domains.json")
+	if err := writeGuardState(journal, ca.CertPEM()); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Lstat(journal)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateOwnedRootStateFile(journal, "local-ca-renewal.pem", info); err != nil {
+	if err := validateOwnedRootStateFile(journal, "browser-domains.json", info); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := splitdns.LoadOrCreateConstrainedCA(caDir, testBrowserDomain); err != nil {
+	if _, err := splitdns.LoadOrCreateRoot(caDir); err != nil {
 		t.Fatalf("restart cannot recover installer CA: %v", err)
 	}
 }

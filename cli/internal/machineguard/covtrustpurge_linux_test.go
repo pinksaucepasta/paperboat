@@ -286,7 +286,7 @@ func TestCovTrustPurgeRemoveLinuxTrustFilesRemoveStateFalseKeepsState(t *testing
 }
 
 func TestCovTrustPurgeRemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -302,7 +302,7 @@ func TestCovTrustPurgeRemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
 	})
 
 	t.Run("cancelled context leaves the owned trust file untouched", func(t *testing.T) {
-		path := linuxOwnedTrustPath(linuxSystemTrustDirectory, localTrustDomain(root))
+		path := linuxOwnedTrustPath(linuxSystemTrustDirectory, localRootName)
 		before, beforeErr := os.ReadFile(path)
 		if beforeErr != nil && !errors.Is(beforeErr, os.ErrNotExist) {
 			t.Skipf("owned trust path unreadable, cannot snapshot it: %v", beforeErr)
@@ -331,14 +331,14 @@ func TestCovTrustPurgeRemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
 
 	t.Run("non-CA PEM", func(t *testing.T) {
 		err := removeLocalTrust(context.Background(), Config{}, covTrustPurgeNonCAPEM(t))
-		if err == nil || !strings.Contains(err.Error(), "certificate is not the constrained Paperboat local CA") {
+		if err == nil || !strings.Contains(err.Error(), "certificate is not a Paperboat local CA") {
 			t.Fatalf("err = %v, want the not-our-CA refusal", err)
 		}
 	})
 }
 
 func TestCovTrustPurgeInstallLinuxSystemTrustRefusesBeforeWriting(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	junkDER := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")})
 
 	t.Run("cancelled context", func(t *testing.T) {
@@ -391,7 +391,7 @@ func TestCovTrustPurgeInstallLinuxSystemTrustRefusesBeforeWriting(t *testing.T) 
 		trust, bundle := covTrustPurgeInstallDirs(t)
 		runner := &covTrustPurgeRunner{}
 		err := installLinuxSystemTrust(context.Background(), trust, bundle, covTrustPurgeNonCAPEM(t), runner.run)
-		if err == nil || !strings.Contains(err.Error(), "certificate is not the constrained Paperboat local CA") {
+		if err == nil || !strings.Contains(err.Error(), "certificate is not a Paperboat local CA") {
 			t.Fatalf("err = %v, want the not-our-CA refusal", err)
 		}
 		if runner.calls != 0 {
@@ -421,7 +421,7 @@ func TestCovTrustPurgeInstallLinuxSystemTrustRefusesUnprotectedDirectory(t *test
 	if err := os.Chmod(trust, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	runner := &covTrustPurgeRunner{}
 	err := installLinuxSystemTrust(context.Background(), trust, bundle, rootPEM, runner.run)
 	if err == nil || !strings.Contains(err.Error(), "prepare Linux system certificate directory") {
@@ -437,7 +437,7 @@ func TestCovTrustPurgeInstallLinuxSystemTrustRefusesUnprotectedDirectory(t *test
 func TestCovTrustPurgeInstallLinuxSystemTrustInstallsRootOwnedTrust(t *testing.T) {
 	covTrustPurgeRequireRoot(t)
 	trust, bundle := covTrustPurgeInstallDirs(t)
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -456,7 +456,7 @@ func TestCovTrustPurgeInstallLinuxSystemTrustInstallsRootOwnedTrust(t *testing.T
 	if calls != 1 {
 		t.Fatalf("trust update ran %d times, want once", calls)
 	}
-	path := linuxOwnedTrustPath(trust, localTrustDomain(root))
+	path := linuxOwnedTrustPath(trust, localRootName)
 	covTrustPurgeAssertFileBytes(t, path, rootPEM)
 	info, err := os.Lstat(path)
 	if err != nil {

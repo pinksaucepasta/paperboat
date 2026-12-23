@@ -163,7 +163,7 @@ func TestLoadOrCreateCAPreservesPartialOrMismatchedTrust(t *testing.T) {
 	_ = first
 }
 
-func TestLoadOrCreateConstrainedCARejectsWrongOrUnconstrainedRoot(t *testing.T) {
+func TestLoadOrCreateConstrainedCARejectsAnotherDomain(t *testing.T) {
 	dir := t.TempDir()
 	ca, err := LoadOrCreateConstrainedCA(dir, testBrowserDomain)
 	if err != nil {
@@ -174,13 +174,6 @@ func TestLoadOrCreateConstrainedCARejectsWrongOrUnconstrainedRoot(t *testing.T) 
 	}
 	if _, err := LoadOrCreateConstrainedCA(dir, "devbox"); err == nil {
 		t.Fatal("constrained root was reused for a different suffix")
-	}
-	unconstrained := t.TempDir()
-	if _, err := loadOrCreateCA(unconstrained, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOrCreateConstrainedCA(unconstrained, testBrowserDomain); err == nil {
-		t.Fatal("unconstrained root was accepted for production TLS")
 	}
 }
 
@@ -249,12 +242,54 @@ func TestDomainConstrainedCAIssuesTheBareDomainOnly(t *testing.T) {
 			t.Fatalf("issued %q outside the namespace", outside)
 		}
 	}
-	// An older CA constrained to names beneath the domain (".<domain>") cannot cover the domain itself.
-	ca.caCert.PermittedDNSDomains = []string{"." + testBrowserDomain}
-	if _, _, err := ca.IssueCertificate([]string{testBrowserDomain}); err == nil {
-		t.Fatal("a subdomain-only CA issued the bare domain")
+}
+
+// The computer's root signs for each domain it is asked for, and every name must be that domain's.
+func TestRootSignsOneDomainAtATime(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := LoadOrCreateRoot(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !CAConstraintMatches(testBrowserDomain, testBrowserDomain) || !CAConstraintMatches("."+testBrowserDomain, testBrowserDomain) || CAConstraintMatches("example.test", testBrowserDomain) || CAConstraintMatches("", "") {
-		t.Fatal("CAConstraintMatches is wrong")
+	root := ca.caCert
+	if !root.IsCA || !root.MaxPathLenZero || root.MaxPathLen != 0 || len(root.PermittedDNSDomains) != 0 || len(root.ExtKeyUsage) != 1 || root.ExtKeyUsage[0] != x509.ExtKeyUsageServerAuth {
+		t.Fatalf("root path length %d, limits %v, key usage %v", root.MaxPathLen, root.PermittedDNSDomains, root.ExtKeyUsage)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+	for _, domain := range []string{testBrowserDomain, "home.example.net"} {
+		leafPEM, _, err := ca.IssueCertificateFor(domain, []string{"laptop." + domain, "*.laptop." + domain})
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(leafPEM)
+		leaf, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "3000.laptop." + domain}); err != nil {
+			t.Fatalf("%s: %v", domain, err)
+		}
+		if life := time.Until(leaf.NotAfter); life > 48*time.Hour {
+			t.Fatalf("leaf lives %s", life)
+		}
+	}
+	for domain, name := range map[string]string{"home.example.net": "example.net", testBrowserDomain: "laptop.home.example.net", "": "laptop.example.net", "com": "example.com"} {
+		if _, _, err := ca.IssueCertificateFor(domain, []string{name}); err == nil {
+			t.Fatalf("issued %q for %q", name, domain)
+		}
+	}
+	if _, _, err := ca.IssueCertificateFor("home.example.net", []string{"laptop.home.example.net", "auth.example.com"}); err == nil {
+		t.Fatal("a second name outside the domain was issued")
+	}
+	if _, _, err := ca.IssueCertificate([]string{"laptop." + testBrowserDomain}); err == nil {
+		t.Fatal("the root signed without a domain")
+	}
+	again, err := LoadOrCreateRoot(dir)
+	if err != nil || !bytes.Equal(again.CertPEM(), ca.CertPEM()) {
+		t.Fatalf("a restart replaced the root: %v", err)
+	}
+	if _, err := LoadOrCreateConstrainedCA(dir, testBrowserDomain); err == nil {
+		t.Fatal("the unlimited root was accepted as a limited one")
 	}
 }

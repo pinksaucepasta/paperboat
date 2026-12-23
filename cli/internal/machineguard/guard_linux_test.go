@@ -62,7 +62,7 @@ func TestRuntimeStatusReportsLeasesAndTheFixedRange(t *testing.T) {
 		"second": {uid: "1001"},
 		"third":  {uid: "1001"},
 	}}
-	status := g.runtimeStatus()
+	status := g.runtimeStatus("")
 	if !status.Ready || !status.TrustReady || status.Version == "" || status.ActiveLeases != 3 || status.LoopbackCIDR != "127.100.0.0/16" {
 		t.Fatalf("status=%+v", status)
 	}

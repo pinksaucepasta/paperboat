@@ -28,6 +28,10 @@ var privateNames = []string{"alt", "corp", "example", "home", "internal", "intra
 type Endings struct {
 	canonical string
 	all       []string
+	// own is the workspace's own domain, and machines the names it is an ending for. Other names under it are not Paperboat's,
+	// so it never stands in a wildcard rule.
+	own      string
+	machines []string
 }
 
 // New checks endings, in the order they are preferred (the first is the one shown). canonical must be one of them.
@@ -80,7 +84,27 @@ func unsafe(ending string) string {
 // Canonical is the ending that is the identity inside Paperboat, "" for the zero value.
 func (e Endings) Canonical() string { return e.canonical }
 
-// All is every ending, the shown one first.
+// WithOwn adds the workspace's own domain as the ending shown first for machines, and only for them. A domain New would refuse,
+// or one that overlaps another ending, adds nothing.
+func (e Endings) WithOwn(domain string, machines []string) Endings {
+	if _, err := New(domain, append([]string{domain}, e.all...)); err != nil || e.canonical == "" {
+		return e
+	}
+	e.own, e.machines = domain, slices.DeleteFunc(slices.Clone(machines), func(name string) bool {
+		return strings.Contains(name, ".") || unsafe(name+"."+domain) != ""
+	})
+	return e
+}
+
+// Own is the workspace's own domain and the machine names it is an ending for.
+func (e Endings) Own() (domain string, machines []string) { return e.own, slices.Clone(e.machines) }
+
+// hasOwn reports whether name, or the machine a service name is under, works under the own domain.
+func (e Endings) hasOwn(name string) bool {
+	return e.own != "" && slices.Contains(e.machines, strings.ToLower(name[strings.LastIndexByte(name, '.')+1:]))
+}
+
+// All is every ending that holds for all names, the shown one first.
 func (e Endings) All() []string { return slices.Clone(e.all) }
 
 // Shown is the ending to show people, "" for the zero value.
@@ -91,11 +115,14 @@ func (e Endings) Shown() string {
 	return e.all[0]
 }
 
-// Hosts is name under every ending, the shown one first.
+// Hosts is name under every ending it has, the shown one first.
 func (e Endings) Hosts(name string) []string {
-	hosts := make([]string, len(e.all))
-	for i, ending := range e.all {
-		hosts[i] = name + "." + ending
+	hosts := make([]string, 0, len(e.all)+1)
+	if e.hasOwn(name) {
+		hosts = append(hosts, name+"."+e.own)
+	}
+	for _, ending := range e.all {
+		hosts = append(hosts, name+"."+ending)
 	}
 	return hosts
 }
@@ -108,6 +135,9 @@ func (e Endings) Cut(host string) (name string, ok bool) {
 			return name, true
 		}
 	}
+	if name, ok := strings.CutSuffix(host, "."+e.own); ok && e.hasOwn(name) {
+		return name, true
+	}
 	return "", false
 }
 
@@ -115,7 +145,7 @@ func (e Endings) Cut(host string) (name string, ok bool) {
 // as it is.
 func (e Endings) ShownHost(host string) string {
 	if name, ok := e.Cut(host); ok {
-		return name + "." + e.Shown()
+		return e.Hosts(name)[0]
 	}
 	return host
 }
@@ -123,5 +153,8 @@ func (e Endings) ShownHost(host string) string {
 // Without leaves out the endings drop names; the canonical one always stays.
 func (e Endings) Without(drop func(ending string) bool) Endings {
 	e.all = slices.DeleteFunc(slices.Clone(e.all), func(ending string) bool { return ending != e.canonical && drop(ending) })
+	if e.own != "" && drop(e.own) {
+		e.own, e.machines = "", nil
+	}
 	return e
 }

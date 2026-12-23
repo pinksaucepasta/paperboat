@@ -15,8 +15,7 @@ const (
 
 	OperationRuntimeService = "runtime_service"
 
-	ActionPurge         = "purge"
-	ActionBrowserDomain = "browser_domain"
+	ActionPurge = "purge"
 
 	RequestFlagName      = "--request-file"
 	ResultFlagName       = "--result-file"
@@ -82,15 +81,14 @@ var (
 // private keys. The request and result paths are passed separately as opaque
 // protected file names to the elevated child.
 type Request struct {
-	Schema     string          `json:"schema"`
-	RequestID  string          `json:"request_id"`
-	OwnerSID   string          `json:"owner_sid"`
-	Operation  string          `json:"operation"`
-	Action     string          `json:"action"`
-	Payload    json.RawMessage `json:"payload,omitempty"`
-	CancelPath string          `json:"cancel_path"`
-	CreatedAt  time.Time       `json:"created_at"`
-	ExpiresAt  time.Time       `json:"expires_at"`
+	Schema     string    `json:"schema"`
+	RequestID  string    `json:"request_id"`
+	OwnerSID   string    `json:"owner_sid"`
+	Operation  string    `json:"operation"`
+	Action     string    `json:"action"`
+	CancelPath string    `json:"cancel_path"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
 }
 
 type Result struct {
@@ -178,9 +176,6 @@ func (*RemoteError) Unwrap() error { return ErrElevatedOperation }
 // child use the same expiry. That gives callers a bounded result even if an
 // individual SCM or firewall API blocks during runtime activation.
 func operationDuration(operation, action string) time.Duration {
-	if operation == OperationRuntimeService && action == ActionBrowserDomain {
-		return RuntimeActivationDuration
-	}
 	if operation == OperationRuntimeService && action == ActionPurge {
 		return PurgeDuration
 	}
