@@ -20025,6 +20025,7 @@
                 "config_sync",
                 "error_tracker",
                 "mail",
+                "own_accounts",
                 "personal_bucket",
                 "releases",
                 "server_nodes",
