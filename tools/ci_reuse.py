@@ -109,7 +109,7 @@ GROUPS = {
     "admin": (("admin",), ["admin"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token"]),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-edge-moves"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),

@@ -48,6 +48,8 @@ type PreviewLease struct {
 	// EffectiveAccess and UpgradeURL: the server's read of who a browser reaches (tunnelv1.Tunnel has the same pair).
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AllowedViewers is how many people and domains its list lets in besides its owner; absent without a list.
+	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// TunnelID is set once the preview was made permanent: this tunnel serves its address now.
 	TunnelID string `json:"tunnel_id,omitempty"`
 

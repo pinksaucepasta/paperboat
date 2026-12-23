@@ -1385,7 +1385,7 @@ export interface paths {
         head?: never;
         /**
          * Change who can open a running preview
-         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
+         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in the old mode admitted ends; access keys keep working, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
          */
         patch: operations["patch_v1_previews_preview_id"];
         trace?: never;
@@ -1526,6 +1526,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/regions/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the regions of a workspace's own edges
+         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.
+         */
+        get: operations["get_own_tunnel_regions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/relays": {
         parameters: {
             query?: never;
@@ -1564,6 +1584,26 @@ export interface paths {
          * @description Creates durable desired state only from a verified host-scoped machine identity. The signed machine proof is bound to the exact body and Idempotency-Key; connector credentials are never returned.
          */
         post: operations["post_v1_tunnels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tunnels and previews together
+         * @description One list of the workspace's durable tunnels and temporary previews: what is live first, newest first within that. Its rows are those of GET /v1/tunnels and GET /v1/previews, authorized exactly as they are.
+         */
+        get: operations["get_v1_publications"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1691,6 +1731,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tunnels/{tunnel_id}/access-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a tunnel's access keys
+         * @description The access keys of a web tunnel, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.
+         */
+        get: operations["tunnel_access_keys_list"];
+        put?: never;
+        /**
+         * Create an access key for a tunnel
+         * @description Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.
+         */
+        post: operations["tunnel_access_key_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tunnels/{tunnel_id}/access-keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an access key of a tunnel
+         * @description The key stops working at once, and requests it opened that are still running end within seconds.
+         */
+        delete: operations["tunnel_access_key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/previews/{preview_id}/ip-rules": {
         parameters: {
             query?: never;
@@ -1710,6 +1794,50 @@ export interface paths {
         put: operations["put_v1_previews_preview_id_ip_rules"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/previews/{preview_id}/access-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a preview's access keys
+         * @description The access keys of a web preview, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.
+         */
+        get: operations["preview_access_keys_list"];
+        put?: never;
+        /**
+         * Create an access key for a preview
+         * @description Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.
+         */
+        post: operations["preview_access_key_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/previews/{preview_id}/access-keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an access key of a preview
+         * @description The key stops working at once, and requests it opened that are still running end within seconds.
+         */
+        delete: operations["preview_access_key_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4596,26 +4724,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/browser-access/machine-credentials": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Issue an exact machine browser-access credential
-         * @description Authenticated CLI or trusted dashboard operation. Issues a credential valid for at most five minutes and bound to the exact hostname, resource, route, principal, generations, and use action. APIs and webhooks do not redirect to browser login.
-         */
-        post: operations["browser_access_machine_credential_issue"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/edge/browser-access/{operation}": {
         parameters: {
             query?: never;
@@ -4627,7 +4735,7 @@ export interface paths {
         put?: never;
         /**
          * Begin, redeem, or authorize browser access
-         * @description Authenticated edge-only boundary. begin creates a 120-second transaction, redeem atomically consumes one handoff, and authorize rechecks current browser or explicitly selected machine authority. Unauthenticated non-navigation requests, APIs, WebSockets, and restricted webhook POSTs receive 401 rather than a login redirect; explicit public webhooks remain application-signature-verified.
+         * @description Authenticated edge-only boundary. begin creates a 120-second transaction, redeem atomically consumes one handoff, and authorize rechecks current browser or access key authority. Requests that are no page load and carry neither a sign-in nor an access key are refused rather than redirected to a login.
          */
         post: operations["edge_browser_access"];
         delete?: never;
@@ -4647,7 +4755,7 @@ export interface paths {
         put?: never;
         /**
          * Reauthorize a restricted connector stream
-         * @description Machine-proof-only boundary. Rechecks the exact non-public decision and connector StreamOpen against current resource, route, generation, machine installation, edge process, grant, and membership authority. Paperboat-Access-Token is the dedicated machine credential header at the edge; application Authorization is preserved.
+         * @description Machine-proof-only boundary. Rechecks the exact non-public decision and connector StreamOpen against current resource, route, generation, machine installation, edge process, grant, and membership authority. Paperboat-Access-Token is the access key header at the edge; application Authorization is preserved.
          */
         post: operations["browser_access_ingress_authorize"];
         delete?: never;
@@ -5966,7 +6074,7 @@ export interface paths {
         put?: never;
         /**
          * Operator grant bandwidth or override a limit
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, public_tcp, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, raw_tunnels, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.
          */
         post: operations["post_v1_admin_billing_workspaces_workspace_id_entitlements"];
         delete?: never;
@@ -6103,32 +6211,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the managed edge and relay nodes the public status page lists
+         * Read the managed nodes and machines the status page and the operators' problems page watch
          * @description Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF.
          */
         get: operations["get_status_nodes"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operations/host-health/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Record the latest host capacity, canary or deploy state
-         * @description Uses only its dedicated write-only bearer (PAPERBOAT_HEALTH_REPORT_TOKEN); the route does not exist without one. Accepts at most 49152 request-body bytes (exactly the fields source and payload, no duplicates) and a payload of at most 32768. It never accepts browser staff authority or CSRF.
-         */
-        post: operations["post_host_health_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9596,6 +9684,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tunnels/subdomain-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check whether a new tunnel can take a subdomain
+         * @description Says whether a tunnel created now in the workspace could take ?subdomain= as its public address (valid, not reserved, not taken by any account), and which domain its address is under. Rate limited per account together with address changes.
+         */
+        get: operations["get_v1_tunnels_subdomain_availability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tunnels/{tunnel_id}/subdomain-availability": {
         parameters: {
             query?: never;
@@ -9906,23 +10014,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Our own relays or edges, paged by node id, with the bytes each carried; a registered node that reported nothing is listed with reporting=false.
          */
         get: operations["get_v1_admin_traffic_nodes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/host-health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the latest host capacity and canary reports */
-        get: operations["get_admin_host_health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11094,26 +11185,10 @@ export interface components {
              * @default browser
              * @enum {string}
              */
-            credential_kind: "browser" | "machine";
+            credential_kind: "browser" | "access_key";
             /** @description Edge-only continuation of an independently admitted connection. Checks current exact resource and revocation without renewing the original bearer. New connections require token. */
             grant_id?: string;
         } & (unknown | unknown);
-        BrowserMachineCredentialRequest: {
-            host: string;
-            /** @enum {string} */
-            resource_kind: "preview" | "tunnel" | "lazy_policy";
-            resource_id: string;
-            route_id: string;
-        };
-        BrowserMachineCredentialResult: {
-            credential_id: string;
-            token: string;
-            /**
-             * Format: date-time
-             * @description At most five minutes after issuance.
-             */
-            expires_at: string;
-        };
         InspectorCredentialRequest: {
             /** @enum {string} */
             resource_kind: "preview" | "tunnel";
@@ -11441,6 +11516,8 @@ export interface components {
              * @enum {unknown}
              */
             proxy_protocol?: "off" | "first" | "every";
+            /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
+            region?: string;
         };
         TunnelRoutePatchRequest: {
             name?: string;
@@ -11609,10 +11686,12 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it. */
+            allowed_viewers?: number;
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**
-             * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
+             * @description Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses.
              * @enum {string}
              */
             effective_access?: "public" | "signin_required_free" | "private" | "team";
@@ -11682,7 +11761,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
-            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. */
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -11695,10 +11774,12 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /** @description How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it. */
+            allowed_viewers?: number;
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**
-             * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
+             * @description Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses.
              * @enum {string}
              */
             effective_access?: "public" | "signin_required_free" | "private" | "team";
@@ -11707,6 +11788,22 @@ export interface components {
              * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
              */
             upgrade_url?: string;
+            /** @description The region visitors of the tunnel's public TCP and UDP ports come in on: every edge of it listens, and the tunnel keeps it. Absent for a tunnel without such ports. */
+            region?: {
+                id: string;
+                name: string;
+                /** @description An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down. */
+                online: boolean;
+            };
+            /** @description Where the tunnel's first route leads on its machine. On read and list responses; absent without routes. */
+            target?: {
+                scheme: string;
+                address: string;
+            };
+            /** @description How many routes the tunnel has. On read and list responses; absent without routes. */
+            route_count?: number;
+            /** @description What all the tunnel's routes serve, sorted. With target. */
+            protocols?: ("http" | "tcp" | "tls" | "udp")[];
         } & (unknown & unknown);
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
@@ -11719,6 +11816,21 @@ export interface components {
         };
         TunnelPageResponse: {
             data: components["schemas"]["TunnelPage"];
+        };
+        PublicationPage: {
+            items: (components["schemas"]["Tunnel"] | components["schemas"]["PreviewLease"])[];
+            next_cursor?: string;
+            /** @description Every row the cursor pages through with these filters. */
+            total: number;
+            /** @description How many rows each state has under the other filters (workspace, kind, q, owner, machine_id). */
+            counts: {
+                live: number;
+                paused: number;
+                ended: number;
+            };
+        };
+        PublicationPageResponse: {
+            data: components["schemas"]["PublicationPage"];
         };
         TunnelOriginRequest: {
             /** @enum {string} */
@@ -11741,6 +11853,12 @@ export interface components {
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
             workspace?: string;
+            /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
+            region?: string;
+            /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
+            subdomain?: string;
+            /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
+            udp_origin?: components["schemas"]["TunnelOriginRequest"];
         };
         TunnelPatchRequest: {
             name?: string;
@@ -12332,6 +12450,8 @@ export interface components {
             match_type: "exact" | "managed_exact" | "one_label_wildcard" | "catch_all";
             wildcard_suffix?: string;
             edge_endpoints: string[];
+            /** @description Where the server verified that a workspace's own edge answers; dialed before the host of edge_endpoints, which TLS verifies. Absent for Paperboat's edges. */
+            edge_address?: string;
             edge_carrier_server_spki_sha256: string;
             edge_carrier_server_certificate_chain_pem: string;
             /** Format: date-time */
@@ -13051,7 +13171,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -13080,18 +13200,9 @@ export interface components {
                     /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
                     self_hosted?: boolean;
                 };
-                public_tcp: {
+                raw_tunnels: {
                     used: number;
-                    /** @description Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
-                    limit: number | null;
-                    /** @description The limit is an operator's override, not the plan's. */
-                    granted?: boolean;
-                    /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
-                    self_hosted?: boolean;
-                };
-                public_udp: {
-                    used: number;
-                    /** @description Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
+                    /** @description Plan limit on concurrent TCP and UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
                     limit: number | null;
                     /** @description The limit is an operator's override, not the plan's. */
                     granted?: boolean;
@@ -13248,7 +13359,7 @@ export interface components {
             sso_addon: boolean;
             /** @description The team may use directory sync (paid add-on or operator grant). */
             scim_addon: boolean;
-            /** @description For a new public preview or HTTP tunnel on Paperboat's edges, browser page loads sign in first (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
+            /** @description A new public preview or HTTP tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
             browser_sign_in_required?: boolean;
         };
         WorkspaceBillingProduct: {
@@ -13274,13 +13385,12 @@ export interface components {
                 relay_mbit: number;
                 /** @description Speed in Mbit/s once the included traffic is used up. */
                 throttle_mbit: number;
-                /** @description Count limits; null is unlimited. public_tcp and public_udp are per seat for a team. */
+                /** @description Count limits; null is unlimited. raw_tunnels is per seat for a team. */
                 limits: {
                     machines: number | null;
                     publications: number | null;
                     browser_terminals: number | null;
-                    public_tcp: number | null;
-                    public_udp: number | null;
+                    raw_tunnels: number | null;
                 };
             };
         };
@@ -15103,8 +15213,11 @@ export interface components {
                 name: string;
                 type: string;
                 value: string;
-                /** @enum {string} */
-                purpose: "verification" | "routing" | "apex_routing";
+                /**
+                 * @description region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
+                 * @enum {string}
+                 */
+                purpose: "verification" | "routing" | "region_routing" | "apex_routing";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -16095,7 +16208,7 @@ export interface components {
              * @description grant only.
              * @enum {string}
              */
-            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "public_tcp" | "public_udp" | "seats" | "viewers_per_terminal" | "sso" | "scim";
+            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "raw_tunnels" | "seats" | "viewers_per_terminal" | "sso" | "scim";
             /**
              * Format: int64
              * @description grant only: bytes for bandwidth, else the limit; at least 1, and seats at most 128 (the most a team can hold).
@@ -16288,6 +16401,8 @@ export interface components {
             reason?: "invalid" | "reserved" | "taken" | "current" | "unavailable";
             /** @description Plain-words reason, safe to show. */
             message?: string;
+            /** @description What a new tunnel's address has after the subdomain. Absent when the workspace serves its tunnels on its own edges and domains, and for a tunnel that exists. */
+            domain?: string;
         };
         TunnelSubdomainAvailabilityResponse: {
             data: components["schemas"]["TunnelSubdomainAvailability"];
@@ -16802,6 +16917,27 @@ export interface components {
                     }[];
                 }[];
             };
+        };
+        AccessKey: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Written at most once a minute. Absent until the key is first used.
+             */
+            last_used_at?: string;
+            /** @description The person who created it can no longer manage the link, so it opens nothing. */
+            stopped?: boolean;
+        };
+        CreatedAccessKey: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The key itself. Shown only in this answer. */
+            secret: string;
         };
     };
     responses: {
@@ -20452,6 +20588,57 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    get_own_tunnel_regions: {
+        parameters: {
+            query?: {
+                /** @description Workspace whose regions these are: personal or a canonical team slug. Defaults to personal. Validated against current authority. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The regions, the primary one first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            regions: {
+                                id: string;
+                                name: string;
+                                /** @description An edge of the region serves now. */
+                                online: boolean;
+                                /** @description The one a tunnel gets when its creator names none. */
+                                primary: boolean;
+                                /** @description The host of the region's tunnel addresses, hostname:port, formed as default_hostname. */
+                                hostname: string;
+                            }[];
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: a name, or on the workspace's own edges an IP address while DNS has no record for the region (region_routing on GET /v1/domains). Empty when the workspace has no region, or none with a checked address. */
+                            default_hostname: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description No region can serve the workspace yet (code edge_pair_unassigned). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_relays: {
         parameters: {
             query?: {
@@ -20588,6 +20775,42 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_publications: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["EventCursor"];
+                limit?: components["parameters"]["PageLimit"];
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
+                q?: string;
+                /** @description live: active tunnels and live previews. paused: paused tunnels. ended: ended previews and tunnels past their time limit. Without state, everything but the ended ones, what is live first. */
+                state?: "live" | "paused" | "ended";
+                /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
+                owner?: string;
+                /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                machine_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of tunnels and previews. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationPageResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     post_v1_machines_machine_id_tunnels: {
@@ -20983,6 +21206,209 @@ export interface operations {
             };
         };
     };
+    tunnel_access_keys_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["AccessKey"][];
+                        };
+                    };
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web tunnel, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tunnel_access_key_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The key with its secret. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CreatedAccessKey"];
+                    };
+                };
+            };
+            /** @description invalid_access_key_name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_needs_person, or the credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web tunnel, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_name_taken or access_key_limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tunnel_access_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web tunnel, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_v1_previews_preview_id_ip_rules: {
         parameters: {
             query?: never;
@@ -21088,6 +21514,209 @@ export interface operations {
                 };
             };
             /** @description Not found, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_access_keys_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["AccessKey"][];
+                        };
+                    };
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web preview, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_access_key_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The key with its secret. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CreatedAccessKey"];
+                    };
+                };
+            };
+            /** @description invalid_access_key_name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_needs_person, or the credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web preview, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_name_taken or access_key_limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_access_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web preview, no such key, or not manageable by this account. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -27414,37 +28043,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    browser_access_machine_credential_issue: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrowserMachineCredentialRequest"];
-            };
-        };
-        responses: {
-            /** @description One-time-visible scoped machine credential. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["BrowserMachineCredentialResult"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     edge_browser_access: {
         parameters: {
             query?: never;
@@ -32139,7 +32737,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role. */
+            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32157,48 +32755,27 @@ export interface operations {
                                 host: string;
                                 tcp_port: number;
                             }[];
+                            machines: {
+                                id: string;
+                                name: string;
+                                nodes: string[];
+                                age_seconds: number;
+                                usage: {
+                                    cpu?: number;
+                                    memory?: number;
+                                    files?: number;
+                                    disks?: {
+                                        [key: string]: number;
+                                    };
+                                };
+                            }[];
+                            counts: {
+                                [key: string]: number;
+                            };
                         };
                     };
                 };
             };
-            401: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_host_health_report: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    source: "hosts" | "canary" | "deploy";
-                    payload: {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-        responses: {
-            /** @description The latest report of that source was replaced. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @constant */
-                            status: "recorded";
-                        };
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
@@ -37235,7 +37812,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description bucket_not_configured: the team has no bucket chosen for recordings. */
+            /** @description bucket_not_configured: the team has no bucket chosen for recordings; the machine asks again when its recording policy is announced. recording_is_personal: a personal recording is never copied. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -40364,6 +40941,37 @@ export interface operations {
             };
         };
     };
+    get_v1_tunnels_subdomain_availability: {
+        parameters: {
+            query: {
+                /** @description Empty asks only for the domain. */
+                subdomain: string;
+                /** @description What the tunnel will serve. TCP and UDP together are tcp. */
+                protocol: "http" | "tcp" | "udp";
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Availability of the subdomain. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelSubdomainAvailabilityResponse"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
     get_v1_tunnels_tunnel_id_subdomain_availability: {
         parameters: {
             query: {
@@ -41042,6 +41650,15 @@ export interface operations {
             content: {
                 "application/json": {
                     version?: string;
+                    /** @description The whole machine's usage in percent; sent and kept only for machines Paperboat runs. */
+                    usage?: {
+                        cpu?: number;
+                        memory?: number;
+                        files?: number;
+                        disks?: {
+                            [key: string]: number;
+                        };
+                    };
                 };
             };
         };
@@ -41258,40 +41875,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-        };
-    };
-    get_admin_host_health: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The latest report of each source; a source that never reported is absent. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            reports: {
-                                source: string;
-                                payload: {
-                                    [key: string]: unknown;
-                                };
-                                /** Format: date-time */
-                                reported_at: string;
-                            }[];
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
         };
     };
     get_v1_admin_transactional_mails: {

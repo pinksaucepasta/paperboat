@@ -524,7 +524,7 @@ func (s *PrivateAccessSource) openAccessorProtocol(ctx context.Context, host str
 	if closed {
 		return nil, privateAccessStageFailure(ctx, "closed", nil, 0)
 	}
-	session, err := s.sessions.AcquirePrivateAccessCarrier(ctx, AccessorCarrierAdmission{AccountID: a.AccountID, MachineID: a.MachineID, AccessorPublicKey: a.AccessorPublicKey, AccessorThumbprint: a.AccessorThumbprint, TunnelID: a.TunnelID, CarrierConnectorID: a.CarrierConnectorID, CarrierSessionID: a.CarrierSessionID, ProcessGeneration: a.ProcessGeneration, ConfigGeneration: a.ConfigGeneration, EdgeNodeID: a.EdgeNodeID, EdgeProcessEpoch: a.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: a.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: a.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, ExpiresAt: a.ExpiresAt})
+	session, err := s.sessions.AcquirePrivateAccessCarrier(ctx, AccessorCarrierAdmission{AccountID: a.AccountID, MachineID: a.MachineID, AccessorPublicKey: a.AccessorPublicKey, AccessorThumbprint: a.AccessorThumbprint, TunnelID: a.TunnelID, CarrierConnectorID: a.CarrierConnectorID, CarrierSessionID: a.CarrierSessionID, ProcessGeneration: a.ProcessGeneration, ConfigGeneration: a.ConfigGeneration, EdgeNodeID: a.EdgeNodeID, EdgeProcessEpoch: a.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: a.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: a.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, ExpiresAt: a.ExpiresAt})
 	if err != nil {
 		return nil, privateAccessStageFailure(ctx, "carrier_acquire", err, 0)
 	}

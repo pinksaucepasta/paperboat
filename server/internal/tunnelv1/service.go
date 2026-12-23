@@ -52,9 +52,10 @@ type API interface {
 	CreateTunnel(context.Context, previewtunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
 	MakePreviewPermanent(ctx context.Context, request previewtunnelapi.RequestContext, previewID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, previewtunnelapi.RequestContext, string, int) (TunnelPage, error)
+	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, previewtunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
-	CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label string) (SubdomainCheck, error)
+	CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error)
 	PauseTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
 	ResumeTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
 	DeleteTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
@@ -136,8 +137,16 @@ func ValidateCreateRequest(input CreateTunnelRequest) error {
 			return err
 		}
 	}
-	_, err := normalizeOriginRequest(input.Origin)
-	return err
+	origin, err := normalizeOriginRequest(input.Origin)
+	if err != nil {
+		return err
+	}
+	if input.UDPOrigin != nil {
+		if _, err := normalizeOriginRequest(*input.UDPOrigin); err != nil {
+			return err
+		}
+	}
+	return checkAddressChoice(input, origin.Scheme)
 }
 
 func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.RequestContext, input CreateTunnelRequest) (MutationResult, error) {
@@ -166,6 +175,23 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return MutationResult{}, err
 	}
 	input.Origin = origin
+	if err := checkAddressChoice(input, origin.Scheme); err != nil {
+		return MutationResult{}, err
+	}
+	if accessMode != AccessPublic && input.Region != "" {
+		return MutationResult{}, regionChoiceError{"A region can be chosen for public TCP and UDP tunnels only."}
+	}
+	if input.UDPOrigin != nil {
+		if origin, err = normalizeOriginRequest(*input.UDPOrigin); err != nil {
+			return MutationResult{}, err
+		}
+		input.UDPOrigin = &origin
+	}
+	if input.Subdomain != "" {
+		if err := validateSubdomain(input.Subdomain, s.reserved); err != nil {
+			return MutationResult{}, err
+		}
+	}
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
 		return MutationResult{}, fmt.Errorf("%w: expires_at must be in the future", ErrInvalidInput)
 	}
@@ -186,6 +212,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 	endpoint, err := s.endpoint(name, endpointID)
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("allocate stable tunnel endpoint: %w", err)
+	}
+	if input.Subdomain != "" {
+		endpoint = "https://" + addressHost(endpoint, input.Subdomain)
 	}
 	if err := validateStableEndpointForID(endpoint, endpointID); err != nil {
 		return MutationResult{}, err
@@ -218,13 +247,16 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin,
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
 		})
 		if errors.Is(err, ErrEndpointConflict) {
+			if input.Subdomain != "" {
+				return MutationResult{}, ErrSubdomainTaken
+			}
 			continue
 		}
 		if err != nil {
@@ -234,7 +266,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
 		views := []TunnelView{view.Tunnel}
 		if s.addViewFacts(ctx, "", views) == nil {
-			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL = views[0].EffectiveAccess, views[0].UpgradeURL
+			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL, view.Tunnel.Region = views[0].EffectiveAccess, views[0].UpgradeURL, views[0].Region
 		}
 		return view, nil
 	}
@@ -311,6 +343,12 @@ func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.Requ
 	return page, nil
 }
 
+// CursorAfter is the ListTunnels cursor of what comes after (createdAt, id) under ctx's workspace and filters. The
+// position need not be a tunnel: the list of tunnels and previews passes a preview's (httpapi publicationList).
+func (s *Service) CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
+	return s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), ListPosition{CreatedAt: createdAt, ID: id})
+}
+
 func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string) (TunnelView, error) {
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelView{}, err
@@ -331,10 +369,12 @@ func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.Reques
 	return views[0], nil
 }
 
-// addViewFacts sets, on the views, AddressChange (tunnels that are moving to a new address or whose last move failed)
-// and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
+// addViewFacts sets, on the views, Target and RouteCount, AddressChange (tunnels that are moving to a new address or
+// whose last move failed) and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
 // (paperboat.workspace_navigation_gated, the edge snapshot's own test).
 // A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
+//
+// Region is set on tunnels with public TCP or UDP ports.
 //
 // AttachedTeamIDs is set only on a tunnel the viewer owns; "" sets it on none.
 func (s *Service) addViewFacts(ctx context.Context, viewer string, views []TunnelView) error {
@@ -342,7 +382,8 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 	for i := range views {
 		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
-	changes, gated, attached := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}
+	changes, gated, attached, targets := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}, map[string]RouteTarget{}
+	viewers, regions := map[string]int{}, map[string]EntryRegion{}
 	for owner, ids := range byOwner {
 		found, err := s.repository.ViewFacts(ctx, owner, ids)
 		if err != nil {
@@ -351,6 +392,9 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		maps.Copy(changes, found.AddressChanges)
 		maps.Copy(gated, found.NavigationGated)
 		maps.Copy(attached, found.AttachedTeams)
+		maps.Copy(regions, found.EntryRegions)
+		maps.Copy(targets, found.Targets)
+		maps.Copy(viewers, found.AllowedViewers)
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
@@ -359,6 +403,15 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		}
 		if change, ok := changes[views[i].ID]; ok {
 			views[i].AddressChange = &change
+		}
+		if region, ok := regions[views[i].ID]; ok {
+			views[i].Region = &region.Region
+		}
+		if count, ok := viewers[views[i].ID]; ok {
+			views[i].AllowedViewers = &count
+		}
+		if found, ok := targets[views[i].ID]; ok {
+			views[i].Target, views[i].RouteCount, views[i].Protocols = &found.Target, found.Routes, found.Protocols
 		}
 		if views[i].AccountID == viewer {
 			views[i].AttachedTeamIDs = attached[views[i].ID]

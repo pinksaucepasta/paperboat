@@ -69,7 +69,7 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 				if !product.PriceVerified || product.UnitAmount == nil || *product.UnitAmount != 2500 || product.Currency != "usd" || product.Interval != "month" || product.Version != 1 || product.CatalogType != "personal_subscription" {
 					t.Fatal("verified price metadata missing")
 				}
-				if plan := product.Plan; plan == nil || plan.AllowanceBytes == nil || *plan.AllowanceBytes != 7e9 || plan.RelayMbit != 100 || plan.ThrottleMbit != 1 || plan.Limits[planlimits.PublicTCP] == nil {
+				if plan := product.Plan; plan == nil || plan.AllowanceBytes == nil || *plan.AllowanceBytes != 7e9 || plan.RelayMbit != 100 || plan.ThrottleMbit != 1 || plan.Limits[planlimits.RawTunnels] == nil {
 					t.Fatalf("what the plan gives is missing: %+v", plan)
 				}
 			}

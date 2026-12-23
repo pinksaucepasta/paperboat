@@ -1,0 +1,24 @@
+name: Status service alive
+# The one thing the status service (status/) cannot tell us is that it is dead itself. The repository variable STATUS_URL (its origin) turns this on.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: status-alive
+jobs:
+  check:
+    if: ${{ vars.STATUS_URL != '' && !github.event.repository.fork }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS_URL: ${{ vars.STATUS_URL }}
+        run: python3 tools/status_alive.py --repo "$GITHUB_REPOSITORY"

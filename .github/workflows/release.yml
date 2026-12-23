@@ -259,7 +259,7 @@ jobs:
   #    rehearsal and the skew check (both on CircleCI, recorded as commit statuses, not repeated when already green), and
   #    only when all of those are green draft-release: the DRAFT release with the qualified bytes and signed SHA256SUMS.
   #    The run ends there; nothing is public.
-  # 2. release.py deploys (backup -> migrations -> canary -> probes -> traffic -> canary clients -> promote -> regions ->
+  # 2. release.py deploys (backup -> migrations -> server -> regions ->
   #    console; it rolls back its own step on red and leaves the draft unpublished), checks that every public endpoint reports
   #    the tag's commit, makes the draft public (not Latest) and dispatches this workflow with action=release, release_tag and
   #    qualification_run (the tag-push run), then waits for it.

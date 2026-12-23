@@ -140,7 +140,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 	})
 	if boundedErrorWalk(err, func(cause error) bool { return cause == preview.ErrOwnerSessionLeaseLimit }) {
 		result.Code, result.Category, result.StateChanged = "preview_session_limit_reached", "conflict", false
-		result.Recovery = "Stop a preview you no longer need with pb preview stop, then retry."
+		result.Recovery = "Stop a temporary tunnel you no longer need with pb preview stop, then retry."
 	}
 	owner := soleCommandOwner(err)
 	switch typed := owner.(type) {
@@ -463,7 +463,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 	default:
 		return nil
 	}

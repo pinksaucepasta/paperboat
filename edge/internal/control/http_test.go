@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -133,6 +134,49 @@ func TestHTTPClientClassifiesRefusedRegistration(t *testing.T) {
 	if !errors.Is(err, ErrNodeRefused) || errors.Is(err, ErrNodeObservationStale) {
 		t.Fatalf("register error = %v", err)
 	}
+}
+
+// While the server refuses the node's credential, only the heartbeat asks it; one accepted heartbeat, even one that is
+// only told to register again, lets every request through. A 401 on another path (a process not ready yet) holds nothing.
+func TestHTTPClientHoldsRequestsWhileItsCredentialIsRefused(t *testing.T) {
+	var asked []string
+	status := map[string]int{}
+	client := controlClient(t, func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.Path)
+		return response(cmp.Or(status[r.URL.Path], http.StatusOK), `{}`), nil
+	})
+	ctx := context.Background()
+	count := func(want int, when string) {
+		t.Helper()
+		if len(asked) != want {
+			t.Fatalf("%s: requests %v, want %d", when, asked, want)
+		}
+		asked = nil
+	}
+	status["/v1/trust/jwks"] = http.StatusUnauthorized
+	_, _ = client.JWKS(ctx)
+	_, _ = client.Revocations(ctx)
+	count(2, "a 401 for one path")
+
+	status["/v1/nodes/heartbeat"] = http.StatusUnauthorized
+	if _, err := client.Heartbeat(ctx, NodeObservation{}); !errors.Is(err, ErrCredentialRefused) || !errors.Is(err, ErrControlUnavailable) {
+		t.Fatalf("refused heartbeat = %v", err)
+	}
+	count(1, "the refused heartbeat")
+	if _, err := client.Revocations(ctx); !errors.Is(err, ErrCredentialRefused) || !errors.Is(err, ErrControlUnavailable) {
+		t.Fatalf("held trust pull = %v", err)
+	}
+	if err := client.ObserveRoutes(ctx, "edge", nil); !errors.Is(err, ErrCredentialRefused) {
+		t.Fatalf("held observation = %v", err)
+	}
+	count(0, "while refused")
+
+	status["/v1/nodes/heartbeat"] = http.StatusConflict
+	_, _ = client.Heartbeat(ctx, NodeObservation{})
+	if _, err := client.Revocations(ctx); err != nil {
+		t.Fatalf("after the credential is accepted: %v", err)
+	}
+	count(2, "accepted again")
 }
 
 func TestHTTPClientAcceptsCanonicalRoutePublicTCPFields(t *testing.T) {

@@ -8,7 +8,7 @@ Search the team audit log, newest first. Owners, admins and auditors can read it
 
 Events are kept for the plan's retention period (Team 365 days); export them with pb team activity export.
 
-Teams use explicit membership and resource grants. Membership alone does not grant machine use, ENV values, previews, or tunnels. Mutations use the current team generation to reject stale edits; read pb team get before retrying a conflicting change.
+Teams use explicit membership and resource grants. Membership alone does not grant machine use, ENV values or tunnels. Mutations use the current team generation to reject stale edits; read pb team get before retrying a conflicting change.
 
 JSON output is supported with --json.
 

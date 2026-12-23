@@ -1287,27 +1287,35 @@ func ValidPreviewOwnerSessionKind(kind string) bool {
 	return kind == "local_lease" || kind == "foreground" || kind == "lazy_runtime"
 }
 
-// NavigationGatedPreviews is the public previews among ids whose browser page loads must sign in on the Free plan
-// (paperboat.workspace_navigation_gated, the one plan test the edge snapshot also uses).
-func (s *Store) NavigationGatedPreviews(ctx context.Context, ids []string) (map[string]bool, error) {
-	out := map[string]bool{}
+// PreviewAccessFacts reports, of the previews, the public ones whose browser page loads must sign in on the Free plan (the
+// same test the edge snapshot uses), and how many people and email domains the list of each limited one lets in.
+func (s *Store) PreviewAccessFacts(ctx context.Context, ids []string) (gated map[string]bool, viewers map[string]int, err error) {
+	gated, viewers = map[string]bool{}, map[string]int{}
 	if len(ids) == 0 {
-		return out, nil
+		return gated, viewers, nil
 	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id FROM paperboat.preview_leases p
- WHERE p.id=ANY($1::text[]) AND p.access_mode='public' AND paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id)`, ids)
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,-1 FROM paperboat.preview_leases p
+ WHERE p.id=ANY($1::text[]) AND p.access_mode='public' AND paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id)
+UNION ALL
+SELECT v.resource_id,CASE v.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(v.allowed_emails) ELSE 1 END
+FROM paperboat.browser_viewer_policies v WHERE v.resource_kind='preview' AND v.resource_id=ANY($1::text[]) AND v.audience<>'public'`, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, nil, err
 		}
-		out[id] = true
+		if count < 0 {
+			gated[id] = true
+		} else {
+			viewers[id] = count
+		}
 	}
-	return out, rows.Err()
+	return gated, viewers, rows.Err()
 }
 
 // AttachedTeams lists the teams the owner attached this preview to.

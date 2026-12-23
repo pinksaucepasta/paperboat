@@ -34,7 +34,16 @@ access_expires_at
 access_forbidden
 access_get
 access_invalid
+access_key
+access_key_delete
 access_key_id
+access_key_limit
+access_key_name
+access_key_name_taken
+access_key_needs_person
+access_keys
+access_keys_per_tunnel
+access_keys_unavailable
 access_method
 access_mode
 access_refused
@@ -185,6 +194,7 @@ address_family
 address_in_use
 address_move_timeout
 address_not_available
+address_pending
 addresses
 addrlimit
 adds
@@ -222,6 +232,7 @@ again
 against
 age
 age_s
+age_seconds
 agent
 agent-skill
 agent_refused
@@ -768,7 +779,6 @@ browser_login_cancellation
 browser_login_extra_origins
 browser_login_origin
 browser_lookup
-browser_machine_credentials
 browser_machine_operation
 browser_only
 browser_port_listener
@@ -1116,6 +1126,7 @@ child
 chmod
 choose
 choose_another_name
+choose_another_region
 choose_another_subdomain
 choose_different_domain
 choose_different_hostname
@@ -1653,6 +1664,7 @@ custom_ca
 custom_domain_not_ready
 custom_domain_pending
 custom_domain_required
+custom_hostname_region
 customer
 customer_id
 customer_notice
@@ -1696,6 +1708,7 @@ deadline_unix
 deadlock
 debian
 debit
+debug
 decided_at
 decided_machine_requests
 decision
@@ -1723,6 +1736,7 @@ default
 default_access
 default_branch
 default_browser_domain
+default_hostname
 default_inbound_action
 default_lifetime_days
 default_route
@@ -1914,6 +1928,7 @@ discover
 discovery
 disk
 disk_quota_mb
+disks
 diskspace
 dispatch
 dispatch_attempts
@@ -1955,6 +1970,7 @@ dns
 dns-or-ip
 dns_challenge_pending
 dns_challenge_unavailable
+dns_check_failed
 dns_error
 dns_failure
 dns_health
@@ -2540,6 +2556,7 @@ fewer
 field
 fields
 file
+file-nr
 file-secret
 file_busy
 file_bytes
@@ -2915,8 +2932,6 @@ health_monitor
 health_ping_missed
 health_probe
 health_protocol
-health_report_token
-health_report_unauthorized
 healthy
 healthy_choice_retained
 heartbeat
@@ -2983,7 +2998,6 @@ host_draining
 host_goaway
 host_gone
 host_header
-host_health_unavailable
 host_id
 host_identity
 host_key_conflict
@@ -3021,9 +3035,9 @@ hostd_api_min
 hostdproto
 hosted
 hosted_relay
-hosthealth
 hostinstall
 hostname
+hostname_not_available
 hostruntimecmd
 hostruntimeentry
 hosts
@@ -3347,6 +3361,7 @@ interval_end
 interval_start
 into
 invalid
+invalid_access_key_name
 invalid_activity_query
 invalid_api_token_scope
 invalid_argument
@@ -4061,6 +4076,7 @@ managed_digest
 managed_endpoint
 managed_exact
 managed_file
+managed_host_usage_not_recorded
 managed_hostname_reserved
 managed_ingress_ipv6_check_failed
 managed_ingress_ipv6_published
@@ -4387,6 +4403,7 @@ native_private_h3
 native_private_unavailable
 native_tested
 native_uninstall
+native_usage_authorities
 nativeflow
 nativeprivate
 nativeprivateaccess
@@ -4520,6 +4537,7 @@ nodelifecycle
 nodemesh
 nodemetrics
 nodes
+nodes_near_traffic_limit
 nodetls
 nominated
 non
@@ -4761,6 +4779,7 @@ operator_infrastructure_operations_pkey
 operator_mfa
 operator_mfa_reset
 operator_region_replaced
+operator_regions_label
 operator_result_unavailable
 operator_revoked
 operator_sessions
@@ -5032,6 +5051,7 @@ paperboat_edge_watchdog_failures_total
 paperboat_encryption_key
 paperboat_github_client_id
 paperboat_github_client_secret
+paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
 paperboat_mail_record_only
@@ -5280,6 +5300,7 @@ per_collector_timeout_millis
 per_page
 per_publication
 per_second
+percent
 percent_off
 percentages
 perf
@@ -5787,9 +5808,7 @@ public_keys
 public_listener_capacity
 public_port
 public_refused
-public_tcp
 public_tcp_idle_timeout
-public_tcp_limit_reached
 public_tcp_listener
 public_tcp_listener_failed
 public_tcp_listener_id
@@ -5799,10 +5818,8 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
-public_udp
 public_udp_channel
 public_udp_clients
-public_udp_limit_reached
 public_udp_packets_refused
 public_wildcard
 publication
@@ -5922,6 +5939,8 @@ raw_frames
 raw_missing
 raw_too_large
 raw_truncated
+raw_tunnels
+raw_tunnels_limit_reached
 rcode
 re-authentication
 re-enrol
@@ -6058,6 +6077,7 @@ recording_id
 recording_ids
 recording_inactive
 recording_incomplete
+recording_is_personal
 recording_key_admin_required
 recording_key_conflict
 recording_key_created
@@ -6164,11 +6184,15 @@ refused_total
 refuses
 refusing
 region
+region_down
 region_exists
 region_id
 region_in_use
 region_name
+region_name_taken
+region_not_available
 region_not_found
+region_routing
 region_write
 regional
 regional_admission_denied
@@ -6366,7 +6390,7 @@ report_id
 report_test
 reportcause
 reported
-reported_at
+reported_ip
 reported_ready
 reporter_email
 reporter_sha256
@@ -6956,6 +6980,8 @@ selfhost_command
 selfhost_command_failed
 selfhost_drain_move_wake_failed
 selfhost_failed
+selfhost_ingress_changed
+selfhost_ingress_recheck_failed
 selfhost_installations
 selfhost_limit
 selfhost_port_probe_burst
@@ -7522,6 +7548,8 @@ stripe_webhook_secret
 strong
 structure
 structured
+stuck
+stuck_operations
 stun
 sub_profile
 subdomain
@@ -7732,6 +7760,8 @@ team_subscription
 team_subscription_active
 team_subscription_required
 team_suspended
+team_topic_base
+team_topic_bumps
 team_unban
 teambucket
 teamidentity
@@ -8128,6 +8158,8 @@ tunnel_origin_unreachable
 tunnel_paused
 tunnel_pending
 tunnel_private_tcp
+tunnel_public_ports
+tunnel_public_ports_owner
 tunnel_routes
 tunnel_routes_id_tunnel_unique
 tunnel_routes_public_listener_capacity_check
@@ -8170,6 +8202,7 @@ udp6
 udp_forward
 udp_ipv4
 udp_ipv6
+udp_origin
 udp_over_tcp
 udp_public
 udp_services
@@ -8188,6 +8221,7 @@ unavailable_retryable
 unbalanced
 unbound
 uncertain
+uncertain_billing
 uncertainty
 unchanged
 unclassified_log
@@ -8259,7 +8293,6 @@ unlocked
 unmarshal
 unmount
 unowned
-unpack
 unpadded
 unpaired
 unreachable
@@ -8279,6 +8312,7 @@ unsafe_or_unavailable
 unsafe_permissions
 unsafe_source
 unsaved_outputs
+unsent_mail
 unset
 unsigned
 unsupported
@@ -8392,6 +8426,7 @@ use_authorized_credential
 use_authorized_host
 use_custom_domain
 use_files
+use_region_address
 use_target_local_owner
 used
 used_by
@@ -8571,6 +8606,7 @@ warm-up
 warming
 warmup_attempts
 warmup_timeouts
+warn
 warning
 warning_revision
 warnings
@@ -8583,6 +8619,8 @@ watcher
 way
 web
 webhook
+webhook_url
+websites
 websocket
 websocket_ticket
 weekly_active
@@ -8655,6 +8693,7 @@ worker_config_warnings
 worker_control_request
 worker_control_response
 worker_diagnostic_uploads
+worker_domain_certificates
 worker_edge_dns
 worker_edge_sets
 worker_exit
@@ -8725,9 +8764,9 @@ workspace-bound
 workspace_certificate_pending
 workspace_domain
 workspace_domain_certificate
+workspace_domain_dns
 workspace_domain_id
 workspace_domain_routing
-workspace_domains
 workspace_forbidden
 workspace_id
 workspace_policies

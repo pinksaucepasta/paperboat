@@ -90,7 +90,7 @@ func AuditTx(ctx context.Context, tx *db.Tx, account, team, action, operation st
 
 // ReadTx reads a team and locks its row, for a change that depends on what it read.
 func ReadTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
-	return readTx(ctx, tx, id, " FOR UPDATE", false)
+	return readTxFor(ctx, tx, id, " FOR UPDATE", false, nil)
 }
 
 // readForWriteTx is ReadTx for a write that decides on a few accounts only: it locks the team row the same way and
@@ -105,17 +105,13 @@ func readForWriteTx(ctx context.Context, tx *db.Tx, id string, accounts []string
 }
 
 // readSummaryTx reads a team without locking it, inside a read-only snapshot, and without its member, grant
-// and machine rows: it carries their counts, and clients page the rows (pages.go).
-func readSummaryTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
-	return readTx(ctx, tx, id, "", true)
+// and machine rows: it carries their counts, and clients page the rows (pages.go). viewer is whom ViewFor may show it to.
+func readSummaryTx(ctx context.Context, tx *db.Tx, id, viewer string) (Team, error) {
+	return readTxFor(ctx, tx, id, "", true, []string{viewer})
 }
 
 // grantRowFilter selects the stored grants a team shows; the team ENV's and inspect/replay grants are the policy's.
 const grantRowFilter = `resource_kind<>'env' AND permission NOT IN ('inspect','replay')`
-
-func readTx(ctx context.Context, tx *db.Tx, id, lock string, summary bool) (Team, error) {
-	return readTxFor(ctx, tx, id, lock, summary, nil)
-}
 
 func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, accounts []string) (Team, error) {
 	out := Team{TeamID: id, Members: []Member{}, Grants: []Grant{}, Machines: []MachineBinding{}, MachineGrants: []MachineGrant{}, MachineRequests: []MachineAdmission{}, TerminalSessionGrants: []TerminalSessionGrant{}}
@@ -143,7 +139,7 @@ func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, ac
 			out.storedGrants[g.AccountID]++
 		}
 	}
-	teamPolicy, err := teamPolicyTx(ctx, tx, id)
+	teamPolicy, err := teamPolicyTx(ctx, tx, id, accounts)
 	if err != nil {
 		return out, err
 	}
@@ -196,6 +192,16 @@ func mapTeamReadNotFound(err error) error {
 // AuthorizeTx requires Lock first. Decisions describe current authoritative state;
 // consumers must revalidate generations before forwarding or using cached access.
 func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission string) (Decision, error) {
+	return authorizeTx(ctx, tx, account, team, kind, id, permission, " FOR UPDATE OF t")
+}
+
+// AuthorizeSharedTx is AuthorizeTx without the team's row lock, for a check that runs at a script's request rate: such checks
+// of one team do not queue behind each other. The read fence still orders it against the team's writers.
+func AuthorizeSharedTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission string) (Decision, error) {
+	return authorizeTx(ctx, tx, account, team, kind, id, permission, "")
+}
+
+func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission, lock string) (Decision, error) {
 	var accountActive bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active')`, account).Scan(&accountActive); err != nil {
 		return Decision{}, err
@@ -214,12 +220,12 @@ func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if !paid {
 		return d, ErrForbidden
 	}
-	// Only the caller's membership and this resource's rows decide; the team row is locked as ReadTx locks it.
+	// Only the caller's membership and this resource's rows decide.
 	d = Decision{TeamID: team, AccountID: account, ResourceKind: kind, ResourceID: id, Permission: permission}
 	var member bool
 	err := tx.QueryRow(ctx, `SELECT t.generation,coalesce(m.membership_generation,0),coalesce(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,''),
  t.deleted_at IS NULL AND NOT t.suspended AND coalesce(m.active,false)
- FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 WHERE t.team_id=$1 FOR UPDATE OF t`, team, account).Scan(&d.TeamGeneration, &d.MembershipGeneration, &d.Role, &member)
+ FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 WHERE t.team_id=$1`+lock, team, account).Scan(&d.TeamGeneration, &d.MembershipGeneration, &d.Role, &member)
 	if err != nil {
 		return Decision{}, mapTeamReadNotFound(err)
 	}
@@ -412,7 +418,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 	var out Team
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		out, err = readSummaryTx(ctx, tx, team)
+		out, err = readSummaryTx(ctx, tx, team, account)
 		if err != nil {
 			return err
 		}
@@ -457,7 +463,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 			return &LimitError{Kind: "team", Used: len(ids), Limit: MaximumTeamsPerAccount()}
 		}
 		for _, id := range ids {
-			t, err := readSummaryTx(ctx, tx, id)
+			t, err := readSummaryTx(ctx, tx, id, account)
 			if err != nil {
 				return err
 			}
