@@ -47,7 +47,8 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 	})
 	server := containers.ServerInstalled(*dir)
-	if !server && (len(install) > 0 || *serverImage != "" || *abort) {
+	shortStop := fs.Lookup("short-stop").Value.String() == "true"
+	if !server && (len(install) > 0 || shortStop || *serverImage != "" || *abort) {
 		return usage("--server-image, --abort and the upgrade flags are for a server installation")
 	}
 	if *abort {
@@ -117,6 +118,16 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", updateUnit).Run() == nil {
 		return commandError("an update is already running (started from the dashboard); wait for it to finish")
+	}
+	// The server leads the update of every machine. Flags that tune the rollout, and an older version, are for this machine alone.
+	if server && len(install) == 0 && selfupdate.Newer(*target, version) {
+		if reached, err := startInstallationUpdate(ctx, *dir, *target, shortStop, out); reached || err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "The server does not answer, so only this machine is updated now. Update the regions on the Updates page of the admin panel after that.")
+	}
+	if shortStop {
+		install = append(install, "--short-stop")
 	}
 	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)

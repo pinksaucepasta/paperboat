@@ -32,6 +32,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -96,6 +97,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -864,9 +866,11 @@ func New(opts Options) (*App, error) {
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
+	installationUpdates := &updates.Service{Store: store, Machines: installationMachines, Audit: auditWriter, Answers: selfhostService.VerifyIngress, Version: buildinfo.Version, Now: time.Now}
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationHealth:       installationProblems,
 		InstallationMachines:     installationMachines,
+		InstallationUpdates:      installationUpdates,
 		MCPVerifier:              mcpVerifier,
 		MCPAuthorizer:            mcpAuthorizer,
 		MCPAgents:                mcpAgents,
@@ -1004,6 +1008,7 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", periodicPreviewTunnelWorker(5*time.Second, installationUpdates.Tick), progress))
 	// Owners (and operators, for global nodes) hear in the bell when a self-hosted node is outdated or below its floor.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
 		return selfhostService.NotifyNodeUpdates(ctx, func(ctx context.Context, component, version string) (string, string) {

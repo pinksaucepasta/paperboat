@@ -280,6 +280,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return cmd.Run()
 	case "doctor":
 		return doctor(ctx, args[1:], out)
+	case "update-task":
+		return updateTask(ctx, args[1:], out)
 	case "update-apply":
 		return updateApply(ctx, args[1:], out)
 	case "logs":
@@ -475,6 +477,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 // serve runs the installation. A claim address already in use is reported by
 // name, because the service journal is the only place the operator will look.
 func serve(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
+	go followInstallation(ctx, dir, out)
 	server := func() error { return containers.ServeServer(ctx, dir, out) }
 	node := func() error { return serveNode(ctx, dir, out, observe) }
 	switch {

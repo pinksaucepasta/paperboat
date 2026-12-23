@@ -3,6 +3,7 @@ abandoned_enrollments
 abort
 abort_maintenance
 aborted
+about
 above
 absent_from_full_set
 absolute
@@ -93,6 +94,7 @@ account_name
 account_not_found
 account_owns_team
 account_platform
+account_ref
 account_reference
 account_sessions
 account_sessions_revoke
@@ -292,6 +294,7 @@ already_disconnected
 already_exists
 already_member
 already_resolved
+already_shared
 already_signed_in
 alt
 alternate_screen
@@ -913,9 +916,11 @@ callers
 came
 can
 can't
+can_continue
 can_create
 can_edit
 can_manage
+can_retry
 can_reuse_runtime_identity
 can_wake
 canary-env
@@ -1950,7 +1955,9 @@ disconnected
 discover
 discovery
 disk
+disk_free
 disk_high
+disk_needed
 disk_quota_mb
 disks
 diskspace
@@ -2293,6 +2300,7 @@ enforce_at
 engine
 engine_label
 engine_tunnels
+enough
 enrol
 enroll
 enroll-node
@@ -2861,6 +2869,7 @@ goaway
 goes
 going
 gone
+good
 google_cloud_dns
 goose_db_version
 got
@@ -2999,6 +3008,7 @@ history_gap
 history_retention
 hmac
 hold
+hold_seconds
 holder
 holder_miss
 holders
@@ -4255,6 +4265,7 @@ maximum_bytes
 maximum_dirty_delay
 maximum_version
 may
+mb
 mbit_s
 mcp
 mcp_auth
@@ -4277,6 +4288,7 @@ mean_bytes_per_second
 meanwhile
 measurable
 measure
+measured
 measurement
 median_gap_p95_ms
 median_gap_p99_ms
@@ -4295,7 +4307,9 @@ membership_generation
 memberships
 memory
 memory_bytes
+memory_free
 memory_high
+memory_needed
 memory_used_bytes
 menu
 meow_acked
@@ -4477,6 +4491,7 @@ needs
 needs_action
 needs_full
 needs_login
+needs_short_stop
 negative
 negotiate
 neighbour
@@ -4956,6 +4971,7 @@ own
 own_accounts
 own_domain
 own_machines
+own_nodes_behind
 owned
 owned_by_other_user
 owned_hash
@@ -4980,6 +4996,7 @@ owner_lost
 owner_machine_id
 owner_maintenance_pending
 owner_mark_ready
+owner_name
 owner_operation_failed
 owner_or_runtime_closed
 owner_pid
@@ -5944,6 +5961,7 @@ publish_service
 publish_url
 publish_validation
 published
+published_at
 published_revision
 published_service_id
 publisher
@@ -6283,6 +6301,7 @@ region_name
 region_name_taken
 region_not_available
 region_not_found
+region_order
 region_routing
 region_write
 regional
@@ -6884,6 +6903,8 @@ run_read_tool
 runner
 running
 runs
+runs_relay
+runs_tunnels
 runtime
 runtime-domain
 runtime_acquire
@@ -7062,7 +7083,6 @@ self-hosted
 self-hosted-only
 self-signed
 self_hosted
-self_hosted_ceiling
 self_hosted_relay
 selfhost
 selfhost-version
@@ -7082,6 +7102,7 @@ selfhost_ingress_recheck_failed
 selfhost_installation
 selfhost_installations
 selfhost_limit
+selfhost_pool_not_followed
 selfhost_port_probe_burst
 selfhost_port_probe_per_minute
 selfhost_servers_scope_kind_scope_id_slug_key
@@ -7277,6 +7298,7 @@ shaping_exhausted
 shard
 shards
 share
+share_code_invalid
 share_id
 share_name_sealed
 shared
@@ -7300,6 +7322,7 @@ shellexecuteex
 shellexecuteexw
 shift
 short
+short_stop
 shortcut
 shortcuts
 shorten
@@ -7593,6 +7616,7 @@ still
 still_writing
 stop
 stop_active
+stop_after_server
 stop_recording
 stopped
 stopped_by_owner
@@ -8460,6 +8484,7 @@ update_gate_response
 update_health
 update_in_progress
 update_install
+update_not_ready
 update_not_running
 update_observation_conflict
 update_observation_invalid
@@ -8755,6 +8780,7 @@ which
 while
 whitespace
 who
+whoever
 whole
 whole-second
 why
@@ -8823,6 +8849,7 @@ worker_fleet_snapshot
 worker_generation
 worker_id
 worker_installation_health
+worker_installation_updates
 worker_interval
 worker_iteration
 worker_iteration_failed

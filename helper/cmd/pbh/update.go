@@ -161,16 +161,25 @@ func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, e
 	return wanted, nil
 }
 
-// updateStepsFor is the one update path: update-apply (the console's Update button) and `pbh update` both run
-// it. report receives each step; the caller decides where it goes.
+// updateStepsFor is the one update path: update-apply (the console's Update button), update-task and `pbh update` run it. report
+// receives each step; the caller decides where it goes.
 func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, report func(state, detail, reference string)) (updateSteps, error) {
-	work := filepath.Join(dir, "update")
+	steps, err := updateStepsIn(feed, filepath.Join(dir, "update"), target)
+	steps.report = report
+	steps.backup = func() (func() error, error) { return backupInstallation(ctx, dir) }
+	steps.install = func(ctx context.Context, binary string) error {
+		return installRelease(ctx, binary, installArgs(dir), installReleaseTimeout)
+	}
+	return steps, err
+}
+
+// updateStepsIn are the steps that fetch and check a release in work, and change nothing else.
+func updateStepsIn(feed releaseFeed, work, target string) (updateSteps, error) {
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return updateSteps{}, err
 	}
 	arch := runtime.GOARCH
 	return updateSteps{
-		report: report,
 		download: func(ctx context.Context) (string, error) {
 			path := filepath.Join(work, "bundle.tar.gz")
 			signed, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.channel, feed.client)
@@ -191,10 +200,6 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 			return selfupdate.Verify(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.channel, bundle, feed.client)
 		},
 		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release"), target) },
-		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
-		install: func(ctx context.Context, binary string) error {
-			return installRelease(ctx, binary, installArgs(dir), installReleaseTimeout)
-		},
 	}, nil
 }
 

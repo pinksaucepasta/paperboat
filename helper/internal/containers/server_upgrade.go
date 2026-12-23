@@ -36,7 +36,9 @@ import (
 
 // UpgradeRequest is what install asks of the next upgrade (server/upgrade.json); the service takes it once.
 type UpgradeRequest struct {
-	Force bool          `json:"force,omitempty"`
+	Force bool `json:"force,omitempty"`
+	// Stop stops the serving server before the new one starts, on a machine without room for two. It comes back when the new one fails.
+	Stop  bool          `json:"stop,omitempty"`
 	Hold  time.Duration `json:"hold"`
 	Steps []int         `json:"steps"` // percent of new clients, increasing, each 1 to 99; 100 always follows
 }
@@ -62,7 +64,7 @@ func (r UpgradeRequest) Validate() error {
 
 // Duration is the longest the traffic steps take.
 func (r UpgradeRequest) Duration() time.Duration {
-	if r.Force {
+	if r.Force || r.Stop {
 		return 0
 	}
 	return time.Duration(len(r.Steps)+1) * r.Hold
@@ -135,6 +137,9 @@ func (s *serverRuntime) upgrade(ctx context.Context) error {
 	if err := s.aborted(); err != nil {
 		return err
 	}
+	if req.Stop {
+		return s.replace(ctx, next, progress)
+	}
 	progress("starting the new server beside the serving one")
 	if err := s.startServer(ctx, next); err != nil {
 		return errors.Join(err, s.rollBack(name))
@@ -170,6 +175,33 @@ func (s *serverRuntime) upgrade(ctx context.Context) error {
 	return s.promote(ctx, next, progress)
 }
 
+// replace is an upgrade without room for two servers: the serving one stops and stays on the machine until the new one is ready. When
+// that fails it is started again as it was; only pre-deployment migrations ran, which it runs beside.
+func (s *serverRuntime) replace(ctx context.Context, next string, progress func(string)) error {
+	old, name := slotContainer(s.owner, s.slot), slotContainer(s.owner, next)
+	progress("stopping the serving server for a moment; there is no room for two")
+	stop, cancel := context.WithTimeout(ctx, (serverStopSeconds+15)*time.Second)
+	_, err := dockerWithDeadline(stop, "stop", "--time", strconv.Itoa(serverStopSeconds), old)
+	cancel()
+	if err == nil {
+		if err = s.startServer(ctx, next); err == nil {
+			err = s.route(ctx, serverRoute{Serving: s.address(next)}, true)
+		}
+	}
+	if err == nil {
+		return s.promote(ctx, next, progress)
+	}
+	back, cancel := context.WithTimeout(context.Background(), serverReadyTimeout+2*time.Minute) // also when the service is stopped
+	defer cancel()
+	failed := stopOwned(back, name, s.owner, serverStopSeconds)
+	if _, startErr := docker(back, "start", old); startErr != nil {
+		failed = errors.Join(failed, errors.New("start the previous server again"))
+	} else {
+		failed = errors.Join(failed, waitServerReady(back, s.address(s.slot), old, s.owner, serverReadyTimeout), s.route(back, serverRoute{Serving: s.address(s.slot)}, true))
+	}
+	return errors.Join(fmt.Errorf("the new server did not start: %w; the previous one was started again", err), failed)
+}
+
 // promote makes next the serving slot, retires the old server, and only then runs the post-deployment migrations.
 func (s *serverRuntime) promote(ctx context.Context, next string, progress func(string)) error {
 	old := s.slot
@@ -180,8 +212,10 @@ func (s *serverRuntime) promote(ctx context.Context, next string, progress func(
 	oldName := slotContainer(s.owner, old)
 	progress("the new server serves; the previous one drains its open connections")
 	// The retired server stops its background workers and hands their leadership over (SIGUSR1).
-	if _, err := docker(ctx, "kill", "--signal=SIGUSR1", oldName); err != nil {
-		fmt.Fprintln(s.out, "Warning: the previous server was not told to hand over its workers; it stops after draining.")
+	if running, _ := containerRunning(ctx, oldName, s.owner); running { // replace stopped it already
+		if _, err := docker(ctx, "kill", "--signal=SIGUSR1", oldName); err != nil {
+			fmt.Fprintln(s.out, "Warning: the previous server was not told to hand over its workers; it stops after draining.")
+		}
 	}
 	waitDrained(ctx, s.address(old), ServerDrainTimeout)
 	if err := stopOwned(ctx, oldName, s.owner, serverStopSeconds); err != nil {

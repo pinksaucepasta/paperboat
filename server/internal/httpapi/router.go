@@ -18,6 +18,7 @@ import (
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/abusereports"
@@ -200,6 +201,7 @@ type Options struct {
 	// InstallationMachines are the machines that run this installation.
 	InstallationMachines *installed.Machines
 	InstallationHealth   InstallationHealthAPI
+	InstallationUpdates  *updates.Service
 }
 
 // tunnelMachineAuth mirrors the preview machine-auth boundary: machine
@@ -251,6 +253,7 @@ func NewRouter(opts Options) http.Handler {
 		registerOperatorRoutes(mux, opts)
 		if opts.InstallationMachines != nil {
 			registerInstallationMachines(mux, opts)
+			registerInstallationUpdates(mux, opts)
 		}
 		if opts.InstallationHealth != nil {
 			registerInstallationHealth(mux, opts)
