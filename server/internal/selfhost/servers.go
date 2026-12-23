@@ -221,12 +221,12 @@ func (s *Service) ChangeServer(ctx context.Context, actor, id string, change Ser
 		}
 	}
 	if change.Tunnels != nil && *change.Tunnels != now.Tunnels.On {
-		if err = s.setRole(ctx, actor, id, "tunnel", *change.Tunnels); err != nil {
+		if err = s.setRole(ctx, actor, scope, id, "tunnel", *change.Tunnels); err != nil {
 			return Server{}, err
 		}
 	}
 	if change.Relay != nil && *change.Relay != now.Relay.On {
-		if err = s.setRole(ctx, actor, id, "relay", *change.Relay); err != nil {
+		if err = s.setRole(ctx, actor, scope, id, "relay", *change.Relay); err != nil {
 			return Server{}, err
 		}
 	}
@@ -235,7 +235,7 @@ func (s *Service) ChangeServer(ctx context.Context, actor, id string, change Ser
 
 // setRole turns one role of a server on or off. Off drains its node and moves its work to the workspace's other servers; pbh stops the
 // role once the drain's deadline has passed (ServerRun). On takes it back into service. The ports are checked again for what runs now.
-func (s *Service) setRole(ctx context.Context, actor, server, capability string, on bool) error {
+func (s *Service) setRole(ctx context.Context, actor string, scope Scope, server, capability string, on bool) error {
 	var installation string
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability=$2 AND state='active'`, server, capability).Scan(&installation)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -249,6 +249,9 @@ func (s *Service) setRole(ctx context.Context, actor, server, capability string,
 		store = `UPDATE paperboat.selfhost_servers SET runs_relay=$2,ports_requested_at=now() WHERE server_id=$1`
 	}
 	node, err := s.changeNodeState(ctx, actor, installation, false, func(ctx context.Context, tx *db.Tx, node string) error {
+		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
+			return err
+		}
 		change := nodedrain.Resume
 		if !on {
 			change = drainAndMove
@@ -339,7 +342,8 @@ func (s *Service) serverRun(ctx context.Context, node string) (*ServerRun, error
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT v.runs_tunnels OR coalesce(bool_or(i.capability='tunnel' AND n.drain_deadline>now()),false),
  v.runs_relay OR coalesce(bool_or(i.capability='relay' AND n.drain_deadline>now()),false),
  v.ports_requested_at IS NOT NULL AND (v.ports_requested_at<now()-interval '3 minutes'
-  OR coalesce(bool_and(NOT CASE i.capability WHEN 'tunnel' THEN v.runs_tunnels ELSE v.runs_relay END OR (`+nodeLiveSQL+`) IS TRUE),false))
+  OR coalesce(bool_and(NOT CASE i.capability WHEN 'tunnel' THEN v.runs_tunnels ELSE v.runs_relay END
+   OR (`+nodeLiveSQL+`) IS TRUE AND (i.capability='relay' OR n.public_ingress_verified_at IS NOT NULL)),false))
  FROM paperboat.selfhost_servers v JOIN paperboat.selfhost_installations i ON i.server_id=v.server_id AND i.state='active'
  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
  WHERE v.server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE node_id=$1 AND state='active' LIMIT 1) GROUP BY v.server_id`, node).Scan(&run.Tunnels, &run.Relay, &run.CheckPorts)

@@ -27,10 +27,11 @@ for flag in --relay --edge --both; do
   grep -q 'STUB curl' <<< "$out" || fail "$flag stopped early: $out"
 done
 
-out=$(run --join pbj_secret || true)
+out=$(PAPERBOAT_JOIN=pbj_secret run || true)
 grep -q 'incomplete' <<< "$out" || fail "a line without --api: $out"
-out=$(run --api https://api.example.test --join || true)
+out=$(run --api https://api.example.test || true)
 grep -q 'incomplete' <<< "$out" || fail "a line without its token: $out"
+! grep -q STUB <<< "$out" || fail "an incomplete line went on: $out"
 
 # The token reaches pbh in a file and is in no command line: a run whose downloads and package are stubs.
 mkdir -p "$tmp/join"; cp "$tmp"/bin/* "$tmp/join"
@@ -39,11 +40,12 @@ printf '#!/bin/sh\nexit 0\n' > "$tmp/join/ssh-keygen"
 printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $join_log\\nwhile [ \\$1 != --join-file ]; do shift; done\\nstat -c %%%%a \\$2 >> $join_log\\ncat \\$2 >> $join_log\\nexit 9\\n" > "$last/pbh"\nchmod +x "$last/pbh"\n' > "$tmp/join/tar"
 export join_log=$tmp/join.log
 chmod +x "$tmp"/join/*
-PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 setsid sh "$installer" --endpoint-host 203.0.113.10 --join pbj_secret --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 &&
+PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 PAPERBOAT_JOIN=pbj_secret setsid sh "$installer" --endpoint-host 203.0.113.10 --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 &&
   fail "a line pbh refused was installed"
 grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log" || fail "pbh was not asked first: $(cat "$tmp/join.out" "$join_log")"
 [ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
 [ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the line: $(cat "$join_log")"
+! grep -q pbj_secret <<< "$(sed -n 1p "$join_log")" || fail "the token is in a command line"
 # Elevation (only as a normal user): a passwordless sudo is never asked to validate (-v would prompt);
 # a sudo that needs a password still prompts once with -v.
 if [ "$(id -u)" -ne 0 ]; then

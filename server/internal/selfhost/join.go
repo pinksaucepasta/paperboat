@@ -178,15 +178,27 @@ func (s *Service) JoinServer(ctx context.Context, token, address, code string) e
 	if err != nil {
 		return err
 	}
+	// Only the port pbh answers claims on: a token does not make this server dial others.
+	if _, port, splitErr := net.SplitHostPort(address); splitErr != nil || port != strconv.Itoa(edgeports.Claim) {
+		return &JoinError{"join_refused", fmt.Sprintf("Paperboat adds a server at its TCP port %d. Run the install line without --claim-listen.", edgeports.Claim)}
+	}
 	_, err = s.Enroll(ctx, j.maker, EnrollRequest{Address: address, Code: code, Scope: j.scope, join: j}, false)
+	if errors.Is(err, ErrUnauthorized) {
+		if _, again := s.openJoin(ctx, token); again != nil {
+			return again // the maker lost the right, or the token its use, meanwhile
+		}
+	}
 	err = joinFailure(err, address)
 	failure := ""
 	if refused := (*JoinError)(nil); errors.As(err, &refused) {
+		if refused == errJoinUsed {
+			return err // another machine is being added with it: its own progress stays shown
+		}
 		failure = refused.Message
 	}
 	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2 WHERE id=$1 AND failure<>$2`, j.id, clip(failure, 400))
+	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2 WHERE id=$1 AND failure<>$2 AND used_at IS NULL`, j.id, clip(failure, 400))
 	return errors.Join(err, storeErr)
 }
 
@@ -195,17 +207,15 @@ func joinFailure(err error, address string) error {
 	var refused *JoinError
 	var node *requestNodeFailure
 	var region *regionError
-	port := strconv.Itoa(edgeports.Claim)
-	if _, p, splitErr := net.SplitHostPort(address); splitErr == nil {
-		port = p
-	}
 	switch {
 	case err == nil || errors.As(err, &refused):
 		return err
-	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrExpired):
+	case errors.Is(err, ErrExpired):
+		return &JoinError{"join_refused", "Adding this server took too long. Run the install line again."}
+	case errors.Is(err, ErrUnauthorized):
 		return &JoinError{"join_refused", fmt.Sprintf("Another machine answers at %s. Run the install line with --endpoint-host and this server’s own public IP address.", address)}
 	case errors.Is(err, ErrUnreachable) || errors.As(err, &node) && node.status == 0:
-		return &JoinError{"join_unreachable", fmt.Sprintf("Paperboat can’t reach this server at %s. Open TCP %s in your cloud provider’s firewall.", address, port)}
+		return &JoinError{"join_unreachable", fmt.Sprintf("Paperboat can’t reach this server at %s. Open TCP %d in your cloud provider’s firewall.", address, edgeports.Claim)}
 	case errors.As(err, &region):
 		return &JoinError{"join_refused", region.message}
 	case errors.Is(err, ErrRevoked), errors.Is(err, ErrUsed):

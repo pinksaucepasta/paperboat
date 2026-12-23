@@ -2,7 +2,9 @@ package selfhost
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/netip"
 	"strconv"
@@ -63,8 +65,10 @@ func (s *Service) ReportPorts(ctx context.Context, credential string, reported R
 	seen, _ := json.Marshal(map[string]string{"tcp/" + public: reported.TCPRange, "udp/" + public: reported.UDPRange})
 	var id string
 	if err = s.database.SQL().QueryRowContext(ctx, `UPDATE paperboat.selfhost_servers SET ports=ports||$2::jsonb,ports_firewall=$3,ports_requested_at=NULL
- WHERE server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE node_id=$1 AND state='active' LIMIT 1) RETURNING server_id`, node, string(seen), reported.Firewall).Scan(&id); err != nil {
-		return notFoundIsUnauthorized(err)
+ WHERE server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE node_id=$1 AND state='active' LIMIT 1) AND ports_requested_at IS NOT NULL RETURNING server_id`, node, string(seen), reported.Firewall).Scan(&id); errors.Is(err, sql.ErrNoRows) {
+		return nil // nobody asked, or the check is done
+	} else if err != nil {
+		return err
 	}
 	return s.probeServer(ctx, id)
 }

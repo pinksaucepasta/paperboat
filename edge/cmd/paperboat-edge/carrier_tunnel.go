@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
@@ -153,10 +154,26 @@ func ownRelay(selfHosted bool, metrics *sharedmetrics.Metrics) func(context.Cont
 	if !selfHosted {
 		return nil
 	}
+	note := func(target, outcome string) {
+		_ = metrics.IncCounter(edgetelemetry.MetricCarrierTunnel, sharedmetrics.Labels{"target": target, "outcome": outcome})
+	}
+	// Bounded like the carrier tunnel.
+	addresses, open := addrlimit.NewInFlight(carriertunnel.DefaultMaxPerAddress), make(chan struct{}, carriertunnel.DefaultMaxTotal)
 	return func(ctx context.Context, conn net.Conn) {
-		serveRelayTunnel(ctx, conn, relayTunnelAddress, func(target, outcome string) {
-			_ = metrics.IncCounter(edgetelemetry.MetricCarrierTunnel, sharedmetrics.Labels{"target": target, "outcome": outcome})
-		})
+		release, ok := addresses.Admit(remoteHost(conn.RemoteAddr().String()), false)
+		if !ok {
+			note("none", "address_limit")
+			return
+		}
+		defer release()
+		select {
+		case open <- struct{}{}:
+			defer func() { <-open }()
+		default:
+			note("none", "limit")
+			return
+		}
+		serveRelayTunnel(ctx, conn, relayTunnelAddress, note)
 	}
 }
 

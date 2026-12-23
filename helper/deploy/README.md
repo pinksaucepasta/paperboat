@@ -26,7 +26,7 @@ required to install or claim. Public browser and runtime routes require customer
 domain configuration in the dashboard before publication; do not use a Paperboat-managed
 domain for a self-hosted route.
 
-The console's install line (**Network**, a region, **Add server**) carries `--api` and a join token: the token is for one server
+The console's install line (**Network**, a region, **Add server**) carries `--api` and a join token (in the environment, so no other user of the server can read it): the token is for one server
 and one hour, only its hash is kept on the server, the installer hands it to pbh in an owner-only file, and pbh neither
 stores nor prints it. pbh asks where the server goes before it installs anything, and once its claim listener runs it
 sends its address and claim code; the control plane then claims it there. It keeps trying for ten minutes while TCP 7277 is closed.

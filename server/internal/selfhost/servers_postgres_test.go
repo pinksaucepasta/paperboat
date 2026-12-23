@@ -157,6 +157,7 @@ func TestAnInstallLineCanBeTriedAgainByItsOwnMachineOnly(t *testing.T) {
 	join, token := f.token("eu-1")
 	node := newServer(t, "eu")
 	f.service.DialAddress = func(context.Context, string) (string, error) { return "127.0.0.1:1", nil }
+	wantJoinError(t, f.service.JoinServer(t.Context(), token, "93.184.216.35:22", node.code()), "join_refused") // no other port is dialed
 	err := f.service.JoinServer(t.Context(), token, joinAddress, node.code())
 	wantJoinError(t, err, "join_unreachable")
 	if now, getErr := f.service.GetJoin(t.Context(), f.owner, join.JoinID); getErr != nil || !strings.Contains(now.Failure, "Open TCP 7277") || now.Failure != err.Error() {
@@ -323,6 +324,13 @@ func TestServerPortsAreCheckedAtItsOwnAddressOnly(t *testing.T) {
 	}
 	if v, err = f.service.GetServer(t.Context(), f.owner, server); err != nil || states(v)["tcp/10000-59999"] != portOpen || states(v)["udp/10000-59999"] != portClosed || v.Ports.Checking || v.Ports.Firewall != "ufw" {
 		t.Fatalf("after pbh's part: %+v %v", v.Ports, err)
+	}
+	before := len(dialed)
+	if err = f.service.ReportPorts(t.Context(), credential, ReportedPorts{TCPRange: portClosed}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = f.service.GetServer(t.Context(), f.owner, server); err != nil || states(v)["tcp/10000-59999"] != portOpen || len(dialed) != before {
+		t.Fatalf("a report nobody asked for changed %+v or dialed: %v", v.Ports, err)
 	}
 	if err = f.service.ReportPorts(t.Context(), credential, ReportedPorts{TCPRange: "wide open"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a made-up state: %v", err)

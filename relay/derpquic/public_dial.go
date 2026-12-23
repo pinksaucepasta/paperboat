@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -58,7 +59,11 @@ func connectThrough(ctx context.Context, via *url.URL, address string) (net.Conn
 		if err != nil {
 			return nil, fmt.Errorf("relay proxy: %w", err)
 		}
-		return socks.(proxy.ContextDialer).DialContext(ctx, "tcp", address)
+		dialer, ok := socks.(proxy.ContextDialer)
+		if !ok {
+			return nil, fmt.Errorf("relay proxy: %s is not supported", via.Scheme)
+		}
+		return dialer.DialContext(ctx, "tcp", address)
 	}
 	if via.Port() != "" {
 		port = via.Port()
@@ -96,7 +101,7 @@ func askProxy(ctx context.Context, conn net.Conn, via *url.URL, address string) 
 	if err := request.Write(conn); err != nil {
 		return nil, err
 	}
-	answer := bufio.NewReaderSize(conn, 4096)
+	answer := bufio.NewReader(io.LimitReader(conn, 64<<10))
 	response, err := http.ReadResponse(answer, request)
 	if err != nil {
 		return nil, err

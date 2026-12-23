@@ -11,7 +11,7 @@ from Docker's official apt repository when missing), and public inbound connecti
 ## Install
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --api <server> --join <token>  # copy the whole line from the console
+curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
 curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # upgrades it later, and keeps your data
 ```
 

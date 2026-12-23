@@ -267,6 +267,7 @@ func reportPorts(ctx context.Context, dir string, node *containers.UpdateNode, t
 				fmt.Fprintf(os.Stderr, "port check of %s %d failed: %s\n", transport, port, shown(err))
 			case seen.Reachable:
 				*state = "open"
+			case seen.Detail == "not_public": // Paperboat has not found the way in yet: nothing was looked at
 			default:
 				*state = "closed"
 			}

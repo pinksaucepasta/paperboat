@@ -1,6 +1,7 @@
 -- +goose Up
 -- One server a workspace added to one of its regions. It runs tunnels (an edge), relay, or both; each has its own node
 -- (selfhost_installations.server_id). slug is the ID its owner typed.
+SET LOCAL lock_timeout = '5s';
 CREATE TABLE paperboat.selfhost_servers (
     server_id text PRIMARY KEY,
     scope_kind text NOT NULL CHECK (scope_kind IN ('account','team')),

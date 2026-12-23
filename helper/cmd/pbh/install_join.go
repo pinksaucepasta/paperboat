@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
-// The install line of the console carries a join token (install.sh --join, a file for pbh): the machine is added to the region the
+// The install line of the console carries a join token (install.sh takes it from its environment, pbh from a file): the machine is added to the region the
 // line was made for as soon as its service runs. The token is never stored and never printed.
 
 const joinPatience = 10 * time.Minute // for a firewall that is being opened; the token lives an hour
@@ -39,7 +39,7 @@ func joinerFromFlags(fs *flag.FlagSet) (*containers.Joiner, error) {
 		return nil, nil
 	}
 	if api == "" || path == "" {
-		return nil, usage("--api and --join go together; copy the whole install line from the console")
+		return nil, usage("--api and --join-file go together; copy the whole install line from the console")
 	}
 	token, err := os.ReadFile(path)
 	if err != nil {

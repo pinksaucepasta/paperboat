@@ -8,7 +8,7 @@
 # A failed install restores the previous pbh, image configuration and service.
 #
 # Usage:
-#   curl -fsSL <installer address>/selfhost | sh -s -- --api <server> --join <token>  (the console's Add server gives this line)
+#   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add server gives this line)
 #   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]  (nodes Paperboat runs)
 #   curl -fsSL <installer address>/selfhost | sh                                      (upgrades an existing installation)
 #
@@ -52,15 +52,21 @@ check_host() {
   done
 }
 
-# A new server needs to know where it belongs: the console's install line (--api and --join) says it, and Paperboat's own nodes
-# name what they run (--relay, --edge or --both). An existing installation keeps what it has.
+# A new server needs to know where it belongs: the console's install line (PAPERBOAT_JOIN and --api) says it, and Paperboat's own
+# nodes name what they run (--relay, --edge or --both). An existing installation keeps what it has.
 check_arguments() {
-  components=0 joins=0
+  components=0 api='' previous=''
   for arg in "$@"; do
-    case $arg in --relay|--edge|--both) components=$((components + 1)) ;; --join) joins=1 ;; esac
+    case $arg in --relay|--edge|--both) components=$((components + 1)) ;; esac
+    [ "$previous" != --api ] || api=$arg
+    previous=$arg
   done
+  # Both or neither, each with its value.
+  if [ "$previous" = --api ] || [ "${api:+set}" != "${join:+set}" ]; then
+    usage_error "The install line is incomplete; copy it again from the console."
+  fi
   [ "$components" -le 1 ] || usage_error "Choose only one of --relay, --edge and --both."
-  [ "$((components + joins))" -eq 0 ] || return 0
+  [ "$components" -eq 0 ] && [ -z "$join" ] || return 0
   ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || return 0
   say "Copy the install line from the Paperboat console: Network, your region, Add server. It adds this server to that region."
   exit 2
@@ -245,6 +251,8 @@ install_pbh() {
 }
 
 main() {
+  join=${PAPERBOAT_JOIN:-}
+  unset PAPERBOAT_JOIN
   check_host
   check_arguments "$@"
   find_elevate
@@ -253,28 +261,14 @@ main() {
   trap cleanup EXIT
   trap 'exit 130' HUP INT TERM
   # The join token goes to pbh in a file only this user can read: sudo writes the commands it runs to a log.
-  api='' joining='' left=$#
-  while [ "$left" -gt 0 ]; do
-    arg=$1
-    shift
-    left=$((left - 1))
-    if [ "$arg" = --join ] || [ "$arg" = --api ]; then
-      [ "$left" -gt 0 ] || usage_error "The install line is incomplete; copy it again from the console."
-      if [ "$arg" = --api ]; then api=$1; else (umask 077 && printf '%s\n' "$1" > "$work/join") && joining=1; fi
-      shift
-      left=$((left - 1))
-    else
-      set -- "$@" "$arg"
-    fi
-  done
-  if [ -n "$api$joining" ]; then
-    if [ -z "$api" ] || [ -z "$joining" ]; then usage_error "The install line is incomplete; copy it again from the console."; fi
-    set -- "$@" --api "$api" --join-file "$work/join"
+  if [ -n "$join" ]; then
+    (umask 077 && printf '%s\n' "$join" > "$work/join")
+    set -- "$@" --join-file "$work/join"
   fi
   resolve_version
   download_and_verify
   # pbh owns the supported-host policy and asks whether the install line can still be used; refuse before privileged changes.
-  if [ -n "$joining" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join"; else "$work/pbh" check-host; fi
+  if [ -n "$join" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join"; else "$work/pbh" check-host; fi
   ensure_docker
   install_pbh "$@"
 }

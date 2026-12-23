@@ -507,7 +507,8 @@ func SetRoles(dir string, tunnels, relay bool) (bool, error) {
 		return false, nil
 	}
 	s.Off = off
-	return true, applyClaim(context.Background(), dir, &s)
+	err = applyClaim(context.Background(), dir, &s)
+	return err == nil, err // a half-written runtime is not followed; the next call writes it again
 }
 
 // RemoveLocal deletes only files beneath a protected, stopped installation directory.

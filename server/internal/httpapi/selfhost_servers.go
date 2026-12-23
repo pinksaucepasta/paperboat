@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -113,10 +115,11 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 			return nil, err
 		}
 		join, token, err := h.Service.CreateJoin(r.Context(), actor, scope, in.Region, in.ID, in.Name)
+		// The token is in the environment: a command line can be read by everyone on the server.
 		return struct {
 			selfhost.Join
 			Command string `json:"command"`
-		}{join, "curl -fsSL " + installer + " | sh -s -- --api " + api + " --join " + token}, err
+		}{join, "curl -fsSL " + installer + " | PAPERBOAT_JOIN=" + token + " sh -s -- --api " + api}, err
 	})))
 	mux.Handle("GET /v1/selfhost/joins/{joinID}", read(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
 		return h.Service.GetJoin(r.Context(), actor, r.PathValue("joinID"))
@@ -131,7 +134,8 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 
 func (h *SelfhostHandlers) limitPortChecks(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if allowed, wait := h.PortProbeLimit.Allow("server:" + r.PathValue("serverID")); !allowed {
+		principal, _ := principalFromContext(r.Context()) // per person: nobody uses up another workspace's checks
+		if allowed, wait := h.PortProbeLimit.Allow("server:" + principal.User.ID + ":" + r.PathValue("serverID")); !allowed {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
 			writeError(w, r, http.StatusTooManyRequests, "rate_limited", "The ports were checked a moment ago. Try again in "+strconv.Itoa(int(wait/time.Second)+1)+" seconds.")
 			return
@@ -175,6 +179,12 @@ func (h *SelfhostHandlers) PortReport(w http.ResponseWriter, r *http.Request) {
 	credential, ok := bearerToken(r)
 	if !ok || len(r.Header.Values("Authorization")) != 1 {
 		writeError(w, r, 401, "runtime_unauthorized", "Supply this node's runtime credential.")
+		return
+	}
+	sum := sha256.Sum256([]byte(credential))
+	if allowed, wait := h.PortProbeLimit.Allow("report:" + hex.EncodeToString(sum[:])); !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Port reports are sent too often. Retry after the delay.")
 		return
 	}
 	var in selfhost.ReportedPorts
