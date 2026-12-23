@@ -5,7 +5,8 @@ package app
 // TestCapacityRun answers "do N machines fit on these hosts" (tools/loadtest/run-capacity.sh limits the containers): N machines
 // at rest with the edges that poll and report their carriers, a server restart under them, and a busy hour on top. Every
 // request is the real one, signed as pb signs it. A machine at rest sends what a quiet live machine sent (2026-12-22, 52
-// requests in 15 minutes): one held events wait, and a round of its periodic requests every 5 minutes.
+// requests in 15 minutes) as far as cli still sends it: one held events wait, the hourly net under the topics, its network
+// configuration and its daemon's machine list. What a topic announces is asked for when it moves (told).
 
 import (
 	"bytes"
@@ -32,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -40,7 +42,13 @@ const (
 	capacityEdgeCredential = "capacity-edge-control-credential-0123456789abcdef"
 	capacityEdges          = 3
 	capacityEdgePoll       = 5 * time.Second // the edge's runtime carrier interval
-	capacityRound          = 5 * time.Minute
+)
+
+// How often an unchanged machine asks although nothing told it to: its worker and its signed-in daemon.
+const (
+	capacityHourly       = time.Hour        // machineevents.DefaultFallbackInterval, runtimeObservationHeartbeat, healthyRecheck in cli
+	capacityNetwork      = 20 * time.Minute // peertransport/tailnet IdleRefresh
+	capacityMachinesList = 5 * time.Minute  // localdaemon defaultEventFallback
 )
 
 type capacityCall struct {
@@ -134,37 +142,92 @@ func (c *capacity) attach(ctx context.Context, m fleetMachine) time.Duration {
 			ExpiresAt time.Time `json:"expires_at"`
 		} `json:"data"`
 	}
-	wait := capacityRound
+	wait := capacityHourly
 	if json.Unmarshal(raw, &answer) == nil && !answer.Data.ExpiresAt.IsZero() {
 		wait = max(time.Second, min(wait, time.Until(answer.Data.ExpiresAt)/2))
 	}
 	return backoff.Spread(wait)
 }
 
-func (c *capacity) observe(ctx context.Context, m fleetMachine) {
+func (c *capacity) observe(ctx context.Context, m fleetMachine) { c.observePorts(ctx, m, nil) }
+
+var capacityStarted = time.Now().UTC().Truncate(time.Second)
+
+// observePorts reports the machine with the ports it announces; nil leaves them out.
+func (c *capacity) observePorts(ctx context.Context, m fleetMachine, ports []machineservices.Port) {
 	c.machine(ctx, m, "runtime-observations", http.MethodPost, "/v1/runtime-observations", func(string) any {
 		now := time.Now().UTC()
-		return map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
+		body := map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
 			"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"},
 				"worker_generation": 1, "os_boot_id": "boot-" + m.id, "worker_service_scope": "user", "connector_state": "ready", "connector_generation": 1, "observed_at": now}}
+		if ports != nil {
+			body["machine_services"] = machineservices.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-0123456789abcdef", StartedAt: capacityStarted,
+				Generation: now.UnixMicro(), Services: ports, UDPServices: []machineservices.Port{}}
+		}
+		return body
 	})
 }
 
-// round is a quiet machine's periodic work beside its carriers.
-func (c *capacity) round(ctx context.Context, m fleetMachine) {
+// hourly is what a quiet machine still asks for although nothing changed, beside its carriers and its network.
+func (c *capacity) hourly(ctx context.Context, m fleetMachine) {
 	c.observe(ctx, m)
-	c.machine(ctx, m, "endpoint-tunnels", http.MethodPost, runtimewire.HostTunnelsPath, func(operation string) any { return runtimewire.TunnelsRequest{OperationID: operation} })
-	c.machine(ctx, m, "peer-network-config", http.MethodPost, "/v1/machine-peer-network/config", func(operation string) any { return map[string]any{"operation_id": operation} })
+	c.tunnels(ctx, m)
 	c.machine(ctx, m, "stored-transfers", http.MethodGet, "/v1/machine/stored-transfers", nil)
 	c.machine(ctx, m, "lan-requests", http.MethodGet, "/v1/runtime-lan-requests", nil)
+	c.services(ctx, m)
+}
+
+func (c *capacity) tunnels(ctx context.Context, m fleetMachine) {
+	c.machine(ctx, m, "endpoint-tunnels", http.MethodPost, runtimewire.HostTunnelsPath, func(operation string) any { return runtimewire.TunnelsRequest{OperationID: operation} })
+}
+
+func (c *capacity) network(ctx context.Context, m fleetMachine) {
+	c.machine(ctx, m, "peer-network-config", http.MethodPost, "/v1/machine-peer-network/config", func(operation string) any { return map[string]any{"operation_id": operation} })
+}
+
+func (c *capacity) services(ctx context.Context, m fleetMachine) {
+	c.browser(ctx, m, "daemon GET /v1/machine-services", http.MethodGet, "/v1/machine-services", nil)
+}
+
+func (c *capacity) machines(ctx context.Context, m fleetMachine) {
+	c.browser(ctx, m, "daemon GET /v1/machines", http.MethodGet, "/v1/machines", nil)
+}
+
+// told is what the machine's worker and its signed-in daemon ask for when a topic moved.
+func (c *capacity) told(ctx context.Context, m fleetMachine, topics map[string]int64) {
+	moved := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { _, ok := topics[name]; return ok })
+	}
+	if moved("config", "recording_policy", "machine_access", "tunnels") {
+		c.observe(ctx, m)
+	}
+	if moved("previews", "tunnels") {
+		c.attach(ctx, m)
+	}
+	if moved("tunnels") {
+		c.tunnels(ctx, m)
+	}
+	if moved("peer_network") {
+		c.network(ctx, m)
+	}
+	if moved("inventory", "machine_access") {
+		c.machines(ctx, m)
+	}
+	if moved("machine_services") {
+		c.services(ctx, m)
+	}
+	if moved("edges") { // edgesChangedSpread
+		sleepFor(ctx, rand.N(2*time.Minute))
+		c.attach(ctx, m)
+	}
 }
 
 func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 	topics := map[string]int64{}
-	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests"} {
+	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests", "edges"} {
 		topics[name] = 0
 	}
-	delay := time.Duration(0)
+	delay, settled := time.Duration(0), false
 	for ctx.Err() == nil {
 		started := time.Now()
 		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
@@ -181,6 +244,10 @@ func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 				for name, generation := range answer.Topics {
 					topics[name] = generation
 				}
+				if settled { // the first answer says where every topic is
+					go c.told(ctx, m, answer.Topics)
+				}
+				settled = true
 			}
 			continue
 		}
@@ -292,7 +359,8 @@ func (c *capacity) edge(ctx context.Context, node string) {
 var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/machine-services", "/v1/terminal-sessions", "/v1/previews", "/v1/tunnels"}
 
 // busy adds a busy hour's actions at its own rate until ctx ends: per machine per hour, 60 list reads (console, app and menu
-// bar), 2 terminals opened and closed, half a preview, and 30 minutes of a metered stream (one usage report a minute).
+// bar), 2 terminals opened and closed, a dev server started and stopped twice, half a preview, and 30 minutes of a metered
+// stream (one usage report a minute).
 func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup) {
 	every := func(perMachineHour float64, action func(fleetMachine)) {
 		wg.Add(1)
@@ -325,8 +393,17 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 			} `json:"data"`
 		}
 		if status < 300 && json.Unmarshal(raw, &created) == nil && created.Data.ID != "" {
+			c.observe(ctx, m) // the host reports the terminal it started, and that it ended
 			c.browser(ctx, m, "terminal close", http.MethodPost, "/v1/machines/"+m.id+"/terminal-sessions/"+created.Data.ID+"/close", []byte(`{}`))
+			c.observe(ctx, m)
 		}
+	})
+	every(4, func(m fleetMachine) {
+		ports := []machineservices.Port{}
+		if rand.IntN(2) == 0 {
+			ports = append(ports, machineservices.Port{Port: 3000 + rand.IntN(1000), AddressFamily: "ipv4"})
+		}
+		c.observePorts(ctx, m, ports)
 	})
 	every(0.5, func(m fleetMachine) {
 		expires := time.Now().UTC().Add(time.Hour)
@@ -403,12 +480,22 @@ func TestCapacityRun(t *testing.T) {
 	for i, m := range fleet {
 		wg.Go(func() { c.hold(ctx, i, m) })
 		wg.Go(func() {
-			for sleepFor(ctx, rand.N(capacityRound)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityRound)) {
-				c.round(ctx, m)
+			for sleepFor(ctx, rand.N(capacityHourly)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityHourly)) {
+				c.hourly(ctx, m)
 			}
 		})
 		wg.Go(func() {
-			for wait := rand.N(capacityRound); ctx.Err() == nil; {
+			for sleepFor(ctx, rand.N(capacityNetwork)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityNetwork)) {
+				c.network(ctx, m)
+			}
+		})
+		wg.Go(func() {
+			for sleepFor(ctx, rand.N(capacityMachinesList)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityMachinesList)) {
+				c.machines(ctx, m)
+			}
+		})
+		wg.Go(func() {
+			for wait := rand.N(5 * time.Minute); ctx.Err() == nil; { // half of a first admission's ten minutes
 				sleepFor(ctx, wait)
 				wait = c.attach(ctx, m)
 			}
@@ -546,7 +633,9 @@ func TestCapacityRun(t *testing.T) {
 	c.reset()
 	for range 8 {
 		c.attach(ctx, fleet[0])
-		c.round(ctx, fleet[0])
+		c.hourly(ctx, fleet[0])
+		c.network(ctx, fleet[0])
+		c.machines(ctx, fleet[0])
 		for _, path := range capacityPages {
 			c.browser(ctx, fleet[0], "GET "+path, http.MethodGet, path, nil)
 		}
