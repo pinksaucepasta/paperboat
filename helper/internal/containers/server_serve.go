@@ -505,6 +505,10 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	if err := stopServerContainers(ctx, owner, true); err != nil {
 		return err
 	}
+	// The files in StorageFolder stay or go with the state directory.
+	if err := stopOwned(ctx, serverContainer(owner, "storage"), owner, serverStopSeconds); err != nil {
+		return err
+	}
 	if removeData {
 		if err := removeProxyVolume(ctx, proxyVolume(owner)); err != nil {
 			return err

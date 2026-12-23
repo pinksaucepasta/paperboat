@@ -519,6 +519,10 @@ func judgeExisting(out string) error {
 // Uninstall removes what pbh made for the database. keepData stops the database and its schedule and keeps the data and
 // the backup configuration; otherwise the cluster goes too. Backups at their places and installed packages stay.
 func Uninstall(ctx context.Context, keepData bool) error {
+	// Until a restore is accepted or undone, what it moved aside can be the only copy of the live data.
+	if err := refuseUnfinishedRestore(dataDir); err != nil {
+		return err
+	}
 	if err := removeFiles(cronFile); err != nil {
 		return err
 	}
@@ -545,6 +549,9 @@ func Uninstall(ctx context.Context, keepData bool) error {
 	if _, err := run(ctx, command{}, "pg_dropcluster", "--stop", pgVersion, pgCluster); err != nil {
 		return fmt.Errorf("delete the database: %w", err)
 	}
+	if err := removeReplaced(dataDir); err != nil {
+		return err
+	}
 	for _, dir := range []string{etcDir, stateDir, "/var/spool/pgbackrest"} {
 		if err := os.RemoveAll(dir); err != nil {
 			return err
@@ -564,6 +571,32 @@ func Uninstall(ctx context.Context, keepData bool) error {
 		ours = append(append(append(ours, pgbrConf), keys...), google...)
 	}
 	return removeFiles(ours...)
+}
+
+// dataDir is where Debian puts our cluster's data.
+const dataDir = "/var/lib/postgresql/" + pgVersion + "/" + pgCluster
+
+func refuseUnfinishedRestore(data string) error {
+	if _, err := os.Lstat(data + ".before-restore"); err == nil {
+		return errors.New("finish or undo the restore first")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("look for an unfinished restore: %w", err)
+	}
+	return nil
+}
+
+// removeReplaced deletes the databases that accepted restores kept beside the data.
+func removeReplaced(data string) error {
+	replaced, err := filepath.Glob(data + ".replaced-*")
+	if err != nil {
+		return err
+	}
+	for _, dir := range replaced {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func removeFiles(paths ...string) error {
