@@ -24,8 +24,7 @@ const rolesOrigin = "https://console.example.test"
 // What the console asks for, asked by a signed-in person of every team role: allowed names the roles that are answered
 // (O owner, A admin, B billing admin, U auditor, M member); the others are refused (403, or 404 for what they may not know
 // of). A write is a harmless one, so an allowed role may also hear that its details are wrong (4xx), but never a refusal.
-// Requests whose details are checked before the role are left to their own packages (billing, teambucket, recipes,
-// workspacedomain, teaminbox).
+// Requests whose details are checked before the role (checkout, recipes, buckets, domains) are not in the list.
 var roleRequests = []struct{ method, path, body, allowed string }{
 	{"GET", "/v1/teams/roles-team", "", "OABUM"},
 	{"GET", "/v1/teams/roles-team/members", "", "OABUM"},
@@ -66,6 +65,7 @@ var roleRequests = []struct{ method, path, body, allowed string }{
 	{"POST", "/v1/teams/roles-team/actions", `{"operation_id":"%s","expected_generation":0,"action":"delete","confirmation":"wrong"}`, "O"},
 	{"POST", "/v1/teams/roles-team/invitations", `{"operation_id":"%s","expected_generation":0,"email":"new-%s@example.test","role":"member"}`, "OA"},
 	{"POST", "/v1/teams/roles-team/machine-grants", `{"operation_id":"%s","expected_generation":0,"machine_id":"roles_machine","audience":"all_members","capabilities":["terminal"],"active":true}`, "OA"},
+	{"DELETE", "/v1/teams/roles-team/receipt-smtp", `{"expected_generation":9}`, "OA"},
 	{"PUT", "/v1/teams/roles-team/recording-settings", `{"manual_start":"admins"}`, "OA"},
 	{"PUT", "/v1/teams/roles-team/identity/sso", `{"jit":false}`, "OA"},
 	{"PUT", "/v1/teams/roles-team/identity/exempt", `{"account_id":"roles_nobody","exempt":true}`, "OA"},
