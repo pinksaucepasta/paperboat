@@ -43,11 +43,8 @@ func versionLine() string {
 
 // Official helper packages receive the configured address endpoint at build time.
 var defaultAddressURL string
-var defaultRelayImage string
-var defaultEdgeImage string
 
-// defaultReleaseURL is the signed release feed (https://HOST/tuf). A server installation has no parent server to ask
-// for updates, so its pbh update reads this feed; relays and edges ask the server that claimed them.
+// defaultReleaseURL is Paperboat's signed release feed (https://HOST/tuf), where every pbh gets its updates.
 var defaultReleaseURL string
 
 const defaultState = "/var/lib/paperboat-selfhost"
@@ -306,8 +303,8 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	addJoinFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "initialize without systemd (isolated testing)")
-	relayImage := fs.String("relay-image", defaultRelayImage, "configured relay container image")
-	edgeImage := fs.String("edge-image", defaultEdgeImage, "configured edge container image")
+	relayImage := fs.String("relay-image", "", "relay container image (default: this release's own)")
+	edgeImage := fs.String("edge-image", "", "edge container image (default: this release's own)")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
@@ -372,6 +369,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			}
 		}
 	}()
+	if err := releaseImages(map[string]*string{"relay": relayImage, "edge": edgeImage}); err != nil {
+		return err
+	}
 	images := containers.Images{Relay: *relayImage, Edge: *edgeImage}
 	selected := strings.Split(strings.ReplaceAll(enable, "both", "relay,tunnel"), ",")
 	for _, capability := range selected {

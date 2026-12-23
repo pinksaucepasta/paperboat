@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -68,12 +67,32 @@ func OpenUpdateNode(dir string) (*UpdateNode, error) {
 	return nil, fmt.Errorf("no claimed component to check updates with: %w", lastErr)
 }
 
-// ControlURL is the server this node is registered with; it also serves releases and their signed metadata.
+// ControlURL is the server this node is registered with.
 func (u *UpdateNode) ControlURL() string { return strings.TrimRight(u.node.url, "/") }
 
-// DownloadClient trusts the same server as the node, with a timeout for a whole bundle.
-func (u *UpdateNode) DownloadClient() *http.Client {
-	return &http.Client{Transport: u.node.http.Transport, Timeout: 10 * time.Minute, CheckRedirect: u.node.http.CheckRedirect}
+// ServerVersion is the release the node's server runs.
+func (u *UpdateNode) ServerVersion(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.ControlURL()+"/v1/server-version", nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := u.node.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", ResponseError{Step: "ask for the server's version", Status: response.StatusCode}
+	}
+	var out struct {
+		Data struct {
+			Version string `json:"version"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&out); err != nil {
+		return "", errors.New("the server's version answer is invalid")
+	}
+	return out.Data.Version, nil
 }
 
 // Check reports this pbh's version, and on a machine Paperboat runs its usage, and returns what the server wants of it. It is called once a minute for as long as
