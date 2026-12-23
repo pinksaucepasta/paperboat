@@ -332,17 +332,18 @@ func waitDecision(ctx context.Context, draining <-chan struct{}, wait time.Durat
 	}
 }
 
-// errGrantApproved ends the first transaction of pollGrant for an approved grant.
-var errGrantApproved = errors.New("the device grant is approved")
+// errAccountRateDue ends the first transaction of pollGrant for a grant that hands out tokens.
+var errAccountRateDue = errors.New("the account's rate is not taken yet")
 
 // pollGrant answers one poll of the grant. held is the second look of one held poll: it is not a new poll, so the
 // poll interval does not refuse it.
 //
-// An approved grant runs the transaction twice: the first finds it approved and ends, then the rate and the enrollment
-// are taken on their own connections, and the second checks the grant again and hands out the tokens. Taking them inside
+// A grant that hands out tokens runs the transaction twice: the first finds it so and ends, then the rate and the
+// enrollment are taken on their own connections, and the second checks the grant again and hands out the tokens. Taking them inside
 // it held one connection while waiting for another. Both are safe to repeat: the enrollment is one per grant.
 func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held bool) (TokenSet, error) {
-	var approved *dbsqlc.GetDeviceGrantForPollRow
+	var due dbsqlc.GetDeviceGrantForPollRow // the grant the first transaction found
+	rateTaken := false
 	var enrollment *DeviceEnrollment
 	var out TokenSet
 	var outcomeErr error
@@ -364,6 +365,7 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		if !s.matchesHash(grant.DeviceCodeHash, in.DeviceCode) {
 			return &DeviceError{Code: "invalid_grant"}
 		}
+		due = grant
 		now := s.now()
 		if !now.Before(grant.ExpiresAt) {
 			if err := q.ExpireDeviceGrant(ctx, grant.ID); err != nil {
@@ -378,7 +380,7 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 			return nil
 		case "consumed":
 			var err error
-			out, err = s.recoverDeviceTokens(ctx, tx, grant.ID, grant.UserID, now)
+			out, err = s.recoverDeviceTokens(ctx, tx, grant.ID, grant.UserID, now, rateTaken)
 			return err
 		case "expired":
 			return &DeviceError{Code: "invalid_grant"}
@@ -418,9 +420,8 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		default:
 			return &DeviceError{Code: "invalid_grant"}
 		}
-		if approved == nil {
-			approved = &grant
-			return errGrantApproved
+		if !rateTaken {
+			return errAccountRateDue
 		}
 		access, refresh := randomToken(32), randomToken(32)
 		sessionID := newID("session")
@@ -481,15 +482,16 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		return err
 	}
 	err := s.inTx(ctx, poll)
-	if errors.Is(err, errGrantApproved) {
-		if err := s.takeRate(ctx, "account:"+approved.UserID, s.cfg.AccountActionsPerMinute); err != nil {
+	if errors.Is(err, errAccountRateDue) {
+		if err := s.takeRate(ctx, "account:"+due.UserID, s.cfg.AccountActionsPerMinute); err != nil {
 			return TokenSet{}, err
 		}
-		if approved.Enroll {
+		rateTaken = true
+		if due.State == "approved" && due.Enroll {
 			if s.enroller == nil {
 				return TokenSet{}, errors.New("device enrollment is not configured")
 			}
-			issued, err := s.enroller.IssueEnrollment(ctx, approved.UserID, approved.ID, approved.WorkspaceTeamID.String)
+			issued, err := s.enroller.IssueEnrollment(ctx, due.UserID, due.ID, due.WorkspaceTeamID.String)
 			if err != nil {
 				return TokenSet{}, fmt.Errorf("issue device enrollment: %w", err)
 			}
