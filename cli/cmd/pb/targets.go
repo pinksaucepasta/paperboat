@@ -311,16 +311,22 @@ func phoneIfNotFound(ctx context.Context, client *api.Client, requested string, 
 	return *phone, nil
 }
 
+// namesHere are the endings machine names work under on this computer, from the daemon's snapshot; the zero value without one.
+func namesHere(ctx context.Context) sshnames.Endings {
+	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
+	if err != nil {
+		return sshnames.Endings{}
+	}
+	return snapshot.SSHNames()
+}
+
 // bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name
 // ssh takes. Only a dotted value costs a lookup: the daemon's snapshot, else the server when client is set.
 func bareMachineName(ctx context.Context, client *api.Client, requested string) string {
 	if !strings.Contains(requested, ".") {
 		return requested
 	}
-	var names sshnames.Endings
-	if snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx); err == nil {
-		names = snapshot.SSHNames()
-	}
+	names := namesHere(ctx)
 	if names.Canonical() == "" && client != nil {
 		names, _ = managedSSHNames(ctx, client)
 	}

@@ -34,7 +34,7 @@ func actionHomeServices(command *cobra.Command) error {
 		id: "services", title: "Services", detail: "Loading services", pick: true,
 		load: func(ctx context.Context) ([]api.Service, error) {
 			services, err := client.ListServices(ctx, "")
-			return servicesHere(services, movedAddresses(ctx)), err
+			return servicesHere(services, movedAddresses(ctx), namesHere(ctx)), err
 		},
 		menu: func(services []api.Service) selector.Options {
 			return selector.Options{Title: "Services", Subtitle: "Hosts and ports your machines share. Ctrl+Y copies the address.", Items: serviceItems(services), Select: "open",

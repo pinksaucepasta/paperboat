@@ -86,6 +86,11 @@ func TestTheOwnDomainNamesOnlyItsMachines(t *testing.T) {
 			t.Errorf("ShownHost(%q) = %q, want %q", host, got, want)
 		}
 	}
+	for host, want := range map[string]string{"3000.homelab.boats.example.test": "3000.homelab.home.example.org", "other.boats.example.test": "other.boats.example.test"} {
+		if got := names.OwnHost(host); got != want {
+			t.Errorf("OwnHost(%q) = %q, want %q", host, got, want)
+		}
+	}
 	if got := names.Hosts("other"); !slices.Equal(got, []string{"other.box.test", "other.boats.example.test"}) {
 		t.Errorf("Hosts of a machine without it: %q", got)
 	}

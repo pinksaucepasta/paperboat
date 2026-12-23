@@ -41,11 +41,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb config customize show](pb_config_customize_show.md) | Show the local preference document |
 | [pb config customize validate](pb_config_customize_validate.md) | Validate preferences without executing any action |
 | [pb config force](pb_config_force.md) | Force a scoped configuration direction |
-| [pb config local-access](pb_config_local-access.md) | Configure the local browser domain |
-| [pb config local-access domain](pb_config_local-access_domain.md) | Set the local browser domain |
-| [pb config local-access domain reset](pb_config_local-access_domain_reset.md) | Restore the default local browser domain |
-| [pb config local-access domain set](pb_config_local-access_domain_set.md) | Set and apply the local browser domain |
-| [pb config local-access show](pb_config_local-access_show.md) | Show the local browser domain |
+| [pb config local-access](pb_config_local-access.md) | Show the domains of private addresses |
+| [pb config local-access show](pb_config_local-access_show.md) | Show the domains of private addresses |
 | [pb config path](pb_config_path.md) | Print the config file path |
 | [pb config repository](pb_config_repository.md) | Connect custom Git repositories and manage machine credentials |
 | [pb config repository connect](pb_config_repository_connect.md) | Check and connect an HTTPS, SSH, or local Git repository |

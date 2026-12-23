@@ -150,6 +150,15 @@ func (e Endings) ShownHost(host string) string {
 	return host
 }
 
+// OwnHost is host under the workspace's own domain when its machine has a name there, else host: for an address a browser opens,
+// where the other endings do not hold.
+func (e Endings) OwnHost(host string) string {
+	if name, ok := e.Cut(host); ok && e.hasOwn(name) {
+		return name + "." + e.own
+	}
+	return host
+}
+
 // Without leaves out the endings drop names; the canonical one always stays.
 func (e Endings) Without(drop func(ending string) bool) Endings {
 	e.all = slices.DeleteFunc(slices.Clone(e.all), func(ending string) bool { return ending != e.canonical && drop(ending) })

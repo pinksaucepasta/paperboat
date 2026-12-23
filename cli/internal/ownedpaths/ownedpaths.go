@@ -57,7 +57,7 @@ var hostRuntime = Tree{
 
 // app is <config|state|cache|data|logs|run>/paperboat. Several of these are one directory on macOS and Windows.
 var app = Tree{
-	"config.json": nil, "config.json.local-access.lock.d": nil, "*.json.workspaces": nil,
+	"config.json": nil, "*.json.workspaces": nil,
 	"*.json.confirmation.json.*": nil, "*.preferences.json": nil,
 	"credentials-location.json": nil, "telemetry.jsonl": nil, "telemetry.jsonl.[0-9]*": nil,
 	"config-sync.jsonc": nil, "env-hook.json": nil, "recipe-env.json": nil, "env-hook.json.pending": nil, "recipe-env.json.pending": nil, "recipe-key.json": nil, "recipe-apply.json": nil,

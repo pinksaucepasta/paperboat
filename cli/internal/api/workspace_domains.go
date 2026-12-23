@@ -9,13 +9,20 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 )
 
+// What a workspace domain is for, chosen when it is added.
+const (
+	DomainForTunnels = "tunnels" // public names of tunnels and previews
+	DomainForPrivate = "private" // the machines' names on the workspace's own computers and phones
+)
+
 // WorkspaceDomain is a domain added to the active workspace (GET/POST /v1/domains). Tunnel and preview
 // hostnames one level under a verified domain use it without a DNS step of their own.
 type WorkspaceDomain struct {
 	ID          string                  `json:"id"`
 	Hostname    string                  `json:"hostname"`
 	Workspace   string                  `json:"workspace"`
-	State       string                  `json:"state"` // pending_dns, verified, failed
+	Purpose     string                  `json:"purpose"` // DomainForTunnels or DomainForPrivate
+	State       string                  `json:"state"`   // pending_dns, verified, failed
 	Records     []WorkspaceDomainRecord `json:"records"`
 	Observed    []string                `json:"observed_records"`
 	CheckedAt   string                  `json:"last_checked_at,omitempty"`
@@ -23,7 +30,7 @@ type WorkspaceDomain struct {
 	VerifiedAt  string                  `json:"verified_at,omitempty"`
 	DNSFailure  *WorkspaceDomainFailure `json:"dns_failure,omitempty"`
 	Certificate struct {
-		State     string                  `json:"state"` // pending, ready, failed
+		State     string                  `json:"state"` // pending, ready, failed; not_applicable for private access
 		ExpiresAt string                  `json:"expires_at,omitempty"`
 		Failure   *WorkspaceDomainFailure `json:"failure,omitempty"`
 	} `json:"certificate"`
@@ -37,7 +44,7 @@ type WorkspaceDomainRecord struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Value    string `json:"value"`
-	Purpose  string `json:"purpose"` // verification, routing, apex_routing, port_routing
+	Purpose  string `json:"purpose"` // verification, routing, apex_routing, port_routing, private_access
 	Required bool   `json:"required"`
 	// Addresses is what an ANAME's value resolves to, once checked: the A and AAAA records for a provider without ALIAS.
 	Addresses []string `json:"addresses,omitempty"`
@@ -79,9 +86,9 @@ func (c *Client) ListWorkspaceDomains(ctx context.Context) ([]WorkspaceDomain, e
 	return out.Items, nil
 }
 
-func (c *Client) AddWorkspaceDomain(ctx context.Context, hostname string) (WorkspaceDomain, error) {
+func (c *Client) AddWorkspaceDomain(ctx context.Context, hostname, purpose string) (WorkspaceDomain, error) {
 	var out WorkspaceDomain
-	if err := c.do(ctx, http.MethodPost, "/v1/domains", map[string]string{"hostname": hostname}, &out); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/v1/domains", map[string]string{"hostname": hostname, "purpose": purpose}, &out); err != nil {
 		return WorkspaceDomain{}, err
 	}
 	if !out.valid() {
