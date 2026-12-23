@@ -345,10 +345,14 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			return err
 		}
 	}
+	if err := releaseImages(map[string]*string{"relay": relayImage, "edge": edgeImage}); err != nil {
+		return err
+	}
+	images := containers.Images{Relay: *relayImage, Edge: *edgeImage}
 	if api, token, err := joinLine(fs); err != nil {
 		return err
 	} else if strings.HasPrefix(token, containers.MainCodePrefix) {
-		return installMachine(ctx, fs, *dir, api, token, containers.Images{Relay: *relayImage, Edge: *edgeImage}, *noService, out)
+		return installMachine(ctx, fs, *dir, api, token, images, *noService, out)
 	}
 	if _, err := containers.LoadMachine(*dir); !errors.Is(err, os.ErrNotExist) {
 		return commandError("this machine runs Paperboat from " + settingsPath + ": change the file and run pbh apply")
@@ -394,10 +398,6 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			}
 		}
 	}()
-	if err := releaseImages(map[string]*string{"relay": relayImage, "edge": edgeImage}); err != nil {
-		return err
-	}
-	images := containers.Images{Relay: *relayImage, Edge: *edgeImage}
 	selected := strings.Split(strings.ReplaceAll(enable, "both", "relay,tunnel"), ",")
 	for _, capability := range selected {
 		if _, err := images.Image(capability); err != nil {
