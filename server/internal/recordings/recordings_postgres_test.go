@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
 const testIssuer = "https://api.example.test"
@@ -552,6 +553,13 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 	}
 	if _, err := f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Source: recording.SourceBucket}); !errors.Is(err, ErrNoBucket) && !errors.Is(err, ErrNotArchived) {
 		t.Fatalf("bucket replay of a personal recording = %v, want no bucket", err)
+	}
+	upload := teambucket.UploadRequest{Segments: []teambucket.Segment{{Bytes: 100, SHA256: strings.Repeat("ab", 32)}}}
+	if _, err := f.s.UploadURLs(f.ctx, mine, recID, upload); !errors.Is(err, ErrPersonal) {
+		t.Fatalf("upload of a personal recording = %v, want ErrPersonal", err)
+	}
+	if _, err := f.s.UploadURLs(f.ctx, f.prod, recID, upload); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another machine's upload of a personal recording = %v, want ErrNotFound", err)
 	}
 }
 

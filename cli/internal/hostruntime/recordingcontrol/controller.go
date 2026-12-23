@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -118,6 +119,10 @@ type Controller struct {
 	// archiveNext is the earliest next archive attempt, archiveFailures the streak behind it (archiveLoop only).
 	archiveNext     time.Time
 	archiveFailures int
+	// policyNotices counts policy refreshes. The team has no bucket as of notice noBucketAt (archiveLoop only; -1: not
+	// known): setting one publishes the policy, so nothing is asked before the next refresh.
+	policyNotices atomic.Int64
+	noBucketAt    int64
 	// execUnanswered is when each open exec recording's session owner first failed to answer, while it keeps failing
 	// (report only, under ledger.mu).
 	execUnanswered map[string]time.Time
@@ -136,7 +141,7 @@ func New(config Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{},
+	return &Controller{config: config, ledger: ledger, kick: make(chan struct{}, 1), execUnanswered: map[string]time.Time{}, noBucketAt: -1,
 		policyFailures: errorreport.Streak{Component: "paperboat-daemon", Operation: "recording", Code: "recording_policy_failed"}}, nil
 }
 
@@ -323,6 +328,7 @@ func ruleStillRecords(snapshot session.Snapshot, policy Policy) bool {
 }
 
 func (c *Controller) refreshPolicy(ctx context.Context) {
+	c.policyNotices.Add(1)
 	if c.config.Fetch == nil {
 		return
 	}
