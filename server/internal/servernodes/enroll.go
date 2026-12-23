@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/nacl/box"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
