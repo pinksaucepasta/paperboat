@@ -304,11 +304,11 @@ to you and them. A tunnel with several HTTP routes has a list per route: name on
   pb tunnel access web public`},
 	"pb tunnel key": {
 		Long: `An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
-not open to anyone. A key works for API calls, WebSockets and downloads, never for opening a page in
-a browser. It lasts until you delete it, and a tunnel has at most 10.
+not open to anyone. It lasts until you delete it, and a tunnel has at most 10.
 
-Send it in the header Paperboat-Access-Token. A sender that cannot set headers takes the link with
-?paperboat-access-token= and the key. Paperboat removes both before your app sees the request.`,
+Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
+set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
+a browser. Paperboat removes both before your app sees the request.`,
 		Example: `
   pb tunnel key create web "deploy hook"
   pb tunnel key list web
@@ -319,8 +319,8 @@ used. The keys themselves are never shown again; if one is lost, delete it and c
 	"pb tunnel key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb tunnel key create web "deploy hook"`},
-	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Requests and WebSockets that
-use the key end within seconds, and scripts and webhooks that still send it are refused.`, Example: `
+	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+requests and WebSockets that use the key end and new ones are refused.`, Example: `
   pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `
   pb tunnel ip-rules web
@@ -428,11 +428,11 @@ to you and them.`,
   pb preview access preview_abc123 public`},
 	"pb preview key": {
 		Long: `An access key lets a script, app or webhook sender use this preview without signing in, when it is
-not open to anyone. A key works for API calls, WebSockets and downloads, never for opening a page in
-a browser. It lasts until you delete it, and a preview has at most 10.
+not open to anyone. It lasts until you delete it, and a preview has at most 10.
 
-Send it in the header Paperboat-Access-Token. A sender that cannot set headers takes the link with
-?paperboat-access-token= and the key. Paperboat removes both before your app sees the request.`,
+Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
+set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
+a browser. Paperboat removes both before your app sees the request.`,
 		Example: `
   pb preview key create preview_abc123 "deploy hook"
   pb preview key list preview_abc123
@@ -443,8 +443,8 @@ used. The keys themselves are never shown again; if one is lost, delete it and c
 	"pb preview key create": {Long: `Creates an access key for this preview and prints it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb preview key create preview_abc123 "deploy hook"`},
-	"pb preview key delete": {Long: `Deletes an access key of this preview, by its name or ID, after asking. Requests and WebSockets that
-use the key end within seconds, and scripts and webhooks that still send it are refused.`, Example: `
+	"pb preview key delete": {Long: `Deletes an access key of this preview, by its name or ID, after asking. Within 10 seconds,
+requests and WebSockets that use the key end and new ones are refused.`, Example: `
   pb preview key delete preview_abc123 "deploy hook"`},
 	"pb preview ip-rules": {Example: `
   pb preview ip-rules preview_abc123

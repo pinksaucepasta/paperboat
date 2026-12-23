@@ -5,11 +5,11 @@ Manage access keys, for scripts and webhooks that can't sign in
 ### Synopsis
 
 An access key lets a script, app or webhook sender use this preview without signing in, when it is
-not open to anyone. A key works for API calls, WebSockets and downloads, never for opening a page in
-a browser. It lasts until you delete it, and a preview has at most 10.
+not open to anyone. It lasts until you delete it, and a preview has at most 10.
 
-Send it in the header Paperboat-Access-Token. A sender that cannot set headers takes the link with
-?paperboat-access-token= and the key. Paperboat removes both before your app sees the request.
+Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
+set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
+a browser. Paperboat removes both before your app sees the request.
 
 With --json, this command group lists its available commands.
 

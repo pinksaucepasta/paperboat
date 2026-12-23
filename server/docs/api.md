@@ -112,12 +112,13 @@ scope allows it, never create one (`403 access_key_needs_person`). A link has at
 
 The key goes in the header `Paperboat-Access-Token`, or in the link as `?paperboat-access-token=` for senders that cannot
 set headers. The edge removes both before the app, the inspector or a log sees them, and leaves the rest of the query as it
-was. A key opens API calls, WebSockets, event streams and downloads. It never opens a page load in a browser: that signs
-in, and an address with a key in it is redirected to the same address without it. The app gets no visitor assertion.
+was. A key in the header opens everything, pages too. A key in the link opens API calls, WebSockets, event streams and
+downloads, never a page in a browser: that signs in, and the browser is sent to the same address without the key. The app
+gets no visitor assertion.
 
 A key works in every access mode that is not open to anyone. It ends when it is deleted, when its link ends, and when the
-person who made it can no longer manage the link (`stopped` in the list); requests it opened that are still running end
-within seconds. A preview made permanent keeps its keys.
+person who made it can no longer manage the link (`stopped` in the list): within 10 seconds, requests it opened that are
+still running end and new ones are refused. A preview made permanent keeps its keys.
 
 `pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.

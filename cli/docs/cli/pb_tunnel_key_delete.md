@@ -4,8 +4,8 @@ Delete an access key, by name or ID
 
 ### Synopsis
 
-Deletes an access key of this tunnel, by its name or ID, after asking. Requests and WebSockets that
-use the key end within seconds, and scripts and webhooks that still send it are refused.
+Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
+requests and WebSockets that use the key end and new ones are refused.
 
 JSON output is supported with --json.
 

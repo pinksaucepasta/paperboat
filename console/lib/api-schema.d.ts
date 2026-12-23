@@ -1720,7 +1720,7 @@ export interface paths {
         };
         /**
          * List a tunnel's access keys
-         * @description The access keys of a web tunnel, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key never opens a page load in a browser. Needs the right to change who can open the link.
+         * @description The access keys of a web tunnel, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.
          */
         get: operations["tunnel_access_keys_list"];
         put?: never;
@@ -1788,7 +1788,7 @@ export interface paths {
         };
         /**
          * List a preview's access keys
-         * @description The access keys of a web preview, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key never opens a page load in a browser. Needs the right to change who can open the link.
+         * @description The access keys of a web preview, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.
          */
         get: operations["preview_access_keys_list"];
         put?: never;

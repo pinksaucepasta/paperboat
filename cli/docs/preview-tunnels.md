@@ -119,7 +119,9 @@ curl -H 'Paperboat-Access-Token: <key>' https://<address>/hook
 - You see the key once. It lasts until you delete it: `pb tunnel key list api`, `pb tunnel key delete api "GitHub webhook"`.
 - A sender that can't set a header takes the key in its link: `https://<address>/hook?paperboat-access-token=<key>`.
   Paperboat removes the key from the header and the link before your app sees the request.
-- A key never opens a page in a browser: a person still signs in.
+- A key in the header opens everything, pages too. A key in the link never opens a page in a browser: a person still
+  signs in.
+- A deleted key is refused within 10 seconds.
 - A tunnel has at most 10 keys. `pb preview key` does the same for a preview. A key stops working when the tunnel is
   deleted, or when whoever made it can no longer manage the tunnel.
 
