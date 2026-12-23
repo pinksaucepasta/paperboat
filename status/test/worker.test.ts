@@ -8,10 +8,9 @@ import { getPlatformProxy } from "wrangler"
 import { handle, incidentPage } from "../lib/api.ts"
 import { BACKOFF_MS, MAX_ABANDONED, deliverDue, validUrl } from "../lib/webhook.ts"
 import { tick } from "../lib/tick.ts"
-import { cloudflareReport, parseResponse, sign, verifyProbe, type Https } from "../lib/probe.ts"
-import { admitProbe, buildSnapshot, catalog, evaluate, type Change, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
-import { alertChanges } from "../lib/alerts.ts"
-import { parseNodes, refreshDevices, refreshNodes, withNodes } from "../lib/nodes.ts"
+import { cloudflareReport, firstNodes, parseResponse, sign, verifyProbe, type Https } from "../lib/probe.ts"
+import { admitProbe, buildSnapshot, catalog, evaluate, loadCatalog, minute, readSnapshot, saveReport, type Reported } from "../lib/store.ts"
+import { loadNodes, parseNodes, refreshDevices, refreshNodes, withNodes } from "../lib/nodes.ts"
 import { uptimeBar, uptimePercent } from "../lib/uptime.ts"
 import { overall, type Payload } from "../src/scripts/model.ts"
 import type { Env, StatusNode } from "../lib/types.ts"
@@ -41,6 +40,7 @@ async function setNodes(nodes: StatusNode[]) {
   await db.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(nodes)).run()
   allUnits = (await loadCatalog(db)).components.flatMap((c) => c.units)
 }
+const inventory = async () => ({ cat: await loadCatalog(db), nodes: await loadNodes(db) })
 /** every unit healthy except `bad` */
 const report = (vantage: string, bad: string[] = [], ms = 100): Reported =>
   Object.fromEntries(allUnits.filter((u) => u.vantage === vantage).map((u) => [u.feed ?? u.id, [bad.includes(u.feed ?? u.id) ? 0 : 1, ms] as [number, number]])) // by the name the vantage reports
@@ -238,7 +238,7 @@ test("the server being down changes nothing on the page: the stored node list st
     assert.deepEqual(await units(), before)
     const now = T0 + 51 * 60_000
     await saveReport(db, "device", now, now, true, "test", report("device", ["device:relay:us-west-1"]))
-    const evidence = await evaluate(db, now)
+    const { evidence } = await evaluate(db, now)
     for (const id of ["device:relay:eu-1", "device:relay:us-west-1"]) // the device's results for the stored nodes were accepted and counted
       assert.ok(evidence[id].length === 1 && evidence[id][0].vantage === "device" && evidence[id][0].view !== "stale", id)
   } finally {
@@ -273,7 +273,7 @@ let qi = 100
 async function minuteQ(bad: Record<string, string[]> = {}, silent: string[] = []) {
   const now = T0 + qi++ * 60_000 + 5_000
   for (const v of (await loadCatalog(db)).vantages) if (!silent.includes(v)) await saveReport(db, v, now, now, true, "test", report(v, bad[v] ?? []))
-  const evidence = await evaluate(db, now)
+  const { evidence } = await evaluate(db, now)
   const full = await buildSnapshot(db, now)
   const snap = full.public
   const units = Object.fromEntries([...full.admin.hosts, ...full.admin.checks, ...snap.components.flatMap((c) => c.units)].map((u) => [u.id, u.state]))
@@ -357,15 +357,15 @@ test("the Worker's own vantage connects to every managed node and reports one `r
   const real = globalThis.fetch
   globalThis.fetch = (async () => new Response("ok")) as typeof fetch // the own-internet check
   try {
-    const out = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    const out = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, await inventory(), tcp)
     assert.deepEqual(asked.sort(), ["eu-1.node.example.test:443", "india.node.example.test:443", "us-west-1.node.example.test:443"])
     assert.deepEqual([out.results["relay:eu-1"][0], out.results["relay:india"][0], out.results["relay:india"][2]], [1, 0, "connection refused"])
     let calls = 0
     globalThis.fetch = (async () => { if (calls++ > 0) throw new Error("offline"); return new Response("ok") }) as typeof fetch // the internet drops during the run: nothing it saw counts
-    const dropped = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    const dropped = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, await inventory(), tcp)
     assert.deepEqual([dropped.netOk, Object.keys(dropped.results)], [false, []])
     globalThis.fetch = (async () => { throw new Error("offline") }) as typeof fetch // its own internet is down: no node is judged
-    const down = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, tcp)
+    const down = await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/" } as Env, await inventory(), tcp)
     assert.deepEqual([down.netOk, Object.keys(down.results)], [false, []])
   } finally {
     globalThis.fetch = real
@@ -387,7 +387,7 @@ test("an edge is asked over TLS for the name it serves when EDGE_CHECK_URL is se
   }
   const real = globalThis.fetch
   globalThis.fetch = (async () => new Response("ok")) as typeof fetch // the own-internet check
-  const report = async (extra: Partial<Env>) => { tcpAsked.length = 0; httpsAsked.length = 0; return (await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/", ...extra } as Env, tcp, https)).results }
+  const report = async (extra: Partial<Env>) => { tcpAsked.length = 0; httpsAsked.length = 0; return (await cloudflareReport({ ...env(), NET_CHECK_URL: "https://net.example.test/", ...extra } as Env, await inventory(), tcp, https)).results }
   try {
     const on = { EDGE_CHECK_URL: "https://tunnel.example.test/ready?x=1", EDGE_EXPECT: "hello" }
     let r = await report(on)
@@ -507,7 +507,7 @@ async function withMail<T>(run: (sent: { to: string[]; subject: string; html: st
   globalThis.fetch = (async (_u: unknown, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return new Response("{}", { status }) }) as typeof fetch
   try { return await run(sent) } finally { globalThis.fetch = real }
 }
-const alertRows = async () => (await db.prepare("SELECT id, mailed FROM alerts ORDER BY seq").all<{ id: string; mailed: number }>()).results
+const alertRows = async () => (await db.prepare("SELECT id FROM alerts ORDER BY seq").all<{ id: string }>()).results
 
 test("two posts of one vantage in the same minute are merged, the later result of a unit wins; a no-internet post clears the minute", async () => {
   await db.prepare("DELETE FROM reports").run()
@@ -540,97 +540,26 @@ test("alerts: a bad signature, an unknown vantage, a stale post and an oversize 
   assert.deepEqual(await alertRows(), [])
 })
 
-test("alerts: a line is stored and mailed once however often it is posted; one mail covers a post", async () => {
+test("alerts: a line is stored once however often it is posted; it is not mailed by itself", async () => {
   await db.prepare("DELETE FROM alerts").run()
   await withMail(async (sent) => {
-    const first = await postAlert([aline(1), aline(2, { kind: "recovered", step: "ssh_b_to_a" })])
-    assert.equal(first.status, 200)
-    const out = (await first.json()) as { accepted: string[]; rejected: unknown[]; mail: string }
-    assert.deepEqual(out.accepted, ["alert-000001", "alert-000002"])
-    assert.equal(out.mail, "sent")
-    assert.equal(sent.length, 1) // one mail for the post
-    assert.deepEqual(sent[0].to, ["owner@example.test"])
-    assert.match(sent[0].subject, /RED exec_b_to_a \(device\) \(\+1 more\)/)
-    const again = (await (await postAlert([aline(1), aline(2, { kind: "recovered", step: "ssh_b_to_a" })])).json()) as { accepted: string[]; mail: string }
-    assert.deepEqual(again.accepted, ["alert-000001", "alert-000002"]) // a duplicate is accepted so the node drops it from its spool
-    assert.equal(again.mail, "off")
-    assert.equal(sent.length, 1) // and not mailed again
-    await postAlert([aline(3), aline(3)]) // the same id twice in one post: one row
-    assert.equal(sent.length, 2)
+    for (let i = 0; i < 2; i++) {
+      const out = (await (await postAlert([aline(1), aline(2, { kind: "recovered", step: "ssh_b_to_a" }), aline(1)])).json()) as { accepted: string[] }
+      assert.deepEqual(out.accepted, ["alert-000001", "alert-000002"]) // a duplicate is accepted so the device drops it from its spool
+    }
+    assert.equal(sent.length, 0)
   })
-  assert.deepEqual((await alertRows()).map((r) => [r.id, r.mailed]), [["alert-000001", 1], ["alert-000002", 1], ["alert-000003", 1]])
+  assert.deepEqual((await alertRows()).map((r) => r.id), ["alert-000001", "alert-000002"])
 })
 
-test("alerts: a badly shaped line is rejected by itself, the rest of the post is kept; no mail config still stores", async () => {
+test("alerts: a badly shaped line is rejected by itself, the rest of the post is kept", async () => {
   await db.prepare("DELETE FROM alerts").run()
   const bad = [aline(10, { kind: "weird" }), aline(11, { text: "two\nlines" }), aline(12, { text: "x".repeat(301) }), { id: "short" }, "junk", aline(13, { at: "not a date" })]
   const res = await postAlert([...bad, aline(14)], { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env)
-  const out = (await res.json()) as { accepted: string[]; rejected: (string | null)[]; mail: string }
+  const out = (await res.json()) as { accepted: string[]; rejected: (string | null)[] }
   assert.deepEqual(out.accepted, ["alert-000014"])
   assert.equal(out.rejected.length, 6)
-  assert.equal(out.mail, "off")
   assert.deepEqual((await alertRows()).map((r) => r.id), ["alert-000014"])
-})
-
-test("alerts: a failing mail provider never loses the line", async () => {
-  await db.prepare("DELETE FROM alerts").run()
-  await withMail(async () => {
-    const out = (await (await postAlert([aline(20)])).json()) as { accepted: string[]; mail: string }
-    assert.deepEqual(out.accepted, ["alert-000020"])
-    assert.equal(out.mail, "failed")
-  }, 503)
-  assert.deepEqual(await alertRows(), [{ id: "alert-000020", mailed: 0 }])
-})
-
-/** One simulated minute, then the state-change alerts of that evaluation, as the cron does them. */
-async function minuteAlerting(bad: Record<string, string[]> = {}, e: Env = MAILENV()) {
-  const now = T0 + qi++ * 60_000 + 5_000
-  for (const v of (await loadCatalog(db)).vantages) await saveReport(db, v, now, now, true, "test", report(v, bad[v] ?? []))
-  const changes: Change[] = []
-  await evaluate(db, now, changes)
-  await alertChanges(e, changes, now)
-}
-
-test("state alerts: the Worker mails the operator when a unit turns red and when it is green again, from its own checks and from the device; a flap mails once", async () => {
-  await setNodes(NODES)
-  await db.prepare("DELETE FROM reports").run()
-  for (let i = 0; i < 7; i++) await minuteAlerting({}, { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env)
-  await db.prepare("DELETE FROM alerts").run()
-  await withMail(async (sent) => {
-    for (let i = 0; i < 2; i++) await minuteAlerting({ cloudflare: ["api_health"] })
-    assert.equal(sent.length, 0) // two failed minutes are not red
-    await minuteAlerting({ cloudflare: ["api_health"] })
-    assert.equal(sent.length, 1)
-    assert.match(sent[0].subject, /RED api_health \(status\)/)
-    assert.deepEqual(sent[0].to, ["owner@example.test"])
-    for (let i = 0; i < 3; i++) await minuteAlerting() // passing again: degraded, not green, no mail
-    for (let i = 0; i < 3; i++) await minuteAlerting({ cloudflare: ["api_health"] }) // red again: the same outage, not mailed twice
-    assert.equal(sent.length, 1)
-    for (let i = 0; i < 5; i++) await minuteAlerting()
-    assert.equal(sent.length, 2)
-    assert.match(sent[1].subject, /RECOVERED api_health \(status\)/)
-    for (let i = 0; i < 3; i++) await minuteAlerting({ device: ["exec"] }) // the device's unit is mailed too
-    assert.equal(sent.length, 3)
-    assert.match(sent.at(-1)!.subject, /RED device:exec \(status\)/)
-  })
-  const rows = (await db.prepare("SELECT vantage, kind, step, mailed FROM alerts ORDER BY seq").all()).results
-  assert.deepEqual(rows.map((r) => [r.vantage, r.kind, r.step, r.mailed]), [["status", "red", "api_health", 1], ["status", "recovered", "api_health", 1], ["status", "red", "device:exec", 1]])
-})
-
-test("state alerts: a red unit that went silent and came back counts as recovered; more than 20 changes are all mailed, in chunks", async () => {
-  await db.prepare("DELETE FROM alerts").run()
-  const c = (unit: string, from: Change["from"], to: Change["to"]): Change => ({ unit, name: unit, from, to })
-  await withMail(async (sent) => {
-    await alertChanges(MAILENV(), [c("some_unit", "operational", "major")], T0)
-    await alertChanges(MAILENV(), [c("some_unit", "major", "delayed")], T0 + 60_000) // silent: nothing to say
-    await alertChanges(MAILENV(), [c("some_unit", "delayed", "operational")], T0 + 120_000)
-    await alertChanges(MAILENV(), [c("some_unit", "operational", "major")], T0 + 180_000) // the next outage is mailed again
-    assert.equal(sent.length, 3)
-    assert.deepEqual((await db.prepare("SELECT kind FROM alerts ORDER BY seq").all<{ kind: string }>()).results.map((r) => r.kind), ["red", "recovered", "red"])
-    await alertChanges(MAILENV(), Array.from({ length: 45 }, (_, i) => c(`node_unit_${i}`, "operational", "major")), T0 + 240_000)
-    assert.equal(sent.length, 3 + 3) // 20 + 20 + 5
-  })
-  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM alerts").first<{ n: number }>())!.n, 3 + 45)
 })
 
 test("alerts: one vantage may add 120 new lines an hour; resending known lines is never limited", async () => {
@@ -660,7 +589,7 @@ test("alerts: the pull endpoint needs its own token, is absent without one, page
   const all = (await (await pull("")).json()) as { alerts: { seq: number; id: string; vantage: string; kind: string; step: string; text: string; at: string; received: number }[]; next: number }
   assert.deepEqual(all.alerts.map((a) => a.id), ["alert-000001", "alert-000002", "alert-000003"])
   assert.equal(all.next, all.alerts[2].seq)
-  assert.deepEqual(Object.keys(all.alerts[0]).sort(), ["at", "id", "kind", "mailed", "received", "seq", "step", "text", "vantage"])
+  assert.deepEqual(Object.keys(all.alerts[0]).sort(), ["at", "id", "kind", "received", "seq", "step", "text", "vantage"])
   assert.equal((await pull("?after=Infinity&limit=NaN")).status, 200) // junk query values fall back to the defaults
   assert.equal((await call(new Request("https://status.test/api/alerts", { headers: { authorization: "read-secret" } }), e, ctx)).status, 401) // the Bearer scheme is required
   const rest = (await (await pull(`?after=${all.alerts[0].seq}&limit=1`)).json()) as { alerts: { id: string }[]; next: number }

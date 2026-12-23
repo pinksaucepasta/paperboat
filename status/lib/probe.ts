@@ -1,6 +1,7 @@
-import type { Catalog, Env } from "./types.ts"
+import type { Catalog, Env, StatusNode } from "./types.ts"
+import { refused } from "./hub.ts"
 import { loadCatalog, unitIds, type Reported } from "./store.ts"
-import { loadNodes, nodeUnitId } from "./nodes.ts"
+import { nodeUnitId } from "./nodes.ts"
 
 const SKEW_MS = 120_000
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16))
@@ -22,12 +23,14 @@ export async function verifySigned(env: Env, request: Request, body: string, now
   try { keys = JSON.parse(env.PROBE_KEYS) ; data = JSON.parse(body) } catch { return "bad request" }
   if (!data || typeof data !== "object" || Array.isArray(data)) return "bad request"
   const vantage = data.vantage
-  const cat = await loadCatalog(env.DB)
-  if (typeof vantage !== "string" || !cat.vantages.includes(vantage) || !keys[vantage]) return "unknown vantage"
-  if (typeof data.ts !== "number" || Math.abs(now - data.ts) > SKEW_MS) return "stale timestamp"
+  const cat = await loadCatalog(env.DB), sig = request.headers.get("x-status-signature") ?? ""
+  if (!/^[0-9a-f]{64}$/.test(sig)) return "bad signature" // not one of ours: not worth a write
+  const known = typeof vantage === "string" && cat.vantages.includes(vantage) && Boolean(keys[vantage])
+  const no = async (why: string) => { await refused(env, vantage, why, known, now); return why }
+  if (!known || typeof vantage !== "string") return no("unknown vantage")
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keys[vantage]), { name: "HMAC", hash: "SHA-256" }, false, ["verify"])
-  const sig = request.headers.get("x-status-signature") ?? ""
-  if (!/^[0-9a-f]{64}$/.test(sig) || !(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${data.ts}\n${body}`)))) return "bad signature"
+  if (!(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${data.ts}\n${body}`)))) return no("bad signature")
+  if (typeof data.ts !== "number" || Math.abs(now - data.ts) > SKEW_MS) return no("stale timestamp")
   return { vantage, ts: data.ts, data, cat }
 }
 
@@ -83,6 +86,8 @@ async function bodyHead(res: Response): Promise<string> {
 export type Tcp = (host: string, port: number) => Promise<void>
 const TCP_TIMEOUT_MS = 5000
 const TCP_PARALLEL = 4
+const MAX_NODES_A_RUN = 15 // a free Worker run has 50 outside connections in all
+const SECOND_LOOKS = 2 // more nodes of a region to ask before its first one counts for all of them
 const workerTcp: Tcp = async (host, port) => {
   const { connect } = await import("cloudflare:sockets") // only the Workers runtime has it
   const socket = connect({ hostname: host, port })
@@ -153,6 +158,13 @@ function edgeCheck(env: Env): { host: string; path: string; expect: string } | n
   return null
 }
 
+/** The nodes to ask this minute: all while they fit in a run, else one of each role in every region, then those the server has not heard from. */
+export function firstNodes(nodes: StatusNode[], quiet: Set<string>): StatusNode[] {
+  if (nodes.length <= MAX_NODES_A_RUN) return nodes
+  const one = nodes.filter((n, i) => nodes.findIndex((o) => o.role === n.role && o.region === n.region) === i)
+  return [...one, ...nodes.filter((n) => quiet.has(n.id) && !one.includes(n))].slice(0, MAX_NODES_A_RUN)
+}
+
 /**
  * The cron Worker's own vantage point, after its own internet check (rule 2): plain HTTP fetches of the CHECKS targets, and one check
  * per managed node (the server's inventory). An edge is asked over TLS for the name it serves (EDGE_CHECK_URL), at the node's own
@@ -161,14 +173,14 @@ function edgeCheck(env: Env): { host: string; path: string; expect: string } | n
  * certificates against public CAs only, with no way to pin a key or skip validation (README "What the Worker checks"), so it could not
  * tell a healthy relay from a broken one by the handshake. The probe device checks the relay's pin and its 401 body.
  */
-export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp, https: Https = workerHttps): Promise<Parsed> {
+export async function cloudflareReport(env: Env, { cat, nodes, quiet = new Set() }: { cat: Catalog; nodes: StatusNode[]; quiet?: Set<string> }, tcp: Tcp = workerTcp, https: Https = workerHttps): Promise<Parsed> {
   const internet = () => fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
   let netOk = await internet()
   const results: Reported = {}
   if (netOk) {
     let checks: { unit: string; url: string; expect?: string; redirect?: boolean }[] = []
     try { checks = JSON.parse(env.CHECKS ?? "[]") } catch { /* a malformed CHECKS secret means this vantage reports nothing; the other vantage points still decide */ }
-    const known = unitIds(await loadCatalog(env.DB))
+    const known = unitIds(cat)
     await Promise.all(checks.filter((c) => known.has(c.unit)).map(async (c) => {
       const start = Date.now()
       try {
@@ -180,10 +192,9 @@ export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp, https: Ht
         results[c.unit] = [0, Date.now() - start, e instanceof Error ? e.name : "error"]
       }
     }))
-    const nodes = await loadNodes(env.DB)
     const edge = edgeCheck(env)
-    for (let i = 0; i < nodes.length; i += TCP_PARALLEL) { // a Worker may hold only a few outbound connections open at once
-      await Promise.all(nodes.slice(i, i + TCP_PARALLEL).map(async (n) => {
+    const ask = async (list: StatusNode[]) => { for (let i = 0; i < list.length; i += TCP_PARALLEL) // a Worker may hold only a few outbound connections open at once
+      await Promise.all(list.slice(i, i + TCP_PARALLEL).map(async (n) => {
         const start = Date.now()
         try {
           if (n.role === "edge" && edge) {
@@ -199,6 +210,12 @@ export async function cloudflareReport(env: Env, tcp: Tcp = workerTcp, https: Ht
         }
       }))
     }
+    const first = firstNodes(nodes, quiet)
+    await ask(first)
+    const alike = (n: StatusNode) => nodes.filter((o) => o.role === n.role && o.region === n.region), asked = (n: StatusNode) => results[nodeUnitId(n)]
+    await ask([...new Set(first.filter((n) => asked(n)[0] === 0 && !alike(n).some((o) => asked(o)?.[0] === 1)).flatMap((n) => alike(n).filter((o) => !asked(o)).slice(0, SECOND_LOOKS)))].slice(0, MAX_NODES_A_RUN))
+    // The rest count as their region does: the server's summary says when one of them alone is quiet, and then it is asked by name.
+    for (const n of nodes) if (!asked(n)) { const seen = alike(n).map(asked).filter(Boolean); if (seen.length) results[nodeUnitId(n)] = seen.find((x) => x[0] === 1) ?? seen[0] }
     if (Object.values(results).some((r) => r[0] === 0) && !(netOk = await internet())) for (const unit of Object.keys(results)) delete results[unit] // a drop during the run must not read as an outage (rule 2)
   }
   return { vantage: "cloudflare", probeTs: Date.now(), netOk, build: "worker", results }
