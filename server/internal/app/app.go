@@ -1106,6 +1106,11 @@ func New(opts Options) (*App, error) {
 		probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		_ = selfhostService.ReconcileIngress(probe) // failures are reported inside, per installation
+		recheck, cancelRecheck := context.WithTimeout(ctx, 15*time.Second)
+		defer cancelRecheck()
+		if err := selfhostService.RecheckIngress(recheck); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "selfhost_ingress_recheck_failed", "error", err)
+		}
 		return nil
 	}), progress))
 	// Managed edges are verified the same way, so a new or re-addressed node serves without an operator's click.

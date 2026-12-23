@@ -168,7 +168,7 @@ name the failing step and what to do about it; `--json` carries the code in
 |---|---|---|
 | `connector_offline` | The host that runs the tunnel is off or its service is stopped | Make sure the machine is on (`pb environments`) and run `pb doctor` on it; the tunnel reconnects by itself |
 | `edge_unavailable` | The host is connected but no edge is ready | Nothing to change; if it lasts several minutes run `pb tunnel doctor` and send the support reference |
-| `region_down` | No edge serves in the region a TCP or UDP tunnel comes in on | The tunnel comes back by itself, at the same address, when the region does. If its last own edge was removed, add an edge in that region or make the tunnel again in another one |
+| `region_down` | No edge serves in the region a TCP or UDP tunnel comes in on, or your own edge there does not answer from the internet | The tunnel comes back by itself, with the same port, when the region does. If the edge is your own, check that it is on and its ports are open (`pbh doctor`). If its last own edge was removed, add an edge in that region or make the tunnel again in another one |
 | `address_pending` | The public address of your server in a TCP or UDP tunnel's region is being checked | It appears by itself; if not, run `pbh doctor` on the server |
 | `dns_pending` | The hostname's domain is not verified yet | Add the records from `pb domain show <domain>`, then `pb domain verify <domain>` |
 | `certificate_pending` | The certificate is still being issued | Wait; issuance starts after DNS is verified (`pb tunnel domain list`) |
