@@ -206,7 +206,7 @@ def main():
             code = wait_sender(sender, lambda: committed(args.peer, prefix))
             if code != 0:
                 raise RuntimeError('the transfer failed after the update (rc %s): %s' % (code, (sender.stdout() + sender.stderr()).decode()[-2000:]))
-            listing = peer(args.peer, 'cd ~/Paperboat/Inbox && sha256sum %s-*.bin' % prefix, 120).stdout
+            listing = peer(args.peer, 'cd ~/Downloads/Paperboat && sha256sum %s-*.bin' % prefix, 120).stdout
             received = {line.split()[1].lstrip('*'): line.split()[0] for line in listing.splitlines() if len(line.split()) == 2}
             if received != hashes:
                 raise RuntimeError('received files differ from the sent ones: %r vs %r' % (sorted(received), sorted(hashes)))
@@ -219,7 +219,7 @@ def main():
         finally:
             for step in (
                 lambda: invoke(PB, 'preview', 'stop', preview_id, '--json', timeout=60) if preview_id else None,
-                lambda: peer(args.peer, 'rm -f ~/Paperboat/Inbox/%s-*.bin' % prefix, 60),
+                lambda: peer(args.peer, 'rm -f ~/Downloads/Paperboat/%s-*.bin' % prefix, 60),
             ):
                 try:
                     step()

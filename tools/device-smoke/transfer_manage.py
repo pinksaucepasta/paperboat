@@ -106,7 +106,7 @@ def main():
                     call(binary, 'send', 'destination', 'set', before['machine']['id'])
                 else:
                     call(binary, 'send', 'destination', 'clear')
-                cleanup = ("from pathlib import Path\nroot=Path.home()/'Paperboat/Inbox'\n"
+                cleanup = ("from pathlib import Path\nroot=" + windows_target.UNIX_INBOX + "\n"
                            "names=" + repr([small.name, large.name]) + "\n"
                            "for name in names:\n assert name.startswith(" + repr(name) + ")\n (root/name).unlink(missing_ok=True)\n")
                 if windows_target.is_windows(binary, args.target):

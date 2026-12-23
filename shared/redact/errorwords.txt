@@ -2006,6 +2006,7 @@ download_bytes
 download_started
 download_url
 downloaded
+downloads
 dpapi
 drain
 drain_completed

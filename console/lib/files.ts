@@ -11,7 +11,7 @@ import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
 
 /*
- * Files: each machine's Paperboat Inbox (Downloads/Paperboat Inbox on the machine), where files
+ * Files: each machine's Paperboat Inbox (Downloads/Paperboat on the machine unless changed there), where files
  * sent from the console, dropped into a terminal, sent with `pb send` or approved from a teammate
  * land. Paperboat neither keeps nor sees file names or contents: the machine answers every call live
  * over the page's end-to-end encrypted channel (lib/terminal/machine-channel.ts), so an offline machine's Inbox is

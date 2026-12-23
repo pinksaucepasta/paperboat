@@ -39,7 +39,7 @@ class Host:
             extra = '\npbguard' if k.get('account') and self.uninstalled else ''
             return 0, 'root\npbt\n--\nroot\npbt' + extra
         if 'machine-registration.json' in command:
-            return 0, '/home/pbt/Paperboat Inbox\n'
+            return 0, '/home/pbt/Downloads/Paperboat\n'
         if 'sha256sum' in command:
             return 0, DIGEST if not (k.get('inbox_lost') and self.uninstalled) else 'bad'
         if 'cat > /root/uninstall_inventory.py' in command:
