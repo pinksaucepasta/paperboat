@@ -147,7 +147,7 @@ func TestRouteListSaysWhenAPortHasNoAddress(t *testing.T) {
 	route := udpCommandRoute("127.0.0.1:9000")
 	route.HostMatch.Hostname = ""
 	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}, Total: 1}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}}})
 	})
 	command, out := tunnelCobraCommandV1(), &strings.Builder{}
 	command.SetOut(out)
