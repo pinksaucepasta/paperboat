@@ -50,6 +50,9 @@ private val WEDGES = (
     "001306 002013 202613 062613" // 1FB6C
   ).split(' ')
 
+/** U+25E2-25E5: the filled corner triangles, written as [WEDGES]. */
+private val CORNERS = arrayOf("202606", "000626", "002006", "002026")
+
 /** U+1FB7C-1FB97 without the shades: rectangles as left, top, right, bottom in eighths of the cell. */
 private val EIGHTHS = mapOf(
   0x1FB7C to "0018 0788",
@@ -69,16 +72,16 @@ private val DIAGONALS = (
     "10,21,12,01 10,01,12,21 01,10,21,12 21,10,01,12 10,21,12,01,10"
   ).split(' ')
 
-/** A quarter circle as a cubic curve: how far its control points are from the ends. */
-private const val ARC = 0.5523f
+/** How far a rounded corner's control points are from its middle, in radii. */
+private const val ARC = 0.25f
 private const val CACHE_BYTES = 4 * 1024 * 1024
 
 /**
  * The characters that must meet their neighbours, drawn on the cell's own pixels instead of from the font: box drawing,
  * blocks, Braille, Powerline and the block shapes of Symbols for Legacy Computing. A font draws them for its own line
- * height, so they leave gaps and soft edges in any other cell. The blocks, tints and strokes are the console's
- * (@wterm/dom dist/renderer.js); the joins of lines are Ghostty's (src/font/sprite/draw/box.zig) and the shapes of
- * 1FB3C-1FB6F are xterm.js's (addons/addon-webgl/src/customGlyphs).
+ * height, so they leave gaps and soft edges in any other cell. The rules are Ghostty's (src/font/sprite/draw); the console
+ * draws them the same way (console/lib/terminal/glyphs.ts). The shapes of 1FB3C-1FB6F are written as xterm.js has them
+ * (addons/addon-webgl/src/customGlyphs). The media signs 23F4-23FA are ours: neither JetBrains Mono nor Android has them.
  */
 internal class TerminalGlyphs {
   // Alpha masks: the caller's paint gives the colour. A zoom or another window's grid changes the cell and so the key.
@@ -86,36 +89,32 @@ internal class TerminalGlyphs {
     override fun sizeOf(key: Long, value: Bitmap) = value.allocationByteCount
   }
 
-  /** The mask of [text] in a cell of this many pixels, or null when the font draws it. Bold lines are heavy, as the console's. */
-  fun mask(text: String, width: Int, height: Int, bold: Boolean = false): Bitmap? {
-    if (text[0] < '\u2500') return null
+  /** The mask of [text] in a cell of this many pixels with [line] thick lines, or null when the font draws it. */
+  fun mask(text: String, width: Int, height: Int, line: Int): Bitmap? {
+    if (text[0] < '\u23F4') return null
     val code = text.codePointAt(0)
     if (!drawn(code) || Character.charCount(code) != text.length || width <= 0 || height <= 0) return null
-    val double = code in 0x2550..0x256C
-    val strong = bold && code < 0x2580 && !double
-    val key = (if (strong) 1L shl 60 else 0L) or (code.toLong() shl 32) or (width.toLong() shl 16) or height.toLong()
+    val key = (code.toLong() shl 40) or (line.toLong() shl 32) or (width.toLong() shl 16) or height.toLong()
     masks.get(key)?.let { return it }
     val mask = Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8)
     mask.density = Bitmap.DENSITY_NONE // drawn pixel for pixel
-    GlyphPen(Canvas(mask), width, height, double, strong).draw(code)
+    GlyphPen(Canvas(mask), width, height, line).draw(code)
     masks.put(key, mask)
     return mask
   }
 
   companion object {
-    fun drawn(code: Int): Boolean = code in 0x2500..0x259F || code in 0x2800..0x28FF || code in 0xE0B0..0xE0B7 ||
+    fun drawn(code: Int): Boolean = code in 0x2500..0x259F || code in 0x2800..0x28FF || code in 0xE0B0..0xE0BF ||
+      code in 0x23F4..0x23FA || code in 0x25E2..0x25E5 ||
       code in 0x1FB00..0x1FBAF && code != 0x1FB93 // unassigned
   }
 }
 
 /** Draws one character into a cell. Straight edges are on whole pixels; only slopes and curves are smoothed. */
-private class GlyphPen(private val canvas: Canvas, private val w: Int, private val h: Int, double: Boolean, bold: Boolean) {
+private class GlyphPen(private val canvas: Canvas, private val w: Int, private val h: Int, private val light: Int) {
   private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
 
-  // The console's strokes (@wterm/dom terminal.css, .term-box). Two of them and the gap between need thinner ones.
-  private val thin = max(1, (w * 0.18f).roundToInt())
-  private val heavy = max(thin + 1, (w * 0.3f).roundToInt())
-  private val light = if (bold) heavy else if (double) max(1, (w * 0.1f).roundToInt()) else thin
+  private val heavy = 2 * light
   private val stroke = Paint(fill).apply {
     style = Paint.Style.STROKE
     strokeWidth = light.toFloat()
@@ -137,8 +136,8 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
 
   fun draw(code: Int) {
     when (code) {
-      in 0x2504..0x250B -> dashes(if (code < 0x2508) 3 else 4, heavy = code % 2 == 1, vertical = code and 2 != 0)
-      in 0x254C..0x254F -> dashes(2, heavy = code % 2 == 1, vertical = code and 2 != 0)
+      in 0x2504..0x250B -> dashes(if (code < 0x2508) 3 else 4, light * (1 + code % 2), vertical = code and 2 != 0, max(4, light))
+      in 0x254C..0x254F -> (light * (1 + code % 2)).let { dashes(2, it, vertical = code and 2 != 0, it) }
       in 0x256D..0x2570 -> corner(right = code == 0x256D || code == 0x2570, down = code < 0x256F)
       in 0x2571..0x2573 -> {
         if (code != 0x2572) line(w.toFloat(), 0f, 0f, h.toFloat())
@@ -152,9 +151,14 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
       in 0x2591..0x2593 -> shade(0, 0, 8, 8, code - 0x2590)
       0x2594 -> eighths(0, 0, 8, 1)
       0x2595 -> eighths(7, 0, 8, 8)
+      in 0x25E2..0x25E5 -> polygon(CORNERS[code - 0x25E2])
+      in 0x23F4..0x23FA -> media(code)
       in 0x2596..0x259F -> quadrants(QUADRANTS[code - 0x2596])
       in 0x2800..0x28FF -> braille(code - 0x2800)
       in 0xE0B0..0xE0B7 -> powerline(code - 0xE0B0)
+      0xE0B8, 0xE0BA, 0xE0BC, 0xE0BE -> polygon(CORNERS[intArrayOf(1, 0, 2, 3)[(code - 0xE0B8) / 2]])
+      0xE0B9, 0xE0BF -> draw(0x2572)
+      0xE0BB, 0xE0BD -> draw(0x2571)
       else -> legacy(code)
     }
   }
@@ -195,12 +199,16 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
 
   private fun rect(l: Int, t: Int, r: Int, b: Int) = canvas.drawRect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat(), fill)
 
-  /** A part of the cell in eighths. Neighbours round the same edge the same way; a part is never less than a pixel. */
+  /** Where part [part] of [parts] begins and ends: two halves of an odd size overlap by a pixel and never leave one open. */
+  private fun from(part: Int, parts: Int, size: Int) = size - ((parts - part) * size / parts.toFloat()).roundToInt()
+
+  private fun to(part: Int, parts: Int, size: Int) = (part * size / parts.toFloat()).roundToInt()
+
+  /** A part of the cell in eighths, never less than a pixel. */
   private fun eighths(l: Int, t: Int, r: Int, b: Int) {
-    fun edge(part: Int, size: Int) = (part * size / 8f).roundToInt()
-    val x = min(edge(l, w), w - 1)
-    val y = min(edge(t, h), h - 1)
-    rect(x, y, max(x + 1, edge(r, w)), max(y + 1, edge(b, h)))
+    val x = min(from(l, 8, w), w - 1)
+    val y = min(from(t, 8, h), h - 1)
+    rect(x, y, max(x + 1, to(r, 8, w)), max(y + 1, to(b, 8, h)))
   }
 
   /** An even tint, [quarters] of the colour: dots would show a seam at every cell with an odd size. */
@@ -220,53 +228,60 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
   /** Two columns of three. The left (21) and right (42) half are block elements, so the code points skip them. */
   private fun sextants(position: Int) {
     val filled = position + (if (position >= 21) 1 else 0) + (if (position >= 41) 1 else 0)
-    val middle = (w / 2f).roundToInt()
     for (bit in 0..5) {
       if (filled shr bit and 1 == 0) continue
+      val column = bit % 2
       val row = bit / 2
-      val y = (row * h / 3f).roundToInt()
-      val end = ((row + 1) * h / 3f).roundToInt()
-      if (bit % 2 == 0) rect(0, y, middle, end) else rect(middle, y, w, end)
+      rect(from(column, 2, w), from(row, 3, h), to(column + 1, 2, w), to(row + 1, 3, h))
     }
   }
 
+  /** Two columns of four dots, spread as evenly as whole pixels allow (Ghostty braille.zig). */
   private fun braille(dots: Int) {
-    val size = max(1, min(w / 4, h / 8))
+    var size = min(w / 4, h / 8)
+    var gapX = w / 4
+    var gapY = h / 8
+    var marginX = gapX / 2
+    var marginY = gapY / 2
+    var restX = w - 2 * marginX - gapX - 2 * size
+    var restY = h - 2 * marginY - 3 * gapY - 4 * size
+    if (restX >= 2 && restY >= 4 && size == 0) { size += 1; restX -= 2; restY -= 4 }
+    if (restX >= 2 && marginX == 0) { marginX = 1; restX -= 2 }
+    if (restY >= 2 && marginY == 0) { marginY = 1; restY -= 2 }
+    if (restX >= 1) { gapX += 1; restX -= 1 }
+    if (restY >= 3) { gapY += 1; restY -= 3 }
+    if (restX >= 2) { marginX += 1; restX -= 2 }
+    if (restY >= 2) { marginY += 1; restY -= 2 }
+    if (restX >= 2 && restY >= 4) size += 1
     for (bit in 0..7) {
       if (dots shr bit and 1 == 0) continue
       // Dots 1-3 and 4-6 go down the two columns; 7 and 8 were added below them.
       val column = if (bit < 6) bit / 3 else bit - 6
       val row = if (bit < 6) bit % 3 else 3
-      val x = (w * (1 + 2 * column) / 4f - size / 2f).roundToInt()
-      val y = (h * (1 + 2 * row) / 8f - size / 2f).roundToInt()
+      val x = marginX + column * (size + gapX)
+      val y = marginY + row * (size + gapY)
       rect(x, y, x + size, y + size)
     }
   }
 
-  private fun dashes(count: Int, heavy: Boolean, vertical: Boolean) {
+  /** Each dash with its gap, the left-over pixels in the first dashes (Ghostty box.zig dashHorizontal, dashVertical). */
+  private fun dashes(count: Int, thickness: Int, vertical: Boolean, wanted: Int) {
     val length = if (vertical) h else w
+    if (length < 2 * count) return box(if (vertical) "1010" else "0101")
+    val gap = min(wanted, length / (2 * count))
+    val dash = length / count - gap
+    var start = if (vertical) 0 else gap / 2
     for (i in 0 until count) {
-      val from = i * length / count
-      val to = (i + 1) * length / count
-      val gap = max(1, (to - from) / 3)
-      val start = from + gap / 2
-      val end = to - (gap - gap / 2)
-      when {
-        vertical && heavy -> rect(heavyLeft, start, heavyRight, end)
-        vertical -> rect(left, start, right, end)
-        heavy -> rect(start, heavyTop, end, heavyBottom)
-        else -> rect(start, top, end, bottom)
-      }
+      val end = start + dash + (if (i < length % count) 1 else 0)
+      if (vertical) (w - thickness).div(2).let { rect(it, start, it + thickness, end) }
+      else (h - thickness).div(2).let { rect(start, it, end, it + thickness) }
+      start = end + gap
     }
   }
 
   /** Four arms that end where the lines they meet do, so corners are filled and double lines stay open inside. */
   private fun box(arms: String) {
     val (up, rightArm, down, leftArm) = arms.toList()
-    // A light arm is as wide as the light lines beside it, also where it meets a double line's thinner strokes.
-    val arm = max(light, thin)
-    val armLeft = (w - arm) / 2
-    val armTop = (h - arm) / 2
     val upEnd = joint(up, down, leftArm, rightArm, top, bottom, heavyBottom, bottom + light)
     val downStart = joint(down, up, leftArm, rightArm, bottom, top, heavyTop, top - light)
     val leftEnd = joint(leftArm, rightArm, up, down, left, right, heavyRight, right + light)
@@ -278,7 +293,7 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
         rect(left - light, 0, left, if (leftArm == DOUBLE) top else upEnd)
         rect(right, 0, right + light, if (rightArm == DOUBLE) top else upEnd)
       }
-      else -> rect(armLeft, 0, armLeft + arm, upEnd)
+      else -> rect(left, 0, right, upEnd)
     }
     when (down) {
       NONE -> Unit
@@ -287,7 +302,7 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
         rect(left - light, if (leftArm == DOUBLE) bottom else downStart, left, h)
         rect(right, if (rightArm == DOUBLE) bottom else downStart, right + light, h)
       }
-      else -> rect(armLeft, downStart, armLeft + arm, h)
+      else -> rect(left, downStart, right, h)
     }
     when (leftArm) {
       NONE -> Unit
@@ -296,7 +311,7 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
         rect(0, top - light, if (up == DOUBLE) left else leftEnd, top)
         rect(0, bottom, if (down == DOUBLE) left else leftEnd, bottom + light)
       }
-      else -> rect(0, armTop, leftEnd, armTop + arm)
+      else -> rect(0, top, leftEnd, bottom)
     }
     when (rightArm) {
       NONE -> Unit
@@ -305,7 +320,7 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
         rect(if (up == DOUBLE) right else rightStart, top - light, w, top)
         rect(if (down == DOUBLE) right else rightStart, bottom, w, bottom + light)
       }
-      else -> rect(rightStart, armTop, w, armTop + arm)
+      else -> rect(rightStart, top, w, bottom)
     }
   }
 
@@ -325,14 +340,13 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
   private fun corner(right: Boolean, down: Boolean) {
     val edgeX = if (right) w.toFloat() else 0f
     val edgeY = if (down) h.toFloat() else 0f
-    // The last pixel is straight, so the curve meets its neighbour without a soft edge.
-    val radius = min(min(middleX, w - middleX), min(middleY, h - middleY)) - 1
+    val radius = min(w, h) / 2f
     val x = if (right) radius else -radius
     val y = if (down) radius else -radius
     val path = Path()
     path.moveTo(middleX, edgeY)
     path.lineTo(middleX, middleY + y)
-    path.cubicTo(middleX, middleY + y * (1 - ARC), middleX + x * (1 - ARC), middleY, middleX + x, middleY)
+    path.cubicTo(middleX, middleY + y * ARC, middleX + x * ARC, middleY, middleX + x, middleY)
     path.lineTo(edgeX, middleY)
     canvas.drawPath(path, stroke)
   }
@@ -364,6 +378,32 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
     canvas.drawPath(path, stroke)
   }
 
+  /** ⏴⏵⏶⏷⏸⏹⏺ in a square as wide as the cell, in the middle of the capitals. */
+  private fun media(code: Int) {
+    val margin = max(1, w / 12)
+    val size = w - 2 * margin
+    val top = (h * MEDIA_MIDDLE).roundToInt() - size / 2
+    val l = margin.toFloat()
+    val t = top.toFloat()
+    val far = l + size
+    val low = t + size
+    val path = Path()
+    when (code) {
+      0x23F4 -> { path.moveTo(far, t); path.lineTo(far, low); path.lineTo(l, t + size / 2f) }
+      0x23F5 -> { path.moveTo(l, t); path.lineTo(l, low); path.lineTo(far, t + size / 2f) }
+      0x23F6 -> { path.moveTo(l, low); path.lineTo(far, low); path.lineTo(l + size / 2f, t) }
+      0x23F7 -> { path.moveTo(l, t); path.lineTo(far, t); path.lineTo(l + size / 2f, low) }
+      0x23F8 -> {
+        val bar = max(1, size / 3)
+        rect(margin, top, margin + bar, top + size)
+        rect(margin + size - bar, top, margin + size, top + size)
+      }
+      0x23F9 -> rect(margin, top, margin + size, top + size)
+      else -> path.addCircle(l + size / 2f, t + size / 2f, size / 2f, Path.Direction.CW)
+    }
+    canvas.drawPath(path, fill)
+  }
+
   /** A triangle, its outline, a half circle and its outline, each pointing right and then left. */
   private fun powerline(index: Int) {
     if (index and 2 != 0) canvas.scale(-1f, 1f, w / 2f, 0f)
@@ -383,5 +423,8 @@ private class GlyphPen(private val canvas: Canvas, private val w: Int, private v
 
   private companion object {
     const val MEDIUM = 2
+
+    /** The middle of a capital letter from the cell's top: 1.02 em to the baseline less half of 0.73 em, of 1.32 em. */
+    const val MEDIA_MIDDLE = 0.496f
   }
 }

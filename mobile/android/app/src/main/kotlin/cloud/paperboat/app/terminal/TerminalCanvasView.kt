@@ -8,7 +8,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.icu.lang.UCharacter
+import android.icu.lang.UProperty
+import android.os.Build
 import android.util.Log
+import android.util.LruCache
 import android.view.ActionMode
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
@@ -97,6 +101,12 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private val gestureDetector = GestureDetector(context, TerminalGestureListener())
   private val contentPadding = (8f * density).roundToInt().toFloat()
   private val glyphs = TerminalGlyphs()
+
+  /** How a character is written to the canvas, and how far right it is drawn, in em. */
+  private class Sign(val shape: String, val reach: Float)
+
+  private val signs = LruCache<String, Sign>(1024)
+  private val ink = Rect()
   private var frame: TerminalFrame? = null
   private var scrollRemainder = 0f
   private val scroller = OverScroller(context)
@@ -415,27 +425,69 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     if (text.isEmpty() || flags and FLAG_INVISIBLE != 0) return
     paint.style = Paint.Style.FILL
     paint.color = color
-    val glyph = glyphs.mask(text, cell.width(), cell.height(), bold = flags and FLAG_BOLD != 0)
+    val glyph = glyphs.mask(text, cell.width(), cell.height(), lineThickness())
     val baseline = cell.top + (baselineOffsetPx * cell.height() / cellHeightPx).roundToInt()
     if (glyph != null) {
       canvas.drawBitmap(glyph, cell.left.toFloat(), cell.top.toFloat(), paint)
     } else if (text != " ") {
       paint.typeface = typefaces.of(flags)
-      canvas.drawText(text, cell.left.toFloat(), baseline.toFloat(), paint)
+      if (text[0] <= '~') {
+        canvas.drawText(text, cell.left.toFloat(), baseline.toFloat(), paint)
+      } else {
+        drawFitted(canvas, text, cell, baseline, room = if (roomBeside(shown, index)) 2 else 1)
+      }
     }
     drawLines(canvas, flags, cell, baseline)
+  }
+
+  /** The font's underline thickness, 0.05 em, in whole pixels: Ghostty's for every line it draws. */
+  private fun lineThickness(): Int = max(1, ceil(paint.textSize * 0.05f).toInt())
+
+  /** Whether a character may reach into the next cell: it is blank, or the second half of a wide character. */
+  private fun roomBeside(shown: TerminalFrame, index: Int): Boolean =
+    (index + 1) % shown.cols != 0 && shown.cellText[index + 1].isBlank()
+
+  /**
+   * A character that may come from another font, made smaller when it is wider than its [room] in cells, so that it does
+   * not run into the next one (Ghostty src/renderer/cell.zig constraintWidth, size fit).
+   */
+  private fun drawFitted(canvas: Canvas, text: String, cell: Rect, baseline: Int, room: Int) {
+    val sign = signs.get(text) ?: asText(text).let { shape ->
+      paint.getTextBounds(shape, 0, shape.length, ink)
+      Sign(shape, ink.right / paint.textSize).also { signs.put(text, it) }
+    }
+    val shape = sign.shape
+    val width = sign.reach * paint.textSize
+    val most = (room * cell.width()).toFloat()
+    // A pixel over is only the rounding of the cell.
+    if (width <= most + 1) return canvas.drawText(shape, cell.left.toFloat(), baseline.toFloat(), paint)
+    val scale = most / width
+    canvas.save()
+    // Around the middle of the capitals.
+    canvas.scale(scale, scale, cell.left.toFloat(), baseline - paint.textSize * 0.365f)
+    canvas.drawText(shape, cell.left.toFloat(), baseline.toFloat(), paint)
+    canvas.restore()
+  }
+
+  /** Signs like the check mark, which are text unless a program asks for the emoji, drawn as text and in its colour. */
+  private fun asText(text: String): String {
+    val code = text.codePointAt(0)
+    val sign = Character.charCount(code) == text.length && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+      UCharacter.hasBinaryProperty(code, UProperty.EMOJI) && !UCharacter.hasBinaryProperty(code, UProperty.EMOJI_PRESENTATION)
+    return if (sign) text + "\uFE0E" else text
   }
 
   /** Under, through and over the text, from edge to edge so that they do not break between cells. */
   private fun drawLines(canvas: Canvas, flags: Int, cell: Rect, baseline: Int) {
     if (flags and (FLAG_UNDERLINE or FLAG_STRIKETHROUGH or FLAG_OVERLINE) == 0) return
-    val thickness = max(1, (paint.textSize / 18f).roundToInt())
+    val thickness = lineThickness()
 
     fun line(top: Int) =
       canvas.drawRect(cell.left.toFloat(), top.toFloat(), cell.right.toFloat(), (top + thickness).toFloat(), paint)
 
-    if (flags and FLAG_UNDERLINE != 0) line(min(baseline + 2 * thickness, cell.bottom - thickness))
-    if (flags and FLAG_STRIKETHROUGH != 0) line(baseline - (paint.textSize * 0.3f).roundToInt())
+    // Where the font puts them: 0.155 em under and 0.32 em over the baseline.
+    if (flags and FLAG_UNDERLINE != 0) line(min(baseline + (paint.textSize * 0.155f).roundToInt(), cell.bottom - thickness))
+    if (flags and FLAG_STRIKETHROUGH != 0) line(baseline - (paint.textSize * 0.32f).roundToInt())
     if (flags and FLAG_OVERLINE != 0) line(cell.top)
   }
 
@@ -480,12 +532,12 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private fun updateCellMetrics() {
     paint.textSize = fontSizeSp * scaledDensity
     paint.typeface = typefaces.regular
-    // The console's cell (wterm.js _measureCharSize, _setRowHeight): the letter's width to the nearest pixel, 1.2 em high.
+    // Ghostty's cell (src/font/Metrics.zig): the font's own width and height to the nearest pixel, the letters in its middle.
     cellWidthPx = paint.measureText("M").roundToInt().toFloat().coerceAtLeast(1f)
     val metrics = paint.fontMetrics
     val glyphHeight = metrics.descent - metrics.ascent
-    cellHeightPx = ceil(paint.textSize * 1.2f).coerceAtLeast(1f)
-    baselineOffsetPx = ((cellHeightPx - glyphHeight) / 2f - metrics.ascent).roundToInt().toFloat()
+    cellHeightPx = glyphHeight.roundToInt().toFloat().coerceAtLeast(1f)
+    baselineOffsetPx = cellHeightPx - (metrics.descent - (cellHeightPx - glyphHeight) / 2f).roundToInt()
     onCellMetricsChanged?.invoke()
     invalidate()
   }
