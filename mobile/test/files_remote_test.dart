@@ -341,7 +341,7 @@ void main() {
     await openNasInbox(tester);
 
     await pickAction(tester, 'backup.tar', 'Share link…');
-    await tester.tap(find.text('Only you'));
+    await tester.tap(find.text('Only me'));
     await tester.tap(find.text('8 hours'));
     await tester.tap(find.text('Create link'));
     await settle(tester);

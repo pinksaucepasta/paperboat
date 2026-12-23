@@ -34,13 +34,13 @@ func TestRecordingControlPicksTheAttachedSession(t *testing.T) {
 		t.Fatalf("nothing attached: %v", err)
 	}
 	old, newest := &fakeLink{session: "s1"}, &fakeLink{session: "s1"}
-	links.add(old)
-	removeNewest := links.add(newest)
+	links.add(old, "m1")
+	removeNewest := links.add(newest, "m1")
 	result, err := links.control(context.Background(), start)
-	if err != nil || result.SessionID != "s1" || result.Recording == nil || newest.calls != 1 || old.calls != 0 {
+	if err != nil || result.SessionID != "s1" || result.MachineID != "m1" || result.Recording == nil || newest.calls != 1 || old.calls != 0 {
 		t.Fatalf("start %+v %v (old %d newest %d)", result, err, old.calls, newest.calls)
 	}
-	removeOther := links.add(&fakeLink{session: "s2"})
+	removeOther := links.add(&fakeLink{session: "s2"}, "m2")
 	if _, err := links.control(context.Background(), start); !errors.As(err, &refused) || refused.Code != localapi.RecordingAmbiguousCode {
 		t.Fatalf("two sessions: %v", err)
 	}

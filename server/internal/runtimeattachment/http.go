@@ -273,7 +273,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 400, "invalid_request")
 		return
 	}
-	if err := h.Service.Observe(r.Context(), edge, request.Observations); err != nil {
+	err = h.Service.Observe(r.Context(), edge, request.Observations)
+	var stale StaleObservations
+	if errors.As(err, &stale) {
+		_ = json.NewEncoder(w).Encode(runtimewire.ObservationAnswer{StaleRouteIDs: stale.Routes})
+		return
+	}
+	if err != nil {
 		serviceError(w, r, err)
 		return
 	}

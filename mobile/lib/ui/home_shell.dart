@@ -276,7 +276,6 @@ class _HomeShellState extends State<HomeShell> {
       onAllTerminals: () => _show(Destination.terminals),
     ),
     Destination.terminals => const TerminalsList(),
-    Destination.previews => const PreviewsList(),
     Destination.tunnels => const TunnelsList(),
     Destination.files => const FilesScreen(),
     Destination.usage => const UsageScreen(),

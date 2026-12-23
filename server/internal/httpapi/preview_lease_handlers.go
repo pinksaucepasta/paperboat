@@ -28,6 +28,7 @@ type PreviewLeaseAPI interface {
 	Create(context.Context, previewtunnelapi.RequestContext, previewv1.CreateRequest) (previewv1.CreateResult, error)
 	Get(context.Context, previewtunnelapi.RequestContext, string) (previewv1.PreviewResult, error)
 	List(context.Context, previewtunnelapi.RequestContext, string, int) (previewv1.PreviewPage, error)
+	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	Renew(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.RenewResult, error)
 	SetAccess(ctx context.Context, request previewtunnelapi.RequestContext, previewID, accessMode string) (previewv1.PreviewResult, error)
 	Stop(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.StopResult, error)
@@ -537,7 +538,7 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	status := http.StatusServiceUnavailable
 	code := "control_unavailable"
-	message := "The preview service could not complete the request. Retry this read, or reuse the same Idempotency-Key for a mutation."
+	message := "The tunnel service could not complete the request. Retry this read, or reuse the same Idempotency-Key for a mutation."
 	outcome := "uncertain"
 	retryable := true
 	action := "retry"
@@ -545,37 +546,37 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrTeamSubscriptionRequired):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "team_subscription_required", "An active team subscription is required to publish in this workspace. Ask a team owner or admin to manage team billing, or select Personal and retry. No resource was created.", "unchanged", false, "manage_team_billing"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrSelfhostPreviewDomainRequired):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "preview_domain_required", "Self-hosted workspaces require a customer-owned preview domain. Configure a custom preview domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_preview_domain_or_pool"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "preview_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_preview_domain_or_pool"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIfMatchRequired):
-		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this preview mutation.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "refresh_preview"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidETag):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_precondition", "The preview precondition is invalid.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_precondition", "The tunnel precondition is invalid.", "unchanged", false, "refresh_preview"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidCursor):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_cursor", "The preview pagination cursor is invalid.", "unchanged", false, "restart_pagination"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_cursor", "The tunnel pagination cursor is invalid.", "unchanged", false, "restart_pagination"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIdempotencyRequired, previewtunnelapi.ErrInvalidIdempotency):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "idempotency_key_required", "A valid Idempotency-Key is required.", "unchanged", false, "retry_with_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrPreviewPublicationDenied):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "publication_not_granted", "Shared machine management does not allow public publication. Explicitly choose private or team access.", "unchanged", false, "choose_private_or_team"
 	case expectedHTTPErrorOnly(err, previewv1.ErrAccessOwnerOnly):
-		status, code, message, outcome, retryable, action = http.StatusForbidden, "preview_owner_required", "Only the person who shared this preview can open it to more people. You can make it private.", "unchanged", false, "ask_preview_owner"
+		status, code, message, outcome, retryable, action = http.StatusForbidden, "preview_owner_required", "Only the person who shared this tunnel can open it to more people. You can make it private.", "unchanged", false, "ask_preview_owner"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden, previewtunnelapi.ErrHostActorRequired, previewv1.ErrOwnerDenied, previewtunnelstore.ErrOwnerNotFound):
-		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this preview.", "unchanged", false, "authenticate_with_required_scope"
+		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel.", "unchanged", false, "authenticate_with_required_scope"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrNotFound):
-		status, code, message, outcome, retryable, action = http.StatusNotFound, "preview_not_found", "The preview was not found.", "unchanged", false, "refresh"
+		status, code, message, outcome, retryable, action = http.StatusNotFound, "preview_not_found", "The tunnel was not found.", "unchanged", false, "refresh"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrGenerationConflict):
-		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The preview changed; refresh it and retry.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The tunnel changed; refresh it and retry.", "unchanged", false, "refresh_preview"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrIdempotencyConflict):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "idempotency_conflict", "Idempotency-Key conflicts with an earlier preview operation.", "unchanged", false, "retry_with_new_idempotency_key"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "idempotency_conflict", "Idempotency-Key conflicts with an earlier tunnel operation.", "unchanged", false, "retry_with_new_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrHostnameModeConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_conflict", "This hostname already uses TLS pass-through on port 443. Remove the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_hostname"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrConflict):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_conflict", "The preview could not be allocated without a conflict.", "unchanged", true, "retry"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_conflict", "The tunnel could not be allocated without a conflict.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, previewv1.ErrAttachmentNotReady, endpoints.ErrNotServing):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_attachment_not_ready", "The authenticated preview carrier is not ready yet.", "unchanged", true, "retry_readiness"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_attachment_not_ready", "The authenticated tunnel carrier is not ready yet.", "unchanged", true, "retry_readiness"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrPreviewLeaseTerminal, previewtunnelstore.ErrPreviewLeaseExpired, previewtunnelstore.ErrPreviewLeaseDeadlineExceeded):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_not_active", "The preview lease is no longer renewable.", "unchanged", false, "create_new_preview"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_not_active", "The tunnel lease is no longer renewable.", "unchanged", false, "create_new_preview"
 	case expectedHTTPErrorOnly(err, previewv1.ErrInvalidInput):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "validation_failed", "Preview request details are invalid.", "unchanged", false, "correct_request"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "validation_failed", "Tunnel request details are invalid.", "unchanged", false, "correct_request"
 	}
 	writePreviewTunnelErrorWithValues(w, r, status, code, message, outcome, retryable, action, err)
 }
@@ -626,38 +627,38 @@ func previewDispatchCodeUncertain(code string) bool {
 
 func writePreviewDispatchError(w http.ResponseWriter, r *http.Request, err error, dispatch *previewdispatch.DispatchError) {
 	if dispatch == nil || !previewDispatchCodeKnown(dispatch.Code) {
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusInternalServerError, "internal_error", "control_unavailable", "The preview operation could not be completed. Inspect its operation status or contact support.", "uncertain", true, "inspect_operation", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusInternalServerError, "internal_error", "control_unavailable", "The tunnel operation could not be completed. Inspect its operation status or contact support.", "uncertain", true, "inspect_operation", err)
 		return
 	}
 	if dispatch.Uncertain || previewDispatchCodeUncertain(dispatch.Code) {
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusServiceUnavailable, dispatch.Code, "control_unavailable", "The request may have reached the preview machine. Reuse the same Idempotency-Key to resume this operation, or inspect its status before starting another preview.", "uncertain", true, "inspect_operation", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusServiceUnavailable, dispatch.Code, "control_unavailable", "The request may have reached the machine. Reuse the same Idempotency-Key to resume this operation, or inspect its status before starting another tunnel.", "uncertain", true, "inspect_operation", err)
 		return
 	}
 	switch dispatch.Code {
 	// Nothing reached the machine and the control plane is healthy: a machine or route state the caller
 	// retries, never a 5xx (support_50a7f460: an edge restart answered 503).
 	case "machine_unavailable":
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The selected machine was unavailable before the preview request was sent. Reconnect it, then create a new preview with a new Idempotency-Key.", "changed", false, "reconnect_machine", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The selected machine was unavailable before the tunnel request was sent. Reconnect it, then create a new tunnel with a new Idempotency-Key.", "changed", false, "reconnect_machine", err)
 	case "machine_route_moving":
 		w.Header().Set("Retry-After", "2")
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The machine was moving to another edge and was not reached; this attempt is marked failed. Create the preview again in a few seconds with a new Idempotency-Key.", "changed", true, "retry", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The machine was moving to another edge and was not reached; this attempt is marked failed. Create the tunnel again in a few seconds with a new Idempotency-Key.", "changed", true, "retry", err)
 	case "machine_unreachable":
 		// Dial or TLS handshake failed before any request byte was sent (L41).
 		// 409 skips the 5xx capture; a bad TLS config or dead edge ingress
 		// would otherwise fail every preview silently.
 		captureSupportWarning(r, http.StatusConflict, dispatch.Code, sentry.NewStacktrace(), []any{"target_host", dispatch.TargetHost}, err)
 		w.Header().Set("Retry-After", "2")
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The preview request was not sent: the machine or its edge could not be reached; this attempt is marked failed. Create the preview again in a few seconds with a new Idempotency-Key.", "changed", true, "retry", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The tunnel request was not sent: the machine or its edge could not be reached; this attempt is marked failed. Create the tunnel again in a few seconds with a new Idempotency-Key.", "changed", true, "retry", err)
 	case "route_unavailable":
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusServiceUnavailable, dispatch.Code, "control_unavailable", "The selected machine route is unavailable. Refresh the machine connection, then create a new preview with a new Idempotency-Key.", "changed", false, "refresh_machine", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusServiceUnavailable, dispatch.Code, "control_unavailable", "The selected machine route is unavailable. Refresh the machine connection, then create a new tunnel with a new Idempotency-Key.", "changed", false, "refresh_machine", err)
 	case "lease_expired":
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The preview lease expired before dispatch. Create a new preview with a new Idempotency-Key.", "changed", false, "create_new_preview", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The tunnel lease expired before dispatch. Create a new tunnel with a new Idempotency-Key.", "changed", false, "create_new_preview", err)
 	case "remote_rejected":
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusBadGateway, dispatch.Code, "control_unavailable", "The machine rejected this preview request and the attempt is marked failed. Correct the machine-side issue, then create a new preview.", "changed", false, "check_machine", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusBadGateway, dispatch.Code, "control_unavailable", "The machine rejected this tunnel request and the attempt is marked failed. Correct the machine-side issue, then create a new tunnel.", "changed", false, "check_machine", err)
 	case "credential_mint_failed", "request_encoding_failed":
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusInternalServerError, dispatch.Code, "control_unavailable", "The control plane could not prepare the preview request. Contact support before starting another preview.", "changed", false, "contact_support", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusInternalServerError, dispatch.Code, "control_unavailable", "The control plane could not prepare the tunnel request. Contact support before starting another tunnel.", "changed", false, "contact_support", err)
 	default:
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusInternalServerError, "internal_error", "control_unavailable", "The preview operation could not be completed. Inspect its operation status or contact support.", "uncertain", true, "inspect_operation", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusInternalServerError, "internal_error", "control_unavailable", "The tunnel operation could not be completed. Inspect its operation status or contact support.", "uncertain", true, "inspect_operation", err)
 	}
 }
 

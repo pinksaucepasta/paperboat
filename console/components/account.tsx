@@ -64,7 +64,7 @@ export function Account() {
         <SettingRow
           label="Share usage statistics"
           htmlFor="usage-statistics"
-          description="Counts steps like adding a machine or starting a preview, tied to a random account id. Never names, emails, commands or content. This browser only."
+          description="Counts steps like adding a machine or starting a tunnel, tied to a random account id. Never names, emails, commands or content. This browser only."
         >
           <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
         </SettingRow>

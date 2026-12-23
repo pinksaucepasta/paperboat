@@ -7,7 +7,7 @@ import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
 import { ApiTokens } from "@/components/access/api-tokens"
 import { MyAccess } from "@/components/access/my-access"
-import { PolicyEditor } from "@/components/access/policy-editor"
+import { PolicyEditor, PolicyEditorSkeleton } from "@/components/access/policy-editor"
 import { PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
@@ -82,14 +82,22 @@ export function AccessPage() {
         ) : policy.isError ? (
           <PolicyUnavailable error={policy.error} />
         ) : !workspace || !data || text === undefined ? (
-          <Skeleton className="h-[32rem] rounded-lg" />
+          tab === "file" ? (
+            <PolicyEditorSkeleton />
+          ) : (
+            <Skeleton className="h-[32rem] rounded-lg" />
+          )
         ) : tab === "file" ? (
           <PolicyEditor
             workspace={workspace.id}
             policy={data}
             text={text}
             // Back to the saved file, the link is done with: following it again adds its rule again.
-            onChange={(next) => (next === data.policy ? settle() : setDraft({ workspace: workspace.id, base: data.version, text: next, allow }))}
+            onChange={(next) =>
+              next === data.policy
+                ? settle()
+                : setDraft({ workspace: workspace.id, base: data.version, text: next, allow })
+            }
             added={text === proposed}
             onSaved={() => {
               settle()
@@ -115,9 +123,7 @@ function PolicyUnavailable({ error }: { error: Error }) {
         <EmptyMedia variant="icon">
           <ShieldCheckIcon />
         </EmptyMedia>
-        <EmptyTitle>
-          {missing ? "Access policy isn’t available on this server yet" : "Couldn’t load access"}
-        </EmptyTitle>
+        <EmptyTitle>{missing ? "Access policy isn’t available on this server yet" : "Couldn’t load access"}</EmptyTitle>
         {!missing && (
           <EmptyDescription>
             <ErrorMessage error={error} />

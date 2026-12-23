@@ -47,7 +47,7 @@ services:
       - /etc/paperboat-probe/machines.known_hosts:/config/canary.known_hosts:ro
 
   # The hourly account probe (account-run.sh); it uses the pair machine (a systemd container of its own) and records into the same state as
-  # pb-canary, so a red account run keeps the deploy gate red like any other step.
+  # pb-canary.
   account-canary:
     <<: *hardened
     build: {context: ../../.., dockerfile: tools/probe/device/browser-canary.Dockerfile}

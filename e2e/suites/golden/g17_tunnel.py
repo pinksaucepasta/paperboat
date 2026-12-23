@@ -36,6 +36,7 @@ def run(t):
         t.note('tunnel_url', url)
         live = [identity]
         t.cleanup(lambda: live and confirmed(t, machine, 'tunnel', 'delete', live[0]), f'tunnel {identity}')
+        common.access_key(t, machine, 'tunnel', identity, url)
 
     if t.broken('origin-down'):
         machine.stop_http(port)

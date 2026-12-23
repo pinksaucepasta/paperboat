@@ -4,7 +4,7 @@ Resume new traffic for a preserved tunnel
 
 ### Synopsis
 
-Let a paused durable tunnel carry new traffic again, with the same address and routes. If the
+Let a paused tunnel carry new traffic again, with the same address and routes. If the
 machine is offline or the origin is down it will still fail; check pb tunnel status.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass

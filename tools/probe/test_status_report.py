@@ -62,6 +62,10 @@ class Checks(unittest.TestCase):
         self.assertFalse(self.run_one(kind="http", url=self.base + "/ok", expect="other")["ok"])
         self.assertEqual(self.run_one(kind="http", url=self.base + "/down")["error"], "status 503")
 
+    def test_a_check_that_names_its_status_passes_on_that_one_only(self):
+        self.assertTrue(self.run_one(kind="http", url=self.base + "/down", status=503)["ok"])
+        self.assertEqual(self.run_one(kind="http", url=self.base + "/ok", status=404)["error"], "status 200")
+
     def test_release_metadata_must_not_be_expired(self):
         self.assertTrue(self.run_one(kind="tuf", url=self.base + "/tuf")["ok"])
         self.assertFalse(self.run_one(kind="tuf", url=self.base + "/tuf-old")["ok"])
@@ -317,6 +321,12 @@ class Nodes(unittest.TestCase):
         self.assertEqual([(c["unit"], c["kind"]) for c in got], [("device:relay:eu-1", "relay"), ("device:edge:eu-1", "http")])
         self.assertEqual(got[0]["url"], "https://relay.node.example.test:443/")
         self.assertEqual(sr.node_checks(self.NODES, {}), [c for c in got if c["kind"] == "relay"])  # no tunnel URL: no edge check, never a wrong one
+
+    def test_nodes_the_caller_read_are_used_as_they_are_with_their_key_and_status(self):
+        nodes = [{**self.NODES[0], "pin": "sha256//abc="}, self.NODES[1]]
+        cfg = {"nodes": nodes, "edge_check_url": "https://nobody.example.test/", "edge_status": 404}
+        relay, edge = sr.node_checks(sr.fetch_nodes(cfg), cfg)
+        self.assertEqual((relay["pin"], edge["status"]), ("sha256//abc=", 404))
 
     def test_runtime_base_domain_wires_carrier_tunnel_for_dns_edges_and_shared_relays(self):
         nodes = [

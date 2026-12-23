@@ -14,7 +14,8 @@ Steps per target OS T, in order, each its own result `X-31:<step>:<T>` (or `A>B`
             runs it and the dialog turns into "Machine connected"
   addjson   `pb machine add --json` run on T names a command for every platform, each of the published shape
   install   a command printed by `pb machine add` on A installs and pairs B (B uninstalled first)
-  tunnel    the `pb tunnel create` line the console prints runs verbatim on T
+  tunnel    the console's New tunnel dialog (check-previews.js on the live console) makes a tunnel to an app on T that
+            answers, and deletes it
 Nothing secret is printed: commands are matched against their shape and masked before any output.
 """
 from results_dir import results_dir
@@ -32,7 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import xplat_fleet as fleet  # noqa: E402
-from xplat_tunnel import confirm_delete  # noqa: E402
+from xplat_tunnel import ORIGIN, WAIT_ORIGIN, py  # noqa: E402
 
 results = {}
 PREFIX = os.environ.get('XPLAT_PREFIX', 'xpe')
@@ -285,15 +286,20 @@ def t_install(ctl, src, dst):
 
 # --- tunnel ----------------------------------------------------------------------------------------------------------------
 def t_tunnel(ctl, dev):
-    """The exact line the console builds (components/tunnels/new-tunnel.tsx) runs verbatim in the OS's own shell."""
-    name, port = 'xpe-cmd-%s' % dev.os[:3], 18931
-    line = 'pb tunnel create %s --port %d' % (name, port)
-    src = (HERE.parent.parent / 'console/components/tunnels/new-tunnel.tsx').read_text()
-    assert '`pb tunnel create ${nameValue} --port ${port.value || "3000"}`' in src, 'the console no longer builds the tunnel line this check mirrors'
-    done = dev.pb(*line.split()[1:], '--json', timeout=120)
-    assert done.rc == 0, 'the printed line failed on %s: %s' % (dev.os, mask(done.errtext + done.text)[-300:])
-    confirm_delete(dev, name)
-    return 'the line "%s" ran verbatim on %s (no quoting or path in it: a name slug and a port)' % (line, dev.os)
+    """check-previews.js on the live console: New tunnel (components/tunnels/new-tunnel.tsx) on dev, open for an hour, answers and is deleted."""
+    port = 18931
+    threading.Thread(target=lambda: dev.run([py(dev), '-c', ORIGIN, '127.0.0.1', str(port), 'xpe-cmd-' + dev.os], timeout=300), daemon=True).start()
+    assert dev.run([py(dev), '-c', WAIT_ORIGIN, '127.0.0.1', str(port)], timeout=180).rc == 0, 'the app on port %d of %s never answered' % (port, dev.os)
+    script = HERE.parent.parent / 'console/scripts'
+    try:
+        done = subprocess.run(['nice', '-n', '15', 'node', str(script / 'run-console-check.mjs'), str(script / 'check-previews.js'), '/tunnels',
+                               json.dumps({'__machine': dev.name, '__port': str(port)})], capture_output=True, text=True, env=os.environ, timeout=280)
+    finally:
+        dev.run([py(dev), '-c', 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:%d/__stop", timeout=10)' % port], timeout=60)
+    steps = [line for line in done.stdout.splitlines() if line.startswith(('PASS', 'FAIL'))]
+    failed = [line for line in steps if line.startswith('FAIL')]
+    assert done.returncode == 0 and steps and not failed, 'New tunnel on %s: %s' % (dev.os, mask(' | '.join(failed or (done.stdout + done.stderr).splitlines()[-3:]))[:500])
+    return '%d/%d steps passed: a tunnel to %s made in the console was live, answered and was deleted' % (len(steps), len(steps), dev.os)
 
 
 def main():

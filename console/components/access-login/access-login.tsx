@@ -36,7 +36,7 @@ export function AccessLogin() {
   return <BrandScreen>{transaction ? <Handoff transaction={transaction} /> : <Expired />}</BrandScreen>
 }
 
-function SwitchAccount({ returnTo }: { returnTo: string }) {
+export function SwitchAccount({ returnTo }: { returnTo: string }) {
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => form.current?.submit(), [])
   return (
@@ -168,7 +168,7 @@ export function Problem({ error }: { error: Error }) {
 function Expired() {
   return (
     <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="This sign-in link expired">
-      Open the preview or tunnel address again.
+      Open the tunnel’s address again.
     </Outcome>
   )
 }

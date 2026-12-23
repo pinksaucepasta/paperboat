@@ -26,6 +26,9 @@ func TestUploadURLsAnswersAreDecodedAndNoBucketIsNamed(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusConflict)
+		if r.URL.Path == teambucket.UploadURLsPath("rec_personal") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": teambucket.CodePersonal}})
+		}
 	})
 	got, err := fetcher.UploadURLs(context.Background(), "rec_1", []teambucket.Segment{{Index: 4, Bytes: 9}})
 	if err != nil || len(got) != 1 || got[0].Headers["h"] != "v" || len(asked.Segments) != 1 || asked.Segments[0].Index != 4 || len(proofs.bodies) != 1 || len(proofs.bodies[0]) == 0 {
@@ -34,16 +37,26 @@ func TestUploadURLsAnswersAreDecodedAndNoBucketIsNamed(t *testing.T) {
 	if _, err := fetcher.UploadURLs(context.Background(), "rec_2", nil); !errors.Is(err, ErrNoBucket) {
 		t.Fatalf("a team without a bucket = %v", err)
 	}
+	if _, err := fetcher.UploadURLs(context.Background(), "rec_personal", nil); !errors.Is(err, ErrPersonal) {
+		t.Fatalf("a personal recording = %v", err)
+	}
 }
 
 type fakeArchive struct {
 	asked    []int // segments per UploadURLs call
 	archived []int
 	noBucket bool
+	personal string // this recording is personal
+	refused  int    // answers without uploads
 }
 
 func (a *fakeArchive) UploadURLs(_ context.Context, id string, segments []teambucket.Segment) ([]teambucket.Authority, error) {
+	if id == a.personal {
+		a.refused++
+		return nil, ErrPersonal
+	}
 	if a.noBucket {
+		a.refused++
 		return nil, ErrNoBucket
 	}
 	a.asked = append(a.asked, len(segments))
@@ -59,7 +72,7 @@ func (a *fakeArchive) Archived(_ context.Context, _ string, n int) error {
 }
 
 // Closed segments reach the bucket in order, at most a batch per request, the position survives, a failed upload
-// resumes where it stopped with a growing wait, and a team without a bucket is left alone for a while.
+// resumes where it stopped with a growing wait.
 func TestArchiveCopiesClosedSegmentsInOrderAndResumes(t *testing.T) {
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{{ID: "rec_a", Segments: 20}, {ID: "rec_b", Segments: 2}}}
 	controller, _ := testController(t, policyWith(1, newKey(t, "team_1", 1, nil).key), sessions)
@@ -113,12 +126,33 @@ func TestArchiveCopiesClosedSegmentsInOrderAndResumes(t *testing.T) {
 	if controller.archivedCount("rec_pruned") != 3 || len(archive.asked) != 0 || controller.archiveFailures != 0 {
 		t.Fatalf("a pruned recording: archived %d asked %v failures %d", controller.archivedCount("rec_pruned"), archive.asked, controller.archiveFailures)
 	}
+}
 
-	// No bucket: asked once, then left alone for the wait.
-	sessions.metas = append(sessions.metas, recordings.Meta{ID: "rec_c", Segments: 1})
-	archive.noBucket = true
-	controller.archive(context.Background())
-	if got := controller.archiveNext.Sub(now); got < noBucketWait-time.Second {
-		t.Fatalf("no-bucket wait %v", got)
+// A machine asks once and then no more for what no bucket takes: a personal recording for good, without holding up the
+// team's newer ones, and a team without a bucket until the recording policy is announced again.
+func TestArchiveStopsAskingWithoutABucket(t *testing.T) {
+	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{}, metas: []recordings.Meta{{ID: "rec_team", Segments: 1}, {ID: "rec_mine", Segments: 2}}}
+	controller, _ := testController(t, policyWith(1, newKey(t, "team_1", 1, nil).key), sessions)
+	archive := &fakeArchive{personal: "rec_mine", noBucket: true}
+	controller.config.Archive = archive
+	controller.config.Put = func(context.Context, teambucket.Authority, []byte) error { return nil }
+	now := time.Now()
+	controller.config.Now = func() time.Time { return now }
+	pass := func(refused, archived int) {
+		t.Helper()
+		now = now.Add(24 * time.Hour)
+		controller.archive(context.Background())
+		if archive.refused != refused || controller.archivedCount("rec_team") != archived || controller.archiveFailures != 0 {
+			t.Fatalf("refused %d, team segments copied %d, failures %d; want %d, %d, 0", archive.refused, controller.archivedCount("rec_team"), controller.archiveFailures, refused, archived)
+		}
 	}
+	pass(2, 0) // one answer for each
+	sessions.metas[1].Segments = 9
+	pass(2, 0)
+	controller.refreshPolicy(context.Background())
+	pass(3, 0) // the team's again, the personal one's never
+	archive.noBucket = false
+	pass(3, 0)
+	controller.refreshPolicy(context.Background())
+	pass(3, 1)
 }

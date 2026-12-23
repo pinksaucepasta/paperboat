@@ -239,7 +239,8 @@ def t_tcp_tls(dev):
         try:
             with Origin(dev, 'tcp', '127.0.0.1', str(tcp_port)):
                 made.append('xpc-tcp-' + suffix)
-                created, _ = create(dev, made[-1], '--from', 'tcp://127.0.0.1:%d' % tcp_port)
+                # Not create(): a TCP tunnel's address is host:port, not a URL.
+                fleet.json_pb(dev, 'tunnel', 'create', made[-1], '--from', 'tcp://127.0.0.1:%d' % tcp_port, '--wait', timeout=240)
                 route = fleet.json_pb(dev, 'tunnel', 'route', 'list', made[-1])['items'][0]
                 assert route['protocol'] == 'tcp' and route['public_tcp_port'] >= 1024, route
 
@@ -252,7 +253,7 @@ def t_tcp_tls(dev):
                     c.sendall(b'STOP\n')
             with Origin(dev, 'tls', '127.0.0.1', str(tls_port), cert_path, key_path):
                 made.append('xpc-tls-' + suffix)
-                created, _ = create(dev, made[-1], '--port', str(tls_port))
+                create(dev, made[-1], '--port', str(tls_port))
                 default = route_id(dev, made[-1])
                 dev.pb('tunnel', 'route', 'remove', made[-1], default, '--json', '--yes')
                 fleet.json_pb(dev, 'tunnel', 'route', 'add', made[-1], '--name', 'tls1', '--protocol', 'tls', '--to', 'tcp://127.0.0.1:%d' % tls_port, '--wait', timeout=240)
@@ -391,7 +392,7 @@ def t_low_port(dev):
     finally:
         if ident:
             dev.pb('preview', 'stop', ident.group(0) if ident.group(0).startswith('preview_') else ident.group(1), '--json', timeout=60)
-    return 'port %d (%s): "Nothing answers on port %d yet; the preview shows App not responding until your app starts"' % (port, bind, port)
+    return 'port %d (%s): "Nothing answers on port %d yet; the address shows App not responding until your app starts"' % (port, bind, port)
 
 
 def deny_rule(dev, kind, ident, url, marker):

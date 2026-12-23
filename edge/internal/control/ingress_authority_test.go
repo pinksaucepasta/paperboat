@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -310,7 +311,7 @@ func TestIngressAuthorityAsksForAVersionAndIdleBytesStaySmall(t *testing.T) {
 		if changed.Load() {
 			decisions = decisions[:199]
 		}
-		version := connectorprotocol.IngressVersion(decisions, nil, nil, nil, nil, nil, nil)
+		version := connectorprotocol.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, "")
 		body := map[string]any{"complete": true, "version": version, "decisions": decisions}
 		if in.Version == version {
 			expires := make([]time.Time, len(decisions))
@@ -1047,5 +1048,79 @@ func TestSnapshotForHostServesTheSameDecisionsAsTheWholeSet(t *testing.T) {
 				t.Fatalf("host %s decision %d: %s, want %s", host, i, got[i].Binding.PublicationID, want[i].Binding.PublicationID)
 			}
 		}
+	}
+}
+
+// Through a control outage (an error, or no answer at all) a refresh that is backing off never wakes the background
+// loop: the loop refreshes too, so it woke itself without pause and used a whole core. When the server answers again, a
+// route added and one withdrawn meanwhile arrive when the backoff ends, with no request asking for them.
+func TestIngressAuthorityLoopSleepsThroughAControlOutage(t *testing.T) {
+	for _, kind := range []string{"error", "timeout"} {
+		t.Run(kind, func(t *testing.T) {
+			var down atomic.Bool
+			var hostname atomic.Value
+			hostname.Store("before.customer.test")
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if down.Load() && kind == "timeout" {
+					<-r.Context().Done()
+					return
+				}
+				if down.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				decision := ingressAuthorityTestDecision(time.Now().UTC())
+				decision.Binding.Hostname = hostname.Load().(string)
+				_ = json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision}})
+			}))
+			defer server.Close()
+			client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.ingress.Timeout = 200 * time.Millisecond
+			decision := ingressAuthorityTestDecision(time.Now().UTC())
+			authority := &IngressAuthority{Client: client, NodeID: decision.EdgeNodeID, ProcessEpoch: decision.EdgeProcessEpoch, wake: make(chan struct{}, 1)}
+			if _, err := authority.refresh(t.Context(), false); err != nil {
+				t.Fatal(err)
+			}
+			down.Store(true)
+			_, _ = authority.refresh(t.Context(), true)
+			if _, out := authority.OutOfSync(); !out {
+				t.Fatal("the refresh did not fail")
+			}
+			authority.mu.Lock()
+			authority.fetched = time.Now().Add(-time.Minute) // the outage has lasted a minute
+			authority.retryAt = time.Now().Add(1300 * time.Millisecond)
+			retryAt := authority.retryAt
+			authority.mu.Unlock()
+			_, _ = authority.refresh(t.Context(), true)
+			select {
+			case <-authority.wake:
+				t.Fatal("a refresh that is backing off woke the loop")
+			default:
+			}
+
+			hostname.Store("after.customer.test")
+			down.Store(false)
+			if err := authority.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			defer authority.Shutdown(context.Background())
+			for {
+				authority.mu.Lock()
+				_, added := authority.byHost["after.customer.test"]
+				_, kept := authority.byHost["before.customer.test"]
+				authority.mu.Unlock()
+				if added && !kept {
+					break
+				}
+				if time.Since(retryAt) > 500*time.Millisecond { // the 1 s tick after 1.3 s comes 0.7 s late
+					t.Fatalf("%v after the backoff: new route present=%t, withdrawn route present=%t", time.Since(retryAt), added, kept)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		})
 	}
 }

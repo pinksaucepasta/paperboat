@@ -4,7 +4,7 @@ Manage tunnel routes
 
 ### Synopsis
 
-List, add, update or remove the routes of a durable tunnel. A route ties a protocol, a match
+List, add, update or remove the routes of a tunnel. A route ties a protocol, a match
 (a hostname and an optional path prefix) and an origin together, and a tunnel can have several.
 Each change may return an operation that is still connecting; see pb tunnel status.
 

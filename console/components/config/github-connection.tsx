@@ -138,7 +138,7 @@ export function GitHubConnection() {
         open={disconnecting}
         onOpenChange={setDisconnecting}
         title="Disconnect GitHub?"
-        description="Machines using your GitHub repositories stop syncing until you reconnect. The repositories stay. You can also revoke Paperboat in GitHub → Settings → Applications."
+        description="Machines using your GitHub repositories stop syncing until you reconnect. The repositories stay. You can also revoke Paperboat in GitHub, under Settings, Applications."
         action="Disconnect"
         pending="Disconnecting…"
         mutation={{
