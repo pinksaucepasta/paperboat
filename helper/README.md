@@ -131,7 +131,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
 | `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
 | `pbh restart [relay\|edge]` | Restart the service, or only the relay or the edge. |
-| `pbh update` | Update to the latest (or `--to`) signed release (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
+| `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
 | `pbh doctor` | Check that the host can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
 | `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless you confirm deleting them. |
 | `pbh serve` | Run the node in the foreground; the systemd unit runs this. |

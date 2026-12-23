@@ -5,6 +5,8 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
@@ -102,8 +105,8 @@ func TestVerifyAcceptsOnlyTheSignedBundle(t *testing.T) {
 	if err := verify(root, "2026.11.19.1", path); err != nil {
 		t.Fatalf("signed bundle refused: %v", err)
 	}
-	if _, url, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.19.1", "amd64", server.Client()); err != nil || url != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.19.1/paperboat-selfhost-linux-amd64.tar.gz" {
-		t.Fatalf("signed download URL = %q, %v", url, err)
+	if signed, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.19.1", "amd64", server.Client()); err != nil || signed.URL != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.19.1/paperboat-selfhost-linux-amd64.tar.gz" {
+		t.Fatalf("signed bundle = %+v, %v", signed, err)
 	}
 	tampered := filepath.Join(dir, "tampered.tar.gz")
 	if err := os.WriteFile(tampered, append([]byte("x"), bundle[1:]...), 0o600); err != nil {
@@ -152,12 +155,63 @@ func TestNextChannelOnlyForRouteNext(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("route %q: Latest = %q, %v", route, got, err)
 		}
-		_, url, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.20.1", "amd64", server.Client())
-		if route == "next" && (err != nil || url != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.20.1/paperboat-selfhost-linux-amd64.tar.gz") {
-			t.Fatalf("route next: Target = %q, %v", url, err)
+		signed, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.20.1", "amd64", server.Client())
+		if route == "next" && (err != nil || signed.URL != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.20.1/paperboat-selfhost-linux-amd64.tar.gz") {
+			t.Fatalf("route next: Target = %+v, %v", signed, err)
 		}
 		if route != "next" && !errors.Is(err, ErrSignature) {
 			t.Fatalf("route %q installed the next bundle: %v", route, err)
 		}
+	}
+}
+
+type githubStub struct {
+	metadata http.RoundTripper
+	assets   map[string][]byte
+}
+
+func (g githubStub) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != releaseindex.DownloadHost {
+		return g.metadata.RoundTrip(r)
+	}
+	answer := httptest.NewRecorder()
+	if body, ok := g.assets[r.URL.String()]; ok {
+		_, _ = answer.Write(body)
+	} else {
+		answer.WriteHeader(http.StatusNotFound)
+	}
+	return answer.Result(), nil
+}
+
+// A version that is no longer the newest installs from its own signed file: a restored backup or a node behind its server.
+func TestAnOlderStableVersionInstallsFromItsSignedFile(t *testing.T) {
+	const old, repository = "2026.11.01.1", "example/paperboat"
+	bundle := []byte("self-host bundle " + old)
+	sum := sha256.Sum256(bundle)
+	name := releaseindex.SelfhostAsset("amd64")
+	file, err := json.Marshal(releaseindex.Version{Version: old, Assets: map[string]releaseindex.VersionAsset{
+		name: {URL: releaseindex.DownloadURL(repository, "selfhost-"+old, name), SHA256: hex.EncodeToString(sum[:]), Length: int64(len(bundle))}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, server := signedRepository(t, map[string][]byte{TargetName("2026.11.19.1", "amd64"): []byte("newest"), releaseindex.VersionTargetPath(old): file})
+	path := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	if err := os.WriteFile(path, bundle, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := func(served []byte) *http.Client {
+		return &http.Client{Transport: githubStub{server.Client().Transport, map[string][]byte{releaseindex.VersionFileURL(repository, old): served}}}
+	}
+	if err := Verify(context.Background(), server.URL, root, t.TempDir(), old, "amd64", path, client(file)); err != nil {
+		t.Fatalf("an older signed version: %v", err)
+	}
+	if err := Verify(context.Background(), server.URL, root, t.TempDir(), old, "amd64", path, client(append([]byte(" "), file[1:]...))); err == nil {
+		t.Fatal("a changed version file was used")
+	}
+	if _, err := Target(context.Background(), server.URL, root, t.TempDir(), old, "arm64", client(file)); !errors.Is(err, ErrSignature) {
+		t.Fatalf("an architecture the version does not have: %v", err)
+	}
+	if latest, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", client(file)); err != nil || latest != "2026.11.19.1" {
+		t.Fatalf("Latest = %q %v", latest, err)
 	}
 }

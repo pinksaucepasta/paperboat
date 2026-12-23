@@ -95,7 +95,11 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	steps, err := updateStepsFor(ctx, nodeFeed(node), *dir, *target, func(state, detail, reference string) {
+	feed, err := defaultFeed()
+	if err != nil {
+		return err
+	}
+	steps, err := updateStepsFor(ctx, feed, *dir, *target, func(state, detail, reference string) {
 		fmt.Fprintf(out, "update %s: %s %s %s\n", *target, state, detail, reference)
 		report, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -109,34 +113,42 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	return runUpdate(ctx, steps)
 }
 
-// releaseFeed is where signed release metadata comes from: the server that claimed a relay or edge (its /tuf), or
-// for a server installation, which has no parent, the public release feed.
+// releaseFeed is where signed release metadata comes from: Paperboat's own release address, built into pbh. A server never
+// hands out releases; it only names the version it wants.
 type releaseFeed struct {
 	url    string // …/tuf
 	client *http.Client
 }
 
-func nodeFeed(node *containers.UpdateNode) releaseFeed {
-	return releaseFeed{url: node.ControlURL() + "/tuf", client: node.DownloadClient()}
+func defaultFeed() (releaseFeed, error) {
+	if !strings.HasPrefix(defaultReleaseURL, "https://") || !strings.HasSuffix(defaultReleaseURL, "/tuf") {
+		return releaseFeed{}, commandError("this pbh has no release address; install pbh with the release installer")
+	}
+	return releaseFeed{url: defaultReleaseURL, client: &http.Client{Timeout: time.Minute}}, nil
 }
 
-// installationFeed is the feed of the installation in dir.
-func installationFeed(dir string) (releaseFeed, error) {
+// wantedVersion is the version `pbh update` goes to when none is named: the newest signed one on a server's own machine, and
+// the version its server runs on a node.
+func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, error) {
 	if containers.ServerInstalled(dir) {
-		url := os.Getenv("PAPERBOAT_SELFHOST_RELEASE_URL")
-		if url == "" {
-			url = defaultReleaseURL
+		latest, err := selfupdate.Latest(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(dir, "update", "tuf"), runtime.GOARCH, feed.client)
+		if err != nil {
+			return "", withMessage("could not find the latest signed release; check this host's network and retry", err)
 		}
-		if !strings.HasPrefix(url, "https://") || !strings.HasSuffix(url, "/tuf") {
-			return releaseFeed{}, commandError("this pbh has no release feed configured; install pbh with the release installer")
-		}
-		return releaseFeed{url: url, client: &http.Client{Timeout: time.Minute}}, nil
+		return latest, nil
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard > Network (pbh selfhost code prints the code), then run pbh update again", err)
+		return "", withMessage("this node is not claimed yet: claim it in Dashboard > Network (pbh selfhost code prints the code), then run pbh update again", err)
 	}
-	return nodeFeed(node), nil
+	wanted, err := node.ServerVersion(ctx)
+	if err != nil {
+		return "", withMessage("could not ask this node's server for its version; check the network, or name one with --to", err)
+	}
+	if !releaseindex.IsVersion(wanted) {
+		return "", commandError("this node's server names no release version; name one with --to")
+	}
+	return wanted, nil
 }
 
 // updateStepsFor is the one update path: update-apply (the console's Update button) and `pbh update` both run
@@ -151,7 +163,7 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 		report: report,
 		download: func(ctx context.Context) (string, error) {
 			path := filepath.Join(work, "bundle.tar.gz")
-			_, url, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.client)
+			signed, err := selfupdate.Target(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, feed.client)
 			if err != nil {
 				return "", err
 			}
@@ -163,7 +175,7 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 				}
 				return nil
 			}}
-			return path, downloadBundle(ctx, client, url, path)
+			return path, downloadBundle(ctx, client, signed.URL, path)
 		},
 		verify: func(ctx context.Context, bundle string) error {
 			return selfupdate.Verify(ctx, feed.url, tufroot.TrustedRoot, filepath.Join(work, "tuf"), target, arch, bundle, feed.client)

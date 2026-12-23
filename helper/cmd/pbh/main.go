@@ -44,8 +44,7 @@ func versionLine() string {
 // Official helper packages receive the configured address endpoint at build time.
 var defaultAddressURL string
 
-// defaultReleaseURL is the signed release feed (https://HOST/tuf). A server installation has no parent server to ask
-// for updates, so its pbh update reads this feed; relays and edges ask the server that claimed them.
+// defaultReleaseURL is Paperboat's signed release feed (https://HOST/tuf), where every pbh gets its updates.
 var defaultReleaseURL string
 
 const defaultState = "/var/lib/paperboat-selfhost"
