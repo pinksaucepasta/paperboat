@@ -195,6 +195,8 @@ type Options struct {
 	// TelemetryRouteMetrics is the per-route-template registry of TelemetryHTTP (HTTPObserver.Routes), listed by /metrics.
 	TelemetryRouteMetrics *sharedmetrics.Metrics
 	TelemetryDiagnostics  *telemetry.Diagnostics
+
+	InstallationHealth InstallationHealthAPI
 }
 
 // tunnelMachineAuth mirrors the preview machine-auth boundary: machine
@@ -244,6 +246,9 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/breakglass/runs/{run_id}/cancel", operatorRoute(opts, breakGlassCancel(opts.BreakGlass)))
 		}
 		registerOperatorRoutes(mux, opts)
+		if opts.InstallationHealth != nil {
+			registerInstallationHealth(mux, opts)
+		}
 		registerOperatorAuthentication(mux, opts)
 		if opts.Extend != nil {
 			opts.Extend(mux, opts)

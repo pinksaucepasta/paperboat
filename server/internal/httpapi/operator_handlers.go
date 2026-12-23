@@ -43,6 +43,9 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/selfhost/enrollments":                             {"admin", "body:address", "selfhost", "server.enrolled", false},
 	"POST /v1/admin/selfhost/port-checks":                             {"admin", "body:address", "selfhost", "", false},
 	"POST /v1/admin/server-nodes/enrollments":                         {"admin", "body:address", "server-nodes", "node.enrolled", false},
+	"GET /v1/admin/problems":                                          {"operations", "", "problems", "", false},
+	"POST /v1/admin/problems/{problem_id}/mute":                       {"operations", "problem_id", "", "problem.muted", false},
+	"GET /v1/admin/main-servers":                                      {"operations", "", "main-servers", "", false},
 	"GET /v1/admin/server-nodes":                                      {"operations", "", "server-nodes", "", false},
 	"POST /v1/admin/server-nodes/{node_id}/drain":                     {"admin", "node_id", "", "node.draining", true},
 	"POST /v1/admin/server-nodes/{node_id}/resume":                    {"admin", "node_id", "", "node.resumed", false},
@@ -311,7 +314,7 @@ var operatorTargetKinds = map[string]string{
 	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "selfhost/installations": "selfhost_installation", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/enrollments": "node", "server-nodes/enrollments": "node",
-	"control-operations": "job", "transactional-mails": "mail", "billing/products": "plan_price", "config/billing": "plan_allowances", "client-update-policy": "oldest_version",
+	"control-operations": "job", "problems": "problem", "transactional-mails": "mail", "billing/products": "plan_price", "config/billing": "plan_allowances", "client-update-policy": "oldest_version",
 }
 
 type operatorResponse struct {

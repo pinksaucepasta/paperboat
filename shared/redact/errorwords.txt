@@ -5649,6 +5649,7 @@ probe_interval_seconds
 probe_selected
 probe_timeouts
 prober
+problem_id
 proc_pidinfo
 procdiag
 process
@@ -8629,6 +8630,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_health
 worker_interval
 worker_iteration
 worker_iteration_failed

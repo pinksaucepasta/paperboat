@@ -341,6 +341,8 @@ func init() {
 			"customer_record.opened":           "opened the record of",
 			"mail.retried":                     "sent held mail again",
 			"node.enrolled":                    "added the server",
+			"problem.muted":                    "muted the problem",
+			"problem.unmuted":                  "unmuted the problem",
 		},
 	} {
 		for eventType, phrase := range kinds {
