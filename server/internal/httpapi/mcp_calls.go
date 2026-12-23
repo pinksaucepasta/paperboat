@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -116,6 +117,7 @@ func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes, tokenRoutes http.Handle
 				return refuse(refused)
 			}
 			p.Client = &auth.ClientPrincipal{User: p.User, Scopes: scopes}
+			ctx = audit.WithAgent(ctx, grant.ConsentID) // what the call changes was done by the agent for the person
 			caller.API, caller.Workspace, caller.About = mcpReplay(routes, p, ""), "personal", map[string]any{"you_may_change": grant.WriteToolsets}
 		}
 		ctx, cancel := context.WithTimeout(ctx, tool.Timeout)

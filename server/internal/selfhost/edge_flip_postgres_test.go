@@ -165,6 +165,8 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	for _, id := range []string{tunnel, otherTunnel} {
 		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port) VALUES('tcp_'||$1,$1,'tcp','tcp','managed','managed.example.test','tcp','127.0.0.1:22',false,'actor','actor','listener_'||$1,29011)`, id)
 	}
+	// Held in both regions: a pool change picks the workspace's first region by its id, which is random here.
+	exec(`INSERT INTO paperboat.tunnel_public_ports(port,tunnel_id,owner,pool) SELECT 29011,$1,'account:'||$2,r FROM unnest(ARRAY[$3,$4]) r ON CONFLICT DO NOTHING`, otherTunnel, other, r1, r2)
 	var invalid *InvalidPairError
 	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); !errors.As(err, &invalid) || !strings.Contains(invalid.Message, `Public port 29011 of tunnel "api tunnel"`) {
 		t.Fatalf("flip onto a taken port: %v", err)

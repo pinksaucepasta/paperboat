@@ -27,7 +27,7 @@ const (
 // (usermachines.replaceMachineTx) or removed (usermachines.RemovedBy), a removed self-hosted node (retention), and
 // reduced traffic, which every later usage report of the month tries to write again (billing). They are rare and stay
 // rows.
-var lookups = []string{"user_machine.replaced", "user_machine.final_deleted", "selfhost.installation_removed", "billing.bandwidth_throttled"}
+var lookups = []string{"machine.replaced", "machine.deleted", "server.removed", "bandwidth.limit_reached"}
 
 // Pack moves the packable events of the workspace with the oldest ones from audit_events into audit_chunks and reports how
 // many; 0 means there is nothing to do or another server is packing. Each chunk is one transaction, so a server that

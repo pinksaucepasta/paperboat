@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
+import { PageTitle } from "@/components/page-main"
 
 /** The stand-in id a machine's views get in the prerendered shell, which can't know the real one. */
 export const pendingMachine = "pending"
@@ -220,7 +221,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
         <div className="flex flex-wrap items-start gap-4">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
             {alias ? (
-              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{alias}</h1>
+              <PageTitle>{alias}</PageTitle>
             ) : (
               <Skeleton className="my-1 h-6 w-48" />
             )}

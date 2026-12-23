@@ -82,6 +82,8 @@ var ErrNotReady = errors.New("server is not ready")
 type Options struct {
 	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
 	Extend func(*http.ServeMux, Options)
+	// SellsPlans is set by an edition that sells plans; the admin panel shows them only then.
+	SellsPlans bool
 	// Providers are the edition's third-party services on the operator status page: configured or not.
 	Providers map[string]bool
 	// Features are the optional things this server has (shared/serverfeature), as GET /v1/client-configuration lists them.
@@ -98,8 +100,8 @@ type Options struct {
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
 	TestFixtures      *testfixtures.Service
-	OperatorReporting *operatorreporting.Service
 	OperatorAnalytics *posthogquery.Service
+	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
 	AbuseReports      *abusereports.Service
@@ -481,6 +483,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/selfhost/enrollments", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/port-checks", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("DELETE /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/installations/{installationID}/update", operatorRoute(opts, global))
@@ -1103,10 +1107,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/auth/cli-client-sessions/{cli_client_session_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("clients:revoke", cliClientSessionDelete(opts.DeviceAuth)))))
 	}
 	if opts.EdgeControlAdmin != nil {
-		mux.Handle("GET /v1/admin/edge/usage-keys", operatorRoute(opts, adminListUsageKeys(opts.EdgeControlAdmin)))
 		mux.Handle("GET /v1/admin/mint/signing-keys", operatorRoute(opts, adminListSigningKeys(opts.EdgeControlAdmin)))
-		mux.Handle("POST /v1/admin/edge/usage-keys", operatorRoute(opts, adminProvisionUsageKey(opts.EdgeControlAdmin)))
-		mux.Handle("POST /v1/admin/edge/usage-keys/{key_id}/revoke", operatorRoute(opts, adminRevokeUsageKey(opts.EdgeControlAdmin)))
 		mux.Handle("POST /v1/admin/mint/signing-keys/{key_id}/revoke", operatorRoute(opts, adminRevokeSigningKey(opts.EdgeControlAdmin)))
 	}
 	if opts.OperationRecovery != nil {

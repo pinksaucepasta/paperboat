@@ -21,6 +21,8 @@ type clientConfigurationResponse struct {
 	Version            string   `json:"version"`
 	CLIVerificationURL string   `json:"cli_verification_url"`
 	MachinesURL        string   `json:"machines_url"`
+	// MailEnabled is false when this server has no mail server: nothing it would mail goes out, so clients offer another way.
+	MailEnabled bool `json:"mail_enabled"`
 	// AbuseMailbox is where abuse is reported by email (the marketing abuse page shows it).
 	AbuseMailbox string `json:"abuse_mailbox,omitempty"`
 	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
@@ -57,6 +59,7 @@ func clientConfiguration(cfg config.Config, features []string) http.HandlerFunc 
 		RuntimeBaseDomain:     cfg.RuntimeBaseDomain,
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
+		MailEnabled:           cfg.Mail.Enabled(),
 		AbuseMailbox:          cfg.Mail.AbuseMailbox,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
 		Features:              features,

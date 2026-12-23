@@ -85,6 +85,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
+	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -150,6 +151,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	serverNodes := newServerNodeEnroller(store, opts.Config) // as loaded: a new node's own build decides about plans
 	if opts.Edition.Parts == nil {
 		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
 	}
@@ -315,7 +317,16 @@ func New(opts Options) (*App, error) {
 	teamInboxService.ConfigureEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
-	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, opts.ReceiptEmailSender, time.Second)
+	mailService := &transactionalmail.Service{DB: store, From: opts.Config.Mail.From}
+	var receiptSender teaminbox.ReceiptSender // for teams without a mail server of their own
+	if mail := opts.Config.Mail; !mail.Enabled() {
+		opts.Logger.Warn("mail is off: no mail server is set (PAPERBOAT_SMTP_HOST), so no invitation, notice or receipt is mailed")
+	} else {
+		mailServer := smtpmail.Server{Host: mail.SMTPHost, Port: mail.SMTPPort, ImplicitTLS: mail.SMTPPort == 465,
+			Username: mail.SMTPUsername, Password: opts.Config.Secrets.SMTPPassword, IdempotencyHeader: mail.SMTPIdempotencyHeader}
+		mailService.Mailer, receiptSender = mailServer, &teaminbox.SMTPReceiptSender{Server: mailServer, From: mail.From}
+	}
+	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, receiptSender, time.Second)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure Team Inbox receipt delivery: %w", err)
@@ -725,15 +736,7 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
-	reportingService, err := operatorreporting.New(store, auditWriter, operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	mailEnabled := opts.Config.Mail.Enabled(opts.Config.Secrets.ResendAPIKey)
-	if opts.Config.Mail.RecordOnly {
-		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
-	}
+	mailEnabled := opts.Config.Mail.Enabled()
 	teamService := teams.NewService(store)
 	teamService.ConfigureMail(opts.Config.Mail, mailEnabled)
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
@@ -746,7 +749,6 @@ func New(opts Options) (*App, error) {
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))
 	planlimits.ConfigureSDKRates(opts.Config.RateLimits)
 	userMachineService.ConfigureRuntimeQuota(parts.Billing)
-	mailService := &transactionalmail.Service{DB: store, Endpoint: opts.Config.Mail.Endpoint, Key: opts.Config.Secrets.ResendAPIKey, RecordOnly: opts.Config.Mail.RecordOnly}
 
 	operatorService := operator.NewService(store)
 	if err := operatorService.SetHostStaleAfter(opts.Config.UserMachines.OfflineAfter); err != nil {
@@ -831,11 +833,11 @@ func New(opts Options) (*App, error) {
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
-		ServerNodes:              newServerNodeEnroller(store, opts.Config),
+		ServerNodes:              serverNodes,
 		Database:                 store,
 		TestFixtures:             fixturesService,
-		OperatorReporting:        reportingService,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
+		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,
@@ -891,6 +893,7 @@ func New(opts Options) (*App, error) {
 		Activity:                 activityLog,
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
+		SellsPlans:               parts.Sells,
 		Providers:                parts.Providers,
 		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),
 		Recordings:               recordingService,
@@ -967,13 +970,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
-	if opts.Config.ReleaseDirectory != "" {
-		releaseNotices := announcements.New(store)
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_release_expiry_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
-			return releaseExpiryNotices(ctx, opts.Config.ReleaseDirectory, releaseNotices, time.Now())
-		}), progress))
-	}
-	// The Fleet page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
+	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicPreviewTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicPreviewTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
 	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest
@@ -1162,6 +1159,7 @@ func New(opts Options) (*App, error) {
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,
 		certificateRuntime:   certificateRuntime,
+		serverNodes:          serverNodes,
 		telemetryMetrics:     telemetryMetrics,
 		telemetryHealth:      telemetryHealth,
 		telemetryHTTP:        telemetryHTTP,

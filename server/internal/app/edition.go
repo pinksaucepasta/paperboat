@@ -63,6 +63,8 @@ type Parts struct {
 	// SignInClient reads the provider's published keys (hosted MCP tokens).
 	SignInClient *http.Client
 	Billing      Billing
+	// Sells is set when the edition sells plans: the admin panel then shows them.
+	Sells bool
 	// Subscriptions cancels the paid subscriptions of a deleted or banned account.
 	Subscriptions accountdeletion.Subscriptions
 	// Routes registers the edition's HTTP routes with the core's.

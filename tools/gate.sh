@@ -67,11 +67,8 @@ python3 -m unittest discover -s tools/quick-update -p 'test_*.py' || { echo "FAI
 step "managed deployment lifecycle tests"
 python3 -m unittest discover -s deploy -p 'test_*.py' || { echo "FAIL: deployment"; fail=1; }
 
-step "console lint + build"
-(cd console && bun install --frozen-lockfile >/dev/null && bun run api:check && bun run lint && bun run build) || { echo "FAIL: console"; fail=1; }
-
-step "admin lint + build + tests"
-(cd admin && bun install --frozen-lockfile >/dev/null && bun run api:check && bun run lint && bun test lib && bun run build) || { echo "FAIL: admin"; fail=1; }
+step "console and admin: types, lint, tests and build, with the parts they share (packages/ui)"
+(bun install --frozen-lockfile >/dev/null && bun run check --continue=always --filter=./console --filter=./admin) || { echo "FAIL: console and admin"; fail=1; }
 
 base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)
 changed=$( { git diff --name-only "$base" HEAD; git diff --name-only; } | grep -E '^(cli|relay|shared)/' | head -1)

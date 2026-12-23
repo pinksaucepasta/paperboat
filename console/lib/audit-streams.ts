@@ -28,6 +28,6 @@ export const saveAuditStream = (team: string, kind: StreamKind, input: AuditStre
 export const removeAuditStream = (team: string, kind: StreamKind) =>
   api<unknown>(`${path(team)}/${kind}`, { method: "DELETE", headers: { "idempotency-key": idempotencyKey() } })
 
-/** Delivers one team.activity_stream_test event now; 502 audit_stream_delivery_failed says why not. */
+/** Delivers one audit_stream.test event now; 502 audit_stream_delivery_failed says why not. */
 export const testAuditStream = (team: string, kind: StreamKind) =>
   api<unknown>(`${path(team)}/${kind}/test`, { method: "POST", headers: { "idempotency-key": idempotencyKey() } })

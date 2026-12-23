@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
@@ -40,8 +41,7 @@ const finishedUpdateStates = `('succeeded','rolled_back','failed')`
 
 // RequestUpdate asks the node behind an installation to update to target at its next check-in. Only someone who
 // may change the installation (its scope's owner or admin; an operator for global nodes) may ask.
-func (s *Service) RequestUpdate(ctx context.Context, actor, installationID string, operator bool, target string) (UpdateStatus, error) {
-	var out UpdateStatus
+func (s *Service) RequestUpdate(ctx context.Context, actor, installationID string, operator bool, target string) (out UpdateStatus, returnErr error) {
 	if actor == "" {
 		return out, ErrUnauthorized
 	}
@@ -64,7 +64,12 @@ func (s *Service) RequestUpdate(ctx context.Context, actor, installationID strin
 		return out, err
 	}
 	now := s.now().UTC()
-	err = s.database.SQL().QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
+	tx, err := s.database.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer func() { returnErr = withTransactionRollbackFailure("request_update", returnErr, tx.Rollback()) }()
+	err = tx.QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
 VALUES($1,$2,$3,$4,'requested',$5,$5)
 ON CONFLICT (node_id) DO UPDATE SET id=EXCLUDED.id,target_version=EXCLUDED.target_version,requested_by=EXCLUDED.requested_by,
  state='requested',detail='',support_reference='',created_at=EXCLUDED.created_at,updated_at=EXCLUDED.updated_at
@@ -73,7 +78,13 @@ RETURNING id,target_version,state,updated_at`, node, "upd_"+uuid.NewString(), ta
 	if errors.Is(err, sql.ErrNoRows) {
 		return UpdateStatus{}, ErrUpdateRunning
 	}
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	if err = auditServer(ctx, tx, "server.update_requested", installationID, actor, audit.Change{Field: "version", After: target}); err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
 }
 
 // runtimeNode is the node a runtime credential belongs to (the same rule as RuntimeReadiness).

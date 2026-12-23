@@ -1031,19 +1031,6 @@ SELECT public_key FROM control_usage_verification_keys
 WHERE key_id = sqlc.arg(key_id) AND edge_node_id = sqlc.arg(edge_node_id)
   AND revoked_at IS NULL AND not_before <= sqlc.arg(now) AND expires_at > sqlc.arg(now);
 
--- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES (sqlc.arg(key_id), sqlc.arg(edge_node_id), sqlc.arg(public_key), sqlc.arg(not_before), sqlc.arg(expires_at))
-ON CONFLICT (key_id) DO NOTHING
-RETURNING *;
-
--- name: GetControlUsageVerificationKey :one
-SELECT * FROM control_usage_verification_keys WHERE key_id = $1;
-
--- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, sqlc.arg(revoked_at))
-WHERE key_id = sqlc.arg(key_id) AND revoked_at IS NULL;
-
 -- name: ListStaleControlTunnelNodesForUpdate :many
 SELECT id, version FROM control_tunnel_nodes
 WHERE state IN ('registered','ready') AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= sqlc.arg(cutoff))

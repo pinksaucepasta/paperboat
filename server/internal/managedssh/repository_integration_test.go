@@ -126,7 +126,7 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 		states string
 	}{{0, "active,pending"}, {time.Minute, "active,pending"}, {CAPropagation, "retiring,active"}, {CAPropagation + time.Minute, "retiring,active"}, {CAPropagation + testCertificates.Validity + time.Minute, "active"}, {CAPropagation + testCertificates.Validity + 2*time.Minute, "active,pending"}}
 	for _, step := range steps {
-		cas, err := service.RotateUserCA(ctx, userA, now.Add(step.at))
+		cas, err := service.RotateUserCA(ctx, "", userA, now.Add(step.at))
 		states := make([]string, len(cas))
 		for index, ca := range cas {
 			states[index] = ca.State

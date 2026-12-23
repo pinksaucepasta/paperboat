@@ -128,6 +128,9 @@ func (o *Outbox) run(ctx context.Context, j job) error {
 		}
 		return o.paid.ScheduleCancelAtPeriodEnd(ctx, j.target)
 	case jobConfirmation:
+		if !o.mail.Enabled() {
+			return nil // no mail can be sent, and the address must not wait in the queue for a day it can
+		}
 		return o.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			_, err := transactionalmail.EnqueueOnceTx(ctx, tx, "account-deleted:"+j.userID, deletedMessage(o.mail, j.recipient))
 			return err
