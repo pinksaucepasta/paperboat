@@ -27,3 +27,16 @@ func TestAnswersOfATerminalAreNotTyping(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswerKindOfWhatNobodyAsked(t *testing.T) {
+	for answer, want := range map[string]string{
+		"\x1b[O": "", "\x1b[?997;1n": "", "\x1b[48;43;130;774;1040t": "", "\x1b_Gi=1;OK\x1b\\": "", // sent without a question
+		"\x1bP\a": "", "\x1bP1\a": "", "\x1b]\a": "]\a", // malformed
+		"\x1b[?2026;2$y": "?2026y", "\x1b[4;1$y": "4y", "\x1b[6;18;8t": "6t", "\x1b[?0u": "?u", "\x1b[>0;276;0c": ">c",
+		"\x1b]4;1;rgb:ff/00/00\a": "]4;1", "\x1bP>|libghostty\x1b\\": ">|", "\x1bP1$r0m\x1b\\": "$r", "\x1bP0+r\x1b\\": "+r",
+	} {
+		if got := answerKind(answer); got != want {
+			t.Errorf("answerKind(%q) = %q, want %q", answer, got, want)
+		}
+	}
+}

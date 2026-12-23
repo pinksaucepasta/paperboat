@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"runtime"
 
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -261,8 +260,7 @@ func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSessi
 	}
 	_, generation := session.lifecycle.Snapshot()
 	session.inputs.SetGeneration(generation)
-	session.screen = newScreen(session.command.Dimensions, runtime.GOOS)
-	session.continuation.reset()
+	session.startScreen()
 	session.process, session.exit = process, nil
 	session.identification = identificationTracker{}
 	session.liveProcess.Store(&liveProcess{process: process, generation: generation})

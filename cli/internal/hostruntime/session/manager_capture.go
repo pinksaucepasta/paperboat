@@ -44,6 +44,7 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 					if session.screen != nil {
 						_, _ = session.screen.Write(event.Data)
 						session.continuation.feed(event.Data)
+						session.answerInTime(process)
 					}
 					if session.recordings != nil {
 						session.recordings.Output(session.id, readAt, event.Data) // copies; never blocks

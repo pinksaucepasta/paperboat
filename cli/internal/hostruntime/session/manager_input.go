@@ -67,7 +67,7 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if now := session.interrupt.Load(); now != nil && sameInputCursor(*now, key) && key.InputSequence != 0 && key.InputSequence < now.InputSequence {
 		process = discardedInput{}
 	}
-	decision, err := session.inputs.Write(key, data, contextInputWriter{ctx: ctx, writer: process})
+	decision, err := session.inputs.Write(key, data, session.inputWriter(contextInputWriter{ctx: ctx, writer: process}, byPerson))
 	if err != nil {
 		return decision, err
 	}
@@ -214,7 +214,7 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if byPerson {
 		m.noteWindowActivity(session, attachmentID)
 	}
-	n, writeErr := (contextInputWriter{ctx: ctx, writer: live.process}).Write(data)
+	n, writeErr := session.inputWriter(contextInputWriter{ctx: ctx, writer: live.process}, byPerson).Write(data)
 	if writeErr != nil {
 		return writeErr
 	}
@@ -243,7 +243,7 @@ func (m *Manager) ResizeParticipantAtGeneration(sessionID, attachmentID, account
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, &dimensions)
 }
 
-// ActivateParticipantAtGeneration records that the attachment's window is in use (it gained focus), which makes it
+// ActivateParticipantAtGeneration records that the attachment's window is in use (it was clicked), which makes it
 // the window that sets the PTY size if it controls. Typing counts the same way, without a call.
 func (m *Manager) ActivateParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64) error {
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, nil)

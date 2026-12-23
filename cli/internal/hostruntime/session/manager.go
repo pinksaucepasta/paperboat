@@ -129,6 +129,7 @@ type managedSession struct {
 	identification    identificationTracker
 	screen            *xterm.Terminal
 	continuation      screenContinuation
+	questions         terminalQuestions
 	participants      map[string]Participant
 	recordings        *recordings.Service
 	resumes           map[string]*attachmentResume // in memory only, guarded by opMu
@@ -361,7 +362,8 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (Snapshot, 
 		m.mu.Unlock()
 	}()
 	retained, _ := history.New(m.config.HistoryBytes)
-	session := &managedSession{id: id, name: request.Name, command: request.Command, lifecycle: NewLifecycle(), persistedState: Creating, history: retained, fanout: NewFanout(), participants: make(map[string]Participant), recordings: m.config.Recordings, sizes: newWindowSizes(), screen: xterm.New(xterm.WithCols(int(request.Command.Dimensions.Columns)), xterm.WithRows(int(request.Command.Dimensions.Rows)), xterm.WithScrollback(browserScreenScrollbackLines))}
+	session := &managedSession{id: id, name: request.Name, command: request.Command, lifecycle: NewLifecycle(), persistedState: Creating, history: retained, fanout: NewFanout(), participants: make(map[string]Participant), recordings: m.config.Recordings, sizes: newWindowSizes()}
+	session.startScreen()
 	// This session remains private until launch and persistence succeed.
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
