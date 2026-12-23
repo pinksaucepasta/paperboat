@@ -4,7 +4,7 @@
 # git (see the private runbook); this script is for the first deploy, for secrets/vars changes, and as the fallback when that is not connected.
 # Inputs, all outside the repo, mode 0600, in ~/.config/paperboat-status (override with STATUS_CONFIG_DIR):
 #   cloudflare.env  CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
-#   deploy.env      STATUS_HOST (the page's hostname), NET_CHECK_URL (the cron vantage's own-internet URL), MAIL_HOST, MAIL_USER, MAIL_FROM,
+#   deploy.env      STATUS_HOST (the page's hostname), NET_CHECK_URL (the cron vantage's own-internet URL), MAIL_HOST, MAIL_USER, MAIL_FROM, MAIL_IDEMPOTENCY_HEADER (optional),
 #                   STATUS_NODES_URL (the server's /v1/operations/status/nodes: the relay and edge components),
 #                   EDGE_CHECK_URL + EDGE_EXPECT (optional: an https URL every edge serves, and a string its answer holds; the Worker then
 #                   asks each edge over TLS instead of a TCP connect; the same values as the probe device's edge_check_url/edge_expect)
@@ -32,7 +32,7 @@ wr d1 info paperboat-status >/dev/null 2>&1 || { wr d1 create paperboat-status >
 wr d1 execute paperboat-status --remote --file schema.sql >/dev/null
 (cd "$here/.." && bun install --frozen-lockfile >/dev/null) && (cd "$here" && bun run build >/dev/null)
 
-mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_HOST:$MAIL_HOST" --var "MAIL_USER:$MAIL_USER" --var "MAIL_FROM:$MAIL_FROM")
+mail=(); [ ! -f "$cfg/mail.key" ] || mail=(--var "MAIL_HOST:$MAIL_HOST" --var "MAIL_USER:$MAIL_USER" --var "MAIL_FROM:$MAIL_FROM" ${MAIL_IDEMPOTENCY_HEADER:+--var "MAIL_IDEMPOTENCY_HEADER:$MAIL_IDEMPOTENCY_HEADER"})
 nodes=(); [ ! -f "$cfg/nodes.token" ] || nodes=(--var "STATUS_NODES_URL:${STATUS_NODES_URL:?STATUS_NODES_URL is needed with nodes.token}")
 edge=(); [ -z "${EDGE_CHECK_URL:-}" ] || edge=(--var "EDGE_CHECK_URL:$EDGE_CHECK_URL" --var "EDGE_EXPECT:${EDGE_EXPECT:-}")
 errors=(); [ ! -f "$cfg/errors.token" ] || errors=(--var "ERRORS_URL:${ERRORS_URL:?ERRORS_URL is needed with errors.token}")

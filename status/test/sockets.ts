@@ -5,12 +5,12 @@ import { registerHooks } from "node:module"
 registerHooks({ resolve: (name, context, next) => (name === "cloudflare:sockets" ? { url: import.meta.url, shortCircuit: true } : next(name, context)) })
 ;(Uint8Array.prototype as { toBase64?: () => string }).toBase64 ??= function (this: Uint8Array) { return Buffer.from(this).toString("base64") } // Workers has it, Node 24 not
 
-export interface Sent { to: string; from: string; subject: string; html: string; id: string }
+export interface Sent { to: string; from: string; subject: string; html: string; id: string; key: string }
 /** `refuse`: the answer to a verb instead of a yes ("DATA." is the finished mail); an empty one hangs up. */
-export const mail = { sent: [] as Sent[], refuse: {} as Record<string, string>, connections: [] as { hostname: string; port: number; secure?: string }[], logins: [] as string[] }
+export const mail = { sent: [] as Sent[], refuse: {} as Record<string, string>, connections: [] as { hostname: string; port: number; secure?: string }[], logins: [] as string[], longest: 0 }
 /** Runs `body` with an empty mail server that answers `refuse` instead of yes. */
 export async function withMail<T>(body: (sent: Sent[]) => Promise<T>, refuse: Record<string, string> = {}): Promise<T> {
-  Object.assign(mail, { sent: [], refuse, connections: [], logins: [] })
+  Object.assign(mail, { sent: [], refuse, connections: [], logins: [], longest: 0 })
   try { return await body(mail.sent) } finally { mail.refuse = {} }
 }
 
@@ -36,10 +36,11 @@ export function connect(address: { hostname: string; port: number }, options?: {
         const verb = text.split(" ")[0]
         if (inMail) {
           inMail = false
+          mail.longest = Math.max(mail.longest, ...text.split("\r\n").map((line) => line.length))
           const header = (name: string) => new RegExp(`^${name}: (.*)$`, "m").exec(text)?.[1].trim() ?? ""
           const html = /Content-Type: text\/html[^]*?\r\n\r\n([^]*?)\r\n\r\n--/.exec(text)?.[1] ?? ""
           const subject = header("Subject").replace(/=\?UTF-8\?Q\?(.*?)\?=/, (_, q: string) => unquote(q.replace(/_/g, " ")))
-          if (!("DATA." in mail.refuse)) mail.sent.push({ to, from, subject, html: unquote(html.replace(/\r\n\.\./g, "\r\n.")), id: header("Message-ID") })
+          if (!("DATA." in mail.refuse)) mail.sent.push({ to, from, subject, html: unquote(html.replace(/\r\n\.\./g, "\r\n.")), id: header("Message-ID"), key: header("Test-Idempotency-Key") })
           void answer("DATA.", "250 taken")
         } else if (verb === "EHLO") void answer(verb, "250-mail.example.test\r\n250 AUTH PLAIN LOGIN")
         else if (verb === "AUTH") { mail.logins.push(Buffer.from(text.split(" ")[2], "base64").toString()); void answer(verb, "235 welcome") }

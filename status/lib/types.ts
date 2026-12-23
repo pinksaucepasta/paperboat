@@ -20,6 +20,8 @@ export interface Env {
   /** vars and a secret for mail over SMTP: the mail server's host name (port 465), its user, its password (MAIL_KEY) and the sender; mail is off without them */
   MAIL_HOST?: string
   MAIL_USER?: string
+  /** the header the mail service reads to drop a mail it already took; none is sent without it */
+  MAIL_IDEMPOTENCY_HEADER?: string
   MAIL_KEY?: string
   MAIL_FROM?: string
   /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
