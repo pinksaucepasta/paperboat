@@ -851,8 +851,14 @@ func New(opts Options) (*App, error) {
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Audit: auditWriter, Now: time.Now,
 		PreviewDomain: opts.Config.Preview.BaseDomain, TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
+	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationMachines:     installationMachines,
+		InstallationCertificates: installationCertificates,
 		MCPVerifier:              mcpVerifier,
 		MCPAuthorizer:            mcpAuthorizer,
 		MCPAgents:                mcpAgents,
@@ -1174,6 +1180,12 @@ func New(opts Options) (*App, error) {
 			return nil, regionalErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", regionalWorker, progress))
+	}
+	if installationCertificates != nil {
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_certificates", periodicPreviewTunnelWorker(10*time.Second, func(ctx context.Context) error {
+			workers.IterationFailure(ctx, "installation_certificates", "installation_certificate_failed", installationCertificates.Sync(ctx))
+			return ctx.Err()
+		}), progress))
 	}
 	if diagnosticUploadService != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))

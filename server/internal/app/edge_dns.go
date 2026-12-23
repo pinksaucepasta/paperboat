@@ -12,10 +12,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+	parts "github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // NewDNSRecords makes this server's records at its DNS company, in the domains it publishes names or answers certificate
@@ -66,9 +68,35 @@ func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.Addr
 		return nil
 	}
 	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
-		TunnelBaseDomain: cfg.Tunnel.BaseDomain, Served: func(ctx context.Context, name string, addresses []string) error {
+		TunnelBaseDomain: cfg.Tunnel.BaseDomain, PartNames: installationNames(cfg), Served: func(ctx context.Context, name string, addresses []string) error {
 			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 		}}
+}
+
+// installationNames are the names of the installation's parts that people and machines open.
+func installationNames(cfg config.Config) installation.Names {
+	host := func(origin string) string {
+		u, err := url.Parse(origin)
+		if err != nil {
+			return ""
+		}
+		return strings.ToLower(u.Hostname())
+	}
+	domain := infrastructureDomain(cfg)
+	return installation.Names{parts.Server: host(cfg.HTTP.PublicBaseURL), parts.Console: host(cfg.HTTP.BrowserLoginOrigin),
+		parts.Admin: "admin." + domain, parts.Storage: "files." + domain}
+}
+
+// newInstallationCertificates is nil when this server cannot prove names over DNS.
+func newInstallationCertificates(cfg config.Config, machines *installation.Machines) (*installation.Certificates, error) {
+	if !cfg.UsesDNS() || cfg.Certificates.ChallengeType() != config.CertificateChallengeDNS01 || infrastructureDomain(cfg) == "" {
+		return nil, nil
+	}
+	issuer, _, _, err := newPublicCertificateIssuer(machines.Store, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &installation.Certificates{Store: machines.Store, Machines: machines, Names: installationNames(cfg), Issuer: issuer, Renewals: certificateRenewals(cfg)}, nil
 }
 
 // infrastructureDomain is the API host without its first label; "" when that is no domain of ours or one users' names

@@ -13,11 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // NodeNames publishes each of Paperboat's own (global) nodes' DNS name (NodeName): an A record for the address it was
@@ -33,6 +36,8 @@ type NodeNames struct {
 	Publisher         namePublisher
 	// TunnelBaseDomain is the domain tunnels are named under; "" publishes no region names.
 	TunnelBaseDomain string
+	// PartNames are the names of the installation's own parts, published at the machine that runs each (installation_machines).
+	PartNames map[installation.Part]string
 	// Served waits until the zone's own nameservers answer a published name (AuthoritativeServed); nil skips the wait.
 	Served func(ctx context.Context, name string, addresses []string) error
 }
@@ -45,6 +50,7 @@ type namePublisher interface {
 const (
 	nodeNameOwner   = "selfhost_node:"
 	tunnelNameOwner = "selfhost_node_tunnel:" // + the first label of the node's NodeName, as nodeNameOwner
+	partNameOwner   = "installation_part:"    // + the part
 	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses
 )
 
@@ -134,7 +140,7 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 			errs = errors.Join(errs, err)
 		}
 	}
-	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx))
+	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx), n.syncPartNames(ctx))
 }
 
 // syncTunnelNames does what Sync does for the tunnel names: every node with an active global edge installation wants
@@ -223,6 +229,31 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 		return err
 	}
 	return n.syncOwned(ctx, regionNameOwner, hosts, owners, addresses)
+}
+
+// syncPartNames does the same for the installation's own parts: a name follows its part to another machine and the machine to
+// another address.
+func (n *NodeNames) syncPartNames(ctx context.Context) error {
+	rows, err := n.DB.Pool().Query(ctx, `SELECT p,m.address FROM paperboat.installation_machines m, unnest(m.parts) p WHERE m.address<>'' ORDER BY p,m.machine_id`)
+	if err != nil {
+		return err
+	}
+	hosts, owners, addresses := []string{}, []string{}, []string{}
+	var part, address string
+	_, err = pgx.ForEachRow(rows, []any{&part, &address}, func() error {
+		host := n.PartNames[installation.Part(part)]
+		ip, parseErr := netip.ParseAddr(address)
+		if host == "" || parseErr != nil { // a machine known by a name has its own DNS
+			return nil
+		}
+		raw, err := json.Marshal([]string{ip.Unmap().String()})
+		hosts, owners, addresses = append(hosts, host), append(owners, partNameOwner+part), append(addresses, string(raw))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return n.syncOwned(ctx, partNameOwner, hosts, owners, addresses)
 }
 
 // syncOwned publishes hosts at their addresses (JSON lists) under their owner ids, which all start with prefix, and withdraws

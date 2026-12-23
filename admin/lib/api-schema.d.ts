@@ -11038,6 +11038,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/selfhost/installation/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: the certificate of this machine's HTTPS proxy
+         * @description Answers with the names of the parts this machine runs. With a signing request (PEM, P-256 key, exactly these names) the server orders a certificate over DNS and renews it with the same request; the private key stays on the machine. certificate_pem is missing until it is there: ask again every minute. certificate_names_changed: the parts of the machine changed. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_certificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/selfhost/installation/join": {
         parameters: {
             query?: never;
@@ -45296,6 +45316,43 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            names: string[];
+                            certificate_pem?: string;
+                            /** Format: date-time */
+                            expires_at?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // Enrolling an edge into a region is all anybody does for the names of its TCP and UDP tunnels: the first edge that serves
@@ -71,6 +72,7 @@ ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,ins
 		}
 		f.exec(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
 VALUES($1,$2,1,'test',now(),1,$3::jsonb,$4::jsonb,'verified',now(),now()) ON CONFLICT(hostname) DO UPDATE SET desired_addresses=excluded.desired_addresses,provider_records=excluded.provider_records`, host, regionNameOwner+label, string(desired), records)
+		notWithdrawn(t, f, regionNameOwner+label)
 	}
 	for _, c := range []struct {
 		name, host, kind, scope, region string
@@ -117,13 +119,63 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,$4::jsonb,'verified',now(),now()) ON CON
 		f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id='tun_gone_'||$1`, owner)
 		sync(c.name+": the region is gone", c.host, []string{})
 	}
-	owners, err := f.store.Queries().ListEdgeDNSPublicationResourcesV1(t.Context(), dbsqlc.ListEdgeDNSPublicationResourcesV1Params{AfterID: "tunnel_region", BatchSize: 1000})
+}
+
+// notWithdrawn checks that the loop that withdraws the names edges used to have leaves owner's alone.
+func notWithdrawn(t *testing.T, f *drainFixture, owner string) {
+	t.Helper()
+	owners, err := f.store.Queries().ListEdgeDNSPublicationResourcesV1(t.Context(), dbsqlc.ListEdgeDNSPublicationResourcesV1Params{BatchSize: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range owners {
-		if o.ID == regionNameOwner+region || o.ID == regionNameOwner+ownLabel {
-			t.Fatal("the edge DNS withdrawal loop would withdraw a region's name")
+		if o.ID == owner {
+			t.Fatalf("the edge DNS withdrawal loop would withdraw the name of %s", owner)
 		}
 	}
+}
+
+// The names of the installation's own parts are at the machine that runs each and move with the part or the machine's address.
+func TestPartNamesFollowTheirMachinePostgres(t *testing.T) {
+	f := newDrainFixture(t)
+	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}}
+	console := "app-" + f.stamp + ".example.test"
+	n := &NodeNames{DB: f.store, Domain: "nodes.example.test", Publisher: names, PartNames: map[installation.Part]string{installation.Console: console}}
+	machine := func(id, address string, parts ...string) {
+		f.exec(`INSERT INTO paperboat.installation_machines(machine_id,name,parts,public_key,address) VALUES($1,$1,$2,decode(md5($1)||md5($1),'hex'),$3)
+ON CONFLICT(machine_id) DO UPDATE SET parts=excluded.parts,address=excluded.address`, id, parts, address)
+	}
+	first, second := "pn_1_"+f.stamp, "pn_2_"+f.stamp
+	t.Cleanup(func() {
+		f.exec(`DELETE FROM paperboat.installation_machines WHERE machine_id IN ($1,$2)`, first, second)
+		f.exec(`DELETE FROM paperboat.edge_dns_publications WHERE hostname=$1`, console)
+	})
+	sync := func(what string, want []string) {
+		t.Helper()
+		clear(names.reconciled)
+		if err := n.Sync(t.Context()); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		got, wrote := names.reconciled[console]
+		if wrote != (want != nil) || !slices.Equal(got, want) {
+			t.Fatalf("%s: written=%v as %v, want %v", what, wrote, got, want)
+		}
+		if !wrote {
+			return
+		}
+		desired, _ := json.Marshal(append([]string{}, got...))
+		f.exec(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
+VALUES($1,$2,1,'test',now(),1,$3::jsonb,'[{"id":"r1"}]','verified',now(),now()) ON CONFLICT(hostname) DO UPDATE SET desired_addresses=excluded.desired_addresses`, console, partNameOwner+"console", string(desired))
+		notWithdrawn(t, f, partNameOwner+"console")
+	}
+	machine(first, "10.0.0.4", "console", "node")
+	sync("the console's machine", []string{"10.0.0.4"})
+	sync("nothing changed", nil)
+	machine(first, "10.0.0.5", "console", "node")
+	sync("another address", []string{"10.0.0.5"})
+	machine(first, "10.0.0.5", "node")
+	machine(second, "2001:db8::7", "console")
+	sync("another machine", []string{"2001:db8::7"})
+	machine(second, "2001:db8::7", "database")
+	sync("no console", []string{})
 }

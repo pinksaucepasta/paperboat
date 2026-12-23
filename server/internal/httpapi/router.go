@@ -199,6 +199,8 @@ type Options struct {
 
 	// InstallationMachines are the machines that run this installation.
 	InstallationMachines *installed.Machines
+	// InstallationCertificates are their proxies' certificates; nil without a DNS company.
+	InstallationCertificates *installed.Certificates
 }
 
 // tunnelMachineAuth mirrors the preview machine-auth boundary: machine

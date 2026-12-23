@@ -1079,6 +1079,7 @@ certificate_invalid
 certificate_issuance_failed
 certificate_lifecycle
 certificate_master_key
+certificate_names_changed
 certificate_operation_failed
 certificate_owner_id
 certificate_pem
@@ -3301,6 +3302,8 @@ install_source
 install_updater
 install_with
 installation
+installation_certificate_failed
+installation_certificates
 installation_clock_wrong
 installation_config_ciphertext
 installation_failure_not_recorded
@@ -5815,6 +5818,7 @@ proxy
 proxy-protocol
 proxy_authorization
 proxy_protocol
+proxycert
 proxycommand
 proxyprotocol
 pto_count
@@ -8743,6 +8747,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_certificates
 worker_interval
 worker_iteration
 worker_iteration_failed
