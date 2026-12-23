@@ -1,5 +1,6 @@
 #!/bin/sh
-# Paperboat self-host installer for Linux: installs pbh and runs a relay, an edge, or both on this host.
+# Paperboat self-host installer for Linux: installs pbh, which runs the relay and the edge on this host, and adds the server to
+# the region its install line was made for.
 #
 # Finds the newest `selfhost-<version>` GitHub release (or PB_VERSION), downloads the package for this CPU
 # with that release's SHA256SUMS and SHA256SUMS.sig, verifies the signature with the release key below, and
@@ -7,8 +8,9 @@
 # A failed install restores the previous pbh, image configuration and service.
 #
 # Usage:
-#   curl -fsSL <installer address>/selfhost | sh                         (asks what to run)
-#   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]
+#   curl -fsSL <installer address>/selfhost | sh -s -- --api <server> --join <token>  (the console's Add server gives this line)
+#   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]  (nodes Paperboat runs)
+#   curl -fsSL <installer address>/selfhost | sh                                      (upgrades an existing installation)
 #
 # Environment (all optional):
 #   PB_VERSION  install this self-host version (like 2026.11.18.1) instead of the newest
@@ -50,38 +52,18 @@ check_host() {
   done
 }
 
-# Prints the chosen component flag (relay, edge or both), or nothing when the arguments already name one or an
-# installation exists (an upgrade keeps its components). Stdin is the pipe from curl, so the questions go to
-# the terminal, as rustup-init.sh does.
-choose_component() {
-  components=0
+# A new server needs to know where it belongs: the console's install line (--api and --join) says it, and Paperboat's own nodes
+# name what they run (--relay, --edge or --both). An existing installation keeps what it has.
+check_arguments() {
+  components=0 joins=0
   for arg in "$@"; do
-    case $arg in --relay|--edge|--both) components=$((components + 1)) ;; esac
+    case $arg in --relay|--edge|--both) components=$((components + 1)) ;; --join) joins=1 ;; esac
   done
   [ "$components" -le 1 ] || usage_error "Choose only one of --relay, --edge and --both."
-  [ "$components" -eq 0 ] || return 0
+  [ "$((components + joins))" -eq 0 ] || return 0
   ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || return 0
-  if ! (: </dev/tty) 2>/dev/null; then
-    say 'Choose what to run on this host. Run the same install command again with one of these flags after "sh -s --":'
-    for flag in relay edge both; do say "  sh -s -- --$flag"; done
-    exit 2
-  fi
-  say "What should this host run?"
-  say "  1) Relay - carries your machines' connections when they cannot connect directly"
-  say "  2) Edge  - serves your tunnels"
-  say "  3) Both"
-  printf 'Choose 1-3 [3]: ' >&2
-  read -r answer </dev/tty || answer=''
-  case $answer in
-    1) choice=relay what='a relay' ;;
-    2) choice=edge what='an edge' ;;
-    3|'') choice=both what='a relay and an edge' ;;
-    *) usage_error "Invalid choice; installation unchanged." ;;
-  esac
-  printf 'Install %s on this host? [Y/n] ' "$what" >&2
-  read -r answer </dev/tty || answer=''
-  case $answer in ''|y|Y|yes|YES) ;; *) fail "Installation cancelled; nothing changed." ;; esac
-  echo "$choice"
+  say "Copy the install line from the Paperboat console: Network, your region, Add server. It adds this server to that region."
+  exit 2
 }
 
 # Root helper found like NetBird's installer (release_files/install.sh 25-30): sudo, else doas, unless already root.
@@ -264,16 +246,35 @@ install_pbh() {
 
 main() {
   check_host
-  choice=$(choose_component "$@")
-  [ -z "$choice" ] || set -- "--$choice" "$@"
+  check_arguments "$@"
   find_elevate
   work=$(mktemp -d)
   previous_active=false mutation_started=false installation_complete=false
   trap cleanup EXIT
   trap 'exit 130' HUP INT TERM
+  # The join token goes to pbh in a file only this user can read: sudo writes the commands it runs to a log.
+  api='' joining='' left=$#
+  while [ "$left" -gt 0 ]; do
+    arg=$1
+    shift
+    left=$((left - 1))
+    if [ "$arg" = --join ] || [ "$arg" = --api ]; then
+      [ "$left" -gt 0 ] || usage_error "The install line is incomplete; copy it again from the console."
+      if [ "$arg" = --api ]; then api=$1; else (umask 077 && printf '%s\n' "$1" > "$work/join") && joining=1; fi
+      shift
+      left=$((left - 1))
+    else
+      set -- "$@" "$arg"
+    fi
+  done
+  if [ -n "$api$joining" ]; then
+    if [ -z "$api" ] || [ -z "$joining" ]; then usage_error "The install line is incomplete; copy it again from the console."; fi
+    set -- "$@" --api "$api" --join-file "$work/join"
+  fi
   resolve_version
   download_and_verify
-  "$work/pbh" check-host # pbh owns the supported-host policy; refuse before privileged changes
+  # pbh owns the supported-host policy and asks whether the install line can still be used; refuse before privileged changes.
+  if [ -n "$joining" ]; then "$work/pbh" check-host --api "$api" --join-file "$work/join"; else "$work/pbh" check-host; fi
   ensure_docker
   install_pbh "$@"
 }

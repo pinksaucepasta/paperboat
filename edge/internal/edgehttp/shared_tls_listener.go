@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/time/rate"
 )
@@ -30,7 +31,8 @@ type SharedTLSListener struct {
 	admittedHTTPSHostname  func(string) bool
 	previewHTTPSAuthority  func(context.Context, string) error
 	infrastructureHostname string
-	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
+	carrierTunnelHostname  string                          // set before Accept runs (WrapTLSListener)
+	relay                  func(context.Context, net.Conn) // PublicTCPListenerConfig.Relay, set as above
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	// hello bounds reading a ClientHello; Close ends it at once, so a client that sent nothing is not waited for.
@@ -200,12 +202,31 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		}
 	}()
 	hooks := l.hooks.Load()
-	replay, info, err := inspectClientHello(l.hello, conn, l.infrastructureHostname, hooks != nil && hooks.Mesh != nil && !forwarded)
+	var protocols []string
+	if !forwarded && hooks != nil && hooks.Mesh != nil {
+		protocols = append(protocols, nodemesh.EdgeForwardALPN)
+	}
+	if !forwarded && l.relay != nil {
+		protocols = append(protocols, nodemesh.RelayWSSALPN)
+	}
+	replay, info, err := inspectClientHello(l.hello, conn, l.infrastructureHostname, protocols...)
 	if err != nil {
 		l.observe("tls_dispatch", err)
 		return
 	}
-	if info.link {
+	if info.protocol == nodemesh.RelayWSSALPN {
+		// A machine asking for this node's relay: passed on unopened, the relay authenticates it. The worker holds it.
+		owned = false
+		l.workers.Add(1)
+		go func() {
+			defer safego.Report()
+			defer l.workers.Done()
+			defer conn.Close()
+			l.relay(l.ctx, replay)
+		}()
+		return
+	}
+	if info.protocol == nodemesh.EdgeForwardALPN {
 		// A peer's node link: the mesh authenticates it by certificate pin before anything else happens.
 		if hooks.Mesh.Accept(replay) == nil {
 			owned = false

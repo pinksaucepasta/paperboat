@@ -147,6 +147,19 @@ func serveRelayTunnel(ctx context.Context, conn net.Conn, address string, note f
 	splice(ctx, conn, relay)
 }
 
+// ownRelay carries a machine that asks public 443 for this node's relay (nodemesh.RelayWSSALPN) to it: how a workspace's own
+// server, which has no tunnel name, is reached where only 443 gets out. nil on Paperboat's nodes, which have the tunnel.
+func ownRelay(selfHosted bool, metrics *sharedmetrics.Metrics) func(context.Context, net.Conn) {
+	if !selfHosted {
+		return nil
+	}
+	return func(ctx context.Context, conn net.Conn) {
+		serveRelayTunnel(ctx, conn, relayTunnelAddress, func(target, outcome string) {
+			_ = metrics.IncCounter(edgetelemetry.MetricCarrierTunnel, sharedmetrics.Labels{"target": target, "outcome": outcome})
+		})
+	}
+}
+
 // splice copies both ways until both directions end; one side's EOF half-closes the other's write side, so the inner
 // TLS close_notify and the reply after it still pass. The context ending closes both.
 func splice(ctx context.Context, outer, inner net.Conn) {

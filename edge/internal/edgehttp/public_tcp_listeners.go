@@ -51,10 +51,12 @@ type PublicTCPListenerConfig struct {
 	// CarrierTunnelHostname is this node's HTTPS carrier tunnel name (shared/carriertunnel): always served here,
 	// never by a route's authority or a peer.
 	CarrierTunnelHostname string
-	Authority             PublicTCPAuthority
-	Routes                *DataCarrierRouteRegistry
-	Interval              time.Duration
-	Listen                func(string, string) (net.Listener, error)
+	// Relay carries a connection that asks for this node's relay (nodemesh.RelayWSSALPN) to it until it ends; nil: none here.
+	Relay     func(context.Context, net.Conn)
+	Authority PublicTCPAuthority
+	Routes    *DataCarrierRouteRegistry
+	Interval  time.Duration
+	Listen    func(string, string) (net.Listener, error)
 	// StateDir keeps what a replacing process needs of the UDP ports (empty: nothing is kept).
 	StateDir string
 }
@@ -631,6 +633,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	shared.holdableName = p.cfg.HoldableName
 	shared.moved = p.cfg.Moved
 	shared.carrierTunnelHostname = p.cfg.CarrierTunnelHostname
+	shared.relay = p.cfg.Relay
 	if p.forwarding != nil {
 		shared.SetForwarding(*p.forwarding)
 	}

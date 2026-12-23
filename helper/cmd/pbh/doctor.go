@@ -10,6 +10,8 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +47,13 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", commandError("no pbh installation found in "+*dir+"; run pbh install first"), err)
 	}
+	running, err := selfhost.ComponentDirectories(*dir)
+	if err != nil {
+		return err
+	}
+	c.Components = slices.DeleteFunc(c.Components, func(component selfhost.Component) bool { // turned off in the console
+		return !slices.Contains(running, filepath.Join(*dir, component.Capability))
+	})
 	return runDoctor(ctx, c, doctorDeps{
 		run:   execCommander,
 		paths: defaultHostPaths(*dir),
@@ -89,11 +98,7 @@ func runDoctor(ctx context.Context, c selfhost.Config, d doctorDeps, out io.Writ
 		report(firewallRulePresent(ctx, d.run, kind, rules), "host firewall ("+kind+") lets "+rulesText(rules)+" in", "the "+kind+" host firewall does not allow "+rulesText(rules)+"; run pbh install as root to add the rule")
 	}
 	report(edgeGuardPresent(ctx, d.run), "per-address connection limits are on (nftables table "+edgeGuardTable+")", "per-address connection limits are off; install nftables and run pbh install as root")
-	nonceBytes := make([]byte, 24)
-	if _, err := rand.Read(nonceBytes); err != nil {
-		return err
-	}
-	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes)
+	nonce := probeNonce()
 	port, stop, err := d.listen(nonce)
 	if err != nil {
 		return fmt.Errorf("%w: %w", commandError("could not open a test port in "+publicRange+" on this host"), err)
@@ -226,6 +231,48 @@ func ingressAdvice(host, reason string) string {
 	default:
 		return prefix + "this host reaches itself there, but the control plane has not checked yet; wait a minute, then rerun pbh doctor"
 	}
+}
+
+func probeNonce() string {
+	nonce := make([]byte, 24)
+	_, _ = rand.Read(nonce) // never fails
+	return base64.RawURLEncoding.EncodeToString(nonce)
+}
+
+// reportPorts does this host's part of the console's port check: what only it can see (its own firewall), and with tunnels a test
+// connection from outside to one free port of the range their ports are taken from.
+func reportPorts(ctx context.Context, dir string, node *containers.UpdateNode, tunnels bool) error {
+	c, err := selfhost.ReadConfig(dir)
+	if err != nil {
+		return err
+	}
+	var report containers.PortReport
+	for _, kind := range detectFirewalls(ctx, execCommander) {
+		if !firewallRulePresent(ctx, execCommander, kind, hostFirewallRules(c)) {
+			report.Firewall = kind
+			break
+		}
+	}
+	if tunnels {
+		nonce := probeNonce()
+		port, stop, err := listenTestPort(nonce)
+		if err != nil {
+			return err
+		}
+		defer stop()
+		for transport, state := range map[string]*string{"tcp": &report.TCPRange, "udp": &report.UDPRange} {
+			seen, err := containers.ProbePort(ctx, dir, transport, port, nonce)
+			switch {
+			case err != nil: // not looked at; the report still carries the rest
+				fmt.Fprintf(os.Stderr, "port check of %s %d failed: %s\n", transport, port, shown(err))
+			case seen.Reachable:
+				*state = "open"
+			default:
+				*state = "closed"
+			}
+		}
+	}
+	return node.ReportPorts(ctx, report)
 }
 
 // listenTestPort opens a listener on a free port in the public range over TCP and UDP. It answers

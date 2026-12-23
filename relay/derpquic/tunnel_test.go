@@ -21,6 +21,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/relay/nodetls"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"tailscale.com/types/key"
 )
 
@@ -233,6 +234,49 @@ func TestProxiedRelayOnItsOwnPortTakesTheTunnelOnly(t *testing.T) {
 	}
 	if tr.refused.Load() != 0 || directAttempts.Load() != 0 || tr.tunnels.Load() != 1 {
 		t.Fatalf("proxied CONNECTs to the relay's port %d, direct attempts %d, tunnels %d", tr.refused.Load(), directAttempts.Load(), tr.tunnels.Load())
+	}
+}
+
+// A workspace's own relay has no tunnel name: where its own port is blocked it is asked on the node's public port, offering the
+// protocol the edge there passes on unopened, with the same pinned TLS.
+func TestRelayWithoutATunnelAnswersOnThePublicPort(t *testing.T) {
+	f := newFixture(t)
+	server, _, _ := f.start("127.0.0.1:0")
+	public, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := make(chan []string, 4)
+	config := WSSServerTLS(f.tls.Certificates[0])
+	config.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		offered <- hello.SupportedProtos
+		return nil, nil
+	}
+	service := &http.Server{Handler: server.WSSHandler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() { _ = service.Serve(tls.NewListener(public, config)) }()
+	t.Cleanup(func() { _ = service.Close() })
+	cert := certificate(t)
+	g := f.grant(key.NewNode().Public(), cert, "own")
+	direct, directAttempts := refusingDirect(t)
+	connect := func(mismatch bool) error {
+		wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:7274/derp", DialAddress: direct, PublicPort: public.Addr().(*net.TCPAddr).Port,
+			TLS: pinnedRelayTLS(t, f, cert, mismatch), Credential: func(context.Context) (string, error) { return f.token(g), nil }})
+		defer wss.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), waitBound)
+		defer cancel()
+		return wss.Connect(ctx)
+	}
+	if err := connect(false); err != nil {
+		t.Fatal(err)
+	}
+	if directAttempts.Load() != 1 {
+		t.Fatalf("direct attempts %d, want its own port first", directAttempts.Load())
+	}
+	if protocols := <-offered; len(protocols) != 1 || protocols[0] != nodemesh.RelayWSSALPN {
+		t.Fatalf("offered %q", protocols)
+	}
+	if err := connect(true); !errors.Is(err, nodetls.ErrIdentity) {
+		t.Fatalf("a relay with another key on the public port: %v", err)
 	}
 }
 
