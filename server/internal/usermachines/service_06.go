@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
@@ -384,6 +385,9 @@ func applyDetectedDeviceType(ctx context.Context, tx *db.Tx, row dbsqlc.UserMach
 }
 
 func mapMachine(row dbsqlc.UserMachine) UserMachine {
+	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait (migration 764)
+		row.LastSeenAt.Time = now
+	}
 	diagnostics := RuntimeDiagnostics{WorkerGeneration: uint64(row.WorkerGeneration), OSBootID: row.OsBootID.String, WorkerServiceScope: row.WorkerServiceScope, ConnectorState: row.ConnectorState, ConnectorGeneration: uint64(row.ConnectorGeneration)}
 	// Unchanged diagnostics are not rewritten; the heartbeat that confirms them refreshes last_seen_at.
 	if row.RuntimeDiagnosticsObservedAt.Valid {

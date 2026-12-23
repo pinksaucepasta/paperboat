@@ -1844,6 +1844,7 @@ type LiveUserMachine struct {
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
+	PresenceServer                 sql.NullString
 }
 
 type MachineControlRenewal struct {
@@ -2435,6 +2436,11 @@ type PolicyMigration struct {
 	AccountID    sql.NullString
 	Capabilities interface{}
 	Rule         int32
+}
+
+type PresenceServer struct {
+	ID     string
+	SeenAt time.Time
 }
 
 type PreviewDomain struct {
@@ -3729,6 +3735,7 @@ type UserMachine struct {
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
+	PresenceServer                 sql.NullString
 }
 
 type UserMachineAccessSession struct {

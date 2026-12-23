@@ -15,7 +15,7 @@ import (
 
 // A healthy hub: a tunnels push refetches at once, otherwise the list is refetched only by the
 // 5-minute safety poll (Tailscale pushes netmap deltas; the poll only bounds a missed push).
-func TestEngineTunnelsRefetchOnPushAndFiveMinuteSafetyInterval(t *testing.T) {
+func TestEngineTunnelsRefetchOnPushAndHourly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		changes := make(chan map[machineevents.Topic]int64)
 		hub, err := machineevents.NewWithWaiter(func(ctx context.Context, _ map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
@@ -49,16 +49,16 @@ func TestEngineTunnelsRefetchOnPushAndFiveMinuteSafetyInterval(t *testing.T) {
 		if fetches.Load() != 1 {
 			t.Fatalf("initial fetches = %d", fetches.Load())
 		}
-		// The fetch runs up to a fifth before the five minutes (backoff.Spread), never after them.
-		time.Sleep(4 * time.Minute)
+		// The fetch runs up to a fifth before the hour (backoff.Spread), never after them.
+		time.Sleep(48 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 1 {
 			t.Fatalf("early safety fetch: %d", fetches.Load())
 		}
-		time.Sleep(time.Minute)
+		time.Sleep(12 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 2 {
-			t.Fatalf("five minute fetches = %d", fetches.Load())
+			t.Fatalf("hourly fetches = %d", fetches.Load())
 		}
 		changes <- map[machineevents.Topic]int64{machineevents.TopicTunnels: 1}
 		synctest.Wait()

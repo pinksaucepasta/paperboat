@@ -516,7 +516,7 @@ func (s *Service) readInfrastructure(ctx context.Context, tx *db.Tx, target, aft
 	var query string
 	switch target {
 	case "host":
-		query = `SELECT id,state,(online AND state='online' AND last_seen_at>now()-($3*interval '1 microsecond')),last_seen_at,(last_seen_at IS NULL OR last_seen_at<=now()-($3*interval '1 microsecond')),version FROM user_machines WHERE id>$1 AND deleted_at IS NULL ORDER BY id LIMIT $2`
+		query = `SELECT id,state,(online AND state='online' AND last_seen_at>now()-($3*interval '1 microsecond')),least(last_seen_at,now()),(last_seen_at IS NULL OR last_seen_at<=now()-($3*interval '1 microsecond')),version FROM user_machines WHERE id>$1 AND deleted_at IS NULL ORDER BY id LIMIT $2`
 	case "relay":
 		query = `SELECT id,state,(ready AND state='ready' AND last_heartbeat_at>now()-($3*interval '1 microsecond') AND registry_expires_at>now()),last_heartbeat_at,(last_heartbeat_at IS NULL OR last_heartbeat_at<=now()-($3*interval '1 microsecond') OR registry_expires_at IS NULL OR registry_expires_at<=now()),version FROM control_tunnel_nodes WHERE id>$1 AND roles @> ARRAY['relay']::text[] ORDER BY id LIMIT $2`
 	case "tunnel":

@@ -662,24 +662,42 @@ WITH present AS (
 SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible,
   EXISTS(SELECT 1 FROM present WHERE prior_state <> 'online' OR NOT prior_online)::boolean AS came_online;
 
--- name: TouchUserMachinesPresence :many
--- The held machine-events wait is an idle machine's presence signal: it refreshes last_seen_at of the machines that
--- are already online once their row is older than gate_seconds, and writes nothing else (no version, no capabilities).
--- It never brings an offline machine online: that takes an observation, which also restores its capabilities. One
--- statement for every wait of the last flush interval (metering.PresenceFlushEvery).
+-- name: ClaimUserMachinesPresence :many
+-- The held machine-events wait is a machine's presence signal: from here on the server process vouches for the online
+-- ones (presence_server, migration 764), and their row is not written again while they stay. It never brings an offline
+-- machine online: that takes an observation, which also restores its capabilities.
 -- Rows are locked in id order and a row another transaction holds is skipped, so two statements touching many machines
--- cannot deadlock. It returns the skipped ones: the next flush touches them again, because the machine's next wait can
--- start after the offline cutoff.
+-- cannot deadlock; a skipped one is answered with held = false.
 WITH due AS (
   SELECT id FROM user_machines
   WHERE id = ANY(sqlc.arg(ids)::text[]) AND state = 'online' AND online AND deleted_at IS NULL
-    AND (last_seen_at IS NULL OR last_seen_at < now() - make_interval(secs => sqlc.arg(gate_seconds)::float8))
-  ORDER BY id FOR UPDATE SKIP LOCKED), touched AS (
-  UPDATE user_machines SET last_seen_at = now() FROM due WHERE user_machines.id = due.id RETURNING user_machines.id)
+    AND presence_server IS DISTINCT FROM sqlc.arg(server)::text
+  ORDER BY id FOR UPDATE SKIP LOCKED), claimed AS (
+  UPDATE user_machines SET presence_server = sqlc.arg(server)::text FROM due WHERE user_machines.id = due.id)
+SELECT m.id, (m.presence_server IS NOT DISTINCT FROM sqlc.arg(server)::text OR m.id IN (SELECT due.id FROM due))::boolean AS held
+FROM user_machines m
+WHERE m.id = ANY(sqlc.arg(ids)::text[]) AND m.state = 'online' AND m.online AND m.deleted_at IS NULL;
+
+-- name: ReleaseUserMachinesPresence :many
+-- The process has not heard the machines for quiet_seconds: they were last seen then, and MarkStaleUserMachinesOffline
+-- takes those that do not come back. It returns those still held, because another transaction had their row.
+WITH mine AS (
+  SELECT id FROM user_machines WHERE id = ANY(sqlc.arg(ids)::text[]) AND presence_server = sqlc.arg(server)::text
+  ORDER BY id FOR UPDATE SKIP LOCKED), released AS (
+  UPDATE user_machines m SET presence_server = NULL, last_seen_at = now() - make_interval(secs => quiet.seconds)
+  FROM mine JOIN (SELECT unnest(sqlc.arg(ids)::text[]) AS id, unnest(sqlc.arg(quiet_seconds)::float8[]) AS seconds) quiet ON quiet.id = mine.id
+  WHERE m.id = mine.id)
 SELECT m.id FROM user_machines m
-WHERE m.id = ANY(sqlc.arg(ids)::text[]) AND m.state = 'online' AND m.online AND m.deleted_at IS NULL
-  AND (m.last_seen_at IS NULL OR m.last_seen_at < now() - make_interval(secs => sqlc.arg(gate_seconds)::float8))
-  AND m.id NOT IN (SELECT touched.id FROM touched);
+WHERE m.id = ANY(sqlc.arg(ids)::text[]) AND m.presence_server = sqlc.arg(server)::text AND m.id NOT IN (SELECT mine.id FROM mine);
+
+-- name: BeatPresenceServer :exec
+INSERT INTO presence_servers(id, seen_at) VALUES (sqlc.arg(server), now())
+ON CONFLICT (id) DO UPDATE SET seen_at = now();
+
+-- name: ReleaseGonePresenceServers :execrows
+-- The machines of server processes that stopped (or cannot reach the database) were last seen when their process was.
+WITH gone AS (DELETE FROM presence_servers WHERE seen_at < sqlc.arg(cutoff) RETURNING id, seen_at)
+UPDATE user_machines m SET presence_server = NULL, last_seen_at = gone.seen_at FROM gone WHERE m.presence_server = gone.id;
 
 -- name: GetUserMachineRuntimeInstanceForUpdate :one
 SELECT online, last_seen_at, os_boot_id, worker_generation
@@ -700,11 +718,12 @@ RETURNING id;
 -- name: MarkStaleUserMachinesOffline :many
 -- At most 1,000 machines per statement, so a fleet swept at once (a write stall) neither holds its rows together nor is
 -- woken in one instant; the next tick takes the rest.
+-- A machine a server process vouches for is not looked at.
 UPDATE user_machines
 SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1
-WHERE user_machines.state = 'online' AND user_machines.online = true AND user_machines.last_seen_at < sqlc.arg(cutoff) AND user_machines.id IN (
+WHERE user_machines.state = 'online' AND user_machines.online AND user_machines.presence_server IS NULL AND user_machines.last_seen_at < sqlc.arg(cutoff) AND user_machines.id IN (
   SELECT stale.id FROM user_machines stale
-  WHERE stale.state = 'online' AND stale.online = true AND stale.last_seen_at < sqlc.arg(cutoff)
+  WHERE stale.state = 'online' AND stale.online AND stale.presence_server IS NULL AND stale.last_seen_at < sqlc.arg(cutoff)
   ORDER BY stale.id LIMIT 1000)
 RETURNING id;
 

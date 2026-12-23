@@ -273,7 +273,7 @@ func TestMachineControlRequestRejectsSupersededAndRevokedSessions(t *testing.T) 
 	if _, err := wait("mcc_current_"+suffix, 2); err != nil {
 		t.Fatal(err)
 	}
-	set(`UPDATE paperboat.machine_control_sessions SET issued_at=$2-interval '1 hour',expires_at=$2 WHERE machine_id=$1`, machineID, now.Add(-time.Second))
+	set(`UPDATE paperboat.machine_control_sessions SET issued_at=$2::timestamptz-interval '1 hour',expires_at=$2 WHERE machine_id=$1`, machineID, now.Add(-time.Second))
 	refusedSoon("mcc_current_"+suffix, 2, "control_session_superseded")
 	set(`UPDATE paperboat.machine_control_sessions SET expires_at=$2 WHERE machine_id=$1`, machineID, now.Add(time.Hour))
 	if _, err := wait("mcc_current_"+suffix, 2); err != nil {

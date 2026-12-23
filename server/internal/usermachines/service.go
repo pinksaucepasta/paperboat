@@ -980,7 +980,11 @@ func (s *Service) authenticatedMachineInstallationForPairingLock(ctx context.Con
 func (s *Service) sweepStaleMachines(ctx context.Context) error {
 	var swept []string
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		swept, err = tx.Queries().MarkStaleUserMachinesOffline(ctx, sql.NullTime{Time: s.now().UTC().Add(-s.policy.OfflineAfter), Valid: true})
+		cutoff := s.now().UTC().Add(-s.policy.OfflineAfter)
+		if _, err = tx.Queries().ReleaseGonePresenceServers(ctx, cutoff); err != nil {
+			return err
+		}
+		swept, err = tx.Queries().MarkStaleUserMachinesOffline(ctx, sql.NullTime{Time: cutoff, Valid: true})
 		if err != nil || len(swept) == 0 {
 			return err
 		}

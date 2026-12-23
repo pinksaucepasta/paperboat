@@ -104,7 +104,7 @@ type MachinePage struct {
 const machineColumns = `m.id,m.alias,m.user_id,coalesce(m.owner_team_id,''),m.platform,m.architecture,m.state,
  (m.online AND m.state='online' AND m.last_seen_at>now()-($1*interval '1 microsecond')),
  (m.last_seen_at IS NULL OR m.last_seen_at<=now()-($1*interval '1 microsecond')),
- m.last_seen_at,m.enrolled_at,m.revoked_at,m.deleted_at,m.created_at,coalesce(m.host_service_version,''),m.connector_state,m.update_health,m.observed_capabilities,m.installation_generation`
+ least(m.last_seen_at,now()),m.enrolled_at,m.revoked_at,m.deleted_at,m.created_at,coalesce(m.host_service_version,''),m.connector_state,m.update_health,m.observed_capabilities,m.installation_generation`
 
 type rowScanner interface{ Scan(...any) error }
 

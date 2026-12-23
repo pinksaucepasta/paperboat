@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"math"
-	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -24,10 +23,9 @@ type RuntimeRepository struct {
 	presenceRefresh        time.Duration
 	identityConflictWindow time.Duration
 
-	presenceMu      sync.Mutex
-	presencePending map[string]struct{}
-	// writePresence is the one statement a flush runs; replaced in tests.
-	writePresence func(context.Context, []string) (skipped []string, err error)
+	// Events tells the presence hold which machines this process no longer vouches for; nil: every wait asks.
+	Events   *machineevents.Hub
+	presence presence
 }
 
 // NewRuntimeRepository records machine heartbeats. presenceRefresh is how stale last_seen_at may become
@@ -39,61 +37,6 @@ func NewRuntimeRepository(store *db.DB, presenceRefresh time.Duration, identityC
 		window = identityConflictWindow[0]
 	}
 	return &RuntimeRepository{db: store, presenceRefresh: presenceRefresh, identityConflictWindow: window}
-}
-
-// machineWaitPresenceGate is how old last_seen_at may get before a held machine-events wait refreshes it. A wait is
-// held up to 55 s, so a healthy machine's row is never older than the gate plus a wait plus the flush delay.
-const machineWaitPresenceGate = 25 * time.Second
-
-// PresenceFlushEvery is how long a wait's presence touch may sit in memory before it is written. A wait is held
-// 55 s, so one write per machine per wait became one statement a second for the whole fleet (commit and WAL sync
-// per row were ~10% of Postgres busy time in production). The gate, a held wait, this delay and a client's first
-// reconnect after a server crash (presenceReconnectBudget) stay under the offline cutoff
-// (TestBatchedPresenceNeverApproachesTheOfflineCutoff).
-const PresenceFlushEvery = time.Second
-
-// TouchMachinePresence records that machineID's machine-events wait is alive: it queues the machine for the next
-// FlushPresence (see TouchUserMachinesPresence for what the write does). A crash loses at most PresenceFlushEvery of
-// touches; the machines' next waits repeat them.
-func (r *RuntimeRepository) TouchMachinePresence(_ context.Context, machineID string) error {
-	r.presenceMu.Lock()
-	defer r.presenceMu.Unlock()
-	if r.presencePending == nil {
-		r.presencePending = map[string]struct{}{}
-	}
-	r.presencePending[machineID] = struct{}{}
-	return nil
-}
-
-// FlushPresence writes every queued touch in one statement. On failure the machines stay queued for the next flush, and
-// so do those whose row another transaction held.
-func (r *RuntimeRepository) FlushPresence(ctx context.Context) error {
-	r.presenceMu.Lock()
-	ids := make([]string, 0, len(r.presencePending))
-	for id := range r.presencePending {
-		ids = append(ids, id)
-	}
-	clear(r.presencePending)
-	r.presenceMu.Unlock()
-	if len(ids) == 0 {
-		return nil
-	}
-	write := r.writePresence
-	if write == nil {
-		write = func(ctx context.Context, ids []string) ([]string, error) {
-			return r.db.Queries().TouchUserMachinesPresence(ctx, dbsqlc.TouchUserMachinesPresenceParams{Ids: ids, GateSeconds: machineWaitPresenceGate.Seconds()})
-		}
-	}
-	again, err := write(ctx, ids)
-	if err != nil {
-		again = ids
-	}
-	r.presenceMu.Lock()
-	defer r.presenceMu.Unlock()
-	for _, id := range again {
-		r.presencePending[id] = struct{}{}
-	}
-	return err
 }
 
 type RuntimeObservation struct {

@@ -475,9 +475,9 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 			t.Fatalf("a session its host no longer lists is shown %q", item.State)
 		}
 	}
-	var asked bool
-	if err = store.SQL().QueryRowContext(ctx, `SELECT last_runtime_sync_at<=now()-$2::interval FROM user_machine_terminal_sessions WHERE id=$1`, session, terminalReprobeAfter.String()).Scan(&asked); err != nil || !asked {
-		t.Fatalf("the sweep does not ask about a session its host no longer lists: %v %v", asked, err)
+	var due bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT last_runtime_sync_at<=now()-$2::interval FROM user_machine_terminal_sessions WHERE id=$1`, session, terminalReprobeAfter.String()).Scan(&due); err != nil || !due {
+		t.Fatalf("the sweep does not ask about a session its host no longer lists: %v %v", due, err)
 	}
 }
 

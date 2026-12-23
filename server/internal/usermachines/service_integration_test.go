@@ -1169,9 +1169,9 @@ func TestWorkerMarksStaleMachineOfflineAndHeartbeatRestoresIt(t *testing.T) {
 	}
 }
 
-// A machine whose only traffic is its held machine-events wait (a touch each wait start) stays online past the offline
-// cutoff, and goes offline once the waits stop: presence is the long-poll, not the observation posts.
-func TestMachineKeptOnlineByWaitTouchesGoesOfflineWhenTheyStop(t *testing.T) {
+// A machine whose only traffic is its held machine-events wait stays online past the offline cutoff while the server that
+// holds the wait runs, and goes offline when that server is gone and no other holds it.
+func TestMachineHeldByAServerGoesOfflineWithIt(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
@@ -1198,9 +1198,16 @@ func TestMachineKeptOnlineByWaitTouchesGoesOfflineWhenTheyStop(t *testing.T) {
 		}
 		return state
 	}
-	// Touch every 100 ms (a wait start, gate 0.05 s) for twice the cutoff: never offline.
+	// Its server vouches for it, and says every 100 ms that it is there itself, for twice the cutoff: never offline.
+	const server = "wait_touches"
+	if err := store.Queries().BeatPresenceServer(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := store.Queries().ClaimUserMachinesPresence(ctx, dbsqlc.ClaimUserMachinesPresenceParams{Ids: []string{machineID}, Server: server}); err != nil || len(held) != 1 || !held[0].Held {
+		t.Fatalf("claim: %+v %v", held, err)
+	}
 	for end := time.Now().Add(2 * offlineAfter); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		if _, err := store.Queries().TouchUserMachinesPresence(ctx, dbsqlc.TouchUserMachinesPresenceParams{Ids: []string{machineID}, GateSeconds: 0.05}); err != nil {
+		if err := store.Queries().BeatPresenceServer(ctx, server); err != nil {
 			t.Fatal(err)
 		}
 		if got := state(); got != "online" {
@@ -1210,7 +1217,7 @@ func TestMachineKeptOnlineByWaitTouchesGoesOfflineWhenTheyStop(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for state() != "offline" {
 		if time.Now().After(deadline) {
-			t.Fatal("a machine whose waits stopped never went offline")
+			t.Fatal("a machine whose server is gone never went offline")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

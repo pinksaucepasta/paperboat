@@ -86,6 +86,7 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if view := explainHealth(HealthView{OverallCode: "ready"}, facts); view.OverallCode != "ready" {
 		t.Fatalf("a carrier blip turns a ready tunnel into %s", view.OverallCode)
 	}
+	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, host)
 	served := facts
 	served.EngineServed = true
 	if view := explainHealth(HealthView{OverallCode: "tunnel_pending"}, served); view.OverallCode == "connector_offline" {

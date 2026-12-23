@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 )
@@ -105,41 +104,6 @@ func TestSweptMachineWithAHeldWaitComesBackPostgres(t *testing.T) {
 	}
 	if got := presence() - before; got != 2 {
 		t.Fatalf("coming and going moved presence %d times, want 2", got)
-	}
-}
-
-// A touch that meets a locked row reports it, so the flush repeats it instead of leaving it to the next wait.
-func TestPresenceTouchReportsALockedRowPostgres(t *testing.T) {
-	f := newWorkspaceMachineFixture(t)
-	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET last_seen_at=now()-interval '80 seconds' WHERE id=$1`, f.machine); err != nil {
-		t.Fatal(err)
-	}
-	touch := func() int {
-		t.Helper()
-		skipped, err := f.store.Queries().TouchUserMachinesPresence(f.ctx, dbsqlc.TouchUserMachinesPresenceParams{Ids: []string{f.machine}, GateSeconds: 25})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(skipped)
-	}
-	writer, err := f.store.Pool().Begin(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer writer.Rollback(f.ctx)
-	if _, err := writer.Exec(f.ctx, `SELECT 1 FROM paperboat.user_machines WHERE id=$1 FOR UPDATE`, f.machine); err != nil {
-		t.Fatal(err)
-	}
-	if touch() != 1 {
-		t.Fatal("a touch skipped on a locked row was not reported")
-	}
-	if err := writer.Rollback(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range []string{"stale", "fresh"} {
-		if touch() != 0 {
-			t.Fatalf("a %s row nobody holds was reported as skipped", row)
-		}
 	}
 }
 
