@@ -624,15 +624,13 @@ const proPlan = plan(100 * GB, {
   machines: 1000,
   publications: 100,
   browser_terminals: 100,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const teamPlan = plan(100 * GB, {
   machines: null,
   publications: null,
   browser_terminals: null,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
@@ -664,13 +662,12 @@ const billing = (over) =>
       machines: { used: 4, limit: 100 },
       publications: { used: 7, limit: 100 },
       browser_terminals: { used: 2, limit: 10 },
-      public_tcp: { used: 0, limit: 1 },
-      public_udp: { used: 0, limit: 1 },
+      raw_tunnels: { used: 0, limit: 1 },
     },
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
-Object.assign(freeBilling.limits, { public_tcp: { used: 0, limit: 0 }, public_udp: { used: 0, limit: 0 } })
+Object.assign(freeBilling.limits, { raw_tunnels: { used: 0, limit: 0 } })
 const teamBilling = billing({
   id: "team:acme",
   product_code: "team-month",
@@ -688,8 +685,7 @@ const teamBilling = billing({
     machines: { used: 4, limit: null },
     publications: { used: 7, limit: null },
     browser_terminals: { used: 2, limit: null },
-    public_tcp: { used: 0, limit: null },
-    public_udp: { used: 0, limit: null },
+    raw_tunnels: { used: 0, limit: null },
   },
 })
 
@@ -1132,15 +1128,7 @@ function answer(path, url, scenario, wrote) {
                 state: "verified",
                 certificate: { state: "ready" },
                 dns_health: "healthy",
-                records: state.portNames.map((name) => ({
-                  name,
-                  type: "CNAME",
-                  value: "eu.tunnel.example.test",
-                  purpose: "port_routing",
-                  required: true,
-                  record_status: "missing",
-                  observed_values: [],
-                })),
+                records: [],
                 observed_records: [],
                 used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }],
                 created_at: ago(9 * day),
@@ -1166,7 +1154,7 @@ function answer(path, url, scenario, wrote) {
                 : hostedOf(usageOf(new URL(`http://stub/?start=${freeBilling.allowance_period_start}`), { empty })),
             ...(scenario === "slowed" && { throttled: true }),
             ...(scenario === "own" && {
-              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, public_tcp: { used: 1, limit: null, self_hosted: true }, public_udp: { used: 1, limit: null, self_hosted: true } },
+              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, raw_tunnels: { used: 1, limit: null, self_hosted: true } },
             }),
           }
     case "billing/workspaces/personal/products":
@@ -1429,7 +1417,6 @@ function answer(path, url, scenario, wrote) {
 }
 
 const state = {
-  /** Names on your domain that a TCP or UDP tunnel took. */ portNames: ["play.example.test"],
   previews: [...previews],
   keys: [
     { id: "accesskey_1", name: "GitHub webhook", created_at: "2026-12-01T09:00:00Z", last_used_at: new Date(Date.now() - 4 * 60_000).toISOString() },
@@ -1501,13 +1488,14 @@ function change(method, path, body) {
     state.permanent.push({ ...row, tunnel_id: made.id })
     return made
   }
+  if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
+    return routeDomains.splice(routeDomains.findIndex((row) => row.id === m[1]), 1)[0]
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
     const bound = tunnels.find((row) => row.id === m[1])
     if (bound && !bound.stable_endpoint.startsWith("https://")) {
       bound.stable_endpoint = `${body.hostname}:${bound.stable_endpoint.split(":").pop()}`
-      if (!state.portNames.includes(body.hostname)) state.portNames.push(body.hostname)
     }
     routeDomains.push(
       named("TunnelDomain", {

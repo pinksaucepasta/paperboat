@@ -133,7 +133,10 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
+		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, candidate.Protocol); err != nil {
+			return err
+		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
 			return err
 		}
 		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {
@@ -273,6 +276,12 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		changed := routeRecordChanges(current, input)
 		now := input.Now
 		if changed {
+			// On a paused tunnel it does not run yet: resuming checks.
+			if tunnel.DesiredState == DesiredActive && publicPortProtocol(candidate.Protocol) && candidate.DesiredState == DesiredActive && current.DesiredState != DesiredActive {
+				if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, false); err != nil {
+					return err
+				}
+			}
 			params := updateRouteParams(input)
 			if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
 				return err
@@ -543,7 +552,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	if input.MatchTypeSet {
 		candidate.MatchType = input.MatchType
 	}
-	if input.HostnameSet {
+	if input.HostnameSet && !publicPortProtocol(current.Protocol) { // their shown name is the entry region's, not the stored one
 		candidate.MatchHostname = input.Hostname
 	}
 	if input.WildcardSuffixSet {
@@ -884,7 +893,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return ResourceMutationRecord{}, err
 	}
 	var result ResourceMutationRecord
-	portDomain := ""
 	err := r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -947,11 +955,16 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return translate(lookupErr)
 		}
+		if publicPortProtocol(route.Protocol) {
+			// The name takes the port in every region (tunnel_domain_public_ports): not while another route is given a number.
+			if err := q.LockTunnelPublicListenerAllocatorV1(ctx); err != nil {
+				return translate(err)
+			}
+		}
 		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {
 			return err
 		}
-
 		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"
@@ -992,15 +1005,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		result = ResourceMutationRecord{Domain: domain, Operation: op, Changed: true}
-		if domain.PortOnly {
-			portDomain = workspaceDomain.ID
-		}
 		return nil
 	})
-	if err == nil && portDomain != "" {
-		// The name's own DNS record is looked for now. The binding stands without this: the hourly check comes anyway.
-		_, _ = r.db.Queries().CheckWorkspaceDomainNow(ctx, dbsqlc.CheckWorkspaceDomainNowParams{ID: portDomain, Now: input.Now})
-	}
 	return result, translate(err)
 }
 

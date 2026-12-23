@@ -170,34 +170,50 @@ type HoldersResponse struct {
 	Next    string   `json:"next,omitempty"`
 }
 
-// TCPKeyPrefix starts the holder key of a raw TCP tunnel: "tcp:<public port>". Hostname keys never contain ':'.
+// EveryEntry is the entry of a tunnel whose public ports are its own in every region: the edges of all of them listen.
+const EveryEntry = "*"
+
+// EntryPort is a public port of a raw TCP or UDP tunnel in its entry, the one region whose edges listen on it (EveryEntry: every
+// region's). The same number in another region can be another tunnel's.
+type EntryPort struct {
+	Entry string
+	Port  uint16
+}
+
+// ValidEntry reports whether id can be a region's (operator_regions_id_check) or is EveryEntry.
+func ValidEntry(id string) bool {
+	return id == EveryEntry || id != "" && len(id) <= 63 && id[0] >= 'a' && id[0] <= 'z' && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789_-") == ""
+}
+
+// TCPKeyPrefix starts the holder key of a raw TCP tunnel: "tcp:<entry>:<public port>". Hostname keys never contain ':'.
 const TCPKeyPrefix = "tcp:"
 
-// TCPKey is the holder key of the raw TCP tunnel listening on port.
-func TCPKey(port uint16) string { return TCPKeyPrefix + strconv.Itoa(int(port)) }
+// TCPKey is the holder key of the raw TCP tunnel on p.
+func TCPKey(p EntryPort) string { return TCPKeyPrefix + p.Entry + ":" + strconv.Itoa(int(p.Port)) }
 
-// UDPKeyPrefix starts the holder key of a public UDP tunnel: "udp:<public port>".
+// UDPKeyPrefix starts the holder key of a public UDP tunnel: "udp:<entry>:<public port>".
 const UDPKeyPrefix = "udp:"
 
-// UDPKey is the holder key of the public UDP tunnel on port.
-func UDPKey(port uint16) string { return UDPKeyPrefix + strconv.Itoa(int(port)) }
+// UDPKey is the holder key of the public UDP tunnel on p.
+func UDPKey(p EntryPort) string { return UDPKeyPrefix + p.Entry + ":" + strconv.Itoa(int(p.Port)) }
 
 // ParseTCPKey returns the public port of a raw TCP key.
-func ParseTCPKey(key string) (uint16, bool) { return parsePortKey(key, TCPKeyPrefix) }
+func ParseTCPKey(key string) (EntryPort, bool) { return parsePortKey(key, TCPKeyPrefix) }
 
 // ParseUDPKey returns the public port of a UDP key.
-func ParseUDPKey(key string) (uint16, bool) { return parsePortKey(key, UDPKeyPrefix) }
+func ParseUDPKey(key string) (EntryPort, bool) { return parsePortKey(key, UDPKeyPrefix) }
 
-func parsePortKey(key, prefix string) (uint16, bool) {
+func parsePortKey(key, prefix string) (EntryPort, bool) {
 	rest, ok := strings.CutPrefix(key, prefix)
-	if !ok || rest == "" || rest[0] == '0' || len(rest) > 5 {
-		return 0, false
+	entry, number, _ := strings.Cut(rest, ":")
+	if !ok || !ValidEntry(entry) || number == "" || number[0] == '0' || len(number) > 5 {
+		return EntryPort{}, false
 	}
-	port, err := strconv.ParseUint(rest, 10, 16)
+	port, err := strconv.ParseUint(number, 10, 16)
 	if err != nil || port == 0 {
-		return 0, false
+		return EntryPort{}, false
 	}
-	return uint16(port), true
+	return EntryPort{Entry: entry, Port: uint16(port)}, true
 }
 
 // WildcardKey is the holder key of the one-label wildcard publication for suffix ("a.example.test" gives
@@ -249,7 +265,7 @@ func ValidKey(key string) error {
 // Open is the first message on a forward stream, sent by the node the visitor reached.
 type Open struct {
 	V       int    `json:"v"`
-	Name    string `json:"name"`    // holder key: the TLS server name the visitor asked for, or TCPKey(port)
+	Name    string `json:"name"`    // holder key: the TLS server name the visitor asked for, or TCPKey
 	Visitor string `json:"visitor"` // visitor ip:port as the forwarding node saw it
 	From    string `json:"from"`    // forwarding node id; the holder checks it against the authenticated peer
 	Hop     int    `json:"hop"`
@@ -277,6 +293,7 @@ func (o Open) Validate() error {
 // OpenUDP asks the holder of a public UDP tunnel to serve the sender's clients. Packets then name their client themselves.
 type OpenUDP struct {
 	V       int    `json:"v"`
+	Entry   string `json:"entry"`
 	Port    uint16 `json:"port"`
 	From    string `json:"from"`
 	Hop     int    `json:"hop"`
@@ -291,7 +308,7 @@ type OpenUDP struct {
 const MaxTrustedClients = 1024
 
 func (o OpenUDP) Validate() error {
-	if o.V != 1 || o.Port == 0 || o.Hop != ForwardHop || o.From == "" || len(o.From) > 128 || len(o.Channel) < 16 || len(o.Channel) > 64 || len(o.Trusted) > MaxTrustedClients {
+	if o.V != 1 || !ValidEntry(o.Entry) || o.Port == 0 || o.Hop != ForwardHop || o.From == "" || len(o.From) > 128 || len(o.Channel) < 16 || len(o.Channel) > 64 || len(o.Trusted) > MaxTrustedClients {
 		return fmt.Errorf("%w: open udp", ErrInvalid)
 	}
 	return nil

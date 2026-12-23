@@ -39,13 +39,12 @@ const scannedPorts: Record<number, string> = {
 /** What a port most likely needs: both, but for a well-known service that speaks TCP alone. */
 export const likelyProtocol = (port: number): Service => (scannedPorts[port] ? "tcp" : "both")
 
-/** How many public TCP or UDP tunnels the workspace's plan allows when all are in use; undefined while one is left, or not known. */
+/** How many TCP and UDP tunnels the workspace's plan allows when all are in use; undefined while one is left, or not known. */
 export function useFullPlan(service: Service) {
   const limits = useApiQuery(billingQuery(useWorkspace())).data?.limits
   if (service === "web" || !limits) return
-  return (service === "both" ? (["tcp", "udp"] as const) : [service])
-    .map((each) => limits[`public_${each}`])
-    .find(({ used, limit }) => limit !== null && used >= limit)?.limit ?? undefined
+  const { used, limit } = limits.raw_tunnels
+  return limit !== null && used >= limit ? limit : undefined
 }
 
 /**
@@ -270,17 +269,16 @@ export const publicPort = (route: TunnelRoute) =>
   route.public_udp_port ?? (route.protocol === "tcp" ? route.public_tcp_port : undefined)
 
 /** A new TCP or UDP tunnel's address: a host name and port, or the pb command that opens a private one. */
-export function PortLive({ tunnel, waiting, note, onDone }: { tunnel: Tunnel; waiting?: string; note?: React.ReactNode; onDone: () => void }) {
+export function PortLive({ tunnel, waiting, onDone }: { tunnel: Tunnel; waiting?: string; onDone: () => void }) {
   return (
     <LinkLive
-      title={note ? `${tunnel.name} is created` : `${tunnel.name} is live`}
+      title={`${tunnel.name} is live`}
       endpoint={tunnelAddress(tunnel)}
       who={
         tunnel.access_mode === "public"
           ? "Anyone with the address can connect."
           : "Only you can connect: run this on one of your machines."
       }
-      note={note}
       waiting={waiting}
       onDone={onDone}
     />

@@ -188,7 +188,8 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 }
 
 func tunnelRow(p api.Publication, ended bool) map[string]any {
-	row, endsAt := map[string]any{}, (*time.Time)(nil)
+	var row map[string]any
+	var endsAt *time.Time
 	if t := p.Tunnel; t != nil {
 		address, target := t.StableEndpoint, "" // host:port when it serves only TCP or UDP ports, which no browser opens
 		if strings.Contains(address, "://") {

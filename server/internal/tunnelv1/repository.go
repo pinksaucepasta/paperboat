@@ -59,7 +59,9 @@ type ViewFacts struct {
 	NavigationGated map[string]bool
 	// AttachedTeams is the teams the owner attached each tunnel to.
 	AttachedTeams map[string][]string
-	Targets       map[string]RouteTarget
+	// EntryRegions is the region of each tunnel with public TCP or UDP ports.
+	EntryRegions map[string]EntryRegion
+	Targets      map[string]RouteTarget
 	// AllowedViewers is how many entries the viewer lists of each limited tunnel hold.
 	AllowedViewers map[string]int
 }
@@ -106,7 +108,9 @@ type CreateRecord struct {
 	AccessMode          string
 	Origin              OriginRequest
 	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
-	ChosenAddress       bool           // StableEndpoint is the label its creator typed, not a random one
+	Region              string
+	OwnDomain           bool // its port is to be free in every region
+	ChosenAddress       bool // StableEndpoint is the label its creator typed, not a random one
 	ExpiresAt           sql.NullTime
 	IdempotencyKey      string
 	RequestHash         [sha256.Size]byte
@@ -430,7 +434,7 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 				return err
 			}
 			if input.AccessMode == AccessPublic {
-				if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, origin.Scheme); err != nil {
+				if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, input.TunnelID, origin.Scheme); err != nil {
 					return err
 				}
 			}
@@ -456,6 +460,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			if err := previewtunnelstore.BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", tunnel.ID, input.AccountID); err != nil {
 				return err
 			}
+		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
+			return err
 		}
 		route, err := createInitialRoute(ctx, queries, input, tunnel, now)
 		if err != nil {
@@ -547,6 +554,12 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
+		// An expired tunnel is not counted, so a new end brings it back like a resume.
+		if input.ExpirySet && current.DesiredState == DesiredActive && current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now()) {
+			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+				return err
+			}
+		}
 		// Changing audience must never silently convert a private TCP route into
 		// a publication (or hide a public listener behind private semantics).
 		if input.AccessMode != nil && *input.AccessMode != current.AccessMode {
@@ -560,11 +573,11 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		}
 		var newHost string
 		if input.Subdomain != nil {
-			var selfHosted bool
-			if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' FROM paperboat.tunnels t WHERE t.id=$1`, current.ID).Scan(&selfHosted); err != nil {
+			var fixed bool
+			if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' OR `+portsOnlySQL+` FROM paperboat.tunnels t WHERE t.id=$1`, current.ID).Scan(&fixed); err != nil {
 				return translate(err)
 			}
-			if selfHosted {
+			if fixed {
 				return ErrAddressUnavailable
 			}
 			newHost = addressHost(current.StableEndpoint, *input.Subdomain)
@@ -726,6 +739,11 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 	previousState := current.DesiredState
 	changed := current.DesiredState != input.DesiredState
 	if changed {
+		if input.DesiredState == DesiredActive {
+			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+				return result, err
+			}
+		}
 		updated, updateErr := queries.UpdatePreviewTunnelDesiredState(ctx, dbsqlc.UpdatePreviewTunnelDesiredStateParams{
 			DesiredState: input.DesiredState, Now: now, ID: input.TunnelID,
 			AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,
@@ -1000,7 +1018,7 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
-		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
+		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax, EveryRegion: input.OwnDomain,
 	})
 }
 

@@ -47,7 +47,7 @@ import {
 import { FixedField } from "@/components/crumb-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { BindingDns, PortDnsRecord } from "@/components/domains/dns-records"
+import { BindingDns } from "@/components/domains/dns-records"
 import { AddressInput, hostnameOf, splitHostname, type Address } from "@/components/domains/hostname-input"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
@@ -81,6 +81,7 @@ export function routeHost(route: TunnelRoute) {
 /** A name a route is reached at: with its port, for a TCP or UDP one. */
 const withPort = (hostname: string, route: TunnelRoute) => {
   const port = publicPort(route)
+  if (port && !hostname) return `No address (port ${port})` // no region is left for it to enter through
   return `${hostname}${port ? `:${port}` : ""}`
 }
 
@@ -157,10 +158,6 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
     routes.data?.find((route) => route.host_match.type === "managed_exact")?.host_match.hostname ??
     hostOf(tunnel.stable_endpoint).replace(/:\d+$/, "")
 
-  // A port's name needs a record of its own, one for its TCP and UDP together: the domain's wildcard leads to every edge.
-  const ports = new Set(routes.data?.filter(publicPort).map((route) => route.id))
-  const portNames = new Set(domains.data?.filter((domain) => ports.has(domain.route_id)).map((domain) => domain.hostname))
-
   return (
     <Section
       title="Public hostnames"
@@ -186,11 +183,6 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
           <HostnameRow key={row.alias ? row.domain!.id : row.route.id} {...row} tunnel={tunnel} managed={managed} />
         ))
       )}
-      <div className="flex flex-col gap-2 pt-3 empty:hidden">
-        {[...portNames].map((hostname) => (
-          <PortDnsRecord key={hostname} hostname={hostname} />
-        ))}
-      </div>
       {adding && <HostnameDialog tunnel={tunnel} managed={managed} onClose={() => setAdding(false)} />}
     </Section>
   )
@@ -249,7 +241,7 @@ function HostnameRow({
           {/* A fixed grid, so the arrows and services line up down the list whatever the hostnames. */}
           <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
             <span className="flex h-[1lh] min-w-0 items-center gap-2">
-              <span className={cn("truncate-x min-w-0 font-mono text-code trim-cap", off && "text-muted-foreground")}>
+              <span className={`truncate-x min-w-0 font-mono text-code trim-cap ${off ? "text-muted-foreground" : ""}`}>
                 {host}
                 {route.path_prefix && <span className="text-muted-foreground">{route.path_prefix}</span>}
               </span>

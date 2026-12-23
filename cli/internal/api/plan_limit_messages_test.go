@@ -25,23 +25,15 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if !strings.Contains(terminals, "allows 100 open browser terminals") || !strings.HasSuffix(terminals, "https://console.example.test/billing") {
 		t.Fatalf("browser terminals: %q", terminals)
 	}
-	tcp := apiErrorMessageFor("public_tcp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(1), "billing_url": "https://console.example.test/billing"})
-	if !strings.Contains(tcp, "allows 1 public TCP tunnels") || !strings.Contains(tcp, "own tunnel edge") || !strings.HasSuffix(tcp, "https://console.example.test/billing") {
-		t.Fatalf("public TCP: %q", tcp)
+	tcp := apiErrorMessageFor("raw_tunnels_limit_reached", http.StatusConflict, map[string]any{"limit": float64(1), "billing_url": "https://console.example.test/billing"})
+	if !strings.Contains(tcp, "allows 1 TCP and UDP tunnels") || !strings.Contains(tcp, "own tunnel edge") || !strings.HasSuffix(tcp, "https://console.example.test/billing") {
+		t.Fatalf("TCP and UDP tunnels: %q", tcp)
 	}
-	free := apiErrorMessageFor("public_tcp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free", "billing_url": "https://console.example.test/billing"})
-	if !strings.HasPrefix(free, strings.TrimSuffix(PublicTCPNeedsPro, ".")) || !strings.Contains(free, "self-hosted edges have no plan limits") || !strings.Contains(free, "pb resolve <machine>") || !strings.HasSuffix(free, "https://console.example.test/billing") {
-		t.Fatalf("public TCP on Free: %q", free)
+	free := apiErrorMessageFor("raw_tunnels_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free", "billing_url": "https://console.example.test/billing"})
+	if free != RawTunnelsNeedPro+" Upgrade: https://console.example.test/billing" {
+		t.Fatalf("TCP and UDP tunnels on Free: %q", free)
 	}
-	udp := apiErrorMessageFor("public_udp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(10), "billing_url": "https://console.example.test/billing"})
-	if !strings.Contains(udp, "allows 10 public UDP tunnels") || !strings.Contains(udp, "own tunnel edge") {
-		t.Fatalf("public UDP: %q", udp)
-	}
-	freeUDP := apiErrorMessageFor("public_udp_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free"})
-	if freeUDP != PublicUDPNeedsPro {
-		t.Fatalf("public UDP on Free: %q", freeUDP)
-	}
-	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached"} {
+	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"} {
 		if (&APIError{Code: code}).PublicCode() != code {
 			t.Fatalf("%s is not a public code", code)
 		}

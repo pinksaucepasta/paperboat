@@ -1124,6 +1124,7 @@ child
 chmod
 choose
 choose_another_name
+choose_another_region
 choose_another_subdomain
 choose_different_domain
 choose_different_hostname
@@ -1661,6 +1662,7 @@ custom_ca
 custom_domain_not_ready
 custom_domain_pending
 custom_domain_required
+custom_hostname_region
 customer
 customer_id
 customer_notice
@@ -1731,6 +1733,7 @@ default
 default_access
 default_branch
 default_browser_domain
+default_hostname
 default_inbound_action
 default_lifetime_days
 default_route
@@ -1963,6 +1966,7 @@ dns
 dns-or-ip
 dns_challenge_pending
 dns_challenge_unavailable
+dns_check_failed
 dns_error
 dns_failure
 dns_health
@@ -4770,6 +4774,7 @@ operator_infrastructure_operations_pkey
 operator_mfa
 operator_mfa_reset
 operator_region_replaced
+operator_regions_label
 operator_result_unavailable
 operator_revoked
 operator_sessions
@@ -5417,7 +5422,6 @@ port_name
 port_names
 port_not_allowed
 port_probe_unavailable
-port_routing
 portable
 portal
 portmapping
@@ -5796,10 +5800,9 @@ public_key_sha256
 public_keys
 public_listener_capacity
 public_port
+public_port_taken
 public_refused
-public_tcp
 public_tcp_idle_timeout
-public_tcp_limit_reached
 public_tcp_listener
 public_tcp_listener_failed
 public_tcp_listener_id
@@ -5809,10 +5812,8 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
-public_udp
 public_udp_channel
 public_udp_clients
-public_udp_limit_reached
 public_udp_packets_refused
 public_wildcard
 publication
@@ -5932,6 +5933,8 @@ raw_frames
 raw_missing
 raw_too_large
 raw_truncated
+raw_tunnels
+raw_tunnels_limit_reached
 rcode
 re-authentication
 re-enrol
@@ -6175,11 +6178,15 @@ refused_total
 refuses
 refusing
 region
+region_down
 region_exists
 region_id
 region_in_use
 region_name
+region_name_taken
+region_not_available
 region_not_found
+region_routing
 region_write
 regional
 regional_admission_denied
@@ -8140,6 +8147,9 @@ tunnel_origin_unreachable
 tunnel_paused
 tunnel_pending
 tunnel_private_tcp
+tunnel_public_ports
+tunnel_public_ports_every_region
+tunnel_public_ports_owner
 tunnel_routes
 tunnel_routes_id_tunnel_unique
 tunnel_routes_public_listener_capacity_check
@@ -8669,6 +8679,7 @@ worker_config_warnings
 worker_control_request
 worker_control_response
 worker_diagnostic_uploads
+worker_domain_certificates
 worker_edge_dns
 worker_edge_sets
 worker_exit
@@ -8739,9 +8750,9 @@ workspace-bound
 workspace_certificate_pending
 workspace_domain
 workspace_domain_certificate
+workspace_domain_dns
 workspace_domain_id
 workspace_domain_routing
-workspace_domains
 workspace_forbidden
 workspace_id
 workspace_policies

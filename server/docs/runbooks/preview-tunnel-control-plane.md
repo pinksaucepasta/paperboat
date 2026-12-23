@@ -98,12 +98,39 @@ Do not retire first: with one node in the region the region has no edge until th
 
 ## Public TCP tunnel ports on the edges
 
-Plan limits (`billing.limits.public_tcp` and `billing.limits.public_udp`, each counted on its own, user decisions
-2026-11-28 and 2026-12-22): Free 0, Pro 10, Team 10 per paid seat pooled; the limit applies only to tunnels served by Paperboat-managed edges: a workspace whose tunnel edge mode
-is self-hosted-only (the only mode that can place a tunnel on its own edge) is not limited on any plan. A Free workspace's new public TCP route or tunnel is
-refused with 409 `public_tcp_limit_reached` (UDP: `public_udp_limit_reached`) ("Public TCP tunnels need Pro. Or run them on your own edge …"); the
-check runs only on create, so public TCP tunnels a Free workspace made before keep serving until stopped, and an
-operator override (`public_tcp`, `public_udp`) still raises one workspace's limit.
+Plan limit (`billing.limits.raw_tunnels`, user decisions 2026-11-28 and 2026-12-23): it counts tunnels with a public TCP or
+UDP route, each once whatever its routes, so a UDP route on a tunnel that has a TCP one uses nothing. Free 0, Pro 10, Team 10 per paid seat pooled; the limit applies only to tunnels served by Paperboat-managed edges: a workspace whose tunnel edge mode
+is self-hosted-only (the only mode that can place a tunnel on its own edge) is not limited on any plan. A Free workspace's new public TCP or UDP route or tunnel is
+refused with 409 `raw_tunnels_limit_reached` ("Public TCP and UDP tunnels need Pro or your own edge …"); the
+check runs only on create, so TCP and UDP tunnels a Free workspace made before keep serving until stopped, and an
+operator override (`raw_tunnels`) still raises one workspace's limit.
+
+A TCP or UDP tunnel comes in on one region: its address is `<region>.<tunnel base domain>:<port>`, fixed until
+the tunnel is deleted, with the number its service listens on when the region has that free, by default the
+workspace's primary region, and it keeps that region wherever its machine connects (the edges forward). Every edge of the
+region listens on the port, so one edge can fail or restart; when none serves, the tunnel's status is `region_down`. A port
+number is claimed once per region (50,000 each) and once per region of a workspace's own edges; a released number stays with
+its last owner for 24 hours. Users see regions, never servers. A workspace on its own edges can name one of its regions on
+create (`region`, `pb --region`; `GET /v1/regions/own` lists them).
+
+A name on the owner's domain (`tunnel_domains.port_only`) is reached through the domain's wildcard record, which names the edges of
+every region. Such a tunnel claims its number in all regions and its entry is `*`: every edge listens, and one that has no
+connection to the machine forwards to one that has, as within a region. The visitor's address reaches the owner's IP rules either way. A new
+region gets these claims when it is made; the last name's removal releases the other regions' numbers. The name is refused with
+409 `public_port_taken` when another tunnel has the number in one of them; `own_domain` on create picks one that is free everywhere.
+The number is claimed in all of the workspace's regions for own edges too. Those do not forward to each other: it works because a
+machine connects to the edges of all of its workspace's regions (up to 8). There a tunnel without such a name has the address
+`<region>.<domain>:<port>` and its number in that region alone. The wildcard cannot lead to one region, so the domain lists a CNAME per
+region (`region_routing`) to the region's name under Paperboat's domain below. Until DNS has it, new tunnels get that name
+and keep it; a missing one never makes the domain unhealthy. It is looked up hourly, and every 30 s while someone reads the domain. The first verified domain by name with the record is used, unless a web tunnel or preview already
+has the name; a new web name cannot take it.
+
+Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's
+first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed
+while none serves (`*.<tunnel base domain>` would answer with other regions' edges, where the number can be another tunnel's),
+and deletes the record with the region. A workspace's own region is `own-<region>-<8 characters>` there; no tunnel can have a
+region's name and no new region a tunnel's. A down edge leaves DNS in about 25 s plus the record's TTL (60 s).
+Deleting a region in the admin is refused while tunnels come in on it and lists them.
 
 Raw TCP tunnels get a port from 10000-59999 (`shared/edgeports`, the one value the server allocator, the edge
 listener, pbh and `pbh doctor` all use) and the edge listens only on ports owned by a live public TCP tunnel; it
@@ -139,7 +166,7 @@ node (DNS stays round-robin over every ready, non-draining managed node of every
   still-encrypted stream to it over a persistent link between the two nodes (mutual TLS, pinned to the carrier certificate
   each node registered). The holder terminates TLS and applies every policy, so a forwarding node never decrypts and never
   meters the visitor. A forwarded stream is never forwarded again (hop limit 1). Raw TCP tunnels are held under
-  `tcp:<port>` and forwarded the same way. HTTP/3 is not forwarded.
+  `tcp:<region>:<port>` and forwarded the same way; UDP under `udp:<region>:<port>`. HTTP/3 is not forwarded.
 - **Where the data comes from.** `POST /v1/edge/forward/peers` lists the other managed edge nodes (ready or draining,
   heartbeating, carrier certificate registered) with their pins; `POST /v1/edge/forward/holders` pages which nodes hold
   which names. Both answer only managed nodes, and a self-hosted node gets an empty answer and is never listed: the two

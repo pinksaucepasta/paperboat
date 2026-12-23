@@ -15,7 +15,6 @@ import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/
 import { LinkLive } from "@/components/tunnels/link-live"
 import { Starting } from "@/components/tunnels/starting"
 import { MorePorts, needsConfirmation, PortLive, PrivatePort, ServiceChoice, serviceName, useFullPlan, type Service } from "@/components/tunnels/port-service"
-import { PortDnsRecord } from "@/components/domains/dns-records"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/ui/button"
@@ -57,6 +56,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         subdomain,
         scheme: service === "web" ? "http" : service === "both" ? "tcp" : service,
         region: settings.region.chosen,
+        ownDomain: service !== "web" && Boolean(hostname),
         alsoUdp: service === "both",
         acknowledge: sent.acknowledge,
       })
@@ -81,8 +81,8 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   // The yes is for the service the warning was about, not for one typed since.
   const confirming = needsConfirmation(create.error) && create.variables?.origin === origin
   const machineName = target?.alias ?? "the machine"
-  // A web app keeps its first address besides; a port's is on your domain once the name's DNS record is there.
-  const note = !hostname ? undefined : service === "web" ? alsoAt(hostname) : <PortDnsRecord hostname={hostname} />
+  // A web app keeps its first address besides; a port's is on your domain from the start.
+  const note = hostname && service === "web" ? alsoAt(hostname) : undefined
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -195,7 +195,7 @@ function Connecting({
   machineName: string
   port: number
   service: Service
-  note?: React.ReactNode
+  note?: string
   onDone: () => void
 }) {
   // eslint-disable-next-line no-restricted-syntax -- this dialog opens on a click, never in a server render
@@ -240,7 +240,7 @@ function Connecting({
     tunnel.summary_code === "origin_unreachable"
       ? `Nothing answers on ${service === "web" ? "" : `${serviceName(service)} `}port ${port} on ${machineName} yet. Start it, then try the address.`
       : undefined
-  if (service !== "web") return <PortLive tunnel={tunnel} note={note} waiting={waiting} onDone={onDone} />
+  if (service !== "web") return <PortLive tunnel={tunnel} waiting={waiting} onDone={onDone} />
   return (
     <LinkLive
       title={`${tunnel.name} is live`}

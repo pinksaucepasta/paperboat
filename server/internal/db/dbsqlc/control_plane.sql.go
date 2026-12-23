@@ -3444,6 +3444,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(paperboat.tunnel_listen_region_v1(t.id), '') ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -3553,6 +3554,7 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	Protocol                   string
 	PublicTcpListenerID        sql.NullString
 	PublicTcpPort              sql.NullInt32
+	Entry                      string
 	OriginScheme               string
 	PreserveHost               bool
 	HostOverride               sql.NullString
@@ -3615,6 +3617,7 @@ func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, a
 			&i.Protocol,
 			&i.PublicTcpListenerID,
 			&i.PublicTcpPort,
+			&i.Entry,
 			&i.OriginScheme,
 			&i.PreserveHost,
 			&i.HostOverride,
