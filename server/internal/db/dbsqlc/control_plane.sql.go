@@ -2875,7 +2875,7 @@ SELECT
   -- Who chose the repository (team default adoption, then the stored source, then a recipe whose
   -- [config] names it, as recipes.Service.ReadsRepository matches); empty without a live assignment.
   CASE WHEN assignment.id IS NULL OR assignment.revoked_at IS NOT NULL OR assignment.repository_id IS NULL THEN ''
-       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team_default'
+       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team'
        WHEN assignment.source = 'tag_rule' THEN 'tag_rule'
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
