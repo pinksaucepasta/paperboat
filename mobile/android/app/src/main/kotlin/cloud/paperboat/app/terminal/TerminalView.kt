@@ -87,6 +87,8 @@ internal class TerminalView(
     renderPending.set(false)
     render()
   }
+  private val frameHold = FrameHold()
+  private val heldRender = Runnable { render() }
 
   // The keyboard covers the lower part of this view, which keeps its size: resizing a platform view on every frame
   // lags behind the keyboard, so the prompt hid under it and jumped at the end. While the keyboard moves, the canvas
@@ -138,6 +140,7 @@ internal class TerminalView(
   override fun onDetachedFromWindow() {
     model.detach(this)
     removeCallbacks(renderRunnable)
+    removeCallbacks(heldRender)
     removeCallbacks(settled)
     super.onDetachedFromWindow()
   }
@@ -205,6 +208,12 @@ internal class TerminalView(
   }
 
   private fun render() {
+    val wait = frameHold.left(model.redrawing())
+    if (wait > 0) {
+      removeCallbacks(heldRender)
+      postDelayed(heldRender, wait)
+      return
+    }
     val frame = model.snapshot()?.let(TerminalFrame::decode) ?: return
     val hosted = model.hosted()
     canvas.hosted = hosted

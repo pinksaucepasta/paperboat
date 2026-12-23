@@ -189,6 +189,9 @@ class TerminalModel internal constructor(val handle: String) {
 
   internal fun bracketedPaste(): Boolean = mode(GhosttyBridge.MODE_BRACKETED_PASTE)
 
+  /** The program is in the middle of a redraw it asked to show as one (mode 2026). */
+  internal fun redrawing(): Boolean = mode(GhosttyBridge.MODE_SYNCHRONIZED_OUTPUT)
+
   /** Typed text or keys: back to the live screen, then to the machine. */
   internal fun input(text: String) {
     if (text.isEmpty()) return
