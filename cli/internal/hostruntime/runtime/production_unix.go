@@ -284,7 +284,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	{
 		runtimeEndpoint := controlURL.ResolveReference(&url.URL{Path: "/v1/runtime-observations"}).String()
 		scope := workerServiceScope()
-		capabilities := []string{"file_receive", "preview_launch", "terminal_host", "session_host", "keep_awake"}
+		capabilities := []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "keep_awake"}
 		// Presence must not queue behind the work-plane token source. Managed
 		// SSH, peer enrollment, and availability all share renewingTokens and a
 		// single renewal mutex; when one of those calls is slow, a liveness

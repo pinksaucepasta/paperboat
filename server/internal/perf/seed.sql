@@ -62,8 +62,8 @@ SELECT pg_temp.pid('machine', mi), owner, pg_temp.pid('env', mi),
        CASE WHEN mi % 10 = 0 THEN 'offline' WHEN mi % 97 = 0 THEN 'revoked' ELSE 'online' END,
        'occupied', mi % 10 <> 0, now() - interval '30 days', now() - ((mi % 60) || ' seconds')::interval,
        'm' || mi, team, 1, 1, 'ready',
-       ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
-       ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
+       ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
+       ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
        now() - ((mi % 400) || ' days')::interval, now() - ((mi % 60) || ' seconds')::interval, '2026.10.20.1',
        -- A revoked machine is a tombstone (migration 211 user_machines_revoked_tombstone).
        CASE WHEN mi % 10 <> 0 AND mi % 97 = 0 THEN now() - interval '1 day' END
@@ -88,7 +88,7 @@ FROM perf_machine_plan p JOIN workspace_policies w ON w.team_id = p.team, genera
 WHERE p.mi % 2 = 1;
 INSERT INTO workspace_policy_rules(policy_id, rule, deny, subject_kind, subject_id, target_kind, target_id, action, ports)
 SELECT w.id, 2, false, 'account', 'user_perf_0003', 'machine', pg_temp.pid('machine', i), c, int4range(1, 65536)
-FROM workspace_policies w, generate_series(1, 1000, 2) i, unnest(ARRAY['terminal','exec','preview_manage','tunnel_manage']) c
+FROM workspace_policies w, generate_series(1, 1000, 2) i, unnest(ARRAY['terminal','exec','tunnel_manage']) c
 WHERE w.team_id = 'perf-team-001';
 
 -- Browser sessions: 50k, mostly expired or revoked; one live session per perf actor is minted by the check.

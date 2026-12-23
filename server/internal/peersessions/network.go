@@ -475,7 +475,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 			case "terminal", "exec", "managed_ssh", "private_access":
 			case "files":
 				projected = "file_transfer"
-			case "preview_manage", "tunnel_manage":
+			case "tunnel_manage":
 				continue
 			default:
 				rows.Close()

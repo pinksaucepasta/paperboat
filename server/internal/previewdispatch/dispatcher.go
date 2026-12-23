@@ -586,7 +586,7 @@ func (r DBMachineRouteResolver) ResolvePreviewDispatchRoute(ctx context.Context,
 	}
 	var issuer, environment string
 	var shared bool
-	err := r.DB.SQL().QueryRowContext(ctx, `SELECT user_id,environment_id,m.user_id<>$2 OR m.owner_team_id IS NOT NULL FROM paperboat.user_machines m WHERE m.id=$1 AND paperboat.machine_capability_allowed($2,m.id,'preview_manage') AND m.state='online' AND m.seat_state='occupied' AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.disconnected_at IS NULL AND m.configured_capabilities @> ARRAY['preview_launch']::text[] AND m.observed_capabilities @> ARRAY['preview_launch']::text[]`, machineID, accountID).Scan(&issuer, &environment, &shared)
+	err := r.DB.SQL().QueryRowContext(ctx, `SELECT user_id,environment_id,m.user_id<>$2 OR m.owner_team_id IS NOT NULL FROM paperboat.user_machines m WHERE m.id=$1 AND paperboat.machine_capability_allowed($2,m.id,'tunnel_manage') AND m.state='online' AND m.seat_state='occupied' AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.disconnected_at IS NULL AND m.configured_capabilities @> ARRAY['tunnel_host']::text[] AND m.observed_capabilities @> ARRAY['tunnel_host']::text[]`, machineID, accountID).Scan(&issuer, &environment, &shared)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MachineRoute{}, ErrMachineOffline
 	}

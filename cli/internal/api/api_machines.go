@@ -204,7 +204,7 @@ type MachineCapability struct {
 
 type MachineCapabilities struct {
 	FileReceive          MachineCapability `json:"file_receive"`
-	PreviewLaunch        MachineCapability `json:"preview_launch"`
+	TunnelHost           MachineCapability `json:"tunnel_host"`
 	TerminalHost         MachineCapability `json:"terminal_host"`
 	SessionHost          MachineCapability `json:"session_host"`
 	KeepAwake            MachineCapability `json:"keep_awake"`

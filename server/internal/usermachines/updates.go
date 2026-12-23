@@ -260,7 +260,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
   WHERE t.team_id=$4 AND t.deleted_at IS NULL AND NOT t.suspended
    AND member.account_id=$1 AND member.active)
   AND ((m.owner_team_id=$4 AND machine_management_allowed($1,m.id))
-   OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) capability
+   OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
     WHERE team_machine_capability_allowed($1,$4,m.id,capability)))))
  AND ($2='' OR position(lower($2) in lower(m.id||' '||m.alias))>0)
  AND ($3='' OR coalesce(o.state,'not_reporting')=$3)`

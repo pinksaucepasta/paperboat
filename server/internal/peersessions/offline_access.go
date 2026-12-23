@@ -20,12 +20,12 @@ var maximumOfflinePeers = 400
 // function online descriptors use) to the network scope capability the daemon checks.
 // None is private_access: the two queries below call workspace_policy_rule_ports directly, because its wrapper
 // workspace_policy_ports (which only adds the private_access switch) cost 1.5 ms a call against 0.09 ms on prod.
-var offlineCapabilities = [][2]string{{"terminal", "terminal"}, {"exec", "exec"}, {"managed_ssh", "managed_ssh"}, {"files", "file_transfer"}, {"preview_manage", "inspector"}}
+var offlineCapabilities = [][2]string{{"terminal", "terminal"}, {"exec", "exec"}, {"managed_ssh", "managed_ssh"}, {"files", "file_transfer"}, {"tunnel_manage", "inspector"}}
 
-// offlineOwnerOnly lists the network capabilities a team grant never confers offline. Inspecting is decided per preview
-// or tunnel (workspace_policy_resource_allowed: its owner, or the personal machine's owner, always; others by an
+// offlineOwnerOnly lists the network capabilities a team grant never confers offline. Inspecting is decided per
+// tunnel (workspace_policy_resource_allowed: its owner, or the personal machine's owner, always; others by an
 // "inspect" rule that names the resource), and no machine-level policy capability stands for it, so the nearest one
-// (preview_manage, which neither implies nor is implied by inspect) maps only for the host's own account.
+// (tunnel_manage, which neither implies nor is implied by inspect) maps only for the host's own account.
 var offlineOwnerOnly = []string{"inspector"}
 
 type offlinePeer struct {

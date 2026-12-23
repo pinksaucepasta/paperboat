@@ -628,7 +628,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			SelectedPath:      "none",
 			StandbyPath:       "none",
 			TransferReadiness: capabilityReadiness(machine.Online, machine.Capabilities.FileReceive),
-			PreviewReadiness:  capabilityReadiness(machine.Online, machine.Capabilities.PreviewLaunch),
+			PreviewReadiness:  capabilityReadiness(machine.Online, machine.Capabilities.TunnelHost),
 			SSHReadiness:      sshReadiness(machine, generation),
 			SSHUser:           machine.SSHUser,
 			SSHPort:           machine.SSHPort,
