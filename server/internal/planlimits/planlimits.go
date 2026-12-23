@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // Kind names one counted resource.
@@ -82,6 +83,7 @@ func (e *LimitError) Code() string {
 	}
 }
 
+// settings are what the deployment configures; the plans' own limits are package limits'.
 type settings struct {
 	limits     config.PlanLimits
 	billingURL string
@@ -99,11 +101,8 @@ func Configure(limits config.PlanLimits, billingURL string) {
 // BillingURL is the console Billing page to upgrade from ("" when not configured).
 func BillingURL() string { return current.Load().billingURL }
 
-// TeamCeiling is the configured team plan limit of kind (config.PlanLimits.<kind>.TeamCeiling).
-func TeamCeiling(kind Kind) int { return limitFor(current.Load().limits, kind, Team) }
-
-// ViewersPerSharedTerminal is the viewer cap of one shared terminal session.
-func ViewersPerSharedTerminal() int { return current.Load().limits.ViewersPerSharedTerminal }
+// TeamCeiling is a team's safety ceiling of kind.
+func TeamCeiling(kind Kind) int { return limitFor(kind, Team) }
 
 // Scope is the workspace a resource belongs to: a team, or the account's personal workspace.
 type Scope struct{ Account, Team string }
@@ -166,7 +165,7 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 		if err != nil {
 			return err
 		}
-		limit = rawTunnelLimit(set.limits, plan, seats)
+		limit = rawTunnelLimit(plan, seats)
 	case kind == Publications:
 		// A workspace on its own edges has no plan limit here, only the internal ceiling that protects the database. Browser terminals
 		// are not exempt: they always go through Paperboat's edges, so the plan's limit applies to every workspace.
@@ -174,11 +173,11 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 		if err != nil {
 			return err
 		}
-		if limit = limitFor(set.limits, kind, plan); own {
+		if limit = limitFor(kind, plan); own {
 			limit = set.limits.SelfHostedCeiling
 		}
 	default:
-		limit = limitFor(set.limits, kind, plan)
+		limit = limitFor(kind, plan)
 	}
 	override, overridden, err := OverrideTx(ctx, tx, scope.workspaceID(), kind)
 	if err != nil {
@@ -311,7 +310,7 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
 			if u.SelfHosted = own; !own {
 				var limit int
-				limit, u.Granted = effective(override, overridden, rawTunnelLimit(set.limits, plan, seats))
+				limit, u.Granted = effective(override, overridden, rawTunnelLimit(plan, seats))
 				u.Limit = &limit
 			}
 		case own && kind == Publications:
@@ -320,7 +319,7 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 			limit, _ := effective(override, overridden, 0)
 			u.Limit, u.Granted = &limit, true
 		case plan != Team:
-			limit := limitFor(set.limits, kind, plan)
+			limit := limitFor(kind, plan)
 			u.Limit = &limit
 		}
 		out.Usage[kind] = u
@@ -362,46 +361,37 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 
 // rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. A workspace
 // on its own edges has only the internal ceiling (checkOwnPortsTx).
-func rawTunnelLimit(limits config.PlanLimits, plan Plan, seats int) int {
-	l := limits.RawTunnels
-	switch plan {
-	case Team:
-		return seats * l.TeamPerSeat
-	case Pro:
-		return l.Pro
+func rawTunnelLimit(plan Plan, seats int) int {
+	limit := limits.ForPlan(limits.Plan(plan)).RawTunnels
+	if plan == Team {
+		return seats * limit
 	}
-	return l.Free
+	return limit
 }
 
 // Advertised is each count limit a workspace has on a product; nil is unlimited. RawTunnels is per seat for a team.
 func Advertised(scope Scope, product string) map[Kind]*int {
-	l, plan := current.Load().limits, planOf(scope, product)
+	plan := planOf(scope, product)
 	out := map[Kind]*int{}
 	for _, kind := range []Kind{Machines, Publications, BrowserTerminals} {
 		out[kind] = nil
 		if plan != Team {
-			out[kind] = new(limitFor(l, kind, plan))
+			out[kind] = new(limitFor(kind, plan))
 		}
 	}
-	out[RawTunnels] = new(rawTunnelLimit(l, plan, 1))
+	out[RawTunnels] = new(rawTunnelLimit(plan, 1))
 	return out
 }
 
-func limitFor(l config.PlanLimits, kind Kind, plan Plan) int {
-	p := l.Machines
+func limitFor(kind Kind, plan Plan) int {
+	l := limits.ForPlan(limits.Plan(plan))
 	switch kind {
 	case Publications:
-		p = l.Publications
+		return l.Publications
 	case BrowserTerminals:
-		p = l.BrowserTerminals
+		return l.BrowserTerminals
 	}
-	switch plan {
-	case Pro:
-		return p.Pro
-	case Team:
-		return p.TeamCeiling
-	}
-	return p.Free
+	return l.Machines
 }
 
 // planTx is Team for a team scope, Pro while the personal workspace has a paid Pro period
