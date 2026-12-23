@@ -62,7 +62,7 @@ function MenuEntries({ entries, parts }: { entries: Entry[]; parts: typeof dropd
     if (entry.kind === "check") {
       return (
         <CheckboxItem key={label} checked={entry.checked} disabled={entry.disabled} onCheckedChange={entry.onChange}>
-          <EntryIcon /> {label}
+          <entry.icon /> {label}
         </CheckboxItem>
       )
     }

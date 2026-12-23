@@ -9,7 +9,8 @@ const apps = ["console", "admin"].map((name) => join(ui, "../..", name))
 
 // `@/x` finds an app's own file first, so a file of the same name there would replace the shared one unnoticed.
 test("no app has its own copy of a shared file", () => {
-  const copies = [...new Glob("{components,hooks,lib}/**/*.{ts,tsx}").scanSync(ui)].flatMap((file) => {
+  const shared = [...new Glob("{components,hooks,lib}/**/*.{ts,tsx}").scanSync(ui)].filter((file) => !file.includes(".test."))
+  const copies = shared.flatMap((file) => {
     const path = file.replace(/\.tsx?$/, "")
     return apps.flatMap((app) => [".ts", ".tsx", "/index.ts", "/index.tsx"].map((end) => join(app, path + end))).filter((copy) => existsSync(copy))
   })

@@ -30,6 +30,7 @@
     "@sentry/nextjs": "11.28.0",
     "@shikijs/langs": "4.8.2",
     "@tanstack/react-query": "5.108.9",
+    "@wterm/core": "0.6.1",
     "@wterm/dom": "0.6.1",
     "@wterm/ghostty": "0.6.1",
     "cn": "^0.5.2",
@@ -42,6 +43,7 @@
     "sonner": "^2.0.8"
   },
   "devDependencies": {
+    "@sentry/browser": "11.28.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/bun": "~1.4.5",
     "@types/node": "^24.19.5",

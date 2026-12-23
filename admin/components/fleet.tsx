@@ -211,7 +211,7 @@ export function FleetOffline() {
         filters={[
           { key: "os", label: "OS", value: platform, onChange: (v) => setPlatform(v ?? ""), options: { linux: "Linux", darwin: "macOS", windows: "Windows" } },
           // Chosen from a version's offline count on the Versions tab.
-          ...(version ? [{ key: "version", label: "Version", value: version, onChange: (v) => setVersion(v ?? ""), options: { [version]: version } }] : []),
+          ...(version ? [{ key: "version", label: "Version", value: version, onChange: (v?: string) => setVersion(v ?? ""), options: { [version]: version } }] : []),
         ]}
       />
       <DataTable
