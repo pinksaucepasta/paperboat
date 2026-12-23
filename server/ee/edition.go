@@ -43,7 +43,7 @@ func checkServe(cfg config.Config) error {
 
 func parts(core app.Core) (app.Parts, error) {
 	cfg, own, store := core.Config, settings.Of(core.Config), core.Store
-	mailEnabled := cfg.Mail.Enabled(cfg.Secrets.ResendAPIKey)
+	mailEnabled := cfg.Mail.Enabled()
 
 	stripeClient := newStripeClient(cfg)
 	portals := billing.PortalConfigurations{Personal: own.Billing.PersonalPortalConfigurationID, Team: own.Billing.TeamPortalConfigurationID}
@@ -103,6 +103,7 @@ func parts(core app.Core) (app.Parts, error) {
 		SignIn:       signIn,
 		SignInClient: signIn.HTTPClient,
 		Billing:      workspaceBilling,
+		Sells:        catalogue != nil,
 		Routes:       func(mux *http.ServeMux, opts httpapi.Options) { routes.Register(mux, opts, services) },
 		Ready:        func() error { return ready(own) },
 		Providers: map[string]bool{

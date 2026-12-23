@@ -319,7 +319,7 @@ func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 	cfg.Secrets.EdgeControlCredential = "edge-control-credential-secret"
 	cfg.Secrets.GitHubClientID = "github-client-id-secret"
 	cfg.Secrets.GitHubClientSecret = "github-client-secret"
-	cfg.Secrets.ReceiptEmailToken = "receipt-email-token-secret"
+	cfg.Secrets.SMTPPassword = "smtp-password-secret"
 	cfg.Secrets.MintSigningKeys = []string{"current:mint-signing-private-value"}
 	wantMintSigningKeys := append([]string(nil), cfg.Secrets.MintSigningKeys...)
 	cfg.Secrets.DiagnosticsAccessKey = "diagnostics-access-private-value"
@@ -332,7 +332,7 @@ func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 		strings.Contains(out, "edge-control-credential-secret") ||
 		strings.Contains(out, "github-client-id-secret") ||
 		strings.Contains(out, "github-client-secret") ||
-		strings.Contains(out, "receipt-email-token-secret") ||
+		strings.Contains(out, "smtp-password-secret") ||
 		strings.Contains(out, "current:") || strings.Contains(out, "mint-signing-private-value") ||
 		strings.Contains(out, "diagnostics-access-private-value") ||
 		strings.Contains(out, "diagnostics-secret-private-value") ||
@@ -540,7 +540,7 @@ func TestTuningValuesAreNotReadFromEnvironment(t *testing.T) {
 		"PAPERBOAT_CLI_NETWORK_REQUESTS_PER_MINUTE", "PAPERBOAT_CLI_GRANT_POLLS_PER_MINUTE",
 		"PAPERBOAT_CLI_ACCOUNT_ACTIONS_PER_MINUTE", "PAPERBOAT_GITHUB_OAUTH_AUTHORIZE_URL", "PAPERBOAT_GITHUB_OAUTH_TOKEN_URL",
 		"PAPERBOAT_GITHUB_OAUTH_SCOPES", "PAPERBOAT_GITHUB_CONFIG_REPO_NAME", "PAPERBOAT_GITHUB_CONFIG_REPO_BRANCH",
-		"PAPERBOAT_WORKOS_BASE_URL", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_GITHUB_BASE_URL", "PAPERBOAT_MAIL_ENDPOINT",
+		"PAPERBOAT_WORKOS_BASE_URL", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_GITHUB_BASE_URL", "PAPERBOAT_MAIL_ENDPOINT", "PAPERBOAT_MAIL_RECORD_ONLY", "PAPERBOAT_RESEND_API_KEY", "PAPERBOAT_RECEIPT_EMAIL_ENDPOINT", "PAPERBOAT_RECEIPT_EMAIL_FROM", "PAPERBOAT_RECEIPT_EMAIL_TOKEN",
 		"PAPERBOAT_PREVIEW_SUBDOMAIN_PREFIX", "PAPERBOAT_BILLING_TOPUP_MAX_QUANTITY",
 		"PAPERBOAT_MANAGED_SSH_CERTIFICATE_VALIDITY_HOURS", "PAPERBOAT_USER_MACHINES_OFFLINE_AFTER_SECONDS",
 		"PAPERBOAT_USER_MACHINES_HELPER_LISTEN_PORT", "PAPERBOAT_BROWSER_SESSIONS_LOGIN_LIFETIME",

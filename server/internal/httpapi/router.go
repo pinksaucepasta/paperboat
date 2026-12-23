@@ -81,6 +81,8 @@ var ErrNotReady = errors.New("server is not ready")
 type Options struct {
 	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
 	Extend func(*http.ServeMux, Options)
+	// SellsPlans is set by an edition that sells plans; the admin panel shows them only then.
+	SellsPlans bool
 	// Providers are the edition's third-party services on the operator status page: configured or not.
 	Providers          map[string]bool
 	Activity           *activity.Service

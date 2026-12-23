@@ -11166,6 +11166,8 @@ export interface components {
             cli_verification_url: string;
             /** Format: uri */
             machines_url: string;
+            /** @description False when this server has no mail server: it sends no invitation, notice or receipt by email, and clients offer another way. */
+            mail_enabled: boolean;
             /**
              * Format: email
              * @description Where abuse is reported by email; absent when the server publishes none.

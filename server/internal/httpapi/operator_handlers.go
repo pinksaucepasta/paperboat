@@ -402,7 +402,7 @@ func operatorFeatures(opts Options) []string {
 		name string
 		has  bool
 	}{
-		{"billing", !planlimits.NoPlans()},
+		{"billing", opts.SellsPlans},
 		{"status_page", opts.StatusNodesToken != ""},
 		{"releases", opts.Config.ReleaseDirectory != ""},
 		{"error_tracker", opts.OperatorReporting != nil},
@@ -610,8 +610,8 @@ func operatorStatus(opts Options) http.Handler {
 			providers[name+"_configured"] = configured
 		}
 		mailMode := "normal"
-		if opts.Config.Mail.RecordOnly {
-			mailMode = "record_only"
+		if !opts.Config.Mail.Enabled() {
+			mailMode = "off"
 		}
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"observed_at": time.Now().UTC(), "build": map[string]string{"version": buildinfo.Version, "commit": buildinfo.Commit}, "readiness": readiness, "dimensions": dimensions, "providers": providers, "configuration": map[string]any{"host_offline_after_seconds": opts.Config.UserMachines.OfflineAfter.Seconds(), "request_timeout_seconds": opts.Config.HTTP.RequestTimeout.Seconds(), "billing_policy": "/v1/admin/config/billing", "deployment_settings": "managed_by_deployment", "mail_mode": mailMode}}})
 	})

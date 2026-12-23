@@ -202,8 +202,8 @@ WorkOSVerificationError{Reason:"email_not_verified"} has HTTPStatus 0, so the ca
 - Future: emailed one-time code to confirm account deletion. Today an existing browser session can count as a fresh
   sign-in: a plain `/auth/sign-in` silently reuses the AuthKit session and `server/internal/auth/auth.go:237` stamps it
   now (seen live). Lead to verify against real tokens: the WorkOS access token's `auth_time` claim.
-- Unproven (29 Nov): the "account deleted" notice email step of `console-account-delete` (the rehearsal runs mail
-  record-only). Check it in the full E2E with real mail on.
+- Unproven (29 Nov): the "account deleted" notice email step of `console-account-delete` (mail was off
+  in the rehearsal). Check it in the test inbox in the full E2E.
 
 ### Recovery path when a user's WorkOS identity changes (L36)
 Sign-in refuses a new WorkOS subject whose canonical address already has an account (F13-07, no alias merge). If WorkOS ever gives a real user a new subject for the same address (user deleted and recreated), they get email_already_registered with no way back in. Rare; after launch add a support-driven re-link (verified exact-address match, audited).
