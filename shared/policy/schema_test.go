@@ -23,7 +23,7 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 	valid := []string{
 		`{}`,
 		`{"$schema": "https://example.test/policy.schema.json", "allow_private_access": true}`,
-		`{"default_access": {"previews": "private", "tunnels": "team"}}`,
+		`{"default_access": {"tunnels": "team"}}`,
 		`{"default_access": {}}`,
 		`{"recording_sharing": "emails"}`,
 		`{"groups": {"group:ops": ["user:ana@example.test"]}, "tags": {"tag:db": ["machine:db1"]},
@@ -53,7 +53,7 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": [70000]}]}`, "invalid_port"},
 		{`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["private_access"], "ports": ["9-x"]}]}`, "invalid_port"},
 		{`{"groups": {"ops": []}}`, "invalid_name"},
-		{`{"default_access": {"previews": "everyone"}}`, "unknown_access"},
+		{`{"default_access": {"tunnels": "everyone"}}`, "unknown_access"},
 		{`{"default_access": {"machines": "private"}}`, "unknown_field"},
 		{`{"recording_sharing": "everyone"}`, "unknown_access"},
 		{`{"tags": {"tag:db": ["machine:*"]}}`, "not_allowed_in_tag"},
@@ -110,7 +110,7 @@ func TestReadmeDocumentsEveryErrorCode(t *testing.T) {
 			}
 		}
 	}
-	found["unknown_preview"], found["unknown_tunnel"] = true, true
+	found["unknown_tunnel"] = true
 	for code := range found {
 		if !strings.Contains(string(readme), "`"+code+"`") {
 			t.Errorf("README.md does not document error code %q", code)
