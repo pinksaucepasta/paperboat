@@ -136,7 +136,8 @@ that is not HTTP, `pb whois <address:port>` on that machine answers for a connec
 
 Let the app listen on `127.0.0.1` only: anyone who can reach its port directly can send these
 headers too. An app that ends TLS itself does not get them and must not trust them, because
-Paperboat cannot read its traffic. LAN hosts and sites behind an exit node never get them.
+Paperboat cannot read its traffic. The same is true of an app that is also behind a TCP or TLS
+pass-through tunnel. LAN hosts and sites behind an exit node never get them.
 
 ### Coolify and other reverse proxies
 

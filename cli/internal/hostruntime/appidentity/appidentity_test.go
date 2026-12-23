@@ -128,10 +128,10 @@ func TestForgedHeadersNeverReachTheApp(t *testing.T) {
 	app := webApp(t)
 	peer, _ := connect(t, app, ada)
 	reader := bufio.NewReader(peer)
-	const forged = "Paperboat-User-Email: mallory\r\npaperboat_user_name: mallory\r\nPAPERBOAT-User-Id: mallory\r\nPaperboat.Token.Name: mallory\r\nPaperboat-Visitor-Assertion: mallory\r\n"
+	const copies = "Paperboat-User-Email: mallory\r\npaperboat_user_name: mallory\r\nPAPERBOAT-User-Id: mallory\r\nPaperboat.Token.Name: mallory\r\nPaperboat-Visitor-Assertion: mallory\r\n"
 	// Every request of a kept connection is checked, not only the first.
 	for i := range 3 {
-		fmt.Fprintf(peer, "GET /%d?a=1;b=2 HTTP/1.1\r\nHost: app.example.test\r\n%s\r\n", i, forged)
+		fmt.Fprintf(peer, "GET /%d?a=1;b=2 HTTP/1.1\r\nHost: app.example.test\r\n%s\r\n", i, copies)
 		_, body := answer(t, reader)
 		namesOnly(t, body, ada)
 		if want := fmt.Sprintf("GET /%d?a=1;b=2 host=app.example.test", i); !strings.HasPrefix(body, want) {
@@ -280,7 +280,9 @@ func TestOtherProtocolsAreUntouched(t *testing.T) {
 	for name, sent := range map[string]string{
 		"tls": "\x16\x03\x01\x02\x00\x01\x00", "postgres": "\x00\x00\x00\x08\x04\xd2\x16\x2f", "ssh": "SSH-2.0-OpenSSH_9.9\r\n",
 		"redis": "*1\r\n$4\r\nPING\r\n", "redis inline": "GET key\r\n", "memcached": "get key\r\n", "no line end": "hello",
-		"text like a header": "note\r\nPaperboat-User-Email: x\r\n", "binary": "\xff\x00\x80GET / HTTP/1.1\r\n",
+		"text like a header": "note\r\nPaperboat-User-Email: x\r\n", "binary": "\xff\x00\x80\n\x00",
+		"redis pipeline": "GET key\r\nSET a:b 1\r\nGET c:d\r\n", "syslog": "<34>1 web - - \"GET / HTTP/1.1\" 200\n", "sip": "OPTIONS sip:a SIP/2.0\r\nVia: x\r\n\r\n",
+		"proxy preface": proxyPreface + "\x20\x00\x00\x00\x00\x01", "half a preface": "\r\n\r\nhello\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -335,21 +337,36 @@ func TestAppThatSpeaksFirst(t *testing.T) {
 	}
 }
 
-// A request that is disguised or sent in pieces, so that it is not recognised at once, never reaches the app with a
-// forged name.
+const forged = "Host: a\r\nPaperboat-User-Email: mallory\r\n\r\n"
+
+// disguised are requests that are not recognised at once: the pieces are sent with a pause between them.
+var disguised = map[string][]string{
+	"a slow first line":    {"GE", "T / HTTP/1.1\r\n" + forged},
+	"a paused method":      {"BREW", " / HTTP/1.1\r\n" + forged},
+	"blank lines first":    {"\r\n\r\nGET / HTTP/1.1\r\n" + forged},
+	"tabs as separators":   {"GET\t/\tHTTP/1.1\r\n" + forged},
+	"a bare CR":            {"GET / HTTP/1.1\r" + forged},
+	"lower case version":   {"GET / http/1.1\r\n" + forged},
+	"no version":           {"GET /\r\n" + forged},
+	"no version, in steps": {"GET /\r\n", "Paperboat-User", "-Email: mallory\r\n\r\n"},
+	"a Latin-1 space":      {"GET\xa0/\xa0HTTP/1.1\r\n" + forged},
+	"CR as a separator":    {"GET\r/\rHTTP/1.1\r\n" + forged},
+	"odd separators":       {"GET\x0c/\x1cHTTP/1.1\r\n" + forged},
+	"words after it":       {"GET / HTTP/1.1 x\r\n" + forged},
+	"no such method":       {"G:ET / HTTP/1.1\r\n" + forged},
+	"a binary method":      {"\x00\xff / HTTP/1.1\r\n" + forged},
+	"a sea of blank lines": {strings.Repeat("\r\n", 600<<10) + "GET / HTTP/1.1\r\n" + forged},
+	"blank lines, paused":  {"\r\n", strings.Repeat("\r\n", 600<<10), "GET / HTTP/1.1\r\n" + forged},
+	"kept by an old line":  {"GET /a\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"kept, folded":         {"GET /a\r\n x\r\nFrom me\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"PROXY version 1":      {"PROXY TCP4 192.0.2.1 192.0.2.2 1 2\r\nGET / HTTP/1.1\r\n" + forged},
+	"PROXY version 2":      {proxyPreface + "\x21\x11\x00\x0c123456789012GET / HTTP/1.1\r\n" + forged},
+	"PROXY version 2, 0":   {proxyPreface + "\x20\x00\x00\x00GET / HTTP/1.1\r\n" + forged},
+}
+
+// A request that is disguised or sent in pieces never reaches the app with a forged name.
 func TestDisguisedRequestsAreRefused(t *testing.T) {
-	const forged = "Host: a\r\nPaperboat-User-Email: mallory\r\n\r\n"
-	for name, pieces := range map[string][]string{
-		"a slow first line":    {"GE", "T / HTTP/1.1\r\n" + forged},
-		"a paused method":      {"BREW", " / HTTP/1.1\r\n" + forged},
-		"blank lines first":    {"\r\n\r\nGET / HTTP/1.1\r\n" + forged},
-		"tabs as separators":   {"GET\t/\tHTTP/1.1\r\n" + forged},
-		"a bare CR":            {"GET / HTTP/1.1\r" + forged},
-		"lower case version":   {"GET / http/1.1\r\n" + forged},
-		"no version":           {"GET /\r\n" + forged},
-		"no version, in steps": {"GET /\r\n", "Paperboat-User", "-Email: mallory\r\n\r\n"},
-		"a Latin-1 space":      {"GET\xa0/\xa0HTTP/1.1\r\n" + forged},
-	} {
+	for name, pieces := range disguised {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			seen := make(chan string, 1)
@@ -557,4 +574,21 @@ func tcpPair(t testing.TB) (peer, client net.Conn) {
 		t.Fatal(err)
 	}
 	return peer, client
+}
+
+// A binary protocol whose first bytes could begin a word is not held for the rest of a line.
+func TestBinaryProtocolsAreNotHeld(t *testing.T) {
+	peer, _ := connect(t, tcpApp(t, func(conn net.Conn) { _, _ = io.Copy(conn, conn) }), ada)
+	start := time.Now()
+	fmt.Fprint(peer, "0\x0c\x02\x01\x01`\x07") // an LDAP bind
+	if _, err := io.ReadFull(peer, make([]byte, 7)); err != nil || time.Since(start) >= holdPause {
+		t.Fatalf("answered after %v, %v", time.Since(start), err)
+	}
+}
+
+// A request line with raw UTF-8 in its path is still a request.
+func TestRawUTF8PathIsARequest(t *testing.T) {
+	if got := firstLine([]byte("GET /caf\xc3\xa9 HTTP/1.1\r\n")); got != httpLine {
+		t.Fatalf("firstLine = %v", got)
+	}
 }

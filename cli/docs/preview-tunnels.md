@@ -323,7 +323,9 @@ publishes at `/.well-known/jwks.json` on its API address, and check `aud` and
 `exp`. Public routes never carry it, and a visitor cannot send their own.
 An app that listens on `127.0.0.1` only can read the same facts without checking
 a signature: `Paperboat-User-Id`, `Paperboat-User-Email` and `Paperboat-User-Name`,
-as over private access ([who is connecting](cli.md#who-is-connecting)).
+as over private access ([who is connecting](cli.md#who-is-connecting)). Do not
+trust them when the same app is also behind a TCP or TLS pass-through tunnel:
+those carry the visitor's bytes unread, so a visitor can write any header.
 
 Without the trusted-proxy line the proxy replaces the visitor's address with
 its own, so the app sees every visitor as one address; scheme and host still

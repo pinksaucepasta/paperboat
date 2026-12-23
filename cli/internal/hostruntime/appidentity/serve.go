@@ -26,7 +26,7 @@ import (
 const (
 	// holdLimit bounds the bytes held while a client may be sending a request line. Common servers refuse longer ones.
 	holdLimit = 64 << 10
-	// guardLimit is how far guard follows a first line that does not end: Go's server accepts headers up to this size.
+	// guardLimit is how far guard follows a first line that does not end; Go's server accepts headers up to this size.
 	guardLimit = 1 << 20
 	// holdPause ends the wait for the rest of a first line when the client pauses, as one that waits for an answer does;
 	// requestPause is for a client that has begun an HTTP request.
@@ -44,13 +44,15 @@ var errUnchecked = errors.New("an HTTP request began too late to be checked")
 // else passes byte for byte. dial opens a further connection to the app; app is the first one.
 //
 // TLS passes unread: an app that does its own TLS gets no headers and must not trust any.
+// shortcut: an Icecast source (SOURCE /x HTTP/1.0, then raw audio) and an HTTP client that closes its sending side before
+// the answer do not work; pass such requests as bytes with a checked head when somebody needs it.
 func Serve(ctx context.Context, client, app net.Conn, dial func(context.Context) (net.Conn, error), who Visitor) error {
 	held, greeting, request := opening(client, app)
 	if request {
 		return serveHTTP(ctx, client, held, app, dial, who)
 	}
 	return Join(
-		&conn{Conn: client, reader: &guard{source: io.MultiReader(bytes.NewReader(held), client)}},
+		&conn{Conn: client, reader: newGuard(io.MultiReader(bytes.NewReader(held), client))},
 		&conn{Conn: app, reader: io.MultiReader(bytes.NewReader(greeting), app)})
 }
 
@@ -106,111 +108,181 @@ const (
 	unfinished lineKind = iota
 	otherLine
 	httpLine
-	// oldLine is "GET <path>" without a version (HTTP/0.9). Redis reads such a line too, and Python's http.server
-	// (Flask's development server) reads headers after it.
-	oldLine
 )
 
-// firstLine says what a client's bytes begin with. It accepts all that lenient servers read as a request line (Python
-// splits it at any white space, others skip blank lines before it), because what it calls otherLine is never checked
-// again. serveHTTP's own parser then refuses what is not proper HTTP.
+// firstLine says what a client's first bytes are, as soon as they show it. It may call a disguised request otherLine:
+// guard watches what passes as that.
 func firstLine(data []byte) lineKind {
-	data = bytes.TrimLeftFunc(asLatin1(data), blank)
-	end := bytes.IndexAny(data, "\r\n")
-	line := data
-	if end >= 0 {
-		line = data[:end]
-	}
-	words := bytes.FieldsFunc(line, blank)
-	if len(words) == 0 {
-		return unfinished
-	}
-	if slices.ContainsFunc(words[0], notToken) {
-		return otherLine
-	}
-	last := words[len(words)-1]
-	switch {
-	case end < 0:
-		return unfinished
-	case len(words) > 1 && len(last) >= 5 && strings.EqualFold(string(last[:5]), "http/"):
-		return httpLine
-	case len(words) == 2 && string(words[0]) == "GET":
-		return oldLine
-	}
-	return otherLine
-}
-
-// asLatin1 replaces the bytes above ASCII, which are characters of their own in HTTP: the two that Python counts as
-// white space become a space, the others a letter-like byte no method has.
-func asLatin1(data []byte) []byte {
-	if !slices.ContainsFunc(data, func(b byte) bool { return b >= 0x80 }) {
-		return data
-	}
-	data = slices.Clone(data)
-	for i, b := range data {
-		if b == 0x85 || b == 0xa0 {
-			data[i] = ' '
-		} else if b >= 0x80 {
-			data[i] = 0x7f
+	words, inWord, word := 0, false, []byte(nil)
+	for _, b := range data {
+		switch {
+		case b == ' ' || b == '\t':
+			inWord = false
+		case b == '\r' || b == '\n':
+			if words > 1 && isVersion(word) {
+				return httpLine
+			}
+			if words > 0 {
+				return otherLine
+			}
+		case b < ' ' || b == 0x7f || words <= 1 && (words == 0 || inWord) && notToken(b):
+			return otherLine
+		default:
+			if !inWord {
+				words, inWord, word = words+1, true, nil
+			}
+			word = append(word, b)
 		}
 	}
-	return data
+	return unfinished
 }
 
-func blank(r rune) bool { return r == ' ' || r >= '\t' && r <= '\r' || r >= 0x1c && r <= 0x1f }
+func isVersion(word []byte) bool {
+	return len(word) >= 5 && strings.EqualFold(string(word[:5]), "http/")
+}
 
 // notToken reports a byte no HTTP method has.
 func notToken(b byte) bool {
 	return b <= ' ' || b >= 0x7f || strings.IndexByte("\"(),/:;<=>?@[\\]{}", b) >= 0
 }
 
-// guard passes on the bytes of a client that did not start with a complete request line and ends the connection if they
-// become an HTTP request after all: its headers would reach the app unchecked.
+// guard passes on the bytes of a client that did not begin with a plain HTTP request and ends the connection if they are
+// one after all, sent slowly or in disguise: its headers would reach the app unchecked. The one rule: bytes pass unread
+// only once the first line has ended and even the most lenient server would not take it for a request. Python splits the
+// line at any white space, a bare CR included, and takes any method; Perl's HTTP::Daemon ignores what follows the version;
+// others skip blank lines before it, or a PROXY protocol preface. RFC 9112 has a server answer 400 and close after a line
+// that is no request, so later lines need no check.
 type guard struct {
 	source io.Reader
-	seen   []byte
-	done   bool
+	next   func(byte) error // what the next byte is part of; nil once the client cannot become an HTTP request
+
+	prefix  int // bytes of proxyPreface seen
+	size    int // of the first line or, in a PROXY preface, what is left of it
+	words   int // of the first line
+	inWord  bool
+	version bool     // the third word names an HTTP version
+	word    []byte   // the first bytes of the last word, or of a header's name
+	command string   // the first bytes of the first word
+	header  struct { // of the lines after an HTTP/0.9 request
+		skip, afterCR bool
+	}
+}
+
+func newGuard(source io.Reader) *guard {
+	g := &guard{source: source}
+	g.next = g.preface
+	return g
 }
 
 func (g *guard) Read(p []byte) (int, error) {
 	n, err := g.source.Read(p)
-	if g.done {
-		return n, err
-	}
-	g.seen = append(g.seen, p[:n]...)
-	switch firstLine(g.seen) {
-	case httpLine:
-		return 0, errUnchecked
-	case oldLine:
-		var reserved bool
-		if reserved, g.done = oldHeaders(g.seen); reserved {
-			return 0, errUnchecked
+	for i := 0; i < n && g.next != nil; i++ {
+		if refused := g.next(p[i]); refused != nil {
+			return 0, refused
 		}
-	case otherLine:
-		g.done = true
-	}
-	if g.done = g.done || len(g.seen) > guardLimit; g.done {
-		g.seen = nil
 	}
 	return n, err
 }
 
-// oldHeaders looks at the lines after an HTTP/0.9 request line as Python's http.server does: they are headers until a
-// blank line or one that is no header.
-func oldHeaders(data []byte) (reserved, done bool) {
-	text := strings.TrimLeftFunc(string(asLatin1(data)), blank)
-	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n")
-	for i, line := range lines[1:] {
-		name, _, header := strings.Cut(line, ":")
-		if header && connectorprotocol.ReservedHeader(name) {
-			return true, true
+// proxyPreface begins a PROXY protocol version 2 block; four bytes with its length and the block itself follow.
+const proxyPreface = "\r\n\r\n\x00\r\nQUIT\n"
+
+func (g *guard) preface(b byte) error {
+	switch {
+	case g.prefix < len(proxyPreface):
+		if b != proxyPreface[g.prefix] {
+			g.next = g.line
+			for i := 0; i < g.prefix && g.next != nil; i++ {
+				_ = g.next(proxyPreface[i]) // holds no request
+			}
+			if g.next == nil {
+				return nil
+			}
+			return g.next(b)
 		}
-		continued := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "From ")
-		if i < len(lines)-2 && !continued && (!header || strings.ContainsAny(name, " \t")) {
-			return false, true
+	case g.prefix >= len(proxyPreface)+2:
+		g.size = g.size<<8 | int(b)
+	}
+	if g.prefix++; g.prefix == len(proxyPreface)+4 {
+		if g.next = g.block; g.size == 0 {
+			g.next = g.line
 		}
 	}
-	return false, false
+	return nil
+}
+
+func (g *guard) block(byte) error {
+	if g.size--; g.size == 0 {
+		g.next = g.line
+	}
+	return nil
+}
+
+func (g *guard) line(b byte) error {
+	if !blank(b) {
+		if !g.inWord {
+			g.words, g.inWord, g.word = g.words+1, true, g.word[:0]
+		}
+		if len(g.word) < 6 {
+			g.word = append(g.word, b)
+		}
+		if g.words == 1 {
+			g.command = string(g.word)
+		}
+		g.version = g.version || g.words == 3 && isVersion(g.word)
+	}
+	if g.words == 0 {
+		return nil
+	}
+	if g.size++; g.size > guardLimit {
+		g.next = nil
+	}
+	if !blank(b) {
+		return nil
+	}
+	g.inWord = false
+	if (b == '\r' || b == '\n') && g.words > 1 && (isVersion(g.word) || g.version) {
+		return errUnchecked
+	}
+	if b != '\n' {
+		return nil
+	}
+	switch {
+	case g.command == "PROXY": // version 1: a line of its own, then the client's first line
+		g.words, g.size, g.version = 0, 0, false
+	case g.command == "GET" && g.words == 2:
+		// HTTP/0.9, or Redis. Python's http.server reads headers after such a line, and one of them can keep the
+		// connection for a full request.
+		g.word, g.next = g.word[:0], g.oldHeader
+	default:
+		g.next = nil
+	}
+	return nil
+}
+
+// oldHeader refuses the first header after an HTTP/0.9 request line. A line that is none ends the headers.
+func (g *guard) oldHeader(b byte) error {
+	ended := b == '\r' || b == '\n'
+	switch {
+	case b == '\n' && g.header.afterCR:
+	case g.header.skip:
+		g.header.skip = !ended
+	case !ended && b == ':':
+		return errUnchecked
+	case len(g.word) == 0 && (b == ' ' || b == '\t'), b == ' ' && string(g.word) == "From":
+		g.header.skip, g.word = true, g.word[:0]
+	case b <= ' ' || b >= 0x7f || len(g.word) == guardLimit:
+		g.next = nil
+	default:
+		g.word = append(g.word, b)
+	}
+	g.header.afterCR = b == '\r'
+	return nil
+}
+
+// blank reports what Python counts as white space among the characters of Latin-1.
+func blank(b byte) bool {
+	return b == ' ' || b >= '\t' && b <= '\r' || b >= 0x1c && b <= 0x1f || b == 0x85 || b == 0xa0
 }
 
 // appHost stands for the app in a request's URL; the transport dials it whatever the name.
@@ -244,7 +316,7 @@ func serveHTTP(ctx context.Context, client net.Conn, held []byte, app net.Conn, 
 		},
 	}
 	defer transport.CloseIdleConnections()
-	held = bytes.TrimLeftFunc(held, blank)
+	held = bytes.TrimLeft(held, " \t\r\n")
 	if bytes.HasPrefix(held, []byte("PRI ")) {
 		transport.Protocols.SetUnencryptedHTTP2(true)
 	} else {

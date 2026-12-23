@@ -225,6 +225,8 @@ cli_extras() {
     # A skipped test passes silently: both must show their PASS line.
     grep -q -- '--- PASS: TestGatewayRealDevServerVite' /tmp/devserver.log && grep -q -- '--- PASS: TestGatewayRealDevServerWebpack' /tmp/devserver.log ||
       { echo "a real dev server test did not pass"; failed=1; }
+    step "forged Paperboat-User-* headers against real Python and Node.js servers"
+    check run_go realservers --verbose -count=1 -timeout 5m -run '^TestReal(Python|Node)' ./internal/hostruntime/appidentity
   fi
   [ -z "$RUN" ] || return 0
   # Make room first: the container installs pull images and cross-compile cmd/pb twice, on a disk the -race builds, the root run's
