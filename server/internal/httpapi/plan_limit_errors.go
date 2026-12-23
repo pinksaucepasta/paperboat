@@ -65,6 +65,6 @@ func writePreviewTunnelLimitReached(w http.ResponseWriter, r *http.Request, err 
 		return false
 	}
 	// The details let pb word the refusal (R7 b: without them a Free TCP tunnel read as the generic limit text).
-	writePreviewTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" No resource was created.", "unchanged", false, "upgrade_plan", planLimitDetails(limit))
+	writePreviewTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, "upgrade_plan", planLimitDetails(limit))
 	return true
 }

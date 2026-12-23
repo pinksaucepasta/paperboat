@@ -135,7 +135,12 @@ LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1 ORDER 
 	case current != "" && current != matches[0]:
 		return regionChoiceError{"This tunnel's TCP and UDP ports are in " + currentName + ". Create another tunnel to use a different region."}
 	}
-	_, err = tx.Exec(ctx, `UPDATE paperboat.tunnels SET entry_region=$2 WHERE id=$1`, tunnelID, matches[0])
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.tunnels SET entry_region=$2 WHERE id=$1`, tunnelID, matches[0]); err != nil {
+		return translate(err)
+	}
+	// Ports it already has go with it, such as those of a member who left the team and came back.
+	_, err = tx.Exec(ctx, `SELECT paperboat.move_public_ports_v1(t.id,CASE WHEN t.owner_team_id IS NULL THEN 'account:'||t.account_id ELSE 'team:'||t.owner_team_id END,
+ paperboat.tunnel_port_pools_v1(t.id)) FROM paperboat.tunnels t WHERE t.id=$1`, tunnelID)
 	return translate(err)
 }
 

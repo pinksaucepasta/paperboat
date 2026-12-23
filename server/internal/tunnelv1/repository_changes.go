@@ -250,6 +250,8 @@ func translate(err error) error {
 		case "23505":
 			// Exact names: a substring would misclassify any future constraint that merely contains one of them.
 			switch pgErr.ConstraintName {
+			case "tunnel_public_ports_owner":
+				return regionChoiceError{pgErr.Message} // names the port and the tunnel
 			case "tunnels_stable_endpoint_key", "managed_hostname_reserved":
 				return ErrEndpointConflict
 			case "tunnel_address_holds_incoming":

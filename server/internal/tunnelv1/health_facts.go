@@ -18,7 +18,7 @@ type HealthFacts struct {
 	EdgeReady bool
 	// RegionDown names the region of the tunnel's public TCP and UDP ports while no edge of it serves, or is "".
 	RegionDown string
-	// NoRegion reports public TCP or UDP ports of a workspace on its own edges that has no region left.
+	// NoRegion reports public TCP or UDP ports of a workspace on its own edges whose region has no edge left.
 	NoRegion bool
 	// PendingDomains and PendingCertificates hold hostnames still waiting for DNS ownership
 	// verification, or for their certificate once ownership is verified.
@@ -81,8 +81,9 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 	}
 	facts.EdgeRefusedSince = edgeRefusedSince(now)
 	if err := r.db.Pool().QueryRow(ctx, `SELECT CASE WHEN NOT e.online THEN e.name ELSE '' END,
- e.id IS NULL AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
+ EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
   AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
+  AND NOT EXISTS(SELECT 1 FROM paperboat.own_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) o WHERE o.id=e.id)
  FROM paperboat.tunnels t LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1`, tunnelID).Scan(&facts.RegionDown, &facts.NoRegion); err != nil {
 		return HealthFacts{}, translate(err)
 	}
@@ -141,15 +142,15 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 		view.OverallCode, view.Summary, view.RepairAction, view.Retrying = code, summary, action, retrying
 		return view
 	}
+	if facts.NoRegion {
+		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
+		return set("region_down", "No edge of your own is left in this tunnel's region, so its TCP and UDP ports can't be reached.",
+			"Add an edge in that region (`pb edge --help`), or delete the tunnel and make it again in another region.", false)
+	}
 	if facts.RegionDown != "" {
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
 		return set("region_down", "The region "+facts.RegionDown+" is down, so this tunnel's TCP and UDP ports can't be reached.",
 			"The tunnel comes back by itself, at the same address, when an edge of the region does.", true)
-	}
-	if facts.NoRegion {
-		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
-		return set("region_down", "None of your own edges is left for this tunnel's TCP and UDP ports.",
-			"Add an edge (`pb edge --help`), or switch the workspace to Paperboat's edges.", false)
 	}
 	if facts.BandwidthThrottled {
 		view.Dimensions.Access = HealthDimension{Status: "degraded", Code: "bandwidth_throttled"}

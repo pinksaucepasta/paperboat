@@ -210,8 +210,8 @@ func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID stri
 	return CheckTx(ctx, tx, scope, RawTunnels)
 }
 
-// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused tunnel resumes, or (resumes false) one
-// of its disabled routes is enabled. A paused tunnel or a disabled route is not counted, so without this check pausing makes room
+// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
+// of its disabled routes is enabled. None of these is counted, so without this check pausing makes room
 // for more than the plan has. Its numbers were held all along, so the ceiling of a workspace on its own edges does not apply.
 func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {
 	own, err := ownEdgesTx(ctx, tx, scope)

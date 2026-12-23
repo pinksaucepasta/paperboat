@@ -553,6 +553,12 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
+		// An expired tunnel is not counted, so a new end brings it back like a resume.
+		if input.ExpirySet && current.DesiredState == DesiredActive && current.ExpiresAt.Valid && !current.ExpiresAt.Time.After(r.now()) {
+			if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: current.AccountID, Team: current.OwnerTeamID.String}, current.ID, true); err != nil {
+				return err
+			}
+		}
 		// Changing audience must never silently convert a private TCP route into
 		// a publication (or hide a public listener behind private semantics).
 		if input.AccessMode != nil && *input.AccessMode != current.AccessMode {

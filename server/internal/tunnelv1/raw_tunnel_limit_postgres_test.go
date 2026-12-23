@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -47,6 +48,14 @@ func TestRawTunnelLimitHoldsWhenPortsComeBackOnPostgres(t *testing.T) {
 			ExpectedGeneration: generation("tunnel_routes", id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: p.a, AuditActorID: p.a, ActorType: "user", CorrelationID: key, Now: p.now})
 		return err
 	}
+	extend := func(id string) error {
+		t.Helper()
+		calls++
+		key, end := fmt.Sprintf("back_%d_%s", calls, p.suffix), time.Now().UTC().Add(time.Hour)
+		_, err := p.repository.Patch(t.Context(), PatchRecord{OperationID: "op_" + key, AuditEventID: "aud_" + key, TunnelID: id, AccountID: p.a, ExpiresAt: &end, ExpirySet: true,
+			ExpectedGeneration: generation("tunnels", id), IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: p.a, AuditActorID: p.a, ActorType: "user", CorrelationID: key, Now: p.now})
+		return err
+	}
 	ok := func(what string, err error) {
 		t.Helper()
 		if err != nil {
@@ -69,7 +78,14 @@ func TestRawTunnelLimitHoldsWhenPortsComeBackOnPostgres(t *testing.T) {
 	refused("enable the second's route", route(two, DesiredActive), planlimits.Pro, 1)
 	ok("pause the first again", tunnel(one, DesiredPaused))
 	ok("enable the second's route in its place", route(two, DesiredActive))
+	p.must(`UPDATE paperboat.tunnels SET desired_state='active',expires_at=now()-interval '1 hour' WHERE id=$1`, one)
+	refused("extend the expired first", extend(one), planlimits.Pro, 1)
 	ok("pause the second", tunnel(two, DesiredPaused))
+	ok("extend the first in its place", extend(one))
+	ok("disable the paused second's route", route(two, "disabled"))
+	ok("enable it: the tunnel stays paused", route(two, DesiredActive))
+	refused("resume the second", tunnel(two, DesiredActive), planlimits.Pro, 1)
+	ok("pause the first", tunnel(one, DesiredPaused))
 	p.must(`DELETE FROM paperboat.billing_workspaces WHERE user_id=$1`, p.a)
 	refused("resume on Free", tunnel(one, DesiredActive), planlimits.Free, 0)
 	ok("own edges", p.edges("account", p.a, "self-hosted-only", p.teamServer))

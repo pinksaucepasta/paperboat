@@ -432,3 +432,49 @@ func TestTunnelMovesRegionWithAllItsPortsOnPostgres(t *testing.T) {
 		t.Fatalf("a former member still has %d of the team's regions (%v)", left, err)
 	}
 }
+
+// A member who leaves the team and comes back keeps every number claimed wherever it is served.
+func TestLeavingAndRejoiningATeamKeepsPortsClaimedOnPostgres(t *testing.T) {
+	p := newPortPools(t)
+	member := func(active bool) {
+		t.Helper()
+		p.must(`UPDATE paperboat.team_members SET active=$3 WHERE team_id=$1 AND account_id=$2`, p.team, p.a, active)
+	}
+	want := "account:" + p.a + ":" + p.own + ",team:" + p.team + ":" + p.own
+	claimed := func(ports ...int) {
+		t.Helper()
+		for _, port := range ports {
+			if got := p.pools(p.ta, port); got != want {
+				t.Fatalf("port %d is claimed in %q, want %q", port, got, want)
+			}
+		}
+	}
+	if err := errors.Join(p.edges("account", p.a, "self-hosted-only", p.teamServer), p.add(p.ta, 28611)); err != nil {
+		t.Fatal(err)
+	}
+	claimed(28611)
+	member(false)
+	if facts, err := p.repository.HealthFacts(t.Context(), p.a, p.ta, p.now); err != nil || !facts.NoRegion {
+		t.Fatalf("no edge is left for the tunnel: %+v, %v", facts, err)
+	}
+	if err := p.add(p.ta, 28612); err != nil { // outside the team, in no region
+		t.Fatal(err)
+	}
+	member(true)
+	if err := p.database.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error { return chooseEntryRegionTx(ctx, tx, p.ta, p.own) }); err != nil {
+		t.Fatal(err)
+	}
+	claimed(28611, 28612)
+	// With a server of their own in the same region the tunnel stays there, and the team's servers serve it again after the return.
+	server := "shi_ports_a_" + p.suffix
+	p.server(server, "shn_ports_a_"+p.suffix, p.own, "account", p.a)
+	if err := p.edges("account", p.a, "self-hosted-only", p.teamServer, server); err != nil {
+		t.Fatal(err)
+	}
+	member(false)
+	if err := p.add(p.ta, 28613); err != nil {
+		t.Fatal(err)
+	}
+	member(true)
+	claimed(28611, 28612, 28613)
+}

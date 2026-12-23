@@ -94,8 +94,7 @@ BEGIN
  ELSE
   pools := ARRAY(SELECT wanted.kind||':'||wanted.id||':'||coalesce(chosen,'') UNION SELECT i.scope_kind||':'||i.scope_id||':'||n.region
   FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
-  WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND n.region=chosen
-   AND (wanted.kind='team' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,wanted.id)) ORDER BY 1);
+  WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND n.region=chosen ORDER BY 1); -- also those of a team they left: they may come back
  END IF;
  IF moved THEN
   PERFORM paperboat.move_public_ports_v1(wanted_tunnel,wanted.kind||':'||wanted.id,pools); -- all its numbers go with it, or none
@@ -256,7 +255,7 @@ BEGIN
    INTO scope FROM paperboat.tunnels WHERE id=NEW.tunnel_id;
   IF NOT paperboat.claim_public_port_v1(NEW.public_tcp_port,NEW.tunnel_id,scope.kind||':'||scope.id,
    paperboat.tunnel_port_pools_v1(NEW.tunnel_id)) THEN
-   RAISE EXCEPTION 'public port % belongs to another tunnel', NEW.public_tcp_port
+   RAISE EXCEPTION 'Public port % is already used by another tunnel. Delete this TCP or UDP route and add it again to get a new port.', NEW.public_tcp_port
     USING ERRCODE='23505',CONSTRAINT='tunnel_public_ports_owner';
   END IF;
  END IF;
@@ -281,8 +280,8 @@ BEGIN
  FOR held IN SELECT DISTINCT r.public_tcp_port AS port,t.name FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
   WHERE r.tunnel_id=wanted_tunnel AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted' ORDER BY 1 LOOP
   IF NOT paperboat.claim_public_port_v1(held.port,wanted_tunnel,wanted_owner,pools) THEN
-   -- Shown to the user as it is (selfhost.portTaken).
-   RAISE EXCEPTION 'Public port % of tunnel "%" is already used by another tunnel on the servers you are choosing. Delete that TCP or UDP route, make this change, then add the route again to get a new port.', held.port, held.name
+   -- Shown to the user as it is (selfhost.portTaken, tunnelv1.translate).
+   RAISE EXCEPTION 'Public port % of tunnel "%" is already used by another tunnel in the region it has to move to. Delete that TCP or UDP route or the tunnel, make this change, then add it again to get a new port.', held.port, held.name
     USING ERRCODE='23505',CONSTRAINT='tunnel_public_ports_owner';
   END IF;
  END LOOP;

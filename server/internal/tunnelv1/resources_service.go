@@ -553,7 +553,9 @@ func (s *ResourceService) routeView(ctx context.Context, row dbsqlc.TunnelRoute)
 		return view, nil
 	}
 	region, err := s.repository.EntryRegion(ctx, row.TunnelID)
-	view.HostMatch.Hostname = region.hostname(view.HostMatch.Hostname)
+	if view.HostMatch.Hostname = region.hostname(view.HostMatch.Hostname); region.ID == "" {
+		view.HostMatch.Hostname = "" // no region, no address
+	}
 	return view, err
 }
 
