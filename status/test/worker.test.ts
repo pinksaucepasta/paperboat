@@ -1,5 +1,6 @@
 // Integration: the real Worker code on a local D1 (wrangler's getPlatformProxy), time driven by hand.
 import { after, before, test } from "node:test"
+import { withMail } from "./sockets.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -496,16 +497,11 @@ test("a unit with no decision yet is 'new / collecting data' on its own row and 
 })
 
 // Canary alerts: signed lines from a node probe, stored once by id, one mail per post, a bounded log with an authenticated pull.
-const MAILENV = () => ({ ...env(), MAIL_ENDPOINT: "https://mail.test/send", MAIL_KEY: "mk", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test", ALERTS_TOKEN: "read-secret" }) as Env
+const MAILENV = () => ({ ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "mk", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test", ALERTS_TOKEN: "read-secret" }) as Env
 const aline = (i: number, over: object = {}) => ({ id: `alert-${String(i).padStart(6, "0")}`, kind: "red", step: "exec_b_to_a", text: `canary-eu -> canary-us: step ${i} failed`, at: "2026-12-02T12:00:00Z", ...over })
 async function postAlert(lines: unknown[], e: Env = MAILENV(), { key = "k-device", vantage = "device", ts = Date.now(), raw }: { key?: string; vantage?: string; ts?: number; raw?: string } = {}) {
   const body = raw ?? JSON.stringify({ vantage, ts, lines })
   return call(new Request("https://status.test/api/probe/alert", { method: "POST", body, headers: { "x-status-signature": await sign(key, `${vantage}\n${ts}\n${body}`) } }), e, ctx)
-}
-async function withMail<T>(run: (sent: { to: string[]; subject: string; html: string }[]) => Promise<T>, status = 200): Promise<T> {
-  const real = globalThis.fetch, sent: { to: string[]; subject: string; html: string }[] = []
-  globalThis.fetch = (async (_u: unknown, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return new Response("{}", { status }) }) as typeof fetch
-  try { return await run(sent) } finally { globalThis.fetch = real }
 }
 const alertRows = async () => (await db.prepare("SELECT id FROM alerts ORDER BY seq").all<{ id: string }>()).results
 
@@ -666,18 +662,17 @@ test("delayed minutes are their own bucket: not in the percentage, shown as unkn
 })
 
 test("subscribe: the daily quota is spent only by a confirmation mail that was sent", async () => {
-  const mail = { ...env(), MAIL_ENDPOINT: "https://mail.example.test/emails", MAIL_KEY: "k", MAIL_FROM: "Status <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
+  const mail = { ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "k", MAIL_FROM: "Status <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
   const quota = async () => Number((await db.prepare("SELECT v FROM kv WHERE k LIKE 'sub:%'").first<{ v: string }>())?.v ?? 0)
   const post = (email: string) => call(new Request("https://status.test/api/subscribe", { method: "POST", body: JSON.stringify({ email }) }), mail)
-  const realFetch = globalThis.fetch
-  try {
-    globalThis.fetch = (async () => new Response("down", { status: 503 })) as typeof fetch
+  await withMail(async () => {
     assert.equal((await post("one@example.test")).status, 502)
     assert.equal(await quota(), 0)
-    globalThis.fetch = (async () => new Response("{}", { status: 200 })) as typeof fetch
+  }, { RCPT: "450 busy" })
+  await withMail(async () => {
     assert.equal((await post("two@example.test")).status, 200)
     assert.equal(await quota(), 1)
-  } finally { globalThis.fetch = realFetch }
+  })
 })
 
 test("a snapshot build that started earlier never overwrites one that started later", async () => {
@@ -724,17 +719,13 @@ test("a unit never seen before is not green on its first healthy sample", async 
 })
 
 test("subscribe: a failed send does not make the retry look like 'already sent'", async () => {
-  const mail = { ...env(), MAIL_ENDPOINT: "https://mail.example.test/emails", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
+  const mail = { ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
   const post = () => call(new Request("https://status.test/api/subscribe", { method: "POST", body: JSON.stringify({ email: "retry@example.test" }) }), mail)
-  const real = globalThis.fetch
-  const sent: string[] = []
-  try {
-    globalThis.fetch = (async () => new Response("down", { status: 503 })) as typeof fetch
-    assert.equal((await post()).status, 502)
-    globalThis.fetch = (async (_u: unknown, init: RequestInit) => { sent.push(String(init.body)); return new Response("{}") }) as typeof fetch
+  await withMail(async () => assert.equal((await post()).status, 502), { greeting: "" })
+  await withMail(async (sent) => {
     assert.equal((await post()).status, 200)
     assert.equal(sent.length, 1) // the retry really sent the mail
-  } finally { globalThis.fetch = real }
+  })
 })
 
 test("confirm and unsubscribe links only act on POST (a mailbox scanner's GET changes nothing)", async () => {
@@ -749,12 +740,10 @@ test("confirm and unsubscribe links only act on POST (a mailbox scanner's GET ch
 })
 
 test("admin: a retried write with the same idempotency key creates one incident; mail failures are reported; no token means closed", async () => {
-  const mail = { ...env(), MAIL_ENDPOINT: "https://mail.example.test/emails", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
+  const mail = { ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
   await db.prepare("INSERT OR REPLACE INTO subscribers (email, token, confirmed, created, last_mail) VALUES ('m@example.test', 'tokm', 1, 1, 0)").run()
   const create = (headers: Record<string, string>) => call(new Request("https://status.test/api/admin/incidents", { method: "POST", headers: { authorization: "Bearer admin-secret", "content-type": "application/json", ...headers }, body: JSON.stringify({ title: "Once", body: "One incident.", components: ["api"] }) }), mail)
-  const real = globalThis.fetch
-  try {
-    globalThis.fetch = (async () => new Response("down", { status: 500 })) as typeof fetch
+  await withMail(async () => {
     const first = (await (await create({ "idempotency-key": "key-0000001" })).json()) as { id: string; mail: { failed: number } }
     assert.ok(first.mail.failed >= 1) // every confirmed subscriber failed
     const again = (await (await create({ "idempotency-key": "key-0000001" })).json()) as { id: string; replayed?: boolean }
@@ -762,7 +751,7 @@ test("admin: a retried write with the same idempotency key creates one incident;
     assert.equal(again.replayed, true)
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE title = 'Once'").first<{ n: number }>())!.n, 1)
     assert.equal((await create({ "idempotency-key": "x" })).status, 400)
-  } finally { globalThis.fetch = real }
+  }, { "DATA.": "554 no" })
   const closed = await call(new Request("https://status.test/api/admin/state", { headers: { authorization: "Bearer " } }), { ...env(), ADMIN_TOKEN: "" } as Env)
   assert.equal(closed.status, 503)
   const multiline = await admin("/api/admin/incidents", { title: "two\nlines", body: "x", components: ["api"] })
