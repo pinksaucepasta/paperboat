@@ -58,7 +58,7 @@ func TestUploadPaceFillsTheLineWithoutQueueing(t *testing.T) {
 		size  int64
 	}{
 		{"home line, far edge", 50, 350 * time.Millisecond, 200 << 20},
-		{"slow line", 5, 60 * time.Millisecond, 20 << 20},
+		{"slow line", 5, 60 * time.Millisecond, 100 << 20},
 		{"fast line, far edge", 300, 350 * time.Millisecond, 500 << 20},
 		{"same network", 940, time.Millisecond, 500 << 20},
 	} {

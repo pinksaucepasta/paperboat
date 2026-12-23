@@ -58,7 +58,7 @@ func TestSendToThisComputerCopiesIntoItsOwnInbox(t *testing.T) {
 		}
 	}))
 	defer backend.Close()
-	writeTestProfile(t, directory, configPath, backend.URL)
+	writeTestProfileOf(t, directory, configPath, backend.URL, config.Account{ID: "user_1"})
 	registration.ServerURL, registration.InboxPath = backend.URL, inboxPath
 	registration.UpdatedAt = time.Now().UTC()
 	if err = state.SaveRegistration(registration); err != nil {

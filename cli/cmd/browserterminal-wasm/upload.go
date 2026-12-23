@@ -46,7 +46,7 @@ func (p *uploadPace) begin(offset int64) {
 		p.window = uploadWindowStart
 	}
 	if p.probing > 0 {
-		p.probing, p.window = 0, p.resume
+		p.probing, p.window = 0, max(p.window, p.resume)
 	}
 	p.roundEnd, p.total, p.trips, p.full, p.sent = offset, 0, 0, false, nil
 }
@@ -67,10 +67,10 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 	if offset < p.roundEnd || p.trips == 0 {
 		return
 	}
-	rtt := p.total / time.Duration(p.trips)
+	rtt, steady := p.total/time.Duration(p.trips), p.probing == 0
 	switch {
 	case p.probing > 0:
-		if p.probing--; p.probing == 0 {
+		if p.probing--; p.probing == 1 {
 			p.base, p.baseAt, p.window = rtt, now, p.resume
 		}
 	case p.base == 0 || rtt <= p.base:
@@ -78,9 +78,9 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 	case rtt <= p.base+uploadQueueTarget/4:
 		p.baseAt = now
 	case now.Sub(p.baseAt) > uploadBaseAge:
-		p.probing, p.resume, p.window = 2, p.window, uploadWindowMin // one round empties the line, the next measures it
+		p.probing, p.resume, p.window = 3, p.window, uploadFrameBytes // a round empties the line, one measures it, one fills it again
 	}
-	if p.probing == 0 && p.full {
+	if steady && p.probing == 0 && p.full {
 		next := int64(float64(p.window) * float64(p.base+uploadQueueTarget) / float64(rtt))
 		p.window = min(max(next, uploadWindowMin), 2*p.window, uploadWindowMax)
 	}
