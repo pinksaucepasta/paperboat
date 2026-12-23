@@ -141,6 +141,31 @@ func TestPrivateTCPProxyCarriesTheOwningUser(t *testing.T) {
 	}
 }
 
+// Another user's connection whose owner is slow to find does not hold up the owner's next one.
+func TestPrivateTCPProxyServesTheOwnerDuringASlowLookup(t *testing.T) {
+	var dials, lookups atomic.Int32
+	release := make(chan struct{})
+	defer close(release)
+	proxy := startTCPPeerProxy(t, func(net.Conn) (uint32, error) {
+		if lookups.Add(1) == 1 {
+			<-release
+			return 502, nil
+		}
+		return 501, nil
+	}, 501, &dials)
+	stuck, err := net.Dial("tcp4", strings.TrimPrefix(proxy.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stuck.Close()
+	for lookups.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if !echoes(t, proxy) {
+		t.Fatal("the owner's connection waited for another user's lookup")
+	}
+}
+
 // An IPv6 loopback listener serves its owner and refuses another uid (fake lookup), and the real kernel lookup
 // attributes this process's own ::1 connection.
 func TestPrivateTCPProxyOnIPv6LoopbackServesItsOwnerAndRefusesAnotherUser(t *testing.T) {

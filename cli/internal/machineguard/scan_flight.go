@@ -9,7 +9,8 @@ import (
 
 // A scan of every socket is the only way macOS and Windows name a connection's owner, and any local user can ask for
 // one by connecting. Scans may use one part in scanShare of a core, with scanCredit of that time saved up for a burst
-// (0.2 s of scanning); past that they wait. Nobody is refused or let in for it: a lookup waits for a real answer.
+// (0.2 s of scanning); past that they wait, never longer than scanCredit for one scan however long a loaded or paused
+// computer made it. Nobody is refused or let in for it: a lookup waits for a real answer.
 const (
 	scanShare  = 10
 	scanCredit = 2 * time.Second
@@ -60,5 +61,5 @@ func (f *scanFlight[T]) scan(call *scanCall[T]) {
 	if oldest := started.Add(-scanCredit); f.paid.Before(oldest) {
 		f.paid = oldest
 	}
-	f.paid = f.paid.Add(scanShare * time.Since(started))
+	f.paid = f.paid.Add(min(scanShare*time.Since(started), scanCredit))
 }

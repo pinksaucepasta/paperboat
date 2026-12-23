@@ -66,3 +66,18 @@ func TestScanFlightBoundsTheTimeSpentScanning(t *testing.T) {
 		t.Fatalf("%v of scanning in %v, want at most %v", got, time.Since(started), allowed)
 	}
 }
+
+// A scan stretched by a loaded or paused computer does not hold every later lookup up for ten times as long.
+func TestScanFlightCapsTheWaitAfterASlowScan(t *testing.T) {
+	flight := &scanFlight[bool]{fetch: func() (bool, error) { return true, nil }}
+	flight.fetch = func() (bool, error) {
+		time.Sleep(2 * scanCredit / scanShare)
+		return true, nil
+	}
+	for range 2 {
+		_, _ = flight.get()
+	}
+	if wait := time.Until(flight.paid); wait > scanCredit {
+		t.Fatalf("the next lookup waits %v, want at most %v", wait, scanCredit)
+	}
+}

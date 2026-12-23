@@ -50,7 +50,7 @@ func attributeSID(accepted net.Conn, lookup func(socketTuple) ([]tcpOwner, error
 		return "", err
 	}
 	var bound int64 // bind time of the row of the last answer; attributeOwner accepts only that answer
-	pid, err := attributeOwnerState(tuple, func(tuple socketTuple) ([]socketOwner, error) {
+	pid, err := attributeAccepted(accepted, tuple, func(tuple socketTuple) ([]socketOwner, error) {
 		rows, err := lookup(tuple)
 		owners := make([]socketOwner, len(rows))
 		bound = 0
@@ -64,6 +64,15 @@ func attributeSID(accepted net.Conn, lookup func(socketTuple) ([]tcpOwner, error
 		return "", err
 	}
 	return user(pid, bound)
+}
+
+// socketOpen asks for the socket's TCP_INFO (SIO_TCP_INFO, Windows 10 1703; ConPTY already needs a newer one).
+func socketOpen(fd uintptr) (bool, error) {
+	const sioTCPInfo, tcpStateClosed = 0xD8000027, 0
+	var version, read uint32
+	var info [256]byte // TCP_INFO_v0 (88 bytes); it begins with the state
+	err := windows.WSAIoctl(windows.Handle(fd), sioTCPInfo, (*byte)(unsafe.Pointer(&version)), uint32(unsafe.Sizeof(version)), &info[0], uint32(len(info)), &read, nil, 0)
+	return err == nil && read >= 4 && binary.LittleEndian.Uint32(info[:]) != tcpStateClosed, err
 }
 
 // The connection tables, one scan of each shared by every lookup waiting for it.

@@ -24,6 +24,12 @@ func lookupOwnersPCBList(tuple socketTuple) ([]socketOwner, error) {
 	return parsePCBList(buf, tuple)
 }
 
+func socketOpen(fd uintptr) (bool, error) {
+	const tcpsClosed = 0 // netinet/tcp_fsm.h
+	info, err := unix.GetsockoptTCPConnectionInfo(int(fd), unix.IPPROTO_TCP, unix.TCP_CONNECTION_INFO)
+	return err == nil && info.State != tcpsClosed, err
+}
+
 // socketpairCloexec makes the route pair; macOS has no SOCK_CLOEXEC, so close-on-exec is set under ForkLock.
 func socketpairCloexec() ([2]int, error) {
 	syscall.ForkLock.RLock()
