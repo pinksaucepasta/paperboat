@@ -153,11 +153,14 @@ func RecordingSharingTx(ctx context.Context, tx *db.Tx, w Workspace) (string, er
 }
 
 // emptyPolicy is version 1 of a workspace that has none yet.
-const emptyPolicy = "{\n  \"rules\": []\n}\n"
+const emptyPolicy = "{\n" + defaultAccessLine + "  \"rules\": []\n}\n"
+
+// defaultAccessLine says what holds without it, so that people find where to change it.
+const defaultAccessLine = "  \"default_access\": {\"previews\": \"public\", \"tunnels\": \"public\"},\n"
 
 // teamDefaultPolicy is a new team's version 1: owners and admins use the team ENV, as before
 // the policy owned it (the owner keeps it regardless, by the owner guardrail).
-const teamDefaultPolicy = "{\n  \"rules\": [\n    {\"src\": [\"role:admin\"], \"dst\": [\"env:team\"], \"allow\": [\"env_read\", \"env_write\"]}\n  ]\n}\n"
+const teamDefaultPolicy = "{\n" + defaultAccessLine + "  \"rules\": [\n    {\"src\": [\"role:admin\"], \"dst\": [\"env:team\"], \"allow\": [\"env_read\", \"env_write\"]}\n  ]\n}\n"
 
 // policyTx returns the workspace's current policy, creating version 1 when it has none (a
 // personal workspace; teams get theirs when created). Lock must be held.
@@ -200,16 +203,16 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	var rows pgx.Rows
 	var err error
 	if w.TeamID != "" {
-		rows, err = tx.Query(ctx, `SELECT m.account_id,u.primary_email,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active ORDER BY m.account_id`, w.TeamID)
+		rows, err = tx.Query(ctx, `SELECT m.account_id,u.primary_email,u.display_name,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END FROM team_members m JOIN teams t USING(team_id) JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active ORDER BY m.account_id`, w.TeamID)
 	} else {
-		rows, err = tx.Query(ctx, `SELECT id,primary_email,'owner' FROM users WHERE id=$1`, w.Owner)
+		rows, err = tx.Query(ctx, `SELECT id,primary_email,display_name,'owner' FROM users WHERE id=$1`, w.Owner)
 	}
 	if err != nil {
 		return inv, err
 	}
 	for rows.Next() {
 		var m policy.Member
-		if err = rows.Scan(&m.AccountID, &m.Email, &m.Role); err != nil {
+		if err = rows.Scan(&m.AccountID, &m.Email, &m.Name, &m.Role); err != nil {
 			rows.Close()
 			return inv, err
 		}

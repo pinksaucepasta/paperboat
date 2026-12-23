@@ -115,7 +115,7 @@
         "previews": {
           "$ref": "#/$defs/accessMode",
           "default": "public",
-          "description": "Access of new previews; a TCP preview is always private.",
+          "description": "Access of new tunnels with a time limit (previews); a TCP one is always private.",
           "examples": [
             "private"
           ]
@@ -123,7 +123,7 @@
         "tunnels": {
           "$ref": "#/$defs/accessMode",
           "default": "public",
-          "description": "Access of new tunnels; a TCP tunnel that would get team is private.",
+          "description": "Access of new tunnels without a time limit; a TCP one that would get team is private.",
           "examples": [
             "team"
           ]
@@ -502,7 +502,7 @@
     },
     "default_access": {
       "$ref": "#/$defs/defaultAccess",
-      "description": "Who can open a new preview or tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already.",
+      "description": "Who can open a new tunnel when the person creating it does not choose: public is anyone with the address, private is its owner and who they let in, team is every member; previews is for tunnels with a time limit, tunnels for those without. An explicit choice wins, and it changes nothing that exists already.",
       "examples": [
         {
           "previews": "private",
