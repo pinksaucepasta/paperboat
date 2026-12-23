@@ -37,6 +37,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
+	"github.com/pinksaucepasta/paperboat/shared/routeobservation"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -335,7 +336,7 @@ func (c *capacity) edge(ctx context.Context, node string) {
 	post := func(name, path string, request any) (int, []byte) {
 		body, _ := json.Marshal(request)
 		return c.do(ctx, name, http.MethodPost, path, body, func(r *http.Request) {
-			r.Header.Set("Authorization", "Bearer "+capacityEdgeCredential)
+			r.Header.Set("Authorization", "Bearer "+capacityEdgeCredential+node)
 			r.Header.Set("X-Paperboat-Edge-Node-ID", node)
 			r.Header.Set("X-Paperboat-Edge-Process-Epoch", capacityEdgeEpoch)
 			r.Header.Set("Content-Type", "application/json")
@@ -347,13 +348,22 @@ func (c *capacity) edge(ctx context.Context, node string) {
 		_ = json.Unmarshal(raw, &answer)
 		return answer.StaleRouteIDs
 	}
+	tunnelsChanged := make(chan struct{}, 1)
+	go c.edgeTunnels(ctx, node, post, tunnelsChanged)
 	go func() {
-		since := ""
+		since, tunnelsAt := "", ""
 		for ctx.Err() == nil {
 			status, raw := post("edge endpoint-admissions", runtimewire.EdgeEndpointPullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since, WaitMilliseconds: 25_000})
 			var answer runtimewire.Snapshot
 			if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Cursor != "" {
 				since = answer.Cursor
+				if answer.TunnelsChangedAt != "" && answer.TunnelsChangedAt != tunnelsAt {
+					tunnelsAt = answer.TunnelsChangedAt
+					select {
+					case tunnelsChanged <- struct{}{}:
+					default:
+					}
+				}
 				var ready []runtimewire.Observation
 				if answer.Carriers != nil {
 					for _, carrier := range *answer.Carriers {
@@ -412,6 +422,57 @@ func (c *capacity) edge(ctx context.Context, node string) {
 		}
 		post("edge private-access", "/v1/edge/private-access/carrier-admissions", map[string]string{"edge_node_id": node, "edge_process_epoch": capacityEdgeEpoch})
 		sleepFor(ctx, capacityEdgePoll-time.Since(started))
+	}
+}
+
+// edgeTunnels is the edge's RouteWorker: it reads its lasting tunnels when told they changed and else every 10 s
+// (routeQuietGap), reports new ones prepared and then ready, and repeats what it serves every 5 s (its control interval).
+func (c *capacity) edgeTunnels(ctx context.Context, node string, post func(name, path string, request any) (int, []byte), changed <-chan struct{}) {
+	var held []routeobservation.RouteObservation
+	report := func(state string) {
+		for i := range held {
+			held[i].State, held[i].ObservedState = state, state
+		}
+		for batch := range slices.Chunk(held, 100) {
+			post("edge route-observations", "/v1/edge/routes/observations", map[string]any{"edge_node_id": node, "routes": batch})
+		}
+	}
+	// read is one whole snapshot; pages of different versions are never joined.
+	read := func(version string) ([]routeobservation.RouteObservation, string) {
+		var routes []routeobservation.RouteObservation
+		for cursor, first := "", ""; ; {
+			status, raw := post("edge desired-routes", "/v1/edge/routes/desired-state", map[string]string{"edge_node_id": node, "process_epoch": capacityEdgeEpoch, "version": version, "cursor": cursor})
+			var page struct {
+				Unchanged bool                                `json:"unchanged"`
+				Version   string                              `json:"version"`
+				Next      string                              `json:"next_cursor"`
+				Routes    []routeobservation.RouteObservation `json:"routes"`
+			}
+			if status != http.StatusOK || json.Unmarshal(raw, &page) != nil || page.Unchanged || first != "" && page.Version != first {
+				return nil, version
+			}
+			routes, first, cursor = append(routes, page.Routes...), page.Version, page.Next
+			if cursor == "" {
+				return routes, first
+			}
+		}
+	}
+	version, readAt := "", time.Time{}
+	for ctx.Err() == nil {
+		if time.Since(readAt) >= 10*time.Second {
+			readAt = time.Now()
+			if routes, next := read(version); next != version {
+				held, version = routes, next
+				report("prepared")
+			}
+		}
+		report("ready")
+		select {
+		case <-ctx.Done():
+		case <-changed:
+			readAt = time.Time{}
+		case <-time.After(capacityEdgePoll):
+		}
 	}
 }
 

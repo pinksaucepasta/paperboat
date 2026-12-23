@@ -219,6 +219,16 @@ ON CONFLICT (id) DO UPDATE SET last_heartbeat_at=now(),registry_expires_at=now()
 		}
 	}
 	beat()
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES('region','Load region',true) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= count; i++ { // each signs in with its own credential, as an enrolled managed node does
+		node := "fleet_edge_" + strconv.Itoa(i)
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+VALUES($1,$1,sha256(convert_to($1,'UTF8')),sha256(convert_to($2,'UTF8')),'fixture','load edge','tunnel','global','global',$1,true) ON CONFLICT DO NOTHING`, node, capacityEdgeCredential+node); err != nil {
+			t.Fatal(err)
+		}
+	}
 	go func() {
 		for ticker := time.NewTicker(5 * time.Second); ; {
 			select {
