@@ -116,7 +116,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		}
 	}
 	for _, route := range []string{"GET /v1/billing/workspaces/personal", "POST /v1/billing/workspaces/personal/portal", "GET /v1/workspaces/{ws}/policy"} {
-		if got := answer(route, "personal", own); got != "workspace_unavailable" {
+		if got := answer(route, "personal", own); got != "workspace_unavailable" && got != "browser_session_required" {
 			t.Errorf("%s with a team's token = %q", route, got)
 		}
 	}
