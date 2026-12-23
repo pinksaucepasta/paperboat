@@ -42,6 +42,7 @@ import (
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -164,6 +165,7 @@ type Options struct {
 	MachineLatency           machineLatencyService
 	ManagedSSH               *managedssh.Service
 	BreakGlass               BreakGlassAPI
+	Maintenance              *maintenance.State
 	DiagnosticUploads        *diagnosticuploads.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
@@ -890,6 +892,7 @@ func NewRouter(opts Options) http.Handler {
 	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, time.Now, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
+	handler = maintenanceGate(opts.Maintenance, opts.Config.HTTP.AllowedOrigins, handler)
 	handler = correlationID(handler)
 	handler = requestID(handler)
 	return handler

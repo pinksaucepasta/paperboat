@@ -55,6 +55,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
@@ -253,6 +254,15 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	// Read before the first request: a server that starts while maintenance is on refuses from the start.
+	maintenanceMode := maintenance.New(store, opts.Config.StateDirectory, opts.Logger)
+	maintenanceContext, cancelMaintenance := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+	err = maintenanceMode.Refresh(maintenanceContext)
+	cancelMaintenance()
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	mintWithdrawals := mintwithdrawal.NewWatcher(store.Pool(), store.Direct(), mintKeys)
 	withdrawalContext, cancelWithdrawals := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
 	err = mintWithdrawals.Apply(withdrawalContext)
@@ -298,7 +308,7 @@ func New(opts Options) (*App, error) {
 	}
 	draining := new(atomic.Bool)
 	warmed := new(atomic.Bool)
-	checker := readinessChecker{cfg: opts.Config, db: store, draining: draining, warmed: warmed}
+	checker := readinessChecker{cfg: opts.Config, db: store, maintenance: maintenanceMode, draining: draining, warmed: warmed}
 	flowLog := flowlog.New(store, opts.Config.Business)
 	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{Flows: flowLog, ExpiredAccessSessionRetention: opts.Config.UserMachines.ExpiredAccessSessionRetention, PairingLifetime: opts.Config.UserMachines.PairingLifetime, OfflineAfter: opts.Config.UserMachines.OfflineAfter, AllowedPlatforms: opts.Config.UserMachines.AllowedPlatforms, TerminalCreateMaxAttempts: opts.Config.TerminalSessions.MaxAttemptsBeforeAlert, TerminalOperationMaxAge: opts.Config.TerminalSessions.OperationMaxAge}, workspaceBilling)
 	teamInboxService, err := teaminbox.New(store, opts.Config.Access.FileTransfer)
@@ -831,6 +841,7 @@ func New(opts Options) (*App, error) {
 		MCPAuthorizer:            mcpAuthorizer,
 		MCPAgents:                mcpAgents,
 		BreakGlass:               breakGlass,
+		Maintenance:              maintenanceMode,
 		ClientUpdatePolicy:       clientUpdatePolicy,
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
@@ -936,6 +947,7 @@ func New(opts Options) (*App, error) {
 	progress.OnIteration = func(name string, interval time.Duration) { // the F21-55 per-job run count
 		opts.Logger.Debug("worker iteration", "worker", name, "interval", interval)
 	}
+	progress.Gate = maintenanceGate(maintenanceMode, progress)
 	serverWorkers := []workers.Worker{
 		observedWorker(supportService, "worker_transactional_mail", mailService.Run, progress),
 		observedWorker(supportService, "worker_account_deletion", accountDeletionOutbox.Run, progress),
@@ -961,7 +973,8 @@ func New(opts Options) (*App, error) {
 			return workspaceDomainWorker.IssueCertificates(ctx, 50)
 		}), progress))
 	if analyticsCapture != nil {
-		serverWorkers = append(serverWorkers, analyticsCapture.Run, func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) })
+		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
+			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
 	// Owners (and operators, for global nodes) hear in the bell when a self-hosted node is outdated or below its floor.
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_node_update_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
@@ -1057,9 +1070,10 @@ func New(opts Options) (*App, error) {
 	}), progress))
 	if stripeClient != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_billing", periodicPreviewTunnelWorker(time.Minute, func(ctx context.Context) error {
+			missed := catchUpPayments(ctx, store, workspaceBilling)
 			billingContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 			defer cancel()
-			err := workspaceBilling.ReconcileMemberships(billingContext, 128)
+			err := errors.Join(missed, workspaceBilling.ReconcileMemberships(billingContext, 128))
 			workers.IterationFailure(ctx, "team_billing_reconcile", "team_billing_failed", err)
 			outcome := "success"
 			if err != nil {
@@ -1126,6 +1140,9 @@ func New(opts Options) (*App, error) {
 		observedWorker(supportService, "worker_machine_events", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return machineEventHub.ListenFor(ctx, 24*time.Second)
 		}), progress),
+		observedWorker(supportService, "worker_maintenance", listenerWorker(24*time.Second, func(ctx context.Context) error {
+			return maintenanceMode.ListenFor(ctx, 24*time.Second)
+		}), progress),
 		// Every replica keeps its own in-memory peer policy documents in sync from the same notifications.
 		observedWorker(supportService, "worker_peer_policy", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return peerNetworkService.ListenPolicy(ctx, store.Direct(), 24*time.Second)
@@ -1154,7 +1171,7 @@ func New(opts Options) (*App, error) {
 		return ctx.Err()
 	}), progress))
 	if opts.Config.Certificates.Enabled && opts.Config.Certificates.DNSZoneID != "" {
-		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config)
+		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config, maintenanceMode.Settling)
 		if dnsErr != nil {
 			_ = store.Close()
 			return nil, dnsErr
@@ -1180,6 +1197,7 @@ func New(opts Options) (*App, error) {
 	}
 	application := &App{
 		draining:             draining,
+		maintenance:          maintenanceMode,
 		warmed:               warmed,
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,

@@ -1070,6 +1070,7 @@ type ControlServerNode struct {
 	LastSeenAt    time.Time
 	CreatedAt     time.Time
 	PublicAddress sql.NullString
+	Maintenance   string
 }
 
 type ControlServerNodeAcmeCache struct {
@@ -2105,6 +2106,18 @@ type MachineTopicGeneration struct {
 	Topic      string
 	Generation int64
 	UpdatedAt  time.Time
+}
+
+type Maintenance struct {
+	ID                 bool
+	Enabled            bool
+	Body               string
+	ExpectedEnd        sql.NullTime
+	Since              time.Time
+	OperatorID         sql.NullString
+	Host               string
+	EndedAt            sql.NullTime
+	PaymentsCaughtUpAt sql.NullTime
 }
 
 type ManagedHostUsage struct {

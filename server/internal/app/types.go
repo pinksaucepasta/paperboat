@@ -6,6 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
@@ -44,7 +45,8 @@ type Options struct {
 }
 
 type App struct {
-	draining *atomic.Bool
+	maintenance *maintenance.State
+	draining    *atomic.Bool
 	// warmed turns true once warm has run (readinessChecker reports not ready until then); warm primes the
 	// pool and the heavy cutover queries.
 	warmed               *atomic.Bool

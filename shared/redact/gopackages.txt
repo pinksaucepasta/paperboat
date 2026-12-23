@@ -392,6 +392,7 @@ github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinechannel
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
+github.com/pinksaucepasta/paperboat/shared/maintenance
 github.com/pinksaucepasta/paperboat/shared/managedssh
 github.com/pinksaucepasta/paperboat/shared/mcpcatalog
 github.com/pinksaucepasta/paperboat/shared/metrics

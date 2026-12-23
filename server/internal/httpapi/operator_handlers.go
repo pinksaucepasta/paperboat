@@ -105,6 +105,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/accounts/{account_id}/sessions/revoke":                          {"admin", "account_id", "", "user.signed_out_everywhere", true},
 	"POST /v1/admin/billing/workspaces/{workspace_id}/grant":                        {"admin", "workspace_id", "", "plan.granted", true},
 	"POST /v1/admin/billing/workspaces/{workspace_id}/revoke":                       {"admin", "workspace_id", "", "plan.grant_ended", true},
+	"GET /v1/admin/maintenance":                                                     {"admin", "", "maintenance", "", false},
+	"PUT /v1/admin/maintenance":                                                     {"admin", "", "maintenance", "maintenance.changed", false},
 	"GET /v1/admin/announcements":                                                   {"admin", "", "announcements", "", false},
 	"POST /v1/admin/announcements":                                                  {"admin", "", "announcements", "announcement.created", false},
 	"PUT /v1/admin/announcements/{announcement_id}":                                 {"admin", "announcement_id", "", "announcement.changed", false},
@@ -312,7 +314,7 @@ var operatorTargetKinds = map[string]string{
 	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "selfhost/installations": "selfhost_installation", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/enrollments": "node", "server-nodes/enrollments": "node",
-	"control-operations": "job", "transactional-mails": "mail", "billing/products": "plan_price", "config/billing": "plan_allowances", "client-update-policy": "oldest_version",
+	"control-operations": "job", "transactional-mails": "mail", "billing/products": "plan_price", "config/billing": "plan_allowances", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
 
 type operatorResponse struct {
@@ -356,6 +358,9 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	registerServerNodes(mux, opts)
 	if opts.Announcements != nil {
 		registerOperatorAnnouncements(mux, opts)
+	}
+	if opts.Maintenance != nil {
+		registerOperatorMaintenance(mux, opts)
 	}
 	if opts.CustomerNotices != nil {
 		registerOperatorNotices(mux, opts)

@@ -13,6 +13,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
@@ -178,6 +179,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}()
 	go func() { defer safego.Report(); a.db.RunReplicaLag(runContext) }()
+	go a.maintenance.Watch(runContext)
 	listeners := cmp.Or(a.listeners, workers.NewSupervisor())
 	go func() {
 		defer safego.Report()
@@ -191,7 +193,8 @@ func (a *App) Run(ctx context.Context) error {
 	nodeDrained := make(chan struct{})
 	if r := a.cfg.Reporting; r.Region != "" {
 		// Every node heartbeats its own row (not a leader job), so the shared record lists all equal nodes.
-		node := servernodes.Node{ID: r.Region + "-" + r.Instance, Region: r.Region, Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: a.telemetryStartedAt}
+		node := servernodes.Node{ID: r.Region + "-" + r.Instance, Region: r.Region, Version: buildinfo.Version, Commit: buildinfo.Commit, StartedAt: a.telemetryStartedAt,
+			Maintenance: a.maintenance.Mark, MaintenanceChanged: a.maintenance.Changed}
 		go func() {
 			defer safego.Report()
 			servernodes.Run(runContext, a.db, node, reportHeartbeat(runContext, a.logger),
@@ -388,6 +391,8 @@ func (a *App) updateServiceTelemetry(status health.HealthStatus, code, summary, 
 type readinessChecker struct {
 	cfg config.Config
 	db  *db.DB
+	// maintenance: a server that refuses everything is ready without a database, so the proxy keeps sending it requests.
+	maintenance *maintenance.State
 	// draining is set when shutdown starts, so the proxy stops sending new requests here (F21-09).
 	draining *atomic.Bool
 	// warmed, when set, holds readiness back until the warm-up ran: ready then means "answers in normal time".
@@ -400,6 +405,9 @@ func (r readinessChecker) Ready(ctx context.Context) error {
 	}
 	if r.warmed != nil && !r.warmed.Load() {
 		return fmt.Errorf("%w: warming up", httpapi.ErrNotReady)
+	}
+	if _, on := r.maintenance.On(); on {
+		return nil
 	}
 	if err := r.db.Ping(ctx); err != nil {
 		return fmt.Errorf("database is not ready: %w", err)

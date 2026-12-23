@@ -301,7 +301,9 @@ amount_remaining
 amount_total
 an
 analytics
+analytics_capture
 analytics_not_configured
+analytics_tail
 analytics_unavailable
 ancestor
 ancestors
@@ -2422,6 +2424,7 @@ expect_region
 expected
 expected_assignment_version
 expected_binary_names
+expected_end
 expected_fingerprint
 expected_generation
 expected_install_root
@@ -8622,6 +8625,7 @@ worker_iteration_failed
 worker_lifecycle
 worker_machine_events
 worker_machines
+worker_maintenance
 worker_managed_ingress
 worker_mint_withdrawals
 worker_node_capacity

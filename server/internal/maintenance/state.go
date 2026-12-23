@@ -1,0 +1,347 @@
+// Package maintenance is maintenance mode on the server: nothing works for users until an operator ends it, and every
+// answer says why. The switch is one row; every server hears a change at once (NOTIFY), reads it again every PollEvery
+// and answers from memory. A server whose database is gone is switched on by a file on its own machine instead: it is in
+// maintenance when the row or its own file says so.
+//
+// Prior art: GitLab's maintenance mode (503 with Retry-After, its own text), Immich's maintenance program (a command on
+// the machine, a small server that needs no database).
+package maintenance
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	shared "github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+)
+
+const (
+	channel = "paperboat_maintenance"
+	// PollEvery bounds how long a missed notification or a new file goes unnoticed.
+	PollEvery = 5 * time.Second
+	readLimit = 2 * time.Second
+	// SettleAfter is how long after the end nothing is marked as gone: every computer, edge and relay needs time to report.
+	SettleAfter = 10 * time.Minute
+)
+
+// row is the stored switch.
+type row struct {
+	on       bool
+	notice   shared.Notice
+	since    time.Time
+	by       string
+	endedAgo *time.Duration // by the database's clock; nil: it never ended
+}
+
+// State is what this server knows. Its zero value and nil are "off".
+type State struct {
+	db     *db.DB
+	dir    string
+	logger *slog.Logger
+
+	// reading orders the reads: an older answer never overwrites a newer one.
+	reading sync.Mutex
+	mu      sync.Mutex
+	row     row
+	file    *File
+	endedAt time.Time // by this server's clock
+	// fileEnded: the file is gone and the row does not know yet when that was.
+	fileEnded bool
+	serving   context.Context // ends when maintenance goes on
+	stop      context.CancelFunc
+	changed   chan struct{} // closed on every change
+}
+
+// New makes the state of a server whose own file lies in stateDirectory (empty: it can have none).
+func New(store *db.DB, stateDirectory string, logger *slog.Logger) *State {
+	s := &State{db: store, dir: stateDirectory, logger: logger, changed: make(chan struct{})}
+	s.serving, s.stop = context.WithCancel(context.Background())
+	return s
+}
+
+// On reports whether this server refuses requests, with what it says.
+func (s *State) On() (shared.Notice, bool) {
+	if s == nil {
+		return shared.Notice{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.row.on:
+		return s.row.notice, true
+	case s.file != nil:
+		return s.file.Notice, true
+	}
+	return shared.Notice{}, false
+}
+
+// Mark is what this server's row in the list of servers says: "", "switch" or "file". A file is named even when the
+// switch is on too, because only its own machine can end it.
+func (s *State) Mark() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.file != nil:
+		return "file"
+	case s.row.on:
+		return "switch"
+	}
+	return ""
+}
+
+// Changed closes at the next change.
+func (s *State) Changed() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changed
+}
+
+// Serving returns ctx, ended also when maintenance goes on. The returned function must be called.
+func (s *State) Serving(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	if s == nil {
+		return ctx, cancel
+	}
+	s.mu.Lock()
+	serving := s.serving
+	s.mu.Unlock()
+	unhook := context.AfterFunc(serving, cancel)
+	return ctx, func() { unhook(); cancel() }
+}
+
+// apply takes in what was read. A nil argument was not read: what is known of it stays.
+func (s *State) apply(r *row, file *File, fileRead bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.row.on || s.file != nil
+	before, beforeFile := s.row, s.file
+	if r != nil {
+		s.row = *r
+		if r.endedAgo != nil {
+			s.endedAt = time.Now().Add(-*r.endedAgo)
+		}
+	}
+	if fileRead {
+		s.file = file
+	}
+	is := s.row.on || s.file != nil
+	switch {
+	case is && !was:
+		s.stop()
+		s.logger.Warn("maintenance is on: every request is refused and background work stops", "by_file", s.file != nil)
+	case was && !is:
+		s.serving, s.stop = context.WithCancel(context.Background())
+		s.endedAt = time.Now()
+		s.fileEnded = beforeFile != nil
+		s.logger.Info("maintenance ended")
+	}
+	if is != was || s.row.on != before.on || (s.file == nil) != (beforeFile == nil) {
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
+}
+
+// Refresh reads the row and the file. A row that cannot be read changes nothing: the server goes on with what it knows.
+func (s *State) Refresh(ctx context.Context) error {
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	file, fileErr := ReadFile(s.dir)
+	if fileErr != nil {
+		// It is there and cannot be read: somebody wants maintenance.
+		s.logger.Error("the maintenance file cannot be read; maintenance is on without its text", "error", fileErr)
+		file = &File{}
+	}
+	s.apply(nil, file, true)
+	r, err := readRow(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	s.apply(&r, nil, false)
+	return s.recordFileEnd(ctx)
+}
+
+// poll is Refresh for the loops: a database that hangs must not keep the file from being read.
+func (s *State) poll(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, readLimit)
+	defer cancel()
+	return s.Refresh(ctx)
+}
+
+// recordFileEnd stores when a file's maintenance ended, for the servers and workers that did not see it.
+func (s *State) recordFileEnd(ctx context.Context) error {
+	s.mu.Lock()
+	due := s.fileEnded
+	s.mu.Unlock()
+	if !due {
+		return nil
+	}
+	if err := StoreEnd(ctx, s.db); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.fileEnded = false
+	s.mu.Unlock()
+	return nil
+}
+
+// ListenFor runs one LISTEN session of at most d on the direct pool. The switch is read when it starts and on every
+// notification.
+func (s *State) ListenFor(ctx context.Context, d time.Duration) error {
+	session, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	err := s.listen(session)
+	if session.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func (s *State) listen(ctx context.Context) error {
+	conn, err := s.db.Direct().Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("maintenance listener: acquire: %w", err)
+	}
+	defer conn.Release()
+	if _, err = conn.Exec(ctx, "LISTEN "+channel); err != nil {
+		_ = conn.Conn().Close(context.Background())
+		return fmt.Errorf("maintenance listener: listen: %w", err)
+	}
+	for {
+		if err = s.poll(ctx); err != nil {
+			_ = conn.Conn().Close(context.Background()) // one that still listens must not go back to the pool
+			return err
+		}
+		if _, err = conn.Conn().WaitForNotification(ctx); err != nil {
+			_ = conn.Conn().Close(context.Background()) // one that still listens must not go back to the pool
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("maintenance listener: wait: %w", err)
+		}
+	}
+}
+
+func readRow(ctx context.Context, store *db.DB) (row, error) {
+	var r row
+	var ago *float64
+	err := store.Pool().QueryRow(ctx, `SELECT m.enabled,m.body,m.expected_end,m.since,coalesce(o.email,nullif(m.host,''),''),extract(epoch FROM now()-m.ended_at)::float8
+ FROM paperboat.maintenance m LEFT JOIN paperboat.operator_accounts o ON o.id=m.operator_id`).Scan(&r.on, &r.notice.Text, &r.notice.ExpectedEnd, &r.since, &r.by, &ago)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row{}, nil
+	}
+	if err != nil {
+		return row{}, fmt.Errorf("read maintenance: %w", err)
+	}
+	if ago != nil {
+		d := time.Duration(*ago * float64(time.Second))
+		r.endedAgo = &d
+	}
+	return r, nil
+}
+
+// Work says when background work may run.
+type Work int
+
+const (
+	// Stops is every kind of work nobody listed otherwise: it stops while maintenance is on.
+	Stops Work = iota
+	// Settles marks things as gone (computers offline, tunnels expired, nodes silent): it also waits SettleAfter afterwards.
+	Settles
+	// Runs is what a server needs to come back: it never stops.
+	Runs
+)
+
+// Hold runs worker only while its kind of work may run. It is stopped when maintenance goes on and started again
+// afterwards; held hears both.
+func (s *State) Hold(work Work, worker func(context.Context) error, held func(bool)) func(context.Context) error {
+	if s == nil || work == Runs {
+		return worker
+	}
+	return func(ctx context.Context) error {
+		for {
+			if err := s.wait(ctx, work, held); err != nil {
+				return err
+			}
+			run, cancel := s.Serving(ctx)
+			err := worker(run)
+			stopped := run.Err() != nil && ctx.Err() == nil
+			cancel()
+			if !stopped {
+				return err
+			}
+		}
+	}
+}
+
+// Settling reports whether maintenance is on or ended less than SettleAfter ago: what is silent now is not gone.
+func (s *State) Settling() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.row.on || s.file != nil || !s.endedAt.IsZero() && time.Since(s.endedAt) < SettleAfter
+}
+
+func (s *State) wait(ctx context.Context, work Work, held func(bool)) error {
+	told := false
+	for {
+		s.mu.Lock()
+		on, changed := s.row.on || s.file != nil, s.changed
+		var left time.Duration
+		if work == Settles && !s.endedAt.IsZero() {
+			left = time.Until(s.endedAt.Add(SettleAfter))
+		}
+		s.mu.Unlock()
+		if !on && left <= 0 {
+			if told {
+				held(false)
+			}
+			return nil
+		}
+		if !told {
+			told = true
+			held(true)
+		}
+		var timer <-chan time.Time
+		if !on {
+			timer = time.After(left)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		case <-timer:
+		}
+	}
+}
+
+// Watch reads the switch and the file every PollEvery until ctx ends, also while the database is gone.
+func (s *State) Watch(ctx context.Context) {
+	defer safego.Report()
+	if s == nil {
+		return
+	}
+	ticker := time.NewTicker(PollEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			_ = s.poll(ctx) // the listener reports a database that does not answer
+		}
+	}
+}

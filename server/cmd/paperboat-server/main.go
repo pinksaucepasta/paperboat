@@ -60,6 +60,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runSchema(args[2:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[2:], stdout, stderr)
+	case "maintenance":
+		return runMaintenance(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
 	case "help", "-h", "--help":
@@ -287,10 +289,8 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("configure receipt email delivery: %w", err)
 		}
 	}
-	server, err := app.New(app.Options{
-		Config:             cfg,
-		Logger:             logger,
-		ReceiptEmailSender: receiptSender,
+	server, err := app.StartInMaintenance(ctx, cfg, logger, func() (*app.App, error) {
+		return app.New(app.Options{Config: cfg, Logger: logger, ReceiptEmailSender: receiptSender})
 	})
 	if err != nil {
 		return err
@@ -312,6 +312,7 @@ Usage:
   paperboat-server schema [-config path]
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
+  paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }
