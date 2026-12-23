@@ -100,6 +100,10 @@ FROM paths JOIN generate_series(1,$5::int) n ON m=CASE WHEN n%2=0 THEN 'edge' EL
 	if past := read(Query{Limit: 1, PathOffset: 2147483647}); len(past.Resources) != 1 || len(past.Resources[0].Paths) != 0 || past.Resources[0].PathPagination.Total != 2 {
 		t.Fatalf("path page past the end = %+v", past.Resources)
 	}
+	// PostgreSQL may keep one plan for any window from a statement's sixth use on a connection: it must not be a slow one.
+	for range 12 {
+		read(Query{Limit: 50, Offset: 500})
+	}
 	if past := read(Query{Limit: 50, Offset: 500}); len(past.Resources) != 0 || past.Pagination.Total != resources || past.Pagination.NextOffset != nil {
 		t.Fatalf("page past the end = %+v %+v", past.Resources, past.Pagination)
 	}

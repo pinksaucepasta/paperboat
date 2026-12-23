@@ -38,7 +38,7 @@ CREATE TABLE paperboat.bandwidth_events (
  interval_end timestamptz NOT NULL CHECK(interval_end>=interval_start)
 ) WITH (autovacuum_vacuum_insert_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02, autovacuum_vacuum_scale_factor = 0.05);
 CREATE INDEX bandwidth_events_workspace ON paperboat.bandwidth_events(workspace_hash,interval_end);
-CREATE INDEX bandwidth_events_machine ON paperboat.bandwidth_events(machine_hash,interval_start);
+CREATE INDEX bandwidth_events_machine ON paperboat.bandwidth_events(machine_hash,interval_end);
 CREATE INDEX bandwidth_events_retention ON paperboat.bandwidth_events(interval_end);
 
 -- last_end is the latest report end in the bucket: it places a partial hour whose reports are no longer kept.

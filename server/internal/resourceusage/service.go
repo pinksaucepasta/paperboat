@@ -186,6 +186,11 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
 			return err
 		}
+		// Planned for this window and workspace: the plan for any of them, which PostgreSQL may choose from the sixth use on,
+		// took over 8 s where this one takes 0.2 s (TestLargeHistoryFullPageAnswersWithinTheConsoleDeadlinePostgres).
+		if _, err := tx.Exec(ctx, `SET LOCAL plan_cache_mode=force_custom_plan`); err != nil {
+			return err
+		}
 		if scope.TeamID != "" {
 			// Other members see their own traffic: the rest names machines and services they may not reach.
 			if all, err := teams.SeesUsageTx(ctx, tx, account, scope.TeamID); err != nil {

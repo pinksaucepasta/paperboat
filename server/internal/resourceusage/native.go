@@ -148,7 +148,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			digest := sha256.Sum256(key)
 			operation := "native:" + hex.EncodeToString(digest[:])
 			var capacity bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bandwidth_events WHERE operation=bandwidth_key($1)) OR (SELECT count(*) FROM bandwidth_events WHERE machine_hash=hashtextextended($2,0) AND interval_start=$3)<8192`, operation, machine, r.IntervalStart).Scan(&capacity); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bandwidth_events WHERE operation=bandwidth_key($1)) OR (SELECT count(*) FROM bandwidth_events WHERE machine_hash=hashtextextended($2,0) AND interval_end BETWEEN $3 AND $3::timestamptz+interval '1 minute' AND interval_start=$3)<8192`, operation, machine, r.IntervalStart).Scan(&capacity); err != nil {
 				return err
 			}
 			if !capacity {
