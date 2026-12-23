@@ -53,7 +53,7 @@ func (c *cursorTerminal) ObserveLinkState(observer func(bool)) { c.observer.Stor
 // ObserveRecording follows the helper link directly. The link learns its session's REC state from the attach answer, so
 // an observer is told at once and every later change reaches it in the order the host sent it, ahead of the output that
 // follows it. (Going through the reconnect supervisor made REC arrive after the first output.)
-func (c *cursorTerminal) ObserveRecording(observer func(bool)) { c.helper.ObserveRecording(observer) }
+func (c *cursorTerminal) ObserveRecording(observer func(string)) { c.helper.ObserveRecording(observer) }
 func (c *cursorTerminal) Write(data []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()

@@ -1,10 +1,10 @@
 ## pb preview status
 
-Show temporary preview status
+Show a temporary tunnel's status
 
 ### Synopsis
 
-Show one preview's access, target, state and deadline. A preview that exists is not
+Show one temporary tunnel's access, target, state and deadline. One that exists is not
 necessarily reachable: if nothing answers on the target yet, visitors see "App not responding"
 until your app starts.
 
@@ -25,7 +25,7 @@ pb preview status <preview> [flags]
 
 ```
   -h, --help   help for status
-      --json   print the canonical preview resource as JSON
+      --json   print the tunnel as JSON
 ```
 
 ### Options inherited from parent commands
@@ -39,5 +39,5 @@ pb preview status <preview> [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

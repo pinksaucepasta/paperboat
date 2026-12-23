@@ -116,7 +116,7 @@ export const sections: Section[] = [
   },
   {
     id: "previews",
-    title: "Previews",
+    title: "Temporary tunnels",
     sentence: "A public link to a port on your machine, for as long as you need it.",
     rows: [
       { id: "preview_url", label: "Public link in one command" },
@@ -240,7 +240,7 @@ export const paperboat = {
     preview_private: ["Yes, public, just you, or your team"],
     tunnel_permanent: ["Yes, names that stay"],
     tunnel_domains: ["Yes, on every plan"],
-    tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP"],
+    tunnel_protocols: ["HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP"],
     tunnel_dns: ["Yes, two CNAMEs, certificates issued for you"],
     private_network: ["Yes, encrypted end to end, LAN hosts too"],
     private_names: ["Yes, by port number or a name you choose"],
@@ -266,7 +266,7 @@ export const paperboat = {
     free_tier: ["100 machines, 10 links at once, 5 GB/mo, never cut off"],
   }),
   pricing: [
-    "Free: $0, 100 machines, 10 previews and tunnels at once, 5 GB/mo hosted bandwidth",
+    "Free: $0, 100 machines, 10 tunnels at once, 5 GB/mo hosted bandwidth",
     "Pro: $8 a month or $80 a year, 100 GB/mo",
     "Team: $15 per seat a month or $150 a year, 100 GB/mo per seat",
     "Direct traffic between your machines is free on every plan",

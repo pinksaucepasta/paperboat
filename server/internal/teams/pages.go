@@ -142,7 +142,7 @@ func (s *Service) Machines(ctx context.Context, account, team, cursor string, li
 		if reader, err := ReadsPolicyTx(ctx, tx, account, team); err != nil {
 			return err
 		} else if !reader {
-			policy, err := teamPolicyTx(ctx, tx, team)
+			policy, err := teamPolicyTx(ctx, tx, team, []string{account})
 			if err != nil {
 				return err
 			}
@@ -204,7 +204,7 @@ func (s *Service) Grants(ctx context.Context, account, team, cursor string, limi
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_grants WHERE team_id=$1 AND ($2='' OR account_id=$2) AND `+grantRowFilter, team, own).Scan(&stored); err != nil {
 			return err
 		}
-		policy, err := teamPolicyTx(ctx, tx, team)
+		policy, err := teamPolicyTx(ctx, tx, team, []string{account})
 		if err != nil {
 			return err
 		}

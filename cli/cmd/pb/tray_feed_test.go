@@ -29,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // The tray feed's tests drive the real trayFeed with fake outside effects (trayFeedDeps) and read what it sends as the
@@ -615,15 +616,26 @@ func TestTraySSHCommandSuitsWhatTheMachineListsAndSSHDomain(t *testing.T) {
 		domain  string
 		want    string
 	}{
-		"before the SSH setup":  {localapi.MachineStatus{Alias: "Build-Box"}, "", "pb ssh Build-Box"},
-		"user and port":         {localapi.MachineStatus{Alias: "Build-Box", SSHUser: "dev", SSHPort: 2222}, "pb.example.test", "ssh -p 2222 dev@build-box.pb.example.test"},
-		"default port 22":       {localapi.MachineStatus{Alias: "Box", SSHUser: "dev", SSHPort: 22}, "pb.example.test", "ssh dev@box.pb.example.test"},
-		"no port listed":        {localapi.MachineStatus{Alias: "Box", SSHUser: "dev"}, "pb.example.test", "ssh dev@box.pb.example.test"},
-		"no user listed":        {localapi.MachineStatus{Alias: "Box", SSHPort: 2200}, "pb.example.test", "ssh -p 2200 box.pb.example.test"},
-		"domain is lower-cased": {localapi.MachineStatus{Alias: "BOX"}, "PB.Example.TEST", "ssh box.pb.example.test"},
+		"before the SSH setup": {localapi.MachineStatus{Alias: "Build-Box"}, "", "pb ssh Build-Box"},
+		"user and port":        {localapi.MachineStatus{Alias: "Build-Box", SSHUser: "dev", SSHPort: 2222}, "pb.example.test", "ssh -p 2222 dev@build-box.pb.example.test"},
+		"default port 22":      {localapi.MachineStatus{Alias: "Box", SSHUser: "dev", SSHPort: 22}, "pb.example.test", "ssh dev@box.pb.example.test"},
+		"no port listed":       {localapi.MachineStatus{Alias: "Box", SSHUser: "dev"}, "pb.example.test", "ssh dev@box.pb.example.test"},
+		"no user listed":       {localapi.MachineStatus{Alias: "Box", SSHPort: 2200}, "pb.example.test", "ssh -p 2200 box.pb.example.test"},
+		"name is lower-cased":  {localapi.MachineStatus{Alias: "BOX"}, "pb.example.test", "ssh box.pb.example.test"},
 	} {
-		if got := traySSHCommand(test.machine, test.domain); got != test.want {
+		names, _ := sshnames.New(test.domain, []string{test.domain})
+		if got := traySSHCommand(test.machine, names); got != test.want {
 			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
+	}
+	names, err := sshnames.New("pb.example.test", []string{"pb.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names = names.WithOwn("home.example.org", []string{"box"})
+	for alias, want := range map[string]string{"Box": "ssh box.home.example.org", "other": "ssh other.pb.example.test"} {
+		if got := traySSHCommand(localapi.MachineStatus{Alias: alias}, names); got != want {
+			t.Errorf("with the workspace's own domain: %q, want %q", got, want)
 		}
 	}
 }

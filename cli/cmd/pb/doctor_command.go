@@ -35,6 +35,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localwait"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -366,7 +367,8 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 		{Code: "machine_guard_version", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorGuardVersion(ctx) }},
 		{Code: "machine_credentials", Run: func(ctx context.Context) doctorpkg.Check { return probeDoctorCredentials(ctx) }},
 		{Code: "local_names", Run: func(ctx context.Context) doctorpkg.Check {
-			return doctorLocalNamesCheck(ctx, localAccessDomain(ctx), lookupLocalName)
+			status, _ := installDependenciesOf(ctx).guardStatus(ctx) // without an answer no domain is set up
+			return doctorDomainsCheck(ctx, status, lookupLocalName)
 		}},
 		{Code: "exit_node", Run: probeDoctorLAN},
 		{Code: "udp_ipv4", Run: func(ctx context.Context) doctorpkg.Check {
@@ -891,6 +893,26 @@ func doctorCaptivePortalCheck(value string) doctorpkg.Check {
 // lookupLocalName resolves one name through the system resolver, as a browser's lookup would.
 func lookupLocalName(ctx context.Context, name string) ([]string, error) {
 	return net.DefaultResolver.LookupHost(ctx, name)
+}
+
+// doctorDomainsCheck checks the names under the local access domain and under the workspace's own.
+func doctorDomainsCheck(ctx context.Context, status machineguard.RuntimeStatus, lookup func(context.Context, string) ([]string, error)) doctorpkg.Check {
+	check := doctorLocalNamesCheck(ctx, status.BrowserDomain, lookup)
+	for domain, state := range status.PrivateDomains {
+		if check.Status != doctorpkg.StatusPass {
+			break
+		}
+		if state == machineguard.PrivateDomainReady {
+			check = doctorLocalNamesCheck(ctx, domain, lookup)
+			continue
+		}
+		check.Summary = domain + ": " + privateDomainStates[state] + ". Names under " + status.BrowserDomain + " work."
+		if state != machineguard.PrivateDomainChecking {
+			check.Status, check.Fix = doctorpkg.StatusWarning, "pb domain show "+domain
+			check.Recovery = "Check the domain's DNS records with `pb domain show " + domain + "`; this computer tries again by itself."
+		}
+	}
+	return check
 }
 
 // doctorLocalNamesCheck: the names of local browser access (<machine>.<domain>) are a public wildcard that answers the

@@ -71,6 +71,7 @@ type RouteAssignment struct {
 	Protocol                   string `json:"protocol,omitempty"`
 	PublicTCPListenerID        string `json:"public_tcp_listener_id,omitempty"`
 	PublicTCPPort              uint16 `json:"public_tcp_port,omitempty"`
+	Entry                      string `json:"entry,omitempty"`
 	OriginScheme               string `json:"origin_scheme,omitempty"`
 	AccessMode                 string `json:"access_mode,omitempty"`
 	ViewerPolicyGeneration     uint64 `json:"viewer_policy_generation,omitempty"`

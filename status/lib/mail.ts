@@ -1,3 +1,4 @@
+import type { Problem } from "./problems.ts"
 import type { Env, Incident } from "./types.ts"
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)
@@ -35,11 +36,11 @@ export async function sendIncident(env: Env, subs: { email: string; token: strin
 
 export const alertMailEnabled = (env: Env) => Boolean(env.MAIL_ENDPOINT && env.MAIL_KEY && env.MAIL_FROM && env.ALERT_MAIL_TO)
 
-export interface AlertLine { id: string; kind: "red" | "recovered"; step: string; text: string; at: string }
-/** One mail per post of canary alert lines to the owner address from config. A line whose mail failed stays stored with mailed = 0 and is not mailed again (the pull log has it). */
-export function sendAlertMail(env: Env, vantage: string, lines: AlertLine[]) {
-  const head = lines[0], more = lines.length > 1 ? ` (+${lines.length - 1} more)` : ""
-  const subject = `[Paperboat alert] ${head.kind === "red" ? "RED" : "RECOVERED"} ${head.step} (${vantage})${more}`.replace(/[\r\n]/g, " ")
-  const html = lines.map((l) => `<p><b>${l.kind === "red" ? "RED" : "RECOVERED"}</b> ${esc(l.step)} · ${esc(l.at)}<br>${esc(l.text)}</p>`).join("") + `<p>From ${esc(vantage)}.</p>`
-  return send(env, env.ALERT_MAIL_TO!, subject, html, `alert-${vantage}-${lines.map((l) => l.id).join("-")}`.slice(0, 200))
+const age = (ms: number) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days` }
+/** One mail for everything that is due (lib/problems.ts): what is wrong now, or the morning list. */
+export function sendProblems(env: Env, list: Problem[], kind: "now" | "morning", now: number) {
+  const subject = kind === "now" ? `Paperboat: ${list[0].title}${list.length > 1 ? ` (and ${list.length - 1} more)` : ""}` : `Paperboat this morning: ${list.length} open`
+  const page = env.ACCESS_TEAM && env.ACCESS_AUD ? `<p><a href="${origin(env)}/problems">All problems</a></p>` : ""
+  const html = list.map((p) => `<p><b>${esc(p.title)}</b><br>${esc(p.detail)} For ${age(now - p.since)}.${p.link ? ` <a href="${esc(p.link)}">Open</a>` : ""}</p>`).join("") + page
+  return send(env, env.ALERT_MAIL_TO!, subject.replace(/[\r\n]/g, " ").slice(0, 200), html, `problems-${kind}-${list.map((p) => p.seq).join("-")}`.slice(0, 200))
 }

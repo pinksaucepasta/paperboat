@@ -90,6 +90,8 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(`{"version":1,"complete":true,"messages":[]}`)
 	case runtimewire.EdgePullPath:
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"admissions":[]}`, runtimewire.Schema))
+	case runtimewire.EdgeObservePath:
+		w.WriteHeader(http.StatusNoContent)
 	case runtimewire.EdgeEndpointPullPath:
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"carriers":[],"cursor":"c1"}`, runtimewire.Schema))
 	case control.PrivateAccessCarrierAdmissionsPath:

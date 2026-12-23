@@ -134,6 +134,10 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 				return ErrInvalid
 			}
 			err := tx.QueryRow(ctx, `INSERT INTO operator_regions(id,display_name) VALUES($1,$2) RETURNING id,display_name,enabled,revision,updated_at`, in.ID, in.DisplayName).Scan(&out.ID, &out.DisplayName, &out.Enabled, &out.Revision, &out.UpdatedAt)
+			var refused *pgconn.PgError
+			if errors.As(err, &refused) && refused.ConstraintName == "operator_regions_label" {
+				return ErrRegionName
+			}
 			if err != nil {
 				return mapErr(err)
 			}

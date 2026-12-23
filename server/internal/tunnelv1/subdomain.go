@@ -66,11 +66,13 @@ type SubdomainCheck struct {
 	Available bool   `json:"available"`
 	Reason    string `json:"reason,omitempty"`
 	Message   string `json:"message,omitempty"`
+	// Domain is what comes after the subdomain of a new tunnel ("tunnels.example.test"); empty when the workspace has no
+	// Paperboat addresses, and for a tunnel that exists.
+	Domain string `json:"domain,omitempty"`
 }
 
-// selfHostedAddressMessage is what a self-hosted workspace's tunnel answers to an address change: where its address
-// is set instead.
-const selfHostedAddressMessage = "This tunnel is served on your own domain, so it has no Paperboat address to change. " +
+// FixedAddressMessage is what a tunnel without a managed name answers to an address change: where its address is set instead.
+const FixedAddressMessage = "This tunnel has no Paperboat name to change: it is served on your own domain, or its address is its region and port. " +
 	"Add a hostname under a verified workspace domain instead: pb domain add, pb domain verify, then pb tunnel domain add <tunnel> <hostname> --route <route>."
 
 // addressHost is label under the base domain of a tunnel's current stable endpoint (https://<label>.<base>);
@@ -80,34 +82,97 @@ func addressHost(stableEndpoint, label string) string {
 	return label + "." + base
 }
 
-// CheckSubdomain says whether the tunnel could take label as its address now. A label that fails validation is
-// an answer (Available false with the reason), not an error; an unknown tunnel or a viewer who may not manage it is.
-func (s *Service) CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label string) (SubdomainCheck, error) {
+// CheckSubdomain says whether the tunnel, or with an empty tunnelID a new one in the selected workspace, could take label as
+// its address now. A label that fails validation is an answer (Available false with the reason), not an error; an unknown
+// tunnel or a viewer who may not manage it is.
+// For a new tunnel, protocol (http, tcp or udp) says what it serves, and an empty label asks only for the domain.
+func (s *Service) CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error) {
 	if err := s.authorize(request, false, "write"); err != nil {
 		return SubdomainCheck{}, err
 	}
-	ctx, request, shared, scopeErr := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
-	if scopeErr != nil {
-		return SubdomainCheck{}, scopeErr
+	if tunnelID == "" {
+		return s.checkNewSubdomain(ctx, request.Actor.AccountID, label, protocol)
+	}
+	ctx, request, shared, err := scopeTunnelManagement(ctx, s.repository, request, tunnelID)
+	if err != nil {
+		return SubdomainCheck{}, err
 	}
 	if shared {
 		return SubdomainCheck{}, previewtunnelapi.ErrForbidden
 	}
 	result := SubdomainCheck{Subdomain: label}
-	switch err := validateSubdomain(label, s.reserved); {
-	case errors.Is(err, ErrSubdomainReserved):
-		result.Reason, result.Message = "reserved", "This name is reserved."
-		return result, nil
-	case err != nil:
-		result.Reason, result.Message = "invalid", strings.TrimPrefix(err.Error(), ErrSubdomainInvalid.Error()+": ")
+	if !s.usableLabel(&result) {
 		return result, nil
 	}
 	check, err := s.repository.CheckAddress(ctx, request.Actor.AccountID, tunnelID, label)
-	switch {
-	case err != nil:
+	if err != nil {
 		return SubdomainCheck{}, err
-	case check.SelfHosted:
-		result.Reason, result.Message = "unavailable", selfHostedAddressMessage
+	}
+	result.settle(check)
+	return result, nil
+}
+
+func (s *Service) checkNewSubdomain(ctx context.Context, account, label, protocol string) (SubdomainCheck, error) {
+	domain, err := s.addressDomain(protocol)
+	if err != nil {
+		return SubdomainCheck{}, err
+	}
+	if publicPortProtocol(protocol) {
+		return SubdomainCheck{Subdomain: label, Reason: "unavailable", Message: FixedAddressMessage}, nil
+	}
+	check, err := s.repository.CheckNewAddress(ctx, account, label+"."+domain)
+	if err != nil {
+		return SubdomainCheck{}, err
+	}
+	result := SubdomainCheck{Subdomain: label}
+	if !check.Fixed {
+		result.Domain = domain
+	}
+	if label == "" {
+		result.Available = !check.Fixed
+		return result, nil
+	}
+	if s.usableLabel(&result) {
+		result.settle(check)
+	}
+	return result, nil
+}
+
+// addressDomain is what a new tunnel's address has after its first label.
+func (s *Service) addressDomain(protocol string) (string, error) {
+	if protocol != "http" && protocol != "tcp" && protocol != "udp" {
+		return "", fmt.Errorf("%w: protocol must be http, tcp or udp", ErrInvalidInput)
+	}
+	id, err := s.newEndpointID()
+	if err != nil {
+		return "", err
+	}
+	random, err := s.endpoint("", id) // only its base domain counts
+	if err != nil {
+		return "", err
+	}
+	_, domain, _ := strings.Cut(strings.TrimPrefix(random, "https://"), ".")
+	return domain, nil
+}
+
+// usableLabel says whether the label may be an address at all, with the reason in the answer when not.
+func (s *Service) usableLabel(result *SubdomainCheck) bool {
+	switch err := validateSubdomain(result.Subdomain, s.reserved); {
+	case errors.Is(err, ErrSubdomainReserved):
+		result.Reason, result.Message = "reserved", "This name is reserved."
+	case err != nil:
+		result.Reason, result.Message = "invalid", strings.TrimPrefix(err.Error(), ErrSubdomainInvalid.Error()+": ")
+	default:
+		return true
+	}
+	return false
+}
+
+// settle puts what the stored addresses say into the answer.
+func (result *SubdomainCheck) settle(check AddressCheck) {
+	switch {
+	case check.Fixed:
+		result.Reason, result.Message = "unavailable", FixedAddressMessage
 	case check.Current:
 		result.Reason, result.Message = "current", "This is already the tunnel's address."
 	case !check.Free:
@@ -115,5 +180,4 @@ func (s *Service) CheckSubdomain(ctx context.Context, request previewtunnelapi.R
 	default:
 		result.Available = true
 	}
-	return result, nil
 }

@@ -4,11 +4,11 @@ Show daemon-local HTTP captures
 
 ### Synopsis
 
-Read or manage the HTTP requests this machine's daemon captured for a preview. --id
+Read or manage the HTTP requests this machine's daemon captured for a temporary tunnel. --id
 shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
 --cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
 bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
-requests for replay) apply only together with --enable. A preview has one origin, so unlike
+requests for replay) apply only together with --enable. It has one origin, so unlike
 pb tunnel inspect there is no --route.
 
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
@@ -60,5 +60,5 @@ pb preview inspect <preview> [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

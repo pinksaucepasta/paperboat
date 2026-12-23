@@ -23,9 +23,9 @@ export const teleport: Product = {
   slug: "teleport",
   label: "Teleport",
   tagline: "SSH without keys and recorded sessions, with no cluster to run.",
-  description: "Paperboat vs Teleport: terminals, files and previews with no cluster to run. Teleport covers compliance at scale.",
+  description: "Paperboat vs Teleport: terminals, files and tunnels with no cluster to run. Teleport covers compliance at scale.",
   verdict:
-    "Teleport is an access platform for servers, Kubernetes, databases, desktops and apps, built for security teams and audits, while Paperboat is for the machines you work on: terminals that keep running, files, secrets, previews and tunnels, with nothing to host. They cover different ground, so you can run both.",
+    "Teleport is an access platform for servers, Kubernetes, databases, desktops and apps, built for security teams and audits, while Paperboat is for the machines you work on: terminals that keep running, files, secrets and tunnels, with nothing to host. They cover different ground, so you can run both.",
   pickThem: [
     "You need one identity-based access layer for servers, Kubernetes clusters, databases, desktops and cloud consoles.",
     "Auditors ask for just-in-time Access Requests, dual authorization, device trust or FIPS builds.",
@@ -33,7 +33,7 @@ export const teleport: Product = {
   ],
   pickUs: [
     "You want terminals that keep running when you disconnect and show what you missed.",
-    "You want public previews, permanent tunnels, file sending and encrypted environment variables beside SSH.",
+    "You want public tunnels, file sending and encrypted environment variables beside SSH.",
     "You want one install per machine and a sign-in, with no cluster to plan.",
     "You want session recording and live sharing on a free plan.",
   ],
@@ -64,7 +64,7 @@ export const teleport: Product = {
       us: "Machines and their ports",
     },
     {
-      label: "Public previews and tunnels",
+      label: "Public tunnels",
       them: { text: "No; apps are for signed-in users on its proxy", source: sources.apps },
       us: "pb preview, permanent tunnels and your own domains",
     },
@@ -103,7 +103,7 @@ export const teleport: Product = {
       body: "Terminal and exec recordings and live sharing are on every plan. Teleport offers session joining in Enterprise.",
     },
     {
-      title: "Public previews and tunnels",
+      title: "Public tunnels",
       body: "pb preview gives a port a public HTTPS link in one command. Tunnels keep a permanent address on your own domain, and the request inspector can replay requests.",
     },
     {
@@ -134,7 +134,7 @@ export const teleport: Product = {
     },
   ],
   together:
-    "Teleport can stay in front of production servers, Kubernetes and databases while Paperboat covers the machines you work on: persistent terminals, files, previews and tunnels.",
+    "Teleport can stay in front of production servers, Kubernetes and databases while Paperboat covers the machines you work on: persistent terminals, files and tunnels.",
   cells: cells(sources, {
     terminal_persistent: ["Connection resumption after network drops", "tshRef"],
     terminal_replay: ["Recordings replay later with tsh play", "tshRef"],

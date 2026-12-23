@@ -28,6 +28,8 @@ type ManagedSSHConfig struct {
 	Executable           string
 	OwnerUID             uint32
 	InheritedAgentSocket string
+	// OwnNames is the workspace's own domain and the machine names that lead here under it (daemoncmd Coordinator.OwnNames).
+	OwnNames func(ctx context.Context, machines []api.UserMachine) (domain string, names []string)
 }
 
 type DaemonConfig struct {
@@ -74,6 +76,8 @@ type DaemonConfig struct {
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents: see InventoryConfig.PresenceEvents.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
 	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).

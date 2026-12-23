@@ -51,19 +51,20 @@ func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context)
 	if err != nil {
 		return nil, err
 	}
-	return edgeDNSWorker(database, public, runtime, regional, newEdgeWildcards(database, cfg, public, runtime), newNodeNames(database, cfg, runtime)), nil
+	return edgeDNSWorker(database, public, runtime, regional, newEdgeWildcards(database, cfg, public, runtime), newNodeNames(database, cfg, runtime, public)), nil
 }
 
 // newNodeNames names global nodes under the domain the API host lives in, which the platform DNS zone holds; nil unless
 // this server already publishes edge names there (Certificates.ManageEdgeWildcards).
-func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.AddressReconciler) *selfhost.NodeNames {
+func newNodeNames(database *db.DB, cfg config.Config, publisher, tunnels *tunnelcert.AddressReconciler) *selfhost.NodeNames {
 	domain := infrastructureDomain(cfg)
 	if !cfg.Certificates.ManageEdgeWildcards || cfg.Certificates.DNSZoneID == "" || domain == "" {
 		return nil
 	}
-	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain, Served: func(ctx context.Context, name string, addresses []string) error {
-		return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
-	}}
+	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
+		TunnelBaseDomain: cfg.Tunnel.BaseDomain, TunnelPublisher: tunnels, Served: func(ctx context.Context, name string, addresses []string) error {
+			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
+		}}
 }
 
 // infrastructureDomain is the API host without its first label; "" when that is no domain of ours or one users' names

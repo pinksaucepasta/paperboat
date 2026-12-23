@@ -231,7 +231,7 @@ func handoverToken(stateDir string) ([]byte, error) {
 		return nil, err
 	}
 	// A missing or damaged file is replaced whole (rename), and read back so two starts at once agree on one token.
-	if err := atomicfile.Write(path, token, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	if err := atomicfile.Write(path, token, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		return nil, runtimeFailure("hostd could not write its handover token "+path, err)
 	}
 	written, err := os.ReadFile(path)

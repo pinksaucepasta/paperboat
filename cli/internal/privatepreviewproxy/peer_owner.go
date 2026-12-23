@@ -40,7 +40,11 @@ type peerGate struct {
 	sid      string
 	mu       sync.Mutex
 	refused  map[string]uint64
+	reported map[string]time.Time // when each reason was last reported
 }
+
+// refusalReportEvery is how often one reason is reported: another local user can be refused thousands of times a second.
+const refusalReportEvery = time.Minute
 
 func newPeerGate() *peerGate {
 	return &peerGate{owner: platformPeerOwner, uid: uint32(os.Geteuid()), ownerSID: platformPeerSID, sid: platformOwnSID()}
@@ -82,10 +86,18 @@ func (g *peerGate) allow(conn net.Conn) bool {
 	}
 	g.mu.Lock()
 	if g.refused == nil {
-		g.refused = map[string]uint64{}
+		g.refused, g.reported = map[string]uint64{}, map[string]time.Time{}
 	}
 	g.refused[reason]++
+	last, seen := g.reported[reason]
+	report := !seen || time.Since(last) >= refusalReportEvery
+	if report {
+		g.reported[reason] = time.Now()
+	}
 	g.mu.Unlock()
+	if !report {
+		return false
+	}
 	// A refused connection is closed before any stream: the client sees only a reset. Another user's process
 	// reaching the loopback port is the gate working, so it is counted and logged; a gate that cannot tell (the
 	// peer or our own user is unknown) is ours to fix and is reported.
@@ -113,8 +125,9 @@ func (p *AccessProxy) Refusals() map[string]uint64 { return p.gate.refusals() }
 // Refusals reports the connections refused so far, by reason.
 func (p *Proxy) Refusals() map[string]uint64 { return p.gate.refusals() }
 
-// ownerChecks bounds the connections whose owner is being looked up.
-const ownerChecks = 64
+// ownerChecks bounds the connections whose owner is being looked up. Those only wait (for a shared scan, or for a second
+// look at a connection that is gone); with 64 of them another user's closed connections held the owner's up for 2.7 s.
+const ownerChecks = 512
 
 // ownerListener gives out only connections of the owning user. It sits below the connection limit, so another user of
 // the computer cannot fill the proxy with connections that say nothing, and it looks owners up side by side, so that
