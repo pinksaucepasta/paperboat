@@ -58,7 +58,7 @@ type capacityCall struct {
 	failures      map[string]int // by status and error code
 }
 
-var capacityErrorCode = regexp.MustCompile(`"code":"[a-z_]+"`)
+var capacityErrorCode = regexp.MustCompile(`"code":"[a-z_]+","message":"[^".]*`)
 
 type capacity struct {
 	base   string
@@ -576,10 +576,10 @@ func TestCapacityRun(t *testing.T) {
 		for _, what := range slices.SortedFunc(maps.Keys(waits), func(a, b string) int { return waits[b] - waits[a] })[:min(40, len(waits))] {
 			t.Logf("WAITS %s: %.2f connections  %s", name, float64(waits[what])/float64(max(samples, 1)), what)
 		}
-		t.Logf("CAPACITY %s: statements took %d ms of database time per second", name, queryInt(t, store, `SELECT round(sum(total_exec_time)/$1)::bigint FROM public.pg_stat_statements`, elapsed.Seconds()))
+		t.Logf("CAPACITY %s: statements took %d ms of database time per second", name, queryInt(t, store, `SELECT round(sum(total_exec_time+total_plan_time)/$1)::bigint FROM public.pg_stat_statements`, elapsed.Seconds()))
 		c.walReport(t, store, name, postgres, wal, elapsed)
 		// The database is what runs out first: its costliest statements of this phase, per second.
-		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s per machine-hour %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round((calls/$1*3600/$2)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),160)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 40`, elapsed.Seconds(), float64(machines))
+		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s per machine-hour %s ms, planning %s ms %s/s  %s',round(((total_exec_time+total_plan_time)/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round((calls/$1*3600/$2)::numeric,1),round(mean_exec_time::numeric,2),round(mean_plan_time::numeric,2),round((plans/$1)::numeric,1),left(regexp_replace(query,'\s+',' ','g'),160)) FROM public.pg_stat_statements ORDER BY total_exec_time+total_plan_time DESC LIMIT 40`, elapsed.Seconds(), float64(machines))
 		if err != nil {
 			t.Error(err)
 			return
@@ -654,6 +654,13 @@ func TestCapacityRun(t *testing.T) {
 		stopBusy()
 		busy.Wait()
 	}
+	if os.Getenv("PAPERBOAT_CAPACITY_PLANS") != "" { // the plans the busy hour really uses, from one slow statement in 50
+		for _, statement := range []string{`ALTER SYSTEM SET auto_explain.log_nested_statements=on`, `ALTER SYSTEM SET auto_explain.sample_rate=0.02`, `ALTER SYSTEM SET auto_explain.log_min_duration='1.5ms'`, `SELECT pg_reload_conf()`} {
+			if _, err := store.SQL().Exec(statement); err != nil {
+				t.Error(err)
+			}
+		}
+	}
 	measureBusy("busy hour", "")
 	if os.Getenv("PAPERBOAT_CAPACITY_FEATURES") != "" {
 		for _, only := range capacityActivities {
@@ -669,7 +676,7 @@ func TestCapacityRun(t *testing.T) {
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	fleetEdges(ctx, t, store, capacityEdges)
-	for _, statement := range []string{`ALTER SYSTEM SET auto_explain.log_analyze=on`, `ALTER SYSTEM SET auto_explain.log_buffers=on`, `ALTER SYSTEM SET auto_explain.log_nested_statements=on`, `ALTER SYSTEM SET auto_explain.log_min_duration='1.5ms'`, `SELECT pg_reload_conf()`} {
+	for _, statement := range []string{`ALTER SYSTEM SET auto_explain.log_analyze=on`, `ALTER SYSTEM SET auto_explain.log_buffers=on`, `ALTER SYSTEM SET auto_explain.sample_rate=1`, `SELECT pg_reload_conf()`} {
 		if _, err := store.SQL().Exec(statement); err != nil {
 			t.Error(err)
 		}
