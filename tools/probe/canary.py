@@ -9,7 +9,7 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   status.json    the last run, consecutive failures per step, red/green, and the steps already alerted
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
                  status.json also holds health_push_red: the admin panel report failed in three runs in a row
-                 (alerts; never "red", the deploy gate does not read it)
+                 (alerts; never "red")
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
                  credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
 A preview step (preview, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a
@@ -21,11 +21,10 @@ red; its first pass afterwards sends one recovery line.
 The browser canary (browser_canary.py) runs on its own host. With BROWSER_CANARY_SSH set (an ssh target), each access
 run collects that host's newest run into this state as group "browser": its steps (browser_*) alert on one failure; no
 run for BROWSER_STALE seconds, or an unreadable one for two collections in a row, alerts as step "browser". Browser
-failures set "browser_red", never "red": "red" is what the deploy gate (deploy/gated-deploy.py) reads, and a browser
-result that is minutes old would refuse, or roll back, the very deploy that fixes it.
+failures set "browser_red", never "red". No deploy reads either (deploy/direct_checks.py).
 The status page's own freshness is checked after every access run (status_page_step): the public page's newest decision (/api/page `at`, the status
 Worker's last cron run) older than STATUS_PAGE_STALE, or an unreadable page, is a failed step "statuspage" of group "statuspage". Like the browser it alerts
-(two runs in a row) and sets "statuspage_red", never "red": a dead status page must not refuse the deploy that fixes it.
+(two runs in a row) and sets "statuspage_red", never "red".
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
 import fcntl, hashlib, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
@@ -272,7 +271,7 @@ def mark_health_push(status, error):
     return stored, messages
 
 
-def write(path, text):  # atomic, so the status page and the deploy gate never read half a file
+def write(path, text):  # atomic, so a reader never sees half a file
     tmp = path.with_suffix(".tmp")
     tmp.touch(mode=0o600)
     tmp.write_text(text)
