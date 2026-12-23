@@ -2,6 +2,7 @@ package activity
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,7 @@ import (
 const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activity_workspace_id=$1)
  SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
   resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
-  result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]')
+  result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]'),coalesce(request_id,'')
  FROM events WHERE created_at>=now()-make_interval(secs=>$2)
   AND ($3::bigint=0 OR cursor_sequence<$3)
   AND ($4='' OR activity_machine_id=$4)
@@ -43,10 +44,10 @@ func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	var machine Machine
 	var actorType string
 	var metadata []byte
-	var actorToken, targets, changes string
+	var actorToken, targets, changes, requestID string
 	if err := rows.Scan(&event.ID, &event.OccurredAt, &event.Action, &actorType, &event.Actor.ID, &event.Actor.Email, &actorToken,
 		&event.Target.Kind, &event.Target.ID, &event.Target.Name, &machine.ID, &machine.Name,
-		&event.Result, &event.Reason, &event.IP, &event.UserAgent, &metadata, &event.sequence, &targets, &changes); err != nil {
+		&event.Result, &event.Reason, &event.IP, &event.UserAgent, &metadata, &event.sequence, &targets, &changes, &requestID); err != nil {
 		return event, err
 	}
 	// actor_token_id holds an API token id (apitok_…) or a recipe id (recipe_…).
@@ -74,6 +75,7 @@ func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	if json.Unmarshal(metadata, &raw) == nil {
 		event.RequestID, _ = raw["request_id"].(string)
 	}
+	event.RequestID = cmp.Or(event.RequestID, requestID)
 	event.Details = teams.ProjectActivityMetadata(raw)
 	delete(event.Details, "request_id")
 	var about []audit.Target
@@ -346,7 +348,7 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 					for at < len(got) && at < len(want) && asJSON(t, got[at]) == asJSON(t, want[at]) {
 						at++
 					}
-					t.Fatalf("%s: %s %+v: %d events, want %d; they differ at %d", stage, ws, q, len(got), len(want), at)
+					t.Fatalf("%s: %s %+v: %d events, want %d; they differ at %d:\n%s\n%s", stage, ws, q, len(got), len(want), at, asJSON(t, got[at:min(at+1, len(got))]), asJSON(t, want[at:min(at+1, len(want))]))
 				}
 			}
 		}

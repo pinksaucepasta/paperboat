@@ -21,12 +21,6 @@
   "health_monitor": "",
   "region": "",
   "instance": "",
-  "api_base_url": "https://tracker.example.test",
-  "organization": "example-org",
-  "projects": [
-   "paperboat-server",
-   "paperboat-native"
-  ],
   "enabled": true,
   "logs_enabled": false,
   "metrics_enabled": false,
@@ -514,7 +508,6 @@
  },
  "secrets": {
   "resend_api_key": "re_placeholder",
-  "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",

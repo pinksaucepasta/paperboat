@@ -74,7 +74,7 @@ func TestCatalogMatchesSource(t *testing.T) {
 			found = append(found, sqlEventType.FindAllStringSubmatch(insert, -1)...)
 		}
 		for _, m := range found {
-			if !strings.HasSuffix(m[1], ".") && !Known(m[1]) {
+			if !strings.HasSuffix(m[1], ".") && !strings.HasSuffix(m[1], "_") && !Known(m[1]) {
 				t.Errorf("missing from catalog.go: %s (%s)", m[1], path)
 			}
 		}

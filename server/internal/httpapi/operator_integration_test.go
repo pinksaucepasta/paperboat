@@ -426,7 +426,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatalf("connected unban: %d %s", r.Code, r.Body.String())
 	}
 	var n int
-	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='operator.read'`, operatorID).Scan(&n); err != nil || n != 1 {
+	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='customer_record.opened'`, operatorID).Scan(&n); err != nil || n != 1 {
 		t.Fatal("read audit missing", err, n)
 	}
 	checkServerNodeRoutes(t, ctx, store, request)

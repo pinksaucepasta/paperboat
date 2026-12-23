@@ -143,7 +143,7 @@ func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=other"); code != 200 || len(p.Items) != 1 || p.Items[0].Area != "other" || p.Items[0].Phrase != "legacy old thing" {
 		t.Fatalf("other area = %d %+v", code, p.Items)
 	}
-	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&action=user.signed_in,machine"); code != 200 || len(p.Items) != 2 || p.Items[0].Action != "user.signed_in" || p.Items[1].Action != "machine.set_up" {
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&action=user.signed_in,machine"); code != 200 || len(p.Items) != 3 || p.Items[0].Action != "user.signed_in" || p.Items[1].Action != "machine.set_up" {
 		t.Fatalf("action list filter = %d %+v", code, p.Items)
 	}
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Activity team')`, f.team, f.owner)
@@ -196,7 +196,7 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 		e.Actor.Kind != "recipe" || e.Actor.RecipeID != "recipe_activity_test" {
 		t.Fatalf("event = %+v", e)
 	}
-	if code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team+"&action=team&actor="+f.owner+"@example.test&since=2000-01-01T00:00:00Z"); code != 200 || len(p.Items) != 2 {
+	if code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team+"&action=team,member&actor="+f.owner+"@example.test&since=2000-01-01T00:00:00Z"); code != 200 || len(p.Items) != 2 {
 		t.Fatalf("action prefix + actor email filter code=%d items=%d", code, len(p.Items))
 	}
 	if code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team+"&until=2000-01-01T00:00:00Z"); code != 200 || len(p.Items) != 0 {
