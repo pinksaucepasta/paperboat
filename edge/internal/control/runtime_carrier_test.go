@@ -103,36 +103,34 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 	}
 }
 
-// Production 2026-11-05: a host's policy change replaced its runtime carrier just before the edge
-// reported it, and the server answered 409 runtime_carrier_stale after storing the rest. That is
-// the protocol's expected answer, so it must not record a control failure; a 503 still does.
-func TestRuntimeCarrierStaleObservationIsNotAControlFailure(t *testing.T) {
-	status := http.StatusConflict
-	var failures []error
-	var outcomes []string
+// The server names the routes it did not store: only those are reported again, and that is no control failure. A failed
+// request stored nothing it did not answer for.
+func TestRuntimeCarrierReportReturnsWhatTheServerDidNotStore(t *testing.T) {
+	status, failures := http.StatusOK, 0
 	client, err := NewHTTPClient(HTTPConfig{BaseURL: "https://control.test", Credential: testControlCredential, Timeout: time.Second, Client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != runtimewire.EdgeObservePath {
 			t.Fatalf("path = %s", r.URL.Path)
 		}
-		return response(status, `{"error":{"code":"runtime_carrier_stale"}}`), nil
-	})}, ControlTrace: func(context.Context, string) (string, string, func(string, string)) {
-		return "", "", func(outcome, code string) { outcomes = append(outcomes, outcome+":"+code) }
-	}, ControlFailure: func(_ context.Context, _, _ string, err error) { failures = append(failures, err) }})
+		return response(status, `{"stale_route_ids":["route_2"]}`), nil
+	})}, ControlFailure: func(context.Context, string, string, error) { failures++ }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	observations := []runtimewire.Observation{{RouteID: "runtime_route", SessionID: "session_1", AttachmentGeneration: 1, Ready: true}}
-	if err := client.ObserveRuntimeCarriers(context.Background(), "edge_1", "edge_epoch_1", observations); !errors.Is(err, ErrRuntimeCarrierStale) {
-		t.Fatalf("stale observation error = %v", err)
+	observations := []runtimewire.Observation{{RouteID: "route_1", SessionID: "session_1", AttachmentGeneration: 1, Ready: true}, {RouteID: "route_2", SessionID: "session_2", AttachmentGeneration: 1, Ready: true}}
+	report := func() (string, error) {
+		unsaved, err := client.ObserveRuntimeCarriers(context.Background(), "edge_1", "edge_epoch_1", observations)
+		return strings.Join(unsaved, ","), err
 	}
-	if len(failures) != 0 {
-		t.Fatalf("stale observation recorded control failures: %v", failures)
+	if unsaved, err := report(); err != nil || unsaved != "route_2" || failures != 0 {
+		t.Fatalf("unsaved %q, %v, %d control failures; want route_2 and none", unsaved, err, failures)
 	}
 	status = http.StatusServiceUnavailable
-	if err := client.ObserveRuntimeCarriers(context.Background(), "edge_1", "edge_epoch_1", observations); errors.Is(err, ErrRuntimeCarrierStale) || err == nil {
-		t.Fatalf("unavailable observation error = %v", err)
+	if unsaved, err := report(); err == nil || unsaved != "route_1,route_2" || failures != 1 {
+		t.Fatalf("failed report: unsaved %q, %v, %d control failures; want both routes and one", unsaved, err, failures)
 	}
-	if len(failures) != 1 || strings.Join(outcomes, ",") != "rejected:invalid,failed:control_request_failed" {
-		t.Fatalf("outcomes = %v, failures = %d", outcomes, len(failures))
+	status = http.StatusOK
+	client.SetSilent(true)
+	if unsaved, err := report(); err != nil || unsaved != "route_1,route_2" {
+		t.Fatalf("a silent process reported nothing, but unsaved is %q, %v", unsaved, err)
 	}
 }

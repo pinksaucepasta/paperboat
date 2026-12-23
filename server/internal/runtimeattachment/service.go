@@ -420,9 +420,18 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 		}
 		// An active carrier its edge reports not ready gives way to the pair's other edge when that
 		// one is ready; otherwise the machine is unreachable although one of its edges serves it.
-		if ready, err := readyAt(activeNode, activeEpoch); activeNode != "" && err != nil {
-			return err
-		} else if activeNode != "" && !ready {
+		activeReady := false
+		if activeNode != "" {
+			if activeReady, err = readyAt(activeNode, activeEpoch); err != nil {
+				return err
+			}
+		}
+		if activeReady {
+			// Its edge reported it before it became the active one, or before these rows were rewritten, and says it once.
+			if err = syncActiveCarrier(ctx, tx, route, true); err != nil {
+				return err
+			}
+		} else if activeNode != "" {
 			for _, edge := range selected {
 				if edge.node == activeNode || !edge.terminal {
 					continue
@@ -738,19 +747,31 @@ const (
 	endpointOverlapHold = 500 * time.Millisecond
 )
 
+// StaleObservations is an Observe whose other observations were stored: these routes' were not, because their carrier or
+// assignment was replaced or is not valid yet. The edge reports them again. It is ErrStale.
+type StaleObservations struct{ Routes []string }
+
+func (e StaleObservations) Error() string        { return "runtime carrier observations are stale" }
+func (e StaleObservations) Is(target error) bool { return target == ErrStale }
+
+// Observe stores what an edge says about its carriers and endpoint routes. An edge sends what changed since its last report
+// (and everything now and then), so an empty report only says that it still reports.
 func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, observations []runtimewire.Observation) error {
 	// A stale observation (its carrier was replaced) must not roll back the
-	// renewal of the edge's other carriers: those commit, then the edge hears 409.
+	// report of the edge's other carriers: those commit, then the edge hears which were not stored.
 	// Read committed: every write below is fenced by its own WHERE (generation,
 	// session, edge epoch, active), and serializable predicate locks on these hot
 	// rows made reports from both edges fail against heartbeats and attachments.
-	stale := false
+	var stale []string
 	if _, err := s.DB.Pool().Exec(ctx, `UPDATE control_tunnel_nodes SET carriers_reported_at=now() WHERE id=$1 AND process_epoch=$2 AND carriers_reported_at<now()-interval '30 seconds'`, edge.NodeID, edge.ProcessEpoch); err != nil {
 		return err
 	}
+	if len(observations) == 0 {
+		return nil
+	}
 	var down map[string][]string // account -> tunnels a lost carrier just made not ready
 	err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		stale, down = false, nil
+		stale, down = nil, nil
 		seen := map[string]bool{}
 		ids := make([]string, 0, len(observations))
 		for _, o := range observations {
@@ -772,23 +793,19 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 		}
 		for _, o := range observations {
 			if endpointRoutes[o.RouteID] {
-				if _, err := endpoints.ObserveTx(ctx, tx, edge.NodeID, edge.ProcessEpoch, o, 0); err != nil {
-					return err
-				}
 				continue
 			}
-			// Edges repeat every observation every few seconds. An unchanged one is only read; that its
-			// edge still reports it is the node's carriers_reported_at.
+			// An unchanged one is only read; that its edge still reports is the node's carriers_reported_at.
 			state, found := states[o.RouteID]
 			if !found {
-				stale = true
+				stale = append(stale, o.RouteID)
 				continue
 			}
 			active, unchanged := state.active, state.set && state.ready == o.Ready && (!o.Ready || state.everReady)
 			if !unchanged {
 				err := tx.QueryRow(ctx, `UPDATE runtime_carrier_attachments SET ready=$6,ever_ready=ever_ready OR $6,observed_at=now() WHERE route_id=$1 AND generation=$2 AND session_id=$3 AND edge_node_id=$4 AND edge_process_epoch=$5 AND (NOT $6 OR paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false)) RETURNING active`, o.RouteID, o.AttachmentGeneration, o.SessionID, edge.NodeID, edge.ProcessEpoch, o.Ready).Scan(&active)
 				if errors.Is(err, pgx.ErrNoRows) {
-					stale = true
+					stale = append(stale, o.RouteID)
 					continue
 				}
 				if err != nil {
@@ -804,21 +821,22 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 			if !active || unchanged && !state.drifted {
 				continue
 			}
-			// The route and connector rows follow the active attachment's readiness. carrierStates
-			// checks them on every report (a route recreated by an update starts unapplied while its
-			// carrier is already ready); they are written only when they differ.
-			// Existing browser consumers retain their generation checks. Their queries
-			// additionally require a current observed attachment, so legacy observation
-			// writers cannot create readiness without a real carrier.
-			_, err = tx.Exec(ctx, `UPDATE control_connector_generations c SET state=CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,edge_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,version=c.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_routes r WHERE a.route_id=$1 AND a.active AND r.id=a.route_id AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
- AND (c.state,c.edge_node_id) IS DISTINCT FROM (CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,CASE WHEN $2 THEN a.edge_node_id ELSE NULL END)`, o.RouteID, o.Ready)
+			// The route and connector rows follow the active attachment's readiness.
+			if err := syncActiveCarrier(ctx, tx, o.RouteID, o.Ready); err != nil {
+				return err
+			}
+		}
+		// After the carriers: an endpoint route is ready only on a carrier that is.
+		for _, o := range observations {
+			if !endpointRoutes[o.RouteID] {
+				continue
+			}
+			_, stored, err := endpoints.ObserveTx(ctx, tx, edge.NodeID, edge.ProcessEpoch, o, 0)
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, `UPDATE control_routes r SET applied_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,applied_revision=CASE WHEN $2 THEN a.route_revision ELSE 0 END,applied_generation=CASE WHEN $2 THEN c.generation ELSE 0 END,version=r.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_connector_generations c WHERE r.id=$1 AND a.route_id=r.id AND a.active AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
- AND (r.applied_node_id,r.applied_revision,r.applied_generation) IS DISTINCT FROM (CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,CASE WHEN $2 THEN a.route_revision ELSE 0 END,CASE WHEN $2 THEN c.generation ELSE 0 END)`, o.RouteID, o.Ready)
-			if err != nil {
-				return err
+			if !stored {
+				stale = append(stale, o.RouteID)
 			}
 		}
 		return nil
@@ -826,9 +844,23 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 	if err == nil {
 		s.refreshDownTunnels(ctx, down)
 	}
-	if err == nil && stale {
-		return ErrStale
+	if err == nil && len(stale) != 0 {
+		return StaleObservations{stale}
 	}
+	return err
+}
+
+// syncActiveCarrier makes a route's connector and route rows say what its active carrier's readiness is; they are written
+// only when they differ (a route recreated by an update starts unapplied while its carrier is already ready).
+// Existing browser consumers retain their generation checks. Their queries additionally require a current observed
+// attachment, so legacy observation writers cannot create readiness without a real carrier.
+func syncActiveCarrier(ctx context.Context, tx *db.Tx, route string, ready bool) error {
+	if _, err := tx.Exec(ctx, `UPDATE control_connector_generations c SET state=CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,edge_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,version=c.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_routes r WHERE a.route_id=$1 AND a.active AND r.id=a.route_id AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
+ AND (c.state,c.edge_node_id) IS DISTINCT FROM (CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,CASE WHEN $2 THEN a.edge_node_id ELSE NULL END)`, route, ready); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE control_routes r SET applied_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,applied_revision=CASE WHEN $2 THEN a.route_revision ELSE 0 END,applied_generation=CASE WHEN $2 THEN c.generation ELSE 0 END,version=r.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_connector_generations c WHERE r.id=$1 AND a.route_id=r.id AND a.active AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
+ AND (r.applied_node_id,r.applied_revision,r.applied_generation) IS DISTINCT FROM (CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,CASE WHEN $2 THEN a.route_revision ELSE 0 END,CASE WHEN $2 THEN c.generation ELSE 0 END)`, route, ready)
 	return err
 }
 

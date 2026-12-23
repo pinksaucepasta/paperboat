@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -294,13 +295,15 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	// there even while the edge still reports it ready, and is ready again once the carrier is back.
 	down := runtimeObservation
 	down.Ready = false
-	if err := service.Observe(ctx, edge, []runtimewire.Observation{down, observation}); err != nil {
-		t.Fatal(err)
+	// The edge is told, so it reports the route again.
+	var unsaved StaleObservations
+	if err := service.Observe(ctx, edge, []runtimewire.Observation{down, observation}); !errors.As(err, &unsaved) || !slices.Equal(unsaved.Routes, []string{observation.RouteID}) {
+		t.Fatalf("a ready route on a lost carrier: %v, want it named as not stored", err)
 	}
 	if got := assignments(); got[node] != "active/false" {
 		t.Fatalf("route on a carrier that is down = %v, want not ready", got)
 	}
-	if err := service.Observe(ctx, edge, []runtimewire.Observation{runtimeObservation, observation}); err != nil {
+	if err := service.Observe(ctx, edge, []runtimewire.Observation{observation, runtimeObservation}); err != nil {
 		t.Fatal(err)
 	}
 	if got := assignments(); got[node] != "active/true" {
@@ -486,21 +489,28 @@ SELECT $1,$2,'epoch_usage',$3,$4,x.route_generation,'egress',4096,4096,now(),now
 	if err := database.SQL().QueryRowContext(ctx, `SELECT resource_kind||'/'||resource_id||'/'||machine_id FROM resource_bandwidth_events WHERE operation_id='edge:'||$1`, usage).Scan(&attributed); err != nil || attributed != "preview/"+lease+"/"+machine {
 		t.Fatalf("endpoint-route bandwidth attributed as %q, %v; want preview/%s/%s", attributed, err, lease, machine)
 	}
-	exec(`UPDATE endpoint_edge_assignments SET observed_at=now()-interval '121 seconds' WHERE endpoint_id=$1`, lease)
+	exec(`UPDATE endpoint_edge_assignments SET observed_at=now()-interval '1 day' WHERE endpoint_id=$1`, lease)
+	if got := served(); len(got) == 0 {
+		t.Fatal("a route whose state did not change for a day is not served")
+	}
+	exec(`UPDATE control_tunnel_nodes SET carriers_reported_at=now()-interval '121 seconds' WHERE id=$1`, node)
 	if got := served(); len(got) != 0 {
 		t.Fatalf("a route the edge stopped observing is still served: %v", got)
 	}
 	if admitted() {
 		t.Fatal("inspector admission outlived the served endpoint route")
 	}
-	if err := service.Observe(ctx, edge, []runtimewire.Observation{runtimeObservation, observation}); err != nil {
+	if err := service.Observe(ctx, edge, nil); err != nil { // nothing changed, but the edge still reports
 		t.Fatal(err)
 	}
-	// A stale endpoint observation is dropped without failing the runtime observation beside it.
+	if got := served(); len(got) == 0 {
+		t.Fatal("an edge that reports again does not serve its route")
+	}
+	// A stale endpoint observation is named without failing the runtime observation beside it.
 	stale := observation
 	stale.AttachmentGeneration++
-	if err := service.Observe(ctx, edge, []runtimewire.Observation{runtimeObservation, stale}); err != nil {
-		t.Fatalf("stale endpoint observation failed the report: %v", err)
+	if err := service.Observe(ctx, edge, []runtimewire.Observation{stale, runtimeObservation}); !errors.As(err, &unsaved) || !slices.Equal(unsaved.Routes, []string{stale.RouteID}) {
+		t.Fatalf("stale endpoint observation: %v, want it named", err)
 	}
 	// Renewal by the same worker keeps the assignment and its observation.
 	if _, err := service.Attach(ctx, proof, request); err != nil {

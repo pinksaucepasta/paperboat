@@ -214,6 +214,12 @@ func (c *capacity) edge(ctx context.Context, node string) {
 			r.Header.Set("Content-Type", "application/json")
 		})
 	}
+	observe := func(observations []runtimewire.Observation) (stale []string) {
+		_, raw := post("edge carrier-observations", runtimewire.EdgeObservePath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Observations: observations})
+		var answer runtimewire.ObservationAnswer
+		_ = json.Unmarshal(raw, &answer)
+		return answer.StaleRouteIDs
+	}
 	go func() {
 		since := ""
 		for ctx.Err() == nil {
@@ -221,11 +227,24 @@ func (c *capacity) edge(ctx context.Context, node string) {
 			var answer runtimewire.Snapshot
 			if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Cursor != "" {
 				since = answer.Cursor
+				var ready []runtimewire.Observation
+				if answer.Carriers != nil {
+					for _, carrier := range *answer.Carriers {
+						for _, a := range carrier.Admissions() {
+							ready = append(ready, runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true})
+						}
+					}
+				}
+				for batch := range slices.Chunk(ready, 500) {
+					observe(batch)
+				}
 			}
 			sleepFor(ctx, 200*time.Millisecond)
 		}
 	}()
-	held, since := map[string]runtimewire.Observation{}, ""
+	// What the edge reports is what changed, everything every 2 minutes, and that it is there every 30 s (RuntimeCarrierWorker.observe).
+	held, reported, since := map[string]runtimewire.Observation{}, map[string]runtimewire.Observation{}, ""
+	var fullAt, reportAt time.Time
 	for ctx.Err() == nil {
 		started := time.Now()
 		status, raw := post("edge carrier-admissions", runtimewire.EdgePullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since})
@@ -241,9 +260,27 @@ func (c *capacity) edge(ctx context.Context, node string) {
 				held[a.Binding.RouteID] = runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true}
 			}
 			since = answer.Cursor
-			observations := slices.Collect(maps.Values(held))
-			for batch := range slices.Chunk(observations, 500) {
-				post("edge carrier-observations", runtimewire.EdgeObservePath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Observations: batch})
+			full := started.Sub(fullAt) >= 2*time.Minute
+			var changed []runtimewire.Observation
+			for route, o := range held {
+				if full || reported[route] != o {
+					changed = append(changed, o)
+				}
+			}
+			reported = maps.Clone(held)
+			for batch := range slices.Chunk(changed, 500) {
+				for _, route := range observe(batch) {
+					delete(reported, route)
+				}
+			}
+			if len(changed) == 0 && started.Sub(reportAt) >= 30*time.Second {
+				observe(nil)
+			}
+			if len(changed) != 0 || started.Sub(reportAt) >= 30*time.Second {
+				reportAt = started
+			}
+			if full {
+				fullAt = started
 			}
 		}
 		post("edge private-access", "/v1/edge/private-access/carrier-admissions", map[string]string{"edge_node_id": node, "edge_process_epoch": capacityEdgeEpoch})

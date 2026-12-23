@@ -1104,7 +1104,7 @@ func warnEdgeRejection(r *http.Request, code string, status int, cause error) {
 // engine (PLAN 3a step 4) and refreshes the tunnel's health. An observation of an assignment
 // replaced since the edge's last pull is dropped, never a conflict for the rest of the report.
 func observeEngineTunnelRoute(ctx context.Context, tx *db.Tx, nodeID string, observation RouteObservation, ready bool, now time.Time) error {
-	accepted, err := endpoints.ObserveTx(ctx, tx, nodeID, observation.EdgeProcessEpoch, runtimewire.Observation{
+	accepted, _, err := endpoints.ObserveTx(ctx, tx, nodeID, observation.EdgeProcessEpoch, runtimewire.Observation{
 		RouteID: observation.RouteID, SessionID: observation.ConnectorSessionID,
 		AttachmentGeneration: uint64(observation.AssignmentGeneration), Ready: ready,
 	}, observation.RouteRevision)
