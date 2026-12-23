@@ -19,18 +19,20 @@ export async function GET(request: Request): Promise<Response> {
   await connection()
   const returnTo = safeReturnPath(new URL(request.url).searchParams.get("return_to"))
   try {
-    if (await hasOwnAccounts()) return ownSignIn(request, returnTo)
+    const config = await controlPlaneFetch("/v1/client-configuration")
+    if (await maintenanceFrom(config)) return maintenancePage(returnTo)
+    if (!config.ok) return refused(config)
+    if (await ownAccounts(config)) {
+      outageOver("auth-sign-in")
+      return ownSignIn(request, returnTo)
+    }
     const clientId = process.env.WORKOS_CLIENT_ID
     if (!clientId) return failed()
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
     if (await maintenanceFrom(stateResponse)) return maintenancePage(returnTo)
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
     const state = body?.data?.state
-    if (!state) {
-      const { reference } = traceFrom(stateResponse)
-      if (stateResponse.status >= 500) reportOutage("auth-sign-in", null, reference)
-      return failed(reference)
-    }
+    if (!state) return refused(stateResponse)
     outageOver("auth-sign-in") // only a usable answer ends the streak: a garbage 200 throws above and is a failure
 
     const authorize = new URL("https://api.workos.com/user_management/authorize")
@@ -55,12 +57,17 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-/** Whether this server signs people in itself (features of the client configuration); any other answer means it does not. */
-async function hasOwnAccounts(): Promise<boolean> {
-  const response = await controlPlaneFetch("/v1/client-configuration")
-  if (!response.ok) return false
-  const body = (await response.json()) as { data?: { features?: string[] } }
+/** Whether this server signs people in itself: `own_accounts` in the features of its client configuration. */
+async function ownAccounts(config: Response): Promise<boolean> {
+  const body = (await config.json()) as { data?: { features?: string[] } }
   return body.data?.features?.includes("own_accounts") ?? false
+}
+
+/** The failed page for an answer that cannot start a sign-in, with the server's reference. */
+function refused(response: Response): Response {
+  const { reference } = traceFrom(response)
+  if (response.status >= 500) reportOutage("auth-sign-in", null, reference)
+  return failed(reference)
 }
 
 /** On to the console's own sign-in page. A sign-out that asked to come back somewhere left the pb-return cookie. */

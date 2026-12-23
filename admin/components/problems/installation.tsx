@@ -9,6 +9,7 @@ import { ActionMenu } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
+import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
 type Problems = Data<"/v1/admin/problems">
@@ -81,7 +82,8 @@ function What({ problem }: { problem: Problem }) {
 
 function Open({ problem }: { problem: Problem }) {
   const client = useQueryClient()
-  const muted = Boolean(problem.muted_until && Date.parse(problem.muted_until) > Date.now())
+  const now = useNow()
+  const muted = Boolean(problem.muted_until && Date.parse(problem.muted_until) > now)
   const mute = useMutation({
     mutationFn: (hours: number) =>
       operatorAction("POST", `/v1/admin/problems/${encodeURIComponent(problem.problem_id)}/mute`, { target: problem.problem_id, key: crypto.randomUUID() }, { hours }),

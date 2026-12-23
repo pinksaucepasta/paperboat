@@ -9,7 +9,6 @@ import {
   signInSessionsQuery,
   startProvider,
   type RecoveryCodes as Codes,
-  type SignInMethods,
   type SignInSession,
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
