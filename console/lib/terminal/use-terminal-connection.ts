@@ -7,6 +7,7 @@ import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
+import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { guestApi } from "@/lib/terminal/queries"
 import { identityMatchesPin, type RootPin } from "@/lib/terminal/browser-root-key"
 import type { components } from "@/lib/api-schema"
@@ -618,7 +619,7 @@ export function useTerminalConnection({
 
     void (async () => {
       try {
-        const cores = await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
+        const [cores, styleCell] = await Promise.all([loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm"), loadTerminalGlyphs(host)])
         const newCore = () =>
           resizeAsConpty(
             cores({
@@ -638,6 +639,7 @@ export function useTerminalConnection({
           core,
           autoResize: false,
           cursorBlink: true,
+          styleCell,
           onData: (value) => {
             if (filePasteBusyRef.current && !insertingReceiptRef.current) {
               setNotice("Terminal input is paused while files upload.")

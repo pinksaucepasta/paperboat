@@ -275,6 +275,9 @@
 .terminal-host.wterm {
   --term-font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   --term-font-size: 14px;
+  /* The font's own height and lines, as Ghostty uses them (lib/terminal/glyphs.ts). */
+  --term-line-height: 1.32;
+  text-underline-offset: 0.155em;
   width: 100%;
   height: 100%;
   padding: 0;
@@ -283,6 +286,29 @@
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--term-fg) 25%, transparent) transparent;
+
+  .term-row span {
+    text-decoration-thickness: 1px !important; /* the shorthand in each cell's style resets it */
+  }
+
+  /* A drawn character that is not made of rectangles: its shape is a mask, so it takes the text's colour. */
+  .term-sign {
+    position: relative;
+  }
+
+  .term-sign::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    mask: var(--term-sign);
+  }
+
+  @media (forced-colors: active), print {
+    .term-sign::before {
+      display: none;
+    }
+  }
 }
 
 /*
