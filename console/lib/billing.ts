@@ -212,7 +212,7 @@ export function productRows({ plan, catalog_type }: BillingProduct) {
   const seat = catalog_type === "team_subscription" ? "/seat" : ""
   return planRow(plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
     const limit = plan.limits[kind]
-    return limit === null ? "Unlimited" : `${formatCount(limit)}${kind.startsWith("public_") ? seat : ""}`
+    return limit === null ? "Unlimited" : `${formatCount(limit)}${kind === "raw_tunnels" ? seat : ""}`
   })
 }
 
