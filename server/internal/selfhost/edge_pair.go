@@ -303,7 +303,7 @@ func (s *Service) requireRegionReady(ctx context.Context, tx *db.Tx, ws edgeset.
 	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT display_name FROM paperboat.operator_regions WHERE id=$1),$1),
  CASE WHEN $6='self_hosted' THEN EXISTS(SELECT 1 FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
   WHERE i.capability='tunnel' AND i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND n.region=$1
-   AND ((i.scope_kind=$7 AND i.scope_id=$8) OR ($7='account' AND paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,$8))))
+   AND paperboat.selfhost_node_usable_v1(i.id,$7,$8))
   ELSE EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE id=$1 AND enabled) END,
  EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE n.region=$1 AND n.roles @> ARRAY['edge']::text[]
   AND paperboat.node_workspace_edge_candidate(n.id,$2,$3) AND n.last_heartbeat_at>$4::timestamptz-make_interval(secs=>$5::float8)

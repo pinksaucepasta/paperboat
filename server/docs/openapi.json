@@ -74876,7 +74876,6 @@
       "post": {
         "operationId": "post_v1_selfhost_servers_serverid_share_code",
         "summary": "Make a code that lets another account use your node",
-        "x-planned": "lane 6",
         "description": "One use, 15 minutes.",
         "security": [
           {
@@ -74957,7 +74956,6 @@
       "get": {
         "operationId": "get_v1_selfhost_servers_serverid_accounts",
         "summary": "Who else uses your node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": []
@@ -75045,7 +75043,6 @@
       "delete": {
         "operationId": "delete_v1_selfhost_servers_serverid_accounts_account_ref",
         "summary": "End another account's use of your node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -75104,7 +75101,6 @@
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
         "summary": "What a share code gives",
-        "x-planned": "lane 6",
         "description": "Error codes: share_code_invalid.",
         "security": [
           {
@@ -75204,7 +75200,6 @@
       "get": {
         "operationId": "get_v1_selfhost_shared_servers",
         "summary": "Nodes of others you use",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": []
@@ -75259,7 +75254,6 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Use a node with a code",
-        "x-planned": "lane 6",
         "description": "Error codes: share_code_invalid, already_shared.",
         "security": [
           {
@@ -75334,7 +75328,6 @@
       "patch": {
         "operationId": "patch_v1_selfhost_shared_servers_serverid",
         "summary": "Change your switches or your name for the region",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -75420,7 +75413,6 @@
       "delete": {
         "operationId": "delete_v1_selfhost_shared_servers_serverid",
         "summary": "Stop using this node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
