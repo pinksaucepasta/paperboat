@@ -306,7 +306,8 @@ abandoned or suppressed. That does **not** prove delivery.
 
 Mail is enqueued atomically with product state. The worker sends outside database
 transactions, one mail per connection, with leases, a 30-second limit per send and twelve attempts over about 20 hours.
-A recipient the server does not know (5.1.x, 5.2.1) fails at once. While the server is away, refuses the sign-in or refuses the
+A recipient the server does not know (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1) fails at once.
+While the server is away, refuses the sign-in or refuses the
 sender, the queue waits, no mail loses an attempt, and the worker reports one problem. Any other refusal is
 tried again, a 5xx to the content too: mail services answer it to every mail until the sender's domain is
 verified. The sender is the current `PAPERBOAT_MAIL_FROM`, also for mail that was queued under another one.
