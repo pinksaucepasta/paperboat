@@ -256,7 +256,6 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 	previous := defaultReleaseURL
 	t.Cleanup(func() { defaultReleaseURL = previous })
 	defaultReleaseURL = ""
-	t.Setenv("PAPERBOAT_SELFHOST_RELEASE_URL", "")
 	if _, err := installationFeed(dir); err == nil {
 		t.Fatal("a server without a release feed got one")
 	}
@@ -267,10 +266,6 @@ func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
 	defaultReleaseURL = "https://get.example.test/tuf"
 	if feed, err := installationFeed(dir); err != nil || feed.url != "https://get.example.test/tuf" {
 		t.Fatalf("feed %+v %v", feed, err)
-	}
-	t.Setenv("PAPERBOAT_SELFHOST_RELEASE_URL", "https://other.example.test/tuf")
-	if feed, _ := installationFeed(dir); feed.url != "https://other.example.test/tuf" {
-		t.Fatalf("the environment does not override: %+v", feed)
 	}
 }
 

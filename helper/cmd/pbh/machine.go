@@ -257,6 +257,9 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 
 // applyOtherMachine is pbh apply on a machine that does not run the server.
 func applyOtherMachine(ctx context.Context, dir string, file *settings.File, parts []installation.Part, images containers.Images, check, noService bool, out io.Writer) error {
+	if err := runnable(parts, false); err != nil {
+		return err
+	}
 	server := strings.TrimRight(file.Get(installation.ServerAddress), "/")
 	if server == "" {
 		return commandError(fmt.Sprintf("%s is missing: this machine does not run the server, so it has to know its address", installation.ServerAddress))
