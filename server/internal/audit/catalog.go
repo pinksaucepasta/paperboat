@@ -150,6 +150,8 @@ func init() {
 			"preview.ready":                       "published the preview",
 			"preview.stopped":                     "stopped the preview",
 			"preview.access_changed":              "changed who can open the preview",
+			"access_key.created":                  "created an access key for",
+			"access_key.deleted":                  "deleted an access key of",
 			"preview.expired":                     "let the preview expire:",
 			"preview.failed":                      "couldn't start the preview",
 			"preview.owner_lost":                  "lost the session that owns the preview",

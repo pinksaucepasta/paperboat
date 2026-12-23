@@ -215,9 +215,9 @@ func TestPrivatePreviewAllowListPostgres(t *testing.T) {
 	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "preview", id, id); err != nil {
 		t.Fatalf("the listed viewer's grant was refused: %v", err)
 	}
-	// A listed viewer gets browser viewing only, never a machine credential.
-	if _, err = f.svc.IssueMachineCredential(f.ctx, MachineCredentialRequest{AccountID: f.domain, Host: host, ResourceKind: "preview", ResourceID: id, RouteID: id, Action: "use", TTL: time.Minute}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("a listed viewer's machine credential = %v, want ErrNotAuthorized", err)
+	// A listed viewer gets viewing only, never an access key.
+	if _, err = f.svc.CreateAccessKey(f.ctx, f.domain, "preview", id, "viewer"); !errors.Is(err, ErrNotAuthorized) {
+		t.Fatalf("a listed viewer's access key = %v, want ErrNotAuthorized", err)
 	}
 	if _, err = f.set("preview", id, id, AudienceOwner, 1); err != nil {
 		t.Fatal(err)
@@ -348,39 +348,22 @@ func TestTeamPrivatePreviewAllowListOnlyNarrowsPostgres(t *testing.T) {
 		f.exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'preview',$3,'use',1,true)`, team, member, id)
 	}
 	f.admits(host, map[string]bool{f.domain: true, f.other: true, f.listed: false})
-	credential := func(account string) (MachineCredentialResult, error) {
-		return f.svc.IssueMachineCredential(f.ctx, MachineCredentialRequest{AccountID: account, Host: host, ResourceKind: "preview", ResourceID: id, RouteID: id, Action: "use", TTL: time.Minute})
-	}
-	before, err := credential(f.other)
-	if err != nil {
-		t.Fatalf("a member's machine credential without a policy = %v", err)
-	}
-
 	// guest@partner.test is listed but is not in the Team; other@partner.test is in the Team but not listed.
-	if _, err = f.set("preview", id, id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
+	if _, err := f.set("preview", id, id, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		t.Fatal(err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.domain: true, f.other: false, f.listed: false})
-	if _, err = credential(f.other); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("a member left off the list got a machine credential: %v", err)
-	}
-	if _, err = f.svc.AuthorizeMachineCredential(f.ctx, before.Token, host, "preview", id, id, "use"); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatalf("a machine credential issued before the list outlived it: %v", err)
-	}
-	if _, err = credential(f.domain); err != nil {
-		t.Fatalf("a listed member's machine credential = %v", err)
-	}
 }
 
 // listThenPublic saves an allow list on a public tunnel and then opens it to everyone again. The route stays public at
-// the edge all along: the list decides who signs in to open its pages (user decision 2026-12-22).
+// the edge all along, which asks everyone for a sign-in or an access key while there is a list (user decision 2026-12-23).
 func (f *privatePolicyFixture) listThenPublic(id, route, host string) {
 	f.t.Helper()
 	if _, err := f.set("tunnel", id, route, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {
 		f.t.Fatalf("allow list on a public tunnel = %v", err)
 	}
 	if mode := f.edgeMode(route); mode != "public" {
-		f.t.Fatalf("edge mode of a listed public tunnel = %q, want public (APIs and webhooks pass)", mode)
+		f.t.Fatalf("edge mode of a listed public tunnel = %q, want public (the edge gates it)", mode)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.subdomain: false, f.other: false, f.unverified: false})
 	if _, err := f.set("tunnel", id, route, AudiencePublic, 1); err != nil {
@@ -434,7 +417,7 @@ func TestFreeAccountSetsAllowListsPostgres(t *testing.T) {
 		t.Fatalf("allow list on a free public tunnel = %v", err)
 	}
 	if mode := f.edgeMode(publicRoute); mode != "public" {
-		t.Fatalf("edge mode of a listed free public tunnel = %q, want public (APIs and webhooks pass)", mode)
+		t.Fatalf("edge mode of a listed free public tunnel = %q, want public (the edge gates it)", mode)
 	}
 	f.admits(publicHost, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
 	if _, err := f.set("tunnel", public, publicRoute, AudiencePublic, 1); !errors.Is(err, ErrPlanBrowserPublic) {

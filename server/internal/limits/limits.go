@@ -64,7 +64,8 @@ type Limits struct {
 
 	// Workspace objects.
 	Favorites              int `json:"favorites"`
-	IPRuleEntries          int `json:"ip_rule_entries"` // per allow list and per deny list
+	IPRuleEntries          int `json:"ip_rule_entries"`        // per allow list and per deny list
+	AccessKeysPerTunnel    int `json:"access_keys_per_tunnel"` // access keys of one web tunnel or preview
 	DomainsPerPreview      int `json:"domains_per_preview"`
 	MachinesPerService     int `json:"machines_per_service"`
 	ServiceBrowserPolicies int `json:"service_browser_policies"`
@@ -82,6 +83,7 @@ func defaults(p Plan) Limits {
 		ActiveCredentials:        128,
 		Favorites:                5,
 		IPRuleEntries:            256,
+		AccessKeysPerTunnel:      10,
 		DomainsPerPreview:        8,
 		MachinesPerService:       128,
 		ServiceBrowserPolicies:   32,

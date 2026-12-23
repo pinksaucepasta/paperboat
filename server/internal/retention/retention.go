@@ -93,8 +93,6 @@ var policies = []policy{
 	// A revoked browser session admits nothing. An idle one stays until its sign-in ended a day ago: an open page's stream
 	// (AuthorizeGrant, which skips expiry) revalidates against the row and closes once it is gone.
 	{"browser_access_sessions", batchOf("browser_access_sessions", `revoked_at IS NOT NULL OR absolute_expires_at < now()-interval '1 day'`), none},
-	{"browser_machine_credentials", batchOf("browser_machine_credentials", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// Its native admissions cascade with it.
 	{"inspector_credentials", batchOf("inspector_credentials", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
