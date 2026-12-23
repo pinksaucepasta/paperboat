@@ -122,9 +122,10 @@ export function inboxDownload(
         const { range, data } = await queue.shift()!
         if (stopped) throw canceled()
         if (etag === undefined) ({ etag, size, name } = range)
+        const bytes = data.byteLength // the sink may give the buffer away, which empties it here
         await sink.write(data)
         if (stopped) throw canceled()
-        written += data.byteLength
+        written += bytes
         onProgress(written, size)
       } while (written < size)
     } finally {

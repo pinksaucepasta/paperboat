@@ -82,6 +82,22 @@ test("a piped file is read as it is sent on: in order, only a few ranges ahead, 
   expect(file.failure()).toBeInstanceOf(ApiError)
 })
 
+test("a piped file whose pieces are given away goes on at the right place after a lost connection", async () => {
+  const size = 24 * MiB + 5
+  const lost = new Set([20])
+  const { state, steps } = fixture(size, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
+  const file = pipedInboxFile({ machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" }, steps)
+  for (let at = 0; at < size; ) {
+    const data = await file.read(at).then((data) => structuredClone(data, { transfer: [data.buffer] }))
+    expect([data[0], data.at(-1)]).toEqual([at % 251, (at + data.length - 1) % 251])
+    at += data.length
+  }
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(lost.size).toBe(0)
+  expect(file.failure()).toBeUndefined()
+  expect(state.waits).toEqual([1000])
+})
+
 test("an empty file is a file", async () => {
   const { state, download } = fixture(0)
   expect((await download.run()).blob.size).toBe(0)
