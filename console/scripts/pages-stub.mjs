@@ -1312,10 +1312,11 @@ function answer(path, url, scenario, wrote) {
     )
   if (path === "regions/own")
     return {
+      default_hostname: scenario === "own" ? "203.0.113.7" : "eu.tunnel.example.test",
       regions: scenario !== "own" ? [] : [
-        { id: "reg_ams", name: "Amsterdam", online: true, primary: true },
-        { id: "reg_del", name: "Delhi", online: true, primary: false },
-        { id: "reg_nyc", name: "New York", online: false, primary: false },
+        { id: "reg_ams", name: "Amsterdam", hostname: "203.0.113.7", online: true, primary: true },
+        { id: "reg_del", name: "Delhi", hostname: "2001:db8:85a3:8d3:1319:8a2e:370:7348", online: true, primary: false },
+        { id: "reg_nyc", name: "New York", hostname: "", online: false, primary: false },
       ],
     }
   if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {
@@ -1476,10 +1477,8 @@ function change(method, path, body) {
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
-    const bound = tunnels.find((row) => row.id === m[1])
-    if (bound && !bound.stable_endpoint.startsWith("https://")) {
-      bound.stable_endpoint = `${body.hostname}:${bound.stable_endpoint.split(":").pop()}`
-    }
+    if (["tcp", "udp"].includes(routes.find((row) => row.id === body.route_id)?.protocol))
+      return { refused: 400, code: "hostname_not_available", message: "A TCP or UDP tunnel has no custom name." }
     routeDomains.push(
       named("TunnelDomain", {
         id: `d${routeDomains.length + 1}`,
@@ -1521,6 +1520,7 @@ function change(method, path, body) {
     const scheme = body.origin.scheme
     const udp = scheme === "udp"
     // Every port of a region is under the region's one name; one of your own regions without its DNS record has its IP address.
+    if ("own_domain" in body) return { refused: 400, code: "invalid_request", message: "Unknown field own_domain." }
     const region = { reg_ams: "203.0.113.7", reg_del: "[2001:db8:85a3:8d3:1319:8a2e:370:7348]" }[body.region]
     const host = region ?? `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
     if ((udp || body.udp_origin) && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
@@ -1548,7 +1548,7 @@ function change(method, path, body) {
         `r_${created.id}`,
         scheme === "tcp" && !open
           ? { type: "catch_all" }
-          : { type: "managed_exact", hostname: host },
+          : { type: "managed_exact", hostname: host.replace(/[[\]]/g, "") },
         {
           tunnel_id: created.id,
           protocol: udp ? "udp" : scheme === "tcp" ? (open ? "tcp" : "tcp_private") : "http",
@@ -1562,7 +1562,7 @@ function change(method, path, body) {
       routes.push(
         route(
           `u_${created.id}`,
-          { type: "managed_exact", hostname: host },
+          { type: "managed_exact", hostname: host.replace(/[[\]]/g, "") },
           { tunnel_id: created.id, protocol: "udp", origin: body.udp_origin, public_udp_port: 24567 },
         ),
       )
