@@ -1,6 +1,6 @@
 # Database backups (pgBackRest)
 
-Production Postgres has one backup: **pgBackRest**, driven by one script, [backup.sh](backup.sh), installed on the database
+Production Postgres has one backup: **pgBackRest**, driven by one script, [backup.sh](../../helper/internal/database/backup.sh), installed on the database
 host as `paperboat-backup` and run there by hand as root. WAL archiving plus a weekly full and daily differential backup to an
 off-site SFTP repository (a Hetzner Storage Box sub-account), encrypted with aes-256-cbc. Restores to any second in the
 last ~4 weeks. The schedule is cron, as in the pgBackRest user guide ("Schedule a Backup"); restores follow its
@@ -25,7 +25,7 @@ is installed on the sub-account, and the repo host key is in `~postgres/.ssh/kno
 
 ## Commands (on the database host, as root)
 
-    scp deploy/pgbackrest/backup.sh root@<db>:/usr/local/sbin/paperboat-backup   # from a checkout; again after a change
+    scp helper/internal/database/backup.sh root@<db>:/usr/local/sbin/paperboat-backup   # from a checkout; again after a change
     ssh root@<db> paperboat-backup setup < <env file>
     paperboat-backup backup full|diff
     paperboat-backup verify

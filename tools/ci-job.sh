@@ -303,7 +303,7 @@ policy_job() {
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
-  apt_install shellcheck; check shellcheck deploy/pgbackrest/backup.sh deploy/test_pgbackrest.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
+  apt_install shellcheck; check shellcheck helper/internal/database/backup.sh deploy/test_pgbackrest.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
   check sh deploy/test_pgbackrest.sh # backup.sh round trip: backups, restore tests, a point-in-time restore (postgres:17 container)
   check sh deploy/test_console_caddy.sh # the console host's Caddyfile in release.yml's Caddy: adapts, both logs keep no credential
   check sh deploy/test_console_swap.sh # a console deploy answers every request, and a broken new slot changes nothing

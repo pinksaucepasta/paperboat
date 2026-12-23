@@ -1,5 +1,5 @@
 #!/bin/sh
-# Round trip of deploy/pgbackrest/backup.sh in a throwaway postgres:17 container (policy CI job; needs docker): setup against an
+# Round trip of helper/internal/database/backup.sh in a throwaway postgres:17 container (policy CI job; needs docker): setup against an
 # SFTP repository in the same container (as the Storage Box: key, strict host key, encrypted), a full and a diff backup,
 # verify, both restore tests, the refusal while a client is connected, and a real restore to a point in time.
 set -eu
@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 ct=pgbackrest-test-$$
 trap 'docker rm -f "$ct" >/dev/null 2>&1' EXIT
 docker run -d --name "$ct" postgres:17 sleep infinity >/dev/null
-docker cp pgbackrest/backup.sh "$ct:/tmp/backup.sh"
+docker cp ../helper/internal/database/backup.sh "$ct:/tmp/backup.sh"
 docker exec -i "$ct" sh -eu <<'TEST'
 fail() { echo "test_pgbackrest: FAIL: $*" >&2; exit 1; }
 q() { runuser -u postgres -- psql -X -Atq -v ON_ERROR_STOP=1 -d paperboat -c "$1"; }

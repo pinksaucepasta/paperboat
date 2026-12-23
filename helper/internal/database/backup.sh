@@ -82,7 +82,7 @@ EOF
   chown root:postgres "$conf.new" && mv "$conf.new" "$conf"
   log=/var/log/pgbackrest/paperboat-backup.log
   cat > /etc/cron.d/paperboat-backup <<EOF
-# deploy/pgbackrest/backup.sh setup; the host time zone (UTC on our hosts). Output in $log.
+# helper/internal/database/backup.sh setup; the host time zone (UTC on our hosts). Output in $log.
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0 1 * * 0   root paperboat-backup backup full >> $log 2>&1
 0 1 * * 1-6 root paperboat-backup backup diff >> $log 2>&1
