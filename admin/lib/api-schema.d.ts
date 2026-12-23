@@ -11612,6 +11612,11 @@ export interface components {
             /** @constant */
             client_id: "paperboat";
             device_code: string;
+            /**
+             * @description Hold the answer up to this long while the approval is pending; an approval or refusal is answered at once.
+             * @default 0
+             */
+            wait_seconds: number;
         };
         TokenSet: {
             access_token: string;
@@ -22886,7 +22891,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Pairing code created. */
+            /** @description Pairing created. With an enrollment token the answer also carries installation, the material POST /v1/machines/pairings/installation returns for the same verifier and key. */
             201: {
                 headers: {
                     [name: string]: unknown;
