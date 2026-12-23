@@ -14,6 +14,7 @@ func TestHTTPStripeClientGetPriceValidatesRecurringLicensedPrice(t *testing.T) {
 	}{
 		{"valid", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, false},
 		{"inactive-archive", `{"id":"price_ok","object":"price","active":false,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, false},
+		{"free", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":0,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
 		{"metered", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"metered"}}`, true},
 		{"custom-amount", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":null,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
 		{"invalid-currency", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"US","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},

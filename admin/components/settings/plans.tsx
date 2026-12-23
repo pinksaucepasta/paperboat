@@ -30,7 +30,7 @@ function bytesOf(typed: string): number | null | undefined {
   return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : undefined
 }
 
-/** What Free looks like among the plans. */
+/** Free among the plans: always there, once. It is no product, so it can’t be added, removed or taken off sale. */
 const freePlan = (policy: Policy): Plan => ({ code: "free", display_name: "Free", catalog_type: "personal_subscription", price_id: "", product_id: "", unit_amount: 0, currency: "usd", interval: "", allowance_bytes: policy.personal_allowance_bytes, bytes_amount: null, active: true, version: 0, price_verified: true })
 const isFree = (p: Plan) => p.version === 0
 
@@ -146,7 +146,7 @@ export function Plans() {
             empty="No plans yet."
             actions={admin ? (p) => [{ key: "change", label: "Change", dialog: (c) => (isFree(p) && policy.data ? <FreeDialog {...c} policy={policy.data} /> : <PlanDialog {...c} plan={p} />) }] : undefined}
             columns={[
-              { header: "Plan", cell: (p) => <Name title={p.display_name} below={types[p.catalog_type as keyof typeof types] ?? p.catalog_type} wrong={p.active ? undefined : "off"} /> },
+              { header: "Plan", cell: (p) => <Name title={p.display_name} below={isFree(p) ? "Free plan" : (types[p.catalog_type as keyof typeof types] ?? p.catalog_type)} wrong={p.active ? undefined : "off"} /> },
               { header: "Price", className: "w-36", cell: (p) => (isFree(p) ? "Free" : `${formatMoney(p.unit_amount, p.currency)}${every[p.interval] ?? ""}`) },
               { header: "Traffic included", className: "hidden w-40 sm:table-cell", cell: included },
               { header: "State", className: "hidden w-40 md:table-cell", cell: (p) => (p.active ? p.price_verified ? <span className="text-foreground">On sale</span> : <span className="text-destructive">Price not checked</span> : "Not on sale") },

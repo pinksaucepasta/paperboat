@@ -63,7 +63,7 @@ IDs; the example catalog is inactive until configured. Free and Pro have the sam
 and quota enforcement remain implemented. Optional nonnegative
 `billing.personal_allowance_bytes` (default 5,000,000,000), the traffic included in Free,
 in the server config seeds the stored operator policy once, when it does not exist yet; the
-operator policy API owns it afterwards and refuses to unset it. A null allowance is unlimited, not zero.
+operator policy API owns it afterwards. Both refuse a missing amount.
 An optional catalog `allowance_bytes` overrides it for a paid personal product. A paid team has
 `billing.fair_use.team_per_seat_bytes` times its seats, and Free's amount once its plan ended. Period allowance snapshots apply to each new accounting period; changing
 configuration does not rewrite already recorded period allowances. Admission creates

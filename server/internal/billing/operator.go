@@ -375,13 +375,15 @@ func validateProductInput(in ProductInput) error {
 	}
 	return nil
 }
+
+// validStripePriceStructure also refuses a price of nothing: Free is the only free plan, and it is no product.
 func validStripePriceStructure(p StripePrice) bool {
-	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.ProductID) == "" || p.UnitAmount < 0 || !stripeCurrencyPattern.MatchString(p.Currency) {
+	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.ProductID) == "" || p.UnitAmount <= 0 || !stripeCurrencyPattern.MatchString(p.Currency) {
 		return false
 	}
 	switch p.Interval {
 	case "one_time":
-		return !p.Recurring && !p.Licensed && p.UnitAmount > 0
+		return !p.Recurring && !p.Licensed
 	case "month", "year":
 		return p.Recurring && p.Licensed
 	}

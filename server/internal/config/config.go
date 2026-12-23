@@ -964,8 +964,8 @@ func (c Config) Validate() error {
 	if c.Billing.TopupMaxQuantity < 1 {
 		return errors.New("billing.topup_max_quantity must be positive")
 	}
-	if c.Billing.PersonalAllowanceBytes != nil && *c.Billing.PersonalAllowanceBytes < 0 {
-		errs = append(errs, fmt.Errorf("billing.personal_allowance_bytes must be nonnegative"))
+	if c.Billing.PersonalAllowanceBytes == nil || *c.Billing.PersonalAllowanceBytes < 0 { // none would mean no limit
+		errs = append(errs, fmt.Errorf("billing.personal_allowance_bytes must be a number, 0 or more"))
 	}
 	if !c.Billing.Limits.SDK.valid() {
 		errs = append(errs, fmt.Errorf("billing.limits.sdk: positive token limits and account limits at least as large are required"))
