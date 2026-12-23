@@ -1,0 +1,427 @@
+package signin
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+)
+
+const maxProviders = 20
+
+// Settings is the Sign-in page of the admin panel.
+type Settings struct {
+	Rules       signinrules.Rules `json:"rules"`
+	YourAddress string            `json:"your_address"`
+	Mail        bool              `json:"mail"`
+}
+
+func (s *Service) Settings(ctx context.Context) (Settings, error) {
+	rules, err := signinrules.Read(ctx, s.Store.Pool())
+	return Settings{Rules: rules, YourAddress: audit.ClientFrom(ctx).IP, Mail: s.Mail.Enabled()}, err
+}
+
+func adminEventTx(ctx context.Context, tx *db.Tx, admin, event, kind, id string, changes ...audit.Change) error {
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: audit.ActorAdmin, EventType: event, ResourceType: kind, ResourceID: id, Changes: changes})
+}
+
+// SaveRules stores the rules unless they lock out whoever saves them, or every admin. confirmed: everyone may register and
+// joins a team, and the admin said yes to that.
+func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules.Rules, confirmed bool) (Settings, error) {
+	rules, err := rules.Clean()
+	if err != nil {
+		return Settings{}, err
+	}
+	address := audit.ClientFrom(ctx).IP
+	if !rules.AdminFrom(address) || !rules.SignInFrom(address) {
+		return Settings{}, ErrLocksYouOut
+	}
+	if rules.Registrations == signinrules.RegistrationsEveryone && rules.JoinTeamID != "" && !confirmed {
+		return Settings{}, ErrEveryoneJoins
+	}
+	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := lockSettingsTx(ctx, tx); err != nil {
+			return err
+		}
+		before, err := signinrules.Read(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !rules.Password {
+			if found, err := operatorauth.AdminWithProviderTx(ctx, tx, ""); err != nil {
+				return err
+			} else if !found {
+				return ErrLastAdminSignIn
+			}
+		}
+		if rules.JoinTeamID != "" {
+			var usable bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE team_id=$1 AND deleted_at IS NULL)`, rules.JoinTeamID).Scan(&usable); err != nil {
+				return err
+			}
+			if !usable {
+				return ErrTeamNotFound
+			}
+		}
+		if err = signinrules.Store(ctx, tx, rules, admin); err != nil {
+			return err
+		}
+		if before.SessionDays != rules.SessionDays {
+			// The length counts from the sign-in, so it holds for the sign-ins there are.
+			if _, err = tx.Exec(ctx, `UPDATE sessions SET expires_at=created_at+$1*interval '1 day' WHERE revoked_at IS NULL AND expires_at>now()`, rules.SessionDays); err != nil {
+				return err
+			}
+		}
+		return adminEventTx(ctx, tx, admin, "sign_in.rules_changed", "sign_in", "sign-in", ruleChanges(before, rules)...)
+	})
+	return Settings{Rules: rules, YourAddress: address, Mail: s.Mail.Enabled()}, err
+}
+
+// lockSettingsTx lets one change to how admins sign in be judged at a time: two at once could each leave the other's way.
+func lockSettingsTx(ctx context.Context, tx *db.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('sign-in-settings',0))`)
+	return err
+}
+
+func ruleChanges(before, after signinrules.Rules) (out []audit.Change) {
+	yes := map[bool]string{true: "on", false: "off"}
+	list := func(l []string) string {
+		text := strings.Join(l, ", ")
+		return text[:min(len(text), 400)]
+	}
+	for _, c := range [][3]string{
+		{"registrations", before.Registrations, after.Registrations}, {"registration_list", list(before.RegistrationList), list(after.RegistrationList)},
+		{"join_team", before.JoinTeamID, after.JoinTeamID}, {"team_creation", before.TeamCreation, after.TeamCreation},
+		{"password", yes[before.Password], yes[after.Password]}, {"second_factor_required", yes[before.SecondFactorRequired], yes[after.SecondFactorRequired]},
+		{"session_length", before.Lifetime().String(), after.Lifetime().String()},
+		{"sign_in_ranges", list(before.SignInRanges), list(after.SignInRanges)}, {"admin_ranges", list(before.AdminRanges), list(after.AdminRanges)},
+	} {
+		if c[1] != c[2] {
+			out = append(out, audit.Change{Field: c[0], From: c[1], To: c[2]})
+		}
+	}
+	return out
+}
+
+// ProviderInput is a provider as an admin enters it. A nil ClientSecret keeps the stored one.
+type ProviderInput struct {
+	Name          string  `json:"name"`
+	Issuer        string  `json:"issuer"`
+	ClientID      string  `json:"client_id"`
+	ClientSecret  *string `json:"client_secret"`
+	On            bool    `json:"on"`
+	Registrations bool    `json:"registrations"`
+	TrustsEmail   bool    `json:"trusts_email"`
+}
+
+// Provider is a provider without its secret, with the two addresses to enter there.
+type Provider struct {
+	ID               string `json:"provider_id"`
+	Name             string `json:"name"`
+	Issuer           string `json:"issuer"`
+	ClientID         string `json:"client_id"`
+	On               bool   `json:"on"`
+	Registrations    bool   `json:"registrations"`
+	TrustsEmail      bool   `json:"trusts_email"`
+	CallbackURL      string `json:"callback_url"`
+	AdminCallbackURL string `json:"admin_callback_url"`
+}
+
+func (s *Service) view(p provider) Provider {
+	return Provider{ID: p.id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID, On: p.enabled, Registrations: p.registrations, TrustsEmail: p.trustsEmail,
+		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel)}
+}
+
+func (s *Service) Providers(ctx context.Context) ([]Provider, error) {
+	rows, err := s.Store.Pool().Query(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers ORDER BY name,id LIMIT $1`, maxProviders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Provider{}
+	for rows.Next() {
+		p, err := scanProvider(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s.view(p))
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) cleanProvider(ctx context.Context, in ProviderInput) (p provider, err error) {
+	p = provider{name: strings.TrimSpace(in.Name), issuer: strings.TrimSpace(in.Issuer), clientID: strings.TrimSpace(in.ClientID), enabled: in.On, registrations: in.Registrations, trustsEmail: in.TrustsEmail}
+	u, parseErr := url.Parse(p.issuer)
+	if _, err = cleanName(p.name); err != nil || p.clientID == "" || len(p.clientID) > 256 || len(p.issuer) > 512 || parseErr != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return p, ErrInvalid
+	}
+	if in.ClientSecret != nil && *in.ClientSecret != "" {
+		if len(*in.ClientSecret) > 1024 {
+			return p, ErrInvalid
+		}
+		if p.secret, err = secrets.Encrypt(s.Key, *in.ClientSecret); err != nil {
+			return p, err
+		}
+	}
+	// Reached before it is stored: a typing mistake shows here, and not at the next person's sign-in.
+	_, err = s.issuer(ctx, p.issuer)
+	return p, err
+}
+
+func (s *Service) AddProvider(ctx context.Context, admin string, in ProviderInput) (Provider, error) {
+	p, err := s.cleanProvider(ctx, in)
+	if err != nil {
+		return Provider{}, err
+	}
+	id := make([]byte, 8)
+	_, _ = rand.Read(id) // never fails
+	p.id = hex.EncodeToString(id)
+	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := lockSettingsTx(ctx, tx); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO sign_in_providers(id,name,issuer,client_id,client_secret_cipher,enabled,registrations,trusts_email) SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE (SELECT count(*) FROM sign_in_providers)<$9`,
+			p.id, p.name, p.issuer, p.clientID, nilIfEmpty(p.secret), p.enabled, p.registrations, p.trustsEmail, maxProviders)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrInvalid
+		}
+		return adminEventTx(ctx, tx, admin, "sign_in.provider_added", "sign_in_provider", p.id, audit.Change{Field: "issuer", To: p.issuer})
+	})
+	return s.view(p), err
+}
+
+func nilIfEmpty(b []byte) []byte {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
+}
+
+// UpdateProvider changes a provider. Another issuer has other people behind the same subjects, so everybody's connection to
+// it ends then.
+func (s *Service) UpdateProvider(ctx context.Context, admin, id string, in ProviderInput) (Provider, error) {
+	p, err := s.cleanProvider(ctx, in)
+	if err != nil {
+		return Provider{}, err
+	}
+	p.id = id
+	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := lockSettingsTx(ctx, tx); err != nil {
+			return err
+		}
+		before, err := scanProvider(tx.QueryRow(ctx, `SELECT `+providerColumns+` FROM sign_in_providers WHERE id=$1 FOR UPDATE`, id))
+		if err != nil {
+			return err
+		}
+		secret := p.secret
+		if in.ClientSecret == nil {
+			if before.issuer != p.issuer && len(before.secret) > 0 {
+				return ErrInvalid // the stored secret must not go to another issuer
+			}
+			secret = before.secret
+		}
+		if !p.enabled || before.issuer != p.issuer {
+			if err = adminStaysTx(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if before.issuer != p.issuer {
+			if err = forgetProviderTx(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec(ctx, `UPDATE sign_in_providers SET name=$2,issuer=$3,client_id=$4,client_secret_cipher=$5,enabled=$6,registrations=$7,trusts_email=$8 WHERE id=$1`,
+			id, p.name, p.issuer, p.clientID, nilIfEmpty(secret), p.enabled, p.registrations, p.trustsEmail); err != nil {
+			return err
+		}
+		yes := map[bool]string{true: "on", false: "off"}
+		changes := []audit.Change{}
+		for _, c := range [][3]string{{"name", before.name, p.name}, {"issuer", before.issuer, p.issuer}, {"client_id", before.clientID, p.clientID}, {"on", yes[before.enabled], yes[p.enabled]},
+			{"registrations", yes[before.registrations], yes[p.registrations]}, {"trusts_email", yes[before.trustsEmail], yes[p.trustsEmail]}} {
+			if c[1] != c[2] {
+				changes = append(changes, audit.Change{Field: c[0], From: c[1], To: c[2]})
+			}
+		}
+		return adminEventTx(ctx, tx, admin, "sign_in.provider_changed", "sign_in_provider", id, changes...)
+	})
+	return s.view(p), err
+}
+
+func (s *Service) RemoveProvider(ctx context.Context, admin, id string) error {
+	return s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := lockSettingsTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := adminStaysTx(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := forgetProviderTx(ctx, tx, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM sign_in_providers WHERE id=$1`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return adminEventTx(ctx, tx, admin, "sign_in.provider_removed", "sign_in_provider", id)
+	})
+}
+
+// adminStaysTx refuses to take away a provider while passwords are off and no admin uses another one.
+func adminStaysTx(ctx context.Context, tx *db.Tx, without string) error {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil || rules.Password {
+		return err
+	}
+	found, err := operatorauth.AdminWithProviderTx(ctx, tx, without)
+	if err == nil && !found {
+		return ErrLastAdminSignIn
+	}
+	return err
+}
+
+func forgetProviderTx(ctx context.Context, tx *db.Tx, id string) error {
+	for _, query := range []string{`DELETE FROM user_identities WHERE provider='oidc:'||$1`, `DELETE FROM pending_sign_ins WHERE provider_id=$1`, `DELETE FROM sign_in_provider_trips WHERE provider_id=$1`} {
+		if _, err := tx.Exec(ctx, query, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Handover is a link that was mailed, or that the admin sends by hand.
+type Handover struct {
+	URL       string    `json:"url,omitempty"`
+	Mailed    bool      `json:"mailed"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Invite invites somebody to the server, and into a team when one is named.
+func (s *Service) Invite(ctx context.Context, admin, email, team, role string) (Handover, error) {
+	out := Handover{Mailed: s.Mail.Enabled(), ExpiresAt: time.Now().Add(signinlinks.InviteLifetime)}
+	err := s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		out.URL = ""
+		if team != "" {
+			if err := teams.LockTeam(ctx, tx, team); err != nil {
+				return err
+			}
+			invitation, err := s.Teams.InviteByServerTx(ctx, tx, admin, team, email, role)
+			if errors.Is(err, teams.ErrNotFound) {
+				return ErrTeamNotFound
+			}
+			if err != nil {
+				return err
+			}
+			out.URL, out.ExpiresAt = invitation.URL, invitation.ExpiresAt
+			return adminEventTx(ctx, tx, admin, "user.invited", "team", team)
+		}
+		if role != "" {
+			return ErrInvalid
+		}
+		canonical, err := emailpolicy.Normalize(ctx, tx, email)
+		if err != nil {
+			return err
+		}
+		var taken bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE canonical_email=$1 OR paperboat.canonical_email_address(primary_email)=$1)`, canonical).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return ErrAccountExists
+		}
+		token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Invitation, Email: email, Mailed: out.Mailed, CreatedBy: admin, ExpiresAt: out.ExpiresAt})
+		if err != nil {
+			return err
+		}
+		address := signinlinks.URL(s.ConsoleOrigin, token)
+		if out.Mailed {
+			err = s.mailTx(ctx, tx, canonicalInput(email), serverInvitationMail(address, out.ExpiresAt))
+		} else {
+			out.URL = address
+		}
+		if err != nil {
+			return err
+		}
+		return adminEventTx(ctx, tx, admin, "user.invited", "sign_in", "sign-in")
+	})
+	return out, err
+}
+
+// ResetLink makes a link for a new password. Only an admin makes one for somebody who has a role in the admin panel: whoever
+// has the link can take the account.
+func (s *Service) ResetLink(ctx context.Context, operator, role, userID string) (Handover, error) {
+	out := Handover{Mailed: s.Mail.Enabled()}
+	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var found, staff bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE u.id=$1 AND u.status='active'),EXISTS(SELECT 1 FROM operator_accounts WHERE user_id=$1)`, userID).Scan(&found, &staff); err != nil {
+			return err
+		}
+		if !found {
+			return ErrNotFound
+		}
+		if staff && role != "admin" {
+			return ErrForbidden
+		}
+		var err error
+		if out.URL, out.ExpiresAt, err = s.resetLinkTx(ctx, tx, userID, operator); err != nil {
+			return err
+		}
+		return adminEventTx(ctx, tx, operator, "user.reset_link_created", "account", userID)
+	})
+	return out, err
+}
+
+// MayCreateTeam applies the rule for who makes teams.
+func (s *Service) MayCreateTeam(ctx context.Context, userID string) (bool, error) {
+	rules, err := signinrules.Read(ctx, s.Store.Pool())
+	if err != nil || rules.TeamCreation == signinrules.TeamsByEveryone {
+		return err == nil, err
+	}
+	var admin bool
+	err = s.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.operator_accounts WHERE user_id=$1 AND role='admin' AND status='active')`, userID).Scan(&admin)
+	return admin, err
+}
+
+// CreateTeam makes a team named name for owner. Its identifier follows from the name.
+func (s *Service) CreateTeam(ctx context.Context, admin, owner, name, operation string) (string, error) {
+	var found bool
+	if err := s.Store.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.users WHERE id=$1 AND status='active')`, owner).Scan(&found); err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ErrNotFound
+	}
+	team, err := s.Teams.Create(ctx, owner, teams.CreateRequest{OperationID: operation, TeamID: teamSlug(name), Name: strings.TrimSpace(name)})
+	if err != nil {
+		return "", err
+	}
+	return team.TeamID, s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		return adminEventTx(ctx, tx, admin, "team.created_for", "team", team.TeamID, audit.Change{Field: "owner", To: owner})
+	})
+}
+
+func teamSlug(name string) string {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') })
+	slug := strings.Join(slices.DeleteFunc(words, func(w string) bool { return w == "" }), "-")
+	return strings.Trim(slug[:min(len(slug), 40)], "-")
+}

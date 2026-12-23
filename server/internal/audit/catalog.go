@@ -316,6 +316,7 @@ func init() {
 			"hostname.blocked":                 "blocked the address",
 			"hostname.unblocked":               "unblocked the address",
 			"sign_in.rules_changed":            "changed the sign-in rules",
+			"team.created_for":                 "made a team for someone",
 			"sign_in.provider_added":           "added the sign-in provider",
 			"sign_in.provider_changed":         "changed the sign-in provider",
 			"sign_in.provider_removed":         "removed the sign-in provider",

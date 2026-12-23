@@ -86,7 +86,7 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
-	// HTTP reaches the providers; nil: providerClient.
+	// HTTP reaches the providers (ProviderClient).
 	HTTP *http.Client
 
 	mu    sync.Mutex
