@@ -12104,6 +12104,13 @@ export interface components {
             issuer: string;
             /** Format: uri */
             installer_base_url: string;
+            /**
+             * Format: uri
+             * @description The address an install line gives the installer as PB_SERVER; absent on the server pb is built for.
+             */
+            installer_server_url?: string;
+            /** @description The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest. */
+            installer_version?: string;
             /** Format: uri */
             console_url: string;
             /** Format: hostname */
@@ -17177,6 +17184,8 @@ export interface components {
         SelfhostInstallOptions: {
             /** Format: uri */
             installer_url: string;
+            /** @description The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest. */
+            version?: string;
             /** @description Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>. */
             node_domain: string;
             /** @description pbh install arguments a Paperboat-run global node needs, in order. */

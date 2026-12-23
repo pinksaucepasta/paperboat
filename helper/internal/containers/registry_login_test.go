@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// fakeDocker answers `login` with what refuse says and records every call, its standard input and its configuration.
-func fakeDocker(t *testing.T, refuse bool) (record string) {
+// fakeRegistryDocker answers `login` with what refuse says and records every call, its standard input and its configuration.
+func fakeRegistryDocker(t *testing.T, refuse bool) (record string) {
 	t.Helper()
 	bin := t.TempDir()
 	record = filepath.Join(bin, "record")
@@ -28,7 +28,7 @@ func fakeDocker(t *testing.T, refuse bool) (record string) {
 }
 
 func TestARegistryLoginIsUsedForOnePullAndLeavesNothing(t *testing.T) {
-	record := fakeDocker(t, false)
+	record := fakeRegistryDocker(t, false)
 	login := &RegistryLogin{User: "reader", Token: "read-only-token"}
 	if err := login.pull(t.Context(), "registry.example.test/paperboat/server-ee:1@sha256:abc"); err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func TestARegistryLoginIsUsedForOnePullAndLeavesNothing(t *testing.T) {
 }
 
 func TestARefusedRegistryLoginPullsNothing(t *testing.T) {
-	record := fakeDocker(t, true)
+	record := fakeRegistryDocker(t, true)
 	if err := (&RegistryLogin{User: "reader", Token: "old"}).pull(t.Context(), "registry.example.test/server:1"); !errors.Is(err, ErrRegistryLogin) {
 		t.Fatalf("got %v", err)
 	}

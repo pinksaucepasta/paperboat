@@ -27,7 +27,7 @@ proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5
 
 step "images (server from $commit) and pbh"
 build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
-  -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
+  --build-arg PAPERBOAT_DEFAULT_RELEASE_BASE_URL="https://get.$domain" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
 for role in relay edge; do # the real images: India runs them under pbh; the stand-in regions only need the labels

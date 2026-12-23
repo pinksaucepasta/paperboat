@@ -53,7 +53,7 @@ type envFileChange struct {
 // setByPbh are the server's settings pbh gives it itself (its proxy, slots, state and release directories, and error
 // reporting on only with the owner's own DSN); the file may not.
 var setByPbh = []string{
-	"PAPERBOAT_ENV", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY", "PAPERBOAT_RELEASE_BASE_URL",
+	"PAPERBOAT_ENV", "PAPERBOAT_HTTP_ADDRESS", "PAPERBOAT_STATE_DIRECTORY",
 	"PAPERBOAT_RELEASE_DIRECTORY", "PAPERBOAT_TRUSTED_PROXY_CIDRS", "PAPERBOAT_SENTRY_ENABLED",
 }
 

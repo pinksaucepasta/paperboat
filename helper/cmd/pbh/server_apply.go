@@ -238,7 +238,7 @@ func checkServerHost(c containers.ServerConfig, public bool) error {
 	}
 	lookup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, host := range []string{c.APIHost(), c.DownloadHost()} {
+	for _, host := range c.Hosts() {
 		if addresses, err := net.DefaultResolver.LookupHost(lookup, host); err != nil || len(addresses) == 0 {
 			return commandError(fmt.Sprintf("%s does not resolve: create an A (and AAAA) record for it pointing at this host's public address, then rerun", host))
 		}
@@ -282,7 +282,7 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 	}
 }
 
-// waitPublicHTTPS waits until the proxy serves both names with a valid certificate. With TLSInternal it first copies
+// waitPublicHTTPS waits until the proxy serves its names with a valid certificate. With TLSInternal it first copies
 // the proxy's CA out (clients must trust it) and checks against that CA.
 func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, timeout time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
@@ -296,8 +296,10 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			}
 		}
 		if c.TLS != containers.TLSInternal || roots != nil { // the CA is in hand: probe again on every pass
-			if last = serverProbe(wait, c.APIHost(), roots); last == nil {
-				last = serverProbe(wait, c.DownloadHost(), roots)
+			for _, host := range c.Hosts() {
+				if last = serverProbe(wait, host, roots); last != nil {
+					break
+				}
 			}
 			if last == nil {
 				return nil
@@ -305,7 +307,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 		}
 		select {
 		case <-wait.Done():
-			hint := fmt.Sprintf("check that %s and %s point at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", c.APIHost(), c.DownloadHost())
+			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", strings.Join(c.Hosts(), " and "))
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}

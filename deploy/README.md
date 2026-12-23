@@ -82,7 +82,7 @@ v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` 
 `pbh apply` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
 server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own:
 `paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
-answers, and the proxy starts last. Caddy serves `api.<domain>` and `get.<domain>` (signed release targets from
+answers, and the proxy starts last. Caddy serves `api.<domain>` and, only where releases are published, `get.<domain>` (signed release targets from
 `/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below);
 the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
 --both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.

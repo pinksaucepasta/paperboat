@@ -462,11 +462,12 @@ func NewRouter(opts Options) http.Handler {
 			// Regions are console-only: a browser session, never an API token (a token's workspace binding is not checked here).
 			regionWrite := requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, account))
 			if opts.Selfhost.Service != nil {
+				_, nodeVersion := opts.Config.InstallerSelection() // a node runs its server's version
 				opts.Selfhost.registerServers(mux, func(next http.Handler) http.Handler { return requireBrowserSession(opts.Auth, next) },
 					func(next http.Handler) http.Handler {
 						return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, next))
 					},
-					strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", opts.Selfhost.Service.ControlURL)
+					strings.TrimRight(opts.Config.ReleaseBaseURL, "/")+"/selfhost", nodeVersion, opts.Selfhost.Service.ControlURL)
 			}
 			mux.Handle("GET /v1/selfhost/regions", requireBrowserSession(opts.Auth, account))
 			mux.Handle("POST /v1/selfhost/regions", regionWrite)

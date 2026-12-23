@@ -363,7 +363,14 @@ func New(opts Options) (*App, error) {
 	if releaseBaseURL == "" {
 		releaseBaseURL = publicBaseURL
 	}
-	userMachineService.ConfigureBootstrapCommand("curl -fsSL " + releaseBaseURL + " | sh")
+	installerVariables := ""
+	if server, version := opts.Config.InstallerSelection(); server != "" {
+		installerVariables = "PB_SERVER='" + server + "' "
+		if version != "" {
+			installerVariables += "PB_VERSION='" + version + "' "
+		}
+	}
+	userMachineService.ConfigureBootstrapCommand("curl -fsSL " + releaseBaseURL + " | " + installerVariables + "sh")
 	if err := userMachineService.ConfigureRuntimeRoute(opts.Config.RuntimeBaseDomain, opts.Config.UserMachines.RuntimeListenPort); err != nil {
 		return nil, err
 	}

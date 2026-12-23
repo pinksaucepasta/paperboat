@@ -55,7 +55,7 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.
 - **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
-  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`,
+  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
   `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
   your own Sentry or GlitchTip). A name neither pbh nor
   the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
@@ -65,8 +65,8 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 - **`PAPERBOAT_RELEASE_CHANNEL=next`** makes `pbh update` find releases before they are stable.
 - **Checked before anything changes:** the new server image checks the whole file with the database
   (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
-- `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, release
-  downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
+- `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
+  Caddy takes its certificate with that email. The name must resolve to the
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
 - To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
   server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.

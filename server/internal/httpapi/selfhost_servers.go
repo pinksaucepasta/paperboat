@@ -54,8 +54,11 @@ func (h *SelfhostHandlers) markServer(r *http.Request, v selfhost.Server) selfho
 }
 
 // registerServers adds the routes. read and write require a browser session; installer is the address the install script is served from,
-// and api the address pbh joins through.
-func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(http.Handler) http.Handler, installer, api string) {
+// version the pbh release a node takes ("": the newest), and api the address pbh joins through.
+func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(http.Handler) http.Handler, installer, version, api string) {
+	if version != "" {
+		version = "PB_VERSION=" + version + " "
+	}
 	one := func(run func(r *http.Request, actor, id string) (selfhost.Server, error)) http.Handler {
 		return h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
 			v, err := run(r, actor, r.PathValue("serverID"))
@@ -119,7 +122,7 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, read, write func(
 		return struct {
 			selfhost.Join
 			Command string `json:"command"`
-		}{join, "curl -fsSL " + installer + " | PAPERBOAT_JOIN=" + token + " sh -s -- --api " + api}, err
+		}{join, "curl -fsSL " + installer + " | " + version + "PAPERBOAT_JOIN=" + token + " sh -s -- --api " + api}, err
 	})))
 	mux.Handle("GET /v1/selfhost/joins/{joinID}", read(h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
 		return h.Service.GetJoin(r.Context(), actor, r.PathValue("joinID"))

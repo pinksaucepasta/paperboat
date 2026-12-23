@@ -21,7 +21,8 @@ answers() { # over HTTPS on this machine's port 443, with the certificate checke
 }
 
 step "build pbh and the core server"
-(cd "$root/server" && CGO_ENABLED=0 go build -trimpath -o "$work/paperboat-server" ./cmd/paperboat-server)
+(cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/paperboat-server" ./cmd/paperboat-server)
 printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/Dockerfile"
 # A registry that asks for a login, as a private image's does; an image has a digest once a registry holds it.
 docker run --rm --entrypoint htpasswd httpd:2 -Bbn reader registry-token >"$work/htpasswd"
