@@ -1,6 +1,7 @@
 // The hub on a local D1: who may write what, the cron's path from a report to a mail, the signed-in page, and what a cron run costs.
 import { after, before, beforeEach, test } from "node:test"
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { createHmac } from "node:crypto"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -45,6 +46,27 @@ async function net<T>(answer: (url: string, init?: RequestInit) => Response, bod
   globalThis.fetch = (async (url: unknown, init?: RequestInit) => answer(String(url), init)) as typeof fetch
   try { return await body() } finally { globalThis.fetch = real }
 }
+
+test("what deploy/host_report.py really sends is accepted: a machine's usage and a deploy's outcome", async () => {
+  const sent = JSON.parse(execFileSync("python3", ["-c", `
+import json, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+import host_report as h
+key = tempfile.NamedTemporaryFile("w"); key.write(sys.argv[2]); key.flush()
+out = []
+class Answer:
+    status = 200
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+h.urllib.request.OpenerDirector.open = lambda self, r, timeout: out.append({"path": r.selector, "headers": dict(r.header_items()), "body": r.data.decode()}) or Answer()
+h.post("https://status.example.test", key.name, "server", {"usage": {"memory": 41, "files": 1, "cpu": 7, "disks": {"/": 70, "/mnt/data": 3}}})
+h.report_deploy({"status": {"url": "https://status.example.test", "key_file": key.name}}, "rolled_back", "release 1", "checks")
+print(json.dumps(out))`, new URL("../../deploy", import.meta.url).pathname, KEYS.server], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } })) as { path: string; headers: Record<string, string>; body: string }[]
+  const both = { ...base(), HOST_KEYS: JSON.stringify({ ...KEYS, deploy: KEYS.server }) } as Env
+  for (const r of sent) assert.equal((await post(r.path, r.body, r.headers, both)).status, 200)
+  assert.deepEqual((await state("server")).usage, { cpu: 7, memory: 41, files: 1, disks: { "/": 70, "/mnt/data": 3 } })
+  assert.deepEqual([(await state("deploy")).result, (await state("deploy")).reason], ["rolled_back", "checks"])
+})
 
 test("a machine reports only about itself, once, signed, on time; everything else is refused and a known name's refusal is a problem", async () => {
   assert.equal((await report("db", { usage: { disks: { "/": 50 } }, backup: { last: 1, problems: { backup_fresh: "old", other: "x" } } })).status, 200)
