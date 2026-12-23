@@ -119,7 +119,7 @@ $function$;
 -- 745's function for some machines only. An edge asks for its lasting tunnels whenever one changes, and each time every
 -- carrier on it was checked, 13,000 with 20,000 machines, to serve a few hundred tunnels.
 -- +goose StatementBegin
-CREATE FUNCTION paperboat.runtime_carriers_valid(wanted_node text, wanted_epoch text, require_ready boolean, wanted_machines text[]) RETURNS SETOF text
+CREATE OR REPLACE FUNCTION paperboat.runtime_carriers_valid(wanted_node text, wanted_epoch text, require_ready boolean, wanted_machines text[]) RETURNS SETOF text
     LANGUAGE plpgsql STABLE ROWS 1000
     SET search_path TO 'paperboat', 'pg_catalog'
     SET plan_cache_mode TO 'force_custom_plan'

@@ -128,8 +128,8 @@ type Hub struct {
 	// recovered gets one token each time the wait loop succeeds again after failing: the control plane is
 	// reachable again. One consumer: the offline audit uploader.
 	recovered chan struct{}
-	// broken gets one token when the healthy wait loop fails. One consumer: the daemon event forwarder.
-	broken chan struct{}
+	// turned gets one token when the wait loop fails or recovers. One consumer: the daemon event forwarder.
+	turned chan struct{}
 	cancel context.CancelFunc
 	done   chan struct{}
 }
@@ -182,7 +182,7 @@ func NewWithWaiter(wait WaitFunc, fallback time.Duration) (*Hub, error) {
 	if fallback == 0 {
 		fallback = DefaultFallbackInterval
 	}
-	return &Hub{wait: wait, fallback: fallback, subs: make(map[Topic][]*Subscription), known: make(map[Topic]int64), changed: make(chan struct{}), recovered: make(chan struct{}, 1), broken: make(chan struct{}, 1)}, nil
+	return &Hub{wait: wait, fallback: fallback, subs: make(map[Topic][]*Subscription), known: make(map[Topic]int64), changed: make(chan struct{}), recovered: make(chan struct{}, 1), turned: make(chan struct{}, 1)}, nil
 }
 
 // Subscribe registers interest in one or more topics; the subscription wakes when any of them moves.
@@ -363,25 +363,25 @@ func (h *Hub) shortBreakLocked() bool {
 	return !h.heard.IsZero() && time.Now().Round(0).Sub(h.heard) < shortSilence && time.Since(h.broke) < shortBreak
 }
 
-func (h *Hub) setHealthyLocked(value bool) (broke bool) {
-	broke = h.healthy && !value
+func (h *Hub) setHealthyLocked(value bool) (turned bool) {
+	turned = h.healthy != value
 	h.healthy = value
 	if value {
 		h.heard = time.Now().Round(0)
 	}
-	if broke {
+	if turned && !value {
 		h.broke = time.Now()
 	}
-	return broke
+	return turned
 }
 
 func (h *Hub) setHealthy(value bool) {
 	h.mu.Lock()
-	broke := h.setHealthyLocked(value)
+	turned := h.setHealthyLocked(value)
 	h.mu.Unlock()
-	if broke {
+	if turned {
 		select {
-		case h.broken <- struct{}{}:
+		case h.turned <- struct{}{}:
 		default:
 		}
 	}
@@ -535,8 +535,9 @@ func (h *Hub) Recovered() <-chan struct{} {
 	return h.recovered
 }
 
-// Broken gets a token when the healthy wait loop fails: changes are not heard until it recovers. Meant for one consumer.
-func (h *Hub) Broken() <-chan struct{} { return h.broken }
+// Turned gets a token when the wait loop fails (changes are not heard until it recovers) and when it recovers: read
+// Healthy for which. Meant for one consumer.
+func (h *Hub) Turned() <-chan struct{} { return h.turned }
 
 // Healthy reports whether the hub's wait loop is currently receiving changes; a nil Subscription never is.
 func (s *Subscription) Healthy() bool {

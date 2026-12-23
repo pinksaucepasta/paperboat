@@ -68,6 +68,10 @@ func TestRouteWorkerReportsOnlyWhatTheServerDoesNotHave(t *testing.T) {
 	expect("a report is lost", true)
 	expect("after a lost report", false, "ready assignment_a", "ready assignment_b", "ready assignment_c")
 	expect("nothing new again", false)
+	source.err = errors.Join(control.ErrControlUnavailable, control.ErrRouteSnapshotMoved)
+	expect("tunnels are created while the edge reads its pages", true)
+	source.err = nil
+	expect("the pages are read again", false)
 	source.err = errors.New("the server restarts")
 	expect("the server is away", true)
 	source.err = nil

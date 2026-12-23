@@ -117,6 +117,19 @@ func TestWorkerTellsTheDaemonAtOnceThatItsEventStreamBroke(t *testing.T) {
 	case <-time.After(time.Second): // the wait loop reconnects after 1-6 s
 		t.Fatal("the daemon was not told that the event stream broke")
 	}
+	// Nor does it wait for the heartbeat to hear that it is back: a break it takes for longer than it was makes it read
+	// everything again.
+	for deadline := time.After(15 * time.Second); ; {
+		select {
+		case push := <-pushed:
+			if !push.Healthy {
+				continue
+			}
+			return
+		case <-deadline:
+			t.Fatal("the daemon was not told that the event stream is back")
+		}
+	}
 }
 
 func TestDaemonPushUIDIsNeverNegative(t *testing.T) {

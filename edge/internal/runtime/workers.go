@@ -879,7 +879,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 	if source, ok := w.Source.(control.RouteSnapshotSource); ok {
 		snapshot, err = source.DesiredRouteSnapshot(ctx, w.NodeID, w.ProcessEpoch)
 		if err != nil {
-			w.canonicalReportedAt = time.Time{} // the server was away or restarted: tell it everything once
+			if !errors.Is(err, control.ErrRouteSnapshotMoved) {
+				w.canonicalReportedAt = time.Time{} // the server was away or restarted: tell it everything once
+			}
 			return err
 		}
 		if !snapshot.Complete && snapshot.Canonical {

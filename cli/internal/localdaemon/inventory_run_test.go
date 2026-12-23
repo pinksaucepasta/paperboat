@@ -294,7 +294,7 @@ func TestAFailedInboxReadIsRepeated(t *testing.T) {
 	}
 	hub := machineevents.NewPushed()
 	var passes atomic.Int32
-	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: 100 * time.Millisecond, RequestTimeout: time.Second,
+	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Second, RequestTimeout: time.Second,
 		Events: hub.Subscribe(machineevents.TopicInventory), EventRefreshSpacing: time.Hour, OnRefresh: func(error) { passes.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestAFailedInboxReadIsRepeated(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatal(what)
 			}
@@ -320,7 +320,7 @@ func TestAFailedInboxReadIsRepeated(t *testing.T) {
 	})
 	time.Sleep(200 * time.Millisecond)
 	settled := passes.Load()
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(6 * time.Second) // past the backoff of the failed reads
 	if got := passes.Load(); got != settled {
 		t.Fatalf("%d more passes after the read succeeded", got-settled)
 	}

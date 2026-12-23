@@ -596,7 +596,7 @@ func TestHTTPClientRefusesARouteSnapshotThatChangedBetweenPages(t *testing.T) {
 		}
 		return response(http.StatusOK, `{"complete":true,"version":"v2","routes":[{"assignment_id":"a2","route_id":"r2","kind":"tunnel_http_wss"}]}`), nil
 	})
-	if snapshot, err := client.DesiredRouteSnapshot(context.Background(), "edge_1", "epoch_1"); !errors.Is(err, ErrControlUnavailable) || len(snapshot.Routes) != 0 {
+	if snapshot, err := client.DesiredRouteSnapshot(context.Background(), "edge_1", "epoch_1"); !errors.Is(err, ErrControlUnavailable) || !errors.Is(err, ErrRouteSnapshotMoved) || len(snapshot.Routes) != 0 {
 		t.Fatalf("pages of two versions were joined: %d routes, %v", len(snapshot.Routes), err)
 	}
 }

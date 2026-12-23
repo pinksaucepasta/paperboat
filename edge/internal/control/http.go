@@ -28,8 +28,10 @@ import (
 const maxControlDocument = 1 << 20
 
 var (
-	ErrControlInvalid       = errors.New("private control configuration is invalid")
-	ErrControlUnavailable   = errors.New("private control is unavailable")
+	ErrControlInvalid     = errors.New("private control configuration is invalid")
+	ErrControlUnavailable = errors.New("private control is unavailable")
+	// ErrRouteSnapshotMoved comes with ErrControlUnavailable when only the snapshot changed between its pages.
+	ErrRouteSnapshotMoved   = errors.New("route snapshot changed between pages")
 	ErrNodeObservationStale = errors.New("node observation is stale")
 	// ErrNodeRefused: register got 409. The server holds this node out (retired, its region disabled, or an endpoint
 	// other than the enrolled one); registering again changes nothing until an operator acts.
@@ -392,7 +394,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 		if page == 0 {
 			firstVersion = result.Version
 		} else if result.Unchanged || result.Version != firstVersion {
-			return RouteSnapshot{}, ErrControlUnavailable
+			return RouteSnapshot{}, errors.Join(ErrControlUnavailable, ErrRouteSnapshotMoved)
 		}
 		if result.Unchanged {
 			break

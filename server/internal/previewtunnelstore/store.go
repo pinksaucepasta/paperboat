@@ -38,6 +38,7 @@ type Store struct {
 	db             *db.DB
 	now            func() time.Time
 	previewDomains PreviewDomainBatchCreator
+	refreshHealth  func(ctx context.Context, accountID, tunnelID string) error
 }
 
 type PreviewDomainBatchCreator interface {
@@ -71,6 +72,11 @@ func (s *Store) ConfigurePreviewDomains(creator PreviewDomainBatchCreator) error
 	return nil
 }
 
+// ConfigureTunnelHealth sets what projects a tunnel's health and settles its operations (tunnelv1.RefreshHealth).
+func (s *Store) ConfigureTunnelHealth(refresh func(ctx context.Context, accountID, tunnelID string) error) {
+	s.refreshHealth = refresh
+}
+
 func (s *Store) GetOperation(ctx context.Context, accountID, operationID string) (dbsqlc.Operation, error) {
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(operationID) == "" {
 		return dbsqlc.Operation{}, ErrInvalidInput
@@ -83,6 +89,22 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
 	operation, err := s.db.Queries().GetPreviewTunnelOperation(ctx, dbsqlc.GetPreviewTunnelOperationParams{
 		ID: operationID, AccountID: accountID,
 	})
+	if err == nil && s.refreshHealth != nil && (operation.State == "pending" || operation.State == "running") && (operation.ResourceKind == "tunnel" || operation.OperationType == "route.delete") {
+		// An edge that never connects stops counting after a while (endpoint_route_ready), and nothing reports that:
+		// whoever waits for the operation projects its tunnel's health.
+		tunnelID := operation.ResourceID.String
+		if operation.ResourceKind == "route" {
+			if err := s.db.Pool().QueryRow(ctx, `SELECT coalesce((SELECT tunnel_id FROM tunnel_routes WHERE id=$1),'')`, tunnelID).Scan(&tunnelID); err != nil {
+				return dbsqlc.Operation{}, translate(err)
+			}
+		}
+		if tunnelID != "" {
+			if err := s.refreshHealth(ctx, accountID, tunnelID); err != nil {
+				return dbsqlc.Operation{}, translate(err)
+			}
+			operation, err = s.db.Queries().GetPreviewTunnelOperation(ctx, dbsqlc.GetPreviewTunnelOperationParams{ID: operationID, AccountID: accountID})
+		}
+	}
 	if err == nil && (operation.OperationType == "route.delete" || operation.OperationType == "route.create" || operation.OperationType == "route.patch") && (operation.State == "pending" || operation.State == "running") {
 		// Deletion completes only after the committed serving config excludes the
 		// route and every old assignment has acknowledged withdrawal. Polling also
