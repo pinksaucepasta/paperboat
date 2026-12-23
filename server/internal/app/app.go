@@ -560,7 +560,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview carrier machine verifier: %w", err)
 	}
-	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: opts.Config.UserMachines.OfflineAfter}
+	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
 	inspectorHandlers := &httpapi.InspectorHandlers{Access: inspectaccess.NewService(store), Machine: previewAttachmentMachineVerifier}
 	var browserAccessHandlers *httpapi.BrowserAccessHandlers
 	var runtimeAttachmentHandler http.Handler

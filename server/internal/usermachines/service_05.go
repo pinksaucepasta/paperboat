@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -908,8 +909,12 @@ func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
 	return session
 }
 
-// terminalReportFresh is how long a host's own signed report of its sessions stands (terminalInventoryQuery says it in SQL).
-const terminalReportFresh = 15 * time.Minute
+// terminalReportFresh is how long a host's own signed report of its sessions stands: a host reports a change at once and
+// otherwise at most machineservices.MaximumReportGap apart. terminalReportFreshSQL says it in SQL.
+const (
+	terminalReportFresh    = 2 * machineservices.MaximumReportGap
+	terminalReportFreshSQL = `interval '3 hours'`
+)
 
 // listedTerminalSession is a stored session on its machine: it runs while the machine is online and its report is fresh.
 func (s *Service) listedTerminalSession(row dbsqlc.UserMachineTerminalSession, machine UserMachine) TerminalSession {

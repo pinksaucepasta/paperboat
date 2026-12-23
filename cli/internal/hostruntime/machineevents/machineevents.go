@@ -66,9 +66,11 @@ const (
 )
 
 const (
-	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy: only the
-	// safety net for a missed event (Tailscale pushes its netmap changes; PR-03 budget, 5 minutes).
-	DefaultFallbackInterval = 5 * time.Minute
+	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy. A topic's
+	// generation is stored and every wait compares it, and a loop that recovers wakes everybody, so no change is missed:
+	// this is only the net under a mistake in that (Tailscale and Headscale send no refresh at all while a map stream is
+	// up). A refresh that failed is repeated with Retry, not after this.
+	DefaultFallbackInterval = time.Hour
 	// requestTimeout exceeds the 55 s the server holds a request (machineevents.MaxWait), with room for the round trip.
 	requestTimeout = 70 * time.Second
 	// WaitTimeout bounds one wait made by a caller's own client; see requestTimeout.
@@ -470,6 +472,21 @@ func (s *Subscription) Wait(ctx context.Context, base time.Duration) bool {
 			}
 			timer.Reset(min(base, fallback-time.Since(started)))
 		}
+	}
+}
+
+// Retry is Wait for a consumer whose last refresh failed: it returns when the topic changed, or after the given time however
+// healthy the wait loop is. It reports false when ctx ended first.
+func (s *Subscription) Retry(ctx context.Context, after time.Duration) bool {
+	timer := time.NewTimer(after)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-s.Changed():
+		return true
+	case <-timer.C:
+		return true
 	}
 }
 

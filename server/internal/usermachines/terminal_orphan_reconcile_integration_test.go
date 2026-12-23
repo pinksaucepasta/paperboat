@@ -208,7 +208,7 @@ func TestPostgresTerminalSessionsReconcileOnReconnectAndAgeOut(t *testing.T) {
 	ctx := context.Background()
 	service, host, owner, machine := terminalOrphanFixture(t, store)
 	ids := map[string]string{}
-	for name, syncedAgo := range map[string]string{"gone": "1 hour", "fresh": "1 minute", "exited": "1 hour", "alive": "1 hour", "near": "29 days", "ancient": "31 days"} {
+	for name, syncedAgo := range map[string]string{"gone": "4 hours", "fresh": "1 minute", "exited": "4 hours", "alive": "4 hours", "near": "29 days", "ancient": "31 days"} {
 		ids[name] = "terminal_" + uuid.NewString()
 		insertOrphanSession(t, store, ids[name], owner, machine, name+"-"+fmt.Sprint(time.Now().UnixNano()), 40*24*time.Hour)
 		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-$2::interval WHERE id=$1`, ids[name], syncedAgo); err != nil {

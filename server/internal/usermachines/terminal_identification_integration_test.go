@@ -300,7 +300,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	// A host that does not answer the live snapshot, with no fresh report of its own, is unavailable, not a missing
 	// session (it said 404 before). A fresh report would let the share bind its generation (peersessions network test).
 	runtime.unavailable = true
-	insert(`UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '20 minutes' WHERE id=$1`, session)
+	insert(`UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '4 hours' WHERE id=$1`, session)
 	unreachable := everyone
 	unreachable.OperationID = "unreachable_" + suffix
 	if err = store.SQL().QueryRowContext(ctx, `SELECT generation FROM paperboat.teams WHERE team_id=$1`, ownedElsewhere).Scan(&unreachable.ExpectedGeneration); err != nil {
@@ -461,6 +461,23 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	}
 	if probes := runtime.calls.Load() - beforeCalls; probes != 0 {
 		t.Fatalf("the lists asked the machine %d times", probes)
+	}
+	// The host's next report no longer lists the session (its process went away with a restart): it does not run any more,
+	// although its last confirmation is seconds old, and the next sweep asks the host about it.
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{}); err != nil {
+		t.Fatal(err)
+	}
+	if page, _, err = service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range page {
+		if item.State != "unavailable" {
+			t.Fatalf("a session its host no longer lists is shown %q", item.State)
+		}
+	}
+	var asked bool
+	if err = store.SQL().QueryRowContext(ctx, `SELECT last_runtime_sync_at<=now()-$2::interval FROM user_machine_terminal_sessions WHERE id=$1`, session, terminalReprobeAfter.String()).Scan(&asked); err != nil || !asked {
+		t.Fatalf("the sweep does not ask about a session its host no longer lists: %v %v", asked, err)
 	}
 }
 

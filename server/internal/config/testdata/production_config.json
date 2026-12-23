@@ -244,7 +244,7 @@
  "break_glass": {
   "pickup_threshold": 0.9,
   "pickup_timeout": 1200000000000,
-  "online_window": 1800000000000,
+  "online_window": 7200000000000,
   "mint_drain": 3900000000000,
   "batch": 500,
   "interval": 2000000000
