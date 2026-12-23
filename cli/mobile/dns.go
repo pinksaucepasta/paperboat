@@ -18,8 +18,8 @@ import (
 
 // resolverDNS answers the device's DNS at 100.127.0.1. Names under the deployment's local-access domain are answered
 // here — <alias>.<domain> is the machine's 100.127.x.y, any deeper name (<port>.<alias>) is the gateway — like the
-// laptop's names, which the public wildcard answers with 127.100.0.1 (cli/internal/splitdns/browser.go:10-47). Every
-// other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
+// laptop's names, which the public wildcard answers with 127.100.0.1 (cli/internal/splitdns/browser.go:10-47). So are the
+// machines' names under the workspace's own domain (own_domain.go). Every other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
 // resolver (~/ref/tailscale-android/libtailscale/net.go:265-305).
 type resolverDNS struct {
 	core      *Core
@@ -110,7 +110,13 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 	}
 	name := strings.ToLower(strings.TrimSuffix(question.Name.String(), "."))
 	domain := d.core.inventory.localDomain()
-	if domain == "" || (name != domain && !strings.HasSuffix(name, "."+domain)) {
+	labels, ours := strings.TrimSuffix(strings.TrimSuffix(name, domain), "."), domain != "" && (name == domain || strings.HasSuffix(name, "."+domain))
+	names := d.core.inventory.endings()
+	if own, _ := names.Own(); !ours && own != "" && strings.HasSuffix(name, "."+own) {
+		domain = own
+		labels, ours = names.Cut(name) // a name there that is no machine's is the user's own: the network's DNS answers it
+	}
+	if !ours {
 		takes, carried := false, false
 		if d.exitTakes != nil {
 			takes, carried = d.exitTakes(name)
@@ -124,7 +130,7 @@ func (d *resolverDNS) answer(ctx context.Context, query []byte, network string) 
 		addr := d.exitNames.address(name)
 		return reply(header, &question, dnsmessage.RCodeSuccess, "", &addr)
 	}
-	addr, found := d.lookup(ctx, strings.TrimSuffix(strings.TrimSuffix(name, domain), "."))
+	addr, found := d.lookup(ctx, labels)
 	if !found {
 		return reply(header, &question, dnsmessage.RCodeNameError, domain, nil)
 	}

@@ -97,8 +97,8 @@ type Config struct {
 	EncryptionKey string
 	SessionKeys   []string
 	// PickupThreshold is the share of online machines that must hold the pending CAs; PickupTimeout ends the wait
-	// anyway (machines that are offline pick the keys up when they reconnect); OnlineWindow is how recently a
-	// machine fetched its CA set to count as online.
+	// anyway (machines that are offline pick the keys up when they reconnect); an online machine
+	// counts when it fetched its CA set within OnlineWindow (it does so hourly and when told of a change).
 	PickupThreshold float64
 	PickupTimeout   time.Duration
 	OnlineWindow    time.Duration
@@ -194,7 +194,7 @@ func (s *Service) Preview(ctx context.Context, keepSessionHash []byte) (Preview,
 	if p.Machines, err = count(`SELECT count(*) FROM paperboat.user_machines WHERE revoked_at IS NULL AND deleted_at IS NULL`); err != nil {
 		return p, err
 	}
-	if p.MachinesOnline, err = count(`SELECT count(*) FROM paperboat.managed_ssh_ca_fetches WHERE fetched_at >= $1`, s.now().Add(-s.cfg.OnlineWindow)); err != nil {
+	if p.MachinesOnline, err = count(`SELECT count(*) FROM paperboat.managed_ssh_ca_fetches f JOIN paperboat.user_machines m ON m.id=f.machine_id AND m.online WHERE f.fetched_at >= $1`, s.now().Add(-s.cfg.OnlineWindow)); err != nil {
 		return p, err
 	}
 	for _, statement := range revocations {
@@ -317,7 +317,7 @@ func (s *Service) Start(ctx context.Context, in StartInput) (Run, error) {
 			}
 			return err
 		}
-		return s.writeAudit(ctx, tx, id, in.OperatorID, "breakglass.started", map[string]any{"reason": reason, "floor_version": in.FloorVersion, "preview": preview})
+		return s.writeAudit(ctx, tx, id, in.OperatorID, "emergency.started", map[string]any{"floor_version": in.FloorVersion, "preview": preview})
 	})
 	if err != nil {
 		return Run{}, err
@@ -352,10 +352,10 @@ func (s *Service) Cancel(ctx context.Context, id, operatorID string) error {
 		if tag.RowsAffected() == 0 {
 			return ErrNotRunning
 		}
-		return s.writeAudit(ctx, tx, id, operatorID, "breakglass.cancelled", nil)
+		return s.writeAudit(ctx, tx, id, operatorID, "emergency.cancelled", nil)
 	})
 }
 
 func (s *Service) writeAudit(ctx context.Context, tx *db.Tx, runID, operatorID, event string, metadata map[string]any) error {
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "breakglass_run", ResourceID: runID, Metadata: metadata})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "emergency_run", ResourceID: runID, Metadata: metadata})
 }

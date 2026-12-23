@@ -2,7 +2,7 @@
 .TH "PB-PREVIEW" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview - Expose a local target through a temporary preview
+pb-preview - Share a local app with a tunnel that ends by itself
 
 
 .SH SYNOPSIS
@@ -10,24 +10,24 @@ pb-preview - Expose a local target through a temporary preview
 
 
 .SH DESCRIPTION
-Expose a local target through a temporary preview URL. The target is a bare port (3000
+Share a local app with a tunnel that ends by itself: it runs in this terminal until Ctrl+C. The target is a bare port (3000
 means http://127.0.0.1:3000), an http, https, h2c or tcp URL (http and https default to ports
 80 and 443; a path opens the printed link there), or an absolute Unix socket path (also written
 unix:///path).
 
 .PP
-A preview is public unless your workspace's policy sets another default (default_access). On the
-Free plan browser visitors of a public preview sign in: you, and the people you add; APIs and
-webhooks pass. --public, --private (only you) and --team (teammates you grant) choose for this
-preview, --allow adds people by email, and pb preview access changes it later. --ttl sets how long the
-link stays up, at most 24h; without it the preview stays until you stop it. --domain serves it at a
+It is public unless your workspace's policy sets another default (default_access). On the
+Free plan a public tunnel is open only to you and the people you add, who sign in. --public,
+--private (only you) and --team (teammates you grant) choose for this
+one, --allow adds people by email, and pb preview access changes it later. --ttl sets how long the
+link stays up, at most 24h; without it the tunnel stays until you stop it. --domain serves it at a
 verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
 different Host to the app, for servers that allow-list one (a bare name without a port).
 
 .PP
-The preview runs while the command runs; Ctrl+C stops it. --background hands it to this
-computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
-restarts. pb preview make-permanent keeps the same link for good, as a tunnel.
+To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it runs until pb preview stop (or --ttl) or until the computer
+restarts. pb preview make-permanent keeps the same link for good, and pb tunnel
+create makes one that stays from the start.
 
 .PP
 In a terminal, pb preview without a target opens the share screen: it lists the apps listening
@@ -39,7 +39,7 @@ JSON output is supported with --json.
 
 .SH OPTIONS
 \fB--public\fP[=false]
-	let anyone with the link open it (on Free, browser visitors sign in)
+	let anyone with the link open it (on Free, only you and the people you add)
 
 .PP
 \fB--private\fP[=false]
@@ -67,11 +67,11 @@ JSON output is supported with --json.
 
 .PP
 \fB--background\fP[=false]
-	hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)
+	hand it to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; pb tunnel create makes one that stays)
 
 .PP
 \fB--json\fP[=false]
-	print the canonical preview resource as JSON
+	print the tunnel as JSON
 
 .PP
 \fB-h\fP, \fB--help\fP[=false]
@@ -106,4 +106,4 @@ JSON output is supported with --json.
 
 
 .SH SEE ALSO
-\fBpb(1)\fP, \fBpb-preview-access(1)\fP, \fBpb-preview-delete(1)\fP, \fBpb-preview-inspect(1)\fP, \fBpb-preview-ip-rules(1)\fP, \fBpb-preview-list(1)\fP, \fBpb-preview-make-permanent(1)\fP, \fBpb-preview-replay(1)\fP, \fBpb-preview-status(1)\fP, \fBpb-preview-stop(1)\fP
+\fBpb(1)\fP, \fBpb-preview-access(1)\fP, \fBpb-preview-delete(1)\fP, \fBpb-preview-inspect(1)\fP, \fBpb-preview-ip-rules(1)\fP, \fBpb-preview-key(1)\fP, \fBpb-preview-list(1)\fP, \fBpb-preview-make-permanent(1)\fP, \fBpb-preview-replay(1)\fP, \fBpb-preview-status(1)\fP, \fBpb-preview-stop(1)\fP

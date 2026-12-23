@@ -16,7 +16,7 @@ from e2e.fixtures import smoke_g48 as S, smokerun
 from e2e.suites.golden import common
 
 PREVIEW_URL = re.compile(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?')
-TCP_REFUSAL = ('Public TCP tunnels need Pro', 'own edge')
+TCP_REFUSAL = ('TCP and UDP tunnels need Pro', 'own edge')
 TTL_REFUSAL = 'ttl must not exceed 24h'
 SYNC_BOUND = 420    # as G-34: the automatic pull of the repository into the machine
 CLOSE_BOUND = 300   # a 2 minute preview closes, and its URL stops serving, within this

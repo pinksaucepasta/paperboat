@@ -3,7 +3,7 @@
 # fails every step that runs pb exec and nothing else, and the run exits 1.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); d=$(mktemp -d)
-mkdir -p "$d/bin" "$d/home/canary-www" "$d/home/Paperboat/Inbox"
+mkdir -p "$d/bin" "$d/home/canary-www" "$d/home/Downloads/Paperboat"
 python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$d/home/canary-www" >"$d/server.log" 2>&1 & # port 0: never a taken one
 server=$!; trap 'kill $server; rm -rf "$d"' EXIT
 cat >"$d/bin/pb" <<FAKE
@@ -13,8 +13,9 @@ case \$1 in
   exec) [ -z "\${FAKE_FAIL:-}" ] || { echo 'machine unreachable' >&2; exit 1; }; shift 3; "\$@" ;;
   ssh) shift 3; "\$@" ;;
   machine) echo '{"data":{"items":[{"name":"b"},{"name":"a"}]}}' ;;
-  send) cp "\$2" "\$HOME/Paperboat/Inbox/"; echo "\$(basename \$2): delivered to \$HOME/Paperboat/Inbox on peer" ;;
-  inbox) echo '{"data":{"path":"'"\$HOME"'/Paperboat/Inbox"}}' ;;
+  send) cp "\$2" "\$HOME/Downloads/Paperboat/"; echo "\$(basename \$2): delivered to \$HOME/Downloads/Paperboat on peer" ;;
+  inbox) [ "\${3:-}" = --json ] || { echo "\$HOME/Downloads/Paperboat"; exit; }
+    echo '{"data":{"path":"'"\$HOME"'/Downloads/Paperboat"}}' ;;
   preview) [ -z "\${FAKE_PREVIEW_FAIL:-}" ] || exit 1; [ "\$2" = stop ] && exit 0
     port=\$2; [ -z "\${FAKE_EDGE_PORT:-}" ] || { echo "\$2" >"$d/origin-port"; port=\$FAKE_EDGE_PORT; }
     echo '{"data":{"id":"p1","endpoint":"http://'"\${FAKE_PREVIEW_HOST:-127.0.0.1}"':'"\$port"'"}}' ;;
@@ -78,7 +79,7 @@ for expected in 'GET /v1/usage: timed out after 5 s' 'GET /v1/billing/workspaces
 done
 ! grep -q 'TOKENFIXTURE\|GET /v1/me\|GET /v1/workspaces' <<<"$out" || { echo "console_reads reported a passing route or the token: $out"; exit 1; }
 rm "$d/api-mode"
-[ -z "$(ls "$d/home/Paperboat/Inbox")" ] || { echo "received file left in the Inbox"; exit 1; }
+[ -z "$(ls "$d/home/Downloads/Paperboat")" ] || { echo "received file left in the Inbox"; exit 1; }
 # A value that did not arrive fails the env_exec step only (and never prints the expected value).
 if out=$(CANARY_ENV_VALUE=other "$here/probe.sh"); then echo "wrong ENV value passed: $out"; exit 1; fi
 grep -q '"step":"env_exec","ok":false' <<<"$out" && [ "$(grep -c '"ok":false' <<<"$out")" = 1 ] && ! grep -q other <<<"$out" || { echo "env_exec: $out"; exit 1; }
@@ -133,7 +134,7 @@ out=$(PROBE_STEPS="exec_b_to_a ssh_b_to_a send_b_to_a api_auth_b" CANARY_TUNNEL_
 [ "$(grep -c '"ok":true' <<<"$out")" = 4 ] || { echo "B-driven steps: $out"; exit 1; }
 # A send from B removes what it delivered, and canary marker files older than 5 minutes (a killed run's leftovers) by exact
 # name pattern only: a young marker file (another run's) and every other file stay.
-inbox=$d/home/Paperboat/Inbox
+inbox=$d/home/Downloads/Paperboat
 touch -d '10 minutes ago' "$inbox/canary-1700000000-123.txt"; touch "$inbox/canary-9999999999-456.txt" "$inbox/canary-notes.txt" "$inbox/report.txt"
 out=$(PROBE_STEPS="send_b_to_a send_a_to_b env_b_to_a" CANARY_TUNNEL_URL= "$here/probe.sh") || { echo "send cleanup run failed: $out"; exit 1; }
 [ "$(grep -c '"ok":true' <<<"$out")" = 3 ] || { echo "send cleanup steps: $out"; exit 1; }

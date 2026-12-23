@@ -49,7 +49,7 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
       ))}
       <div className="flex items-center justify-between gap-4 py-3 text-sm text-muted-foreground">
         {rows.size === 0 ? "No member has access yet." : <span />}
-        <Button variant="outline" onClick={() => setAdding(true)}>
+        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Give access
         </Button>

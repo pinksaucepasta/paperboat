@@ -76,7 +76,7 @@ func uninstallCommand() *cobra.Command {
 			rootFixedPathsOnly := runtime.GOOS != "windows" && os.Geteuid() == 0
 			rootInboxes, inboxErr := uninstallInboxPaths(command)
 			if rootFixedPathsOnly {
-				rootInboxes, inboxErr = loginUserInboxes(), nil
+				rootInboxes, inboxErr = loginUserInboxes(command.Context()), nil
 			}
 			preservedInboxes := append([]string(nil), rootInboxes...)
 			foreign := foreignPathsOf(command, preservedInboxes)
@@ -480,20 +480,32 @@ func userPaperboatRemovalPaths(command *cobra.Command) ([]string, error) {
 }
 
 // loginUserInboxes is the Inbox of the login user the install record names (root's uninstall must name it, never
-// resolve it from root's own home). Without a record there is none.
-func loginUserInboxes() []string {
-	record, err := statedir.ReadInstall()
+// resolve it from root's own home). That user's own pb says where it is; the default stands in when it cannot. Without
+// a record there is none.
+func loginUserInboxes(ctx context.Context) []string {
+	record, err := readInstall()
 	if err != nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if executable, err := os.Executable(); err == nil {
+		output, err := loginUserOutput(ctx, executable, "inbox", "path")
+		if path := strings.TrimSpace(string(output)); err == nil && filepath.IsAbs(path) && filepath.Clean(path) == path && !filesystemRoot(path) {
+			return []string{path}
+		}
+	}
 	return inboxesOf(record)
 }
+
+// loginUserOutput is hostinstall.LoginUserOutput; a variable for tests.
+var loginUserOutput = hostinstall.LoginUserOutput
 
 func inboxesOf(record statedir.Install) []string {
 	if !filepath.IsAbs(record.Home) || filesystemRoot(record.Home) {
 		return nil
 	}
-	return []string{filepath.Join(filepath.Clean(record.Home), "Paperboat", "Inbox")}
+	return []string{inbox.DefaultBelow(filepath.Clean(record.Home))}
 }
 
 func uninstallInboxPaths(command *cobra.Command) ([]string, error) {
@@ -767,5 +779,5 @@ func confirmRemoval(command *cobra.Command, question, name string) error {
 
 // keptOpenSSHMessage is the one line pb uninstall prints when Paperboat had installed Microsoft OpenSSH: it stays.
 func keptOpenSSHMessage(root string) string {
-	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings → Apps if you don't need it."
+	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings > Apps if you don't need it."
 }

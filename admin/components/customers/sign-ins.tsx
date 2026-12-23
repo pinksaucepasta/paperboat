@@ -1,0 +1,73 @@
+"use client"
+
+import { ProhibitIcon, SignOutIcon } from "@phosphor-icons/react"
+import { BlockIPDialog } from "@/components/abuse/block-dialogs"
+import { ActionDialog } from "@/components/action-dialog"
+import { DataTable, Name, Table } from "@/components/data-table"
+import { Panel } from "@/components/page"
+import { copyAction } from "@/components/row-menu"
+import { Time } from "@/components/time"
+import { operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
+import { formatPlatform } from "@/lib/format"
+import { useCursorList } from "@/lib/paging"
+
+type Session = Schemas["OperatorCustomerSession"]
+const kinds: Record<Session["kind"], string> = { browser: "Browser", app: "Phone app", cli: "pb on a computer", machine: "A machine’s own sign-in" }
+
+/** Where a user is signed in, and from which addresses lately. */
+export function SignIns({ id, name, version }: { id: string; name: string; version: number }) {
+  const path = `/v1/admin/accounts/${encodeURIComponent(id)}`
+  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(`${path}/sessions`)
+  const ips = useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`).data?.ips ?? []
+  return (
+    <>
+      <Panel title="Signed in now">
+        <DataTable
+          what="the sign-ins"
+          list={list}
+          rows={(d) => d.sessions}
+          rowKey={(s) => s.id}
+          empty="Not signed in anywhere."
+          columns={[
+            { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} below={[s.name && kinds[s.kind], s.os && !s.name?.includes(formatPlatform(s.os)) && formatPlatform(s.os)].filter(Boolean).join(", ") || undefined} /> },
+            { header: "Last used", className: "w-36", cell: (s) => <Time iso={s.used_at} relative /> },
+            { header: "Signed in", className: "hidden w-36 sm:table-cell", cell: (s) => <Time iso={s.created_at} relative /> },
+          ]}
+          actions={(s) =>
+            s.kind === "machine"
+              ? []
+              : [
+                  {
+                    key: "end",
+                    label: "End sign-in",
+                    icon: SignOutIcon,
+                    destructive: true,
+                    dialog: (c) => (
+                      <ActionDialog {...c} title={`End this sign-in of ${name}?`} description={`${s.name || kinds[s.kind]} is signed out now. They can sign in again.`} target={id} destructive reason submitLabel="End sign-in" run={(h) => operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })} />
+                    ),
+                  },
+                ]
+          }
+        />
+      </Panel>
+      {ips.length > 0 && (
+        <Panel title="Recent addresses">
+          <Table
+            items={ips}
+            rowKey={(v) => v.ip}
+            empty=""
+            columns={[
+              { header: "Address", cell: (v) => <Name title={v.ip} wrong={v.blocked ? "down" : undefined} /> },
+              { header: "Sign-ins", className: "w-28", cell: (v) => (v.blocked ? <span className="text-destructive">Blocked</span> : v.count) },
+              { header: "Last seen", className: "w-36", cell: (v) => <Time iso={v.last_seen} relative /> },
+            ]}
+            actions={(v) => [
+              copyAction("address", v.ip),
+              ...(v.blocked ? [] : [{ key: "block", label: "Block address", icon: ProhibitIcon, destructive: true, dialog: (c: { open: boolean; onOpenChange: (open: boolean) => void }) => <BlockIPDialog {...c} address={v.ip} /> }]),
+            ]}
+          />
+        </Panel>
+      )}
+    </>
+  )
+}

@@ -83,7 +83,16 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 		t.Fatal("a changed latency sample was not written")
 	}
 
-	// Age the stored admissions to two minutes remaining: past the default half-life.
+	// The machine's first check after a renewal comes with 5 to 6 of the 10 minutes left: it renews, so no second one follows.
+	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=now()+interval '5 minutes 55 seconds' WHERE route_id=$1`, f.route)
+	before = time.Now()
+	early, err := f.service.Attach(f.ctx, f.proof, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLifetime(early.Admission, before)
+
+	// Age the stored admissions to two minutes remaining.
 	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=date_trunc('second',now())+interval '2 minutes',
  admission=jsonb_set(admission,'{expires_at}',to_jsonb(date_trunc('second',now())+interval '2 minutes')) WHERE route_id=$1`, f.route)
 	renewable := xmins()
@@ -98,6 +107,66 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 	}
 	if after := xmins(); after == renewable {
 		t.Fatal("an admission past half its lifetime was not renewed")
+	}
+	// The renewal moved the deadline alone: the stored admission is as it was, and every answer has the new deadline.
+	var narrow bool
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT bool_and((admission->>'expires_at')::timestamptz<now()+interval '3 minutes' AND expires_at>now()+interval '9 minutes') FROM runtime_carrier_attachments WHERE route_id=$1`, f.route).Scan(&narrow); err != nil || !narrow {
+		t.Fatalf("a renewal rewrote the stored admission (or no deadline): %v %v", narrow, err)
+	}
+	renewable = xmins()
+	again, err := f.service.Attach(f.ctx, f.proof, request)
+	if err != nil || !again.Admission.ExpiresAt.Equal(renewed.Admission.ExpiresAt) || xmins() != renewable {
+		t.Fatalf("a renewed attachment was written again: %+v %v", again.Admission, err)
+	}
+	if pulled, err = f.service.Pull(f.ctx, f.edge, nil); err != nil || len(pulled) != 1 {
+		t.Fatalf("pull after the renewal = %d, err = %v", len(pulled), err)
+	}
+	assertLifetime(pulled[0], before)
+}
+
+// A carrier that is up has nothing to renew: hours after its admission the attachment writes nothing and lets the machine ask
+// rarely, and the route on it stays valid. Its deadline counts again from the moment the edge reports it down.
+func TestConnectedCarrierNeedsNoRenewalOnPostgres(t *testing.T) {
+	f := newAgentFixture(t, "connected")
+	a, err := f.service.Attach(f.ctx, f.proof, f.request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carrier := carrierOn(t, a, f.node)
+	report := func(ready bool) {
+		t.Helper()
+		if err := f.service.Observe(f.ctx, f.edge, []runtimewire.Observation{{RouteID: f.route, SessionID: carrier.Binding.SessionID, AttachmentGeneration: carrier.AttachmentGeneration, Ready: ready}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remaining := func() time.Duration {
+		t.Helper()
+		var deadline time.Time
+		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT expires_at FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node).Scan(&deadline); err != nil {
+			t.Fatal(err)
+		}
+		return time.Until(deadline)
+	}
+	report(true)
+	if remaining() < 24*time.Hour {
+		t.Fatalf("a connected carrier still ends in %v", remaining())
+	}
+	again, err := f.service.Attach(f.ctx, f.proof, f.request)
+	if err != nil || time.Until(carrierOn(t, again, f.node).ExpiresAt) < 24*time.Hour || carrierOn(t, again, f.node).Binding.SessionID != carrier.Binding.SessionID {
+		t.Fatalf("the attachment of a connected carrier = %+v, %v", again, err)
+	}
+	// An attachment that rewrites the row (other capabilities) keeps the connected carrier's deadline.
+	changed := f.request
+	changed.Capabilities = []string{runtimewire.CapabilityEndpoints}
+	if _, err := f.service.Attach(f.ctx, f.proof, changed); err != nil || remaining() < 24*time.Hour {
+		t.Fatalf("a rewritten connected carrier ends in %v: %v", remaining(), err)
+	}
+	if pulled, err := f.service.Pull(f.ctx, f.edge, nil); err != nil || len(pulled) != 1 || time.Until(pulled[0].ExpiresAt) > 10*time.Minute {
+		t.Fatalf("the edge's own deadline must stay short: %+v %v", pulled, err)
+	}
+	report(false)
+	if remaining() > 10*time.Minute || remaining() < 9*time.Minute {
+		t.Fatalf("a carrier that went down can come back for %v, want ten minutes", remaining())
 	}
 }
 

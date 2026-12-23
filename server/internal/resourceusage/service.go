@@ -186,6 +186,11 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
 			return err
 		}
+		// Planned for this window and workspace: the plan for any of them, which PostgreSQL may choose from the sixth use on,
+		// took over 8 s where this one takes 0.2 s (TestLargeHistoryFullPageAnswersWithinTheConsoleDeadlinePostgres).
+		if _, err := tx.Exec(ctx, `SET LOCAL plan_cache_mode=force_custom_plan`); err != nil {
+			return err
+		}
 		if scope.TeamID != "" {
 			// Other members see their own traffic: the rest names machines and services they may not reach.
 			if all, err := teams.SeesUsageTx(ctx, tx, account, scope.TeamID); err != nil {
@@ -226,7 +231,8 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 		}
 
 		var stamp sql.NullTime
-		if err := tx.QueryRow(ctx, `SELECT greatest((SELECT max(last_seen) FROM native_usage_reporting_status WHERE workspace_id=$1),(SELECT max(interval_end) FROM resource_bandwidth_events e WHERE workspace_id=$1))`, ws).Scan(&stamp); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT greatest((SELECT max(last_seen) FROM native_usage_reporting_status WHERE workspace_id=$1),(SELECT max(b.last_end) FROM bandwidth_hourly b JOIN bandwidth_paths p ON p.id=b.path_id AND p.workspace_id=$1
+ WHERE b.workspace_hash=hashtextextended($1,0) AND b.is_day AND b.bucket_start=(SELECT max(bucket_start) FROM bandwidth_hourly WHERE workspace_hash=hashtextextended($1,0) AND is_day)))`, ws).Scan(&stamp); err != nil {
 			return err
 		}
 		if stamp.Valid {
@@ -287,7 +293,7 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 // detailQuery pages the window's resources and their paths: args are the 12 filters of predicate, then limit, offset, path limit and
 // path offset. The window is read once (src); every later step works on that result, and bytes, names and paths are summed
 // for the page's resources only (TestUsageDetailQueryReadsTheWindowOncePostgres).
-const detailQuery = `WITH src AS MATERIALIZED (
+var detailQuery = `WITH src AS MATERIALIZED (
           SELECT resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,resource_name,machine_name,node_name,upload_bytes,download_bytes
           FROM (` + usageSource + `) e WHERE ` + predicate + `
         ), keys AS (
@@ -309,11 +315,12 @@ const detailQuery = `WITH src AS MATERIALIZED (
           AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
         ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`
 
-// Whole UTC days inside the window come from day rows of resource_bandwidth_hourly, the remaining whole UTC hours from its
-// hour rows; a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as
-// Stripe metering and Cloudflare analytics do). Only the partial hours at the window's edges, at most two hours of rows,
-// come from the raw events, so a window that does not start or end on the hour sums exactly what it did before. Bucket rows
-// report their start as interval_end, which every reader groups by: hour and day series boundaries are unchanged.
+// Whole UTC days inside the window come from day rows of bandwidth_hourly, the remaining whole UTC hours from its hour rows;
+// a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as Stripe metering
+// and Cloudflare analytics do). Only the partial hours at the window's edges, at most two hours of rows, come from the reports
+// themselves, so a window that does not start or end on the hour is exact. Reports are kept for ResourceBandwidthExactWindow;
+// a partial hour before that is its whole hour row, placed by its last report (last_end). Bucket rows report their start as
+// interval_end, which every reader groups by. The hashes find a workspace's rows; its id on the path decides.
 const usageFirstHour = `(date_trunc('hour',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 hour')`
 const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`
 
@@ -321,10 +328,19 @@ const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT
 const usageDaySeries = `$3::timestamptz-$2::timestamptz>interval '48 hours'`
 const usageFirstDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 day' ELSE 'infinity'::timestamptz END)`
 const usageLastDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' ELSE 'infinity'::timestamptz END)`
-const usageBucketColumns = `SELECT workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,nullif(actor_account_id,'') actor_account_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,bucket_start interval_end FROM paperboat.resource_bandwidth_hourly WHERE workspace_id=$1 AND `
-const usageRawColumns = `SELECT workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name,upload_bytes,download_bytes,interval_end FROM paperboat.resource_bandwidth_events WHERE workspace_id=$1 AND `
-const usageSource = usageBucketColumns + `span='day' AND bucket_start>=` + usageFirstDay + ` AND bucket_start<` + usageLastDay + `
- UNION ALL ` + usageBucketColumns + `span='hour' AND bucket_start>=` + usageFirstHour + ` AND bucket_start<least(` + usageFirstDay + `,` + usageLastHour + `)
- UNION ALL ` + usageBucketColumns + `span='hour' AND bucket_start>=greatest(` + usageLastDay + `,` + usageFirstDay + `,` + usageFirstHour + `) AND bucket_start<` + usageLastHour + `
- UNION ALL ` + usageRawColumns + `interval_end>=$2 AND interval_end<least(` + usageFirstHour + `,$3::timestamptz)
- UNION ALL ` + usageRawColumns + `interval_end>=greatest(` + usageFirstHour + `,` + usageLastHour + `) AND interval_end<$3`
+const usagePathColumns = `SELECT p.workspace_id,p.resource_kind,p.resource_id,p.resource_route_id,p.machine_id,p.mode,p.hosting,p.node_id,p.actor_account_id,p.resource_name,p.machine_name,p.node_name,b.upload_bytes,b.download_bytes,`
+const usagePathJoin = ` b JOIN paperboat.bandwidth_paths p ON p.id=b.path_id AND p.workspace_id=$1 WHERE b.workspace_hash=hashtextextended($1,0) AND `
+const usageBucketColumns = usagePathColumns + `b.bucket_start interval_end FROM paperboat.bandwidth_hourly` + usagePathJoin
+
+var usageOldEdgeColumns = usagePathColumns + `b.last_end interval_end FROM paperboat.bandwidth_hourly` + usagePathJoin + `NOT b.is_day AND b.bucket_start<` + usageExactSince + ` AND b.last_end<$3 AND `
+var usageRawColumns = usagePathColumns + `b.interval_end FROM paperboat.bandwidth_reports` + usagePathJoin + `b.bucket_start>=` + usageExactSince + ` AND `
+
+// The hours whose reports are certainly all kept: retention keeps them an hour longer than this.
+var usageExactSince = fmt.Sprintf(`(now()-interval '%d hours')`, int(config.ResourceBandwidthExactWindow.Hours()))
+var usageSource = usageBucketColumns + `b.is_day AND b.bucket_start>=` + usageFirstDay + ` AND b.bucket_start<` + usageLastDay + `
+ UNION ALL ` + usageBucketColumns + `NOT b.is_day AND b.bucket_start>=` + usageFirstHour + ` AND b.bucket_start<least(` + usageFirstDay + `,` + usageLastHour + `)
+ UNION ALL ` + usageBucketColumns + `NOT b.is_day AND b.bucket_start>=greatest(` + usageLastDay + `,` + usageFirstDay + `,` + usageFirstHour + `) AND b.bucket_start<` + usageLastHour + `
+ UNION ALL ` + usageOldEdgeColumns + `b.bucket_start=` + usageFirstHour + `-interval '1 hour' AND b.last_end>=$2
+ UNION ALL ` + usageOldEdgeColumns + `b.bucket_start=` + usageLastHour + ` AND ` + usageLastHour + `>=` + usageFirstHour + `
+ UNION ALL ` + usageRawColumns + `b.bucket_start=` + usageFirstHour + `-interval '1 hour' AND b.interval_end>=$2 AND b.interval_end<least(` + usageFirstHour + `,$3::timestamptz)
+ UNION ALL ` + usageRawColumns + `b.bucket_start=` + usageLastHour + ` AND b.interval_end>=greatest(` + usageFirstHour + `,` + usageLastHour + `) AND b.interval_end<$3`

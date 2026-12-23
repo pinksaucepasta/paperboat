@@ -1,11 +1,11 @@
 ## pb preview stop
 
-Stop a temporary preview
+Stop a temporary tunnel
 
 ### Synopsis
 
-Stop one temporary preview, selected by its ID or name, and withdraw its published access. Other
-previews and durable tunnels are not affected. The command prints the stopped preview, or with
+Stop one temporary tunnel, selected by its ID or name: its address stops answering. Other
+tunnels are not affected. The command prints the stopped tunnel, or with
 --json the stopped resource. pb preview delete does the same.
 
 JSON output is supported with --json.
@@ -25,7 +25,7 @@ pb preview stop <preview> [flags]
 
 ```
   -h, --help   help for stop
-      --json   print the stopped canonical preview resource as JSON
+      --json   print the stopped tunnel as JSON
 ```
 
 ### Options inherited from parent commands
@@ -39,5 +39,5 @@ pb preview stop <preview> [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

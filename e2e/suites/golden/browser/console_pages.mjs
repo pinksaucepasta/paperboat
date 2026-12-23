@@ -2,7 +2,7 @@
 // driver navigates in the signed-in session, waits for the page to settle, and records what it shows: the final
 // path, the navigation status, whether the error boundary text ("Something went wrong", console/app/error.tsx and
 // global-error.tsx) is present, whether the page header (PageHeader's breadcrumb-page, console/components/
-// page-header.tsx) or an h1 is visible, whether an empty state (data-slot="empty", console/components/ui/empty.tsx)
+// page-header.tsx) or an h1 is visible, whether an empty state (data-slot="empty", packages/ui/components/ui/empty.tsx)
 // is visible, and whether the visit ended at sign-in instead. It returns the observations; g30_activity.py judges
 // them, so a crashed page fails the row by name. NAV_HREFS mirrors navigationGroups in console/lib/sections.ts
 // (the sidebar hrefs of app-sidebar.tsx); test_g30_console_pages.py fails if the two drift apart.

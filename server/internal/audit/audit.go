@@ -1,20 +1,23 @@
 // Package audit records who did what in the audit log. A Writer stores Events (actor, target, result
 // and, for a denial, a stable reason code), either on its own or inside the caller's transaction;
-// request context carries the client, API token or recipe an event is attributed to; List reads back
-// the events matching a Query.
+// request context carries the client, API token or recipe an event is attributed to. Read selects events,
+// from the recent rows and from the compressed chunks Pack moves older ones into.
 package audit
 
 import (
 	"context"
-	"github.com/google/uuid"
-
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -27,30 +30,62 @@ const (
 	ActorUser   ActorType = "user"
 	ActorSystem ActorType = "system"
 	ActorAdmin  ActorType = "admin"
+	// ActorAgent is an AI agent acting for ActorUserID; ActorTokenID names its connection.
+	ActorAgent ActorType = "agent"
 	// ActorDirectory is the team's company directory (directory sync, PLAN F19-05/06).
 	ActorDirectory ActorType = "directory"
 )
 
-// Result values. A denied event names its Reason (a stable code such as team_sso_required).
+// Result values. A denied event names its Reason (a stable code such as team_sso_required), a success the words that were
+// sent to the customer, when there were any.
 const (
 	ResultSuccess = "success"
 	ResultDenied  = "denied"
+	ResultFailed  = "failed" // an operator's change the server broke off: it may have happened
 )
 
+// Event is one action, in the shape audit logs share: who, what, to what, the result, why, and before and after. When, from
+// where and the request come from the context. An action writes one event, in its own transaction, whatever it touches.
 type Event struct {
 	ID          string
 	ActorUserID string
-	// ActorTokenID names the API token or the recipe whose session acted for ActorUserID, when one did.
-	ActorTokenID   string
-	Result         string
-	Reason         string
-	ActorType      ActorType
-	EventType      string
-	ResourceType   string
-	ResourceID     string
+	// ActorTokenID names the API token, the recipe or the AI agent's connection that acted for ActorUserID, when one did.
+	ActorTokenID string
+	Result       string
+	Reason       string
+	// Note is an operator's own words. No customer ever sees it.
+	Note         string
+	ActorType    ActorType
+	EventType    string
+	ResourceType string
+	ResourceID   string
+	// TargetName is what the resource is called, for the few no table names (a hostname, an IP range).
+	TargetName string
+	// Targets are what the event is also about; accounts and machines the Metadata names are added to them.
+	Targets []Target
+	// Changes are the settings that changed. Never a secret.
+	Changes        []Change
 	IdempotencyKey string
 	Metadata       map[string]any
-	CreatedAt      time.Time
+}
+
+// Target is one more thing an event is about. A user has no name here: readers look the e-mail up (NameUsersTx), so it
+// goes with the account.
+type Target struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+type Change struct {
+	Field  string `json:"field"`
+	Before any    `json:"before"`
+	After  any    `json:"after"`
+}
+
+// Changed leaves out the fields that stayed as they were.
+func Changed(changes ...Change) []Change {
+	return slices.DeleteFunc(changes, func(c Change) bool { return reflect.DeepEqual(c.Before, c.After) })
 }
 
 type apiTokenKey struct{}
@@ -61,12 +96,48 @@ func WithAPIToken(ctx context.Context, tokenID string) context.Context {
 	return context.WithValue(ctx, apiTokenKey{}, tokenID)
 }
 
+type agentKey struct{}
+
+// WithAgent attributes what a user does under ctx to the AI agent that acts for them.
+func WithAgent(ctx context.Context, connectionID string) context.Context {
+	return context.WithValue(ctx, agentKey{}, connectionID)
+}
+
+type noteKey struct{}
+
+// WithNote gives every event an operator causes under ctx the operator's own words for it.
+func WithNote(ctx context.Context, note string) context.Context {
+	return context.WithValue(ctx, noteKey{}, note)
+}
+
 type recipeKey struct{}
 
 // WithRecipe attributes every audit event written under ctx to the recipe whose session made
 // the request.
 func WithRecipe(ctx context.Context, recipeID string) context.Context {
 	return context.WithValue(ctx, recipeKey{}, recipeID)
+}
+
+// through is what acted for the user under ctx: an AI agent, an API token or a recipe.
+func through(ctx context.Context, actor ActorType) (ActorType, string) {
+	if agent, _ := ctx.Value(agentKey{}).(string); agent != "" && actor == ActorUser {
+		return ActorAgent, agent
+	}
+	if token, _ := ctx.Value(apiTokenKey{}).(string); token != "" {
+		return actor, token
+	}
+	recipe, _ := ctx.Value(recipeKey{}).(string)
+	return actor, recipe
+}
+
+// WriteTunnelTx stores an event of the tunnel tables, which carry their own ids and times, with who and from where of ctx.
+func WriteTunnelTx(ctx context.Context, q *dbsqlc.Queries, event dbsqlc.InsertPreviewTunnelAuditEventParams) error {
+	actor, token := through(ctx, ActorType(event.ActorType))
+	client := ClientFrom(ctx)
+	event.ActorType, event.ActorTokenID = string(actor), token
+	event.ClientIp, event.UserAgent = truncate(client.IP, 64), truncate(client.UserAgent, 256)
+	_, err := q.InsertPreviewTunnelAuditEvent(ctx, event)
+	return err
 }
 
 type Writer struct {
@@ -91,6 +162,22 @@ func (w *Writer) WriteTx(ctx context.Context, tx *db.Tx, event Event) error {
 	return write(ctx, tx.Queries(), event)
 }
 
+// WriteSQLTx is WriteTx for a database/sql transaction.
+func WriteSQLTx(ctx context.Context, tx *sql.Tx, event Event) error {
+	return write(ctx, dbsqlc.New(sqlTx{tx: tx}), event)
+}
+
+// sqlTx runs the one statement write needs.
+type sqlTx struct {
+	dbsqlc.DBTX
+	tx *sql.Tx
+}
+
+func (t sqlTx) Exec(ctx context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+	_, err := t.tx.ExecContext(ctx, query, args...)
+	return pgconn.CommandTag{}, err
+}
+
 func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
 	// Every test that writes an event checks it against the catalog, so a new type cannot ship without its area.
 	if testing.Testing() && !Known(event.EventType) {
@@ -106,17 +193,11 @@ func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
 	if event.Metadata == nil {
 		event.Metadata = make(map[string]any)
 	}
-	if tokenID, ok := ctx.Value(apiTokenKey{}).(string); ok && tokenID != "" {
-		event.Metadata["api_token_id"] = tokenID
-		if event.ActorTokenID == "" {
-			event.ActorTokenID = tokenID // the documented actor.token_id
-		}
+	if event.ActorTokenID == "" {
+		event.ActorType, event.ActorTokenID = through(ctx, event.ActorType)
 	}
-	if recipeID, ok := ctx.Value(recipeKey{}).(string); ok && recipeID != "" {
-		event.Metadata["recipe_id"] = recipeID
-		if event.ActorTokenID == "" {
-			event.ActorTokenID = recipeID // the documented actor.token_id
-		}
+	if note, _ := ctx.Value(noteKey{}).(string); event.Note == "" && event.ActorType == ActorAdmin && note != event.Reason {
+		event.Note = note
 	}
 	if requestID := serverdiagnostics.NormalizeRequestID(serverdiagnostics.RequestID(ctx)); requestID != "" {
 		event.Metadata["request_id"] = requestID
@@ -129,38 +210,44 @@ func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
 	if err != nil {
 		return fmt.Errorf("marshal audit metadata: %w", err)
 	}
-	err = q.InsertAuditEvent(ctx, dbsqlc.InsertAuditEventParams{ID: event.ID, ActorUserID: event.ActorUserID, ActorType: string(event.ActorType), EventType: event.EventType, ResourceType: event.ResourceType, ResourceID: event.ResourceID, IdempotencyKey: event.IdempotencyKey, Metadata: metadata, ActorTokenID: event.ActorTokenID, Result: event.Result, Reason: truncate(event.Reason, 128), ClientIp: truncate(client.IP, 64), UserAgent: truncate(client.UserAgent, 256)})
+	targets, err := list(event.targets())
+	if err != nil {
+		return fmt.Errorf("marshal audit targets: %w", err)
+	}
+	changes, err := list(event.Changes)
+	if err != nil {
+		return fmt.Errorf("marshal audit changes: %w", err)
+	}
+	err = q.InsertAuditEvent(ctx, dbsqlc.InsertAuditEventParams{ID: event.ID, ActorUserID: event.ActorUserID, ActorType: string(event.ActorType), EventType: event.EventType, ResourceType: event.ResourceType, ResourceID: event.ResourceID, IdempotencyKey: event.IdempotencyKey, Metadata: metadata, ActorTokenID: event.ActorTokenID, Result: event.Result, Reason: truncate(event.Reason, MaxText), Note: truncate(event.Note, MaxText), TargetName: truncate(event.TargetName, 256), Targets: targets, Changes: changes,
+		ClientIp: truncate(client.IP, 64), UserAgent: truncate(client.UserAgent, 256)})
 	if err != nil {
 		return fmt.Errorf("insert audit event: %w", err)
 	}
 	return nil
 }
 
-type Query struct {
-	Limit        int
-	ResourceType string
-	ResourceID   string
-	ActorUserID  string
+// MaxText bounds a reason and a note.
+const MaxText = 500
+
+// list is v as JSON, or "" when it is empty.
+func list[T any](v []T) (string, error) {
+	if len(v) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(v)
+	return string(raw), err
 }
 
-func (w *Writer) List(ctx context.Context, query Query) ([]Event, error) {
-	limit := query.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	rows, err := w.db.Queries().ListAuditEvents(ctx, dbsqlc.ListAuditEventsParams{ResourceType: query.ResourceType, ResourceID: query.ResourceID, ActorUserID: query.ActorUserID, RowLimit: int32(limit)})
-	if err != nil {
-		return nil, fmt.Errorf("query audit events: %w", err)
-	}
-	events := make([]Event, 0, len(rows))
-	for _, row := range rows {
-		event := Event{ID: row.ID, ActorUserID: row.ActorUserID, ActorType: ActorType(row.ActorType), EventType: row.EventType, ResourceType: row.ResourceType, ResourceID: row.ResourceID, IdempotencyKey: row.IdempotencyKey, CreatedAt: row.CreatedAt}
-		if err := json.Unmarshal(row.Metadata, &event.Metadata); err != nil {
-			return nil, fmt.Errorf("unmarshal audit metadata: %w", err)
+// targets are the event's Targets and the accounts and the machine its metadata names.
+func (e Event) targets() []Target {
+	out := slices.Clone(e.Targets)
+	for _, key := range []struct{ name, kind string }{{"target_account", "user"}, {"recipient_account", "user"}, {"sender_account", "user"}, {"machine_id", "machine"}} {
+		id, _ := e.Metadata[key.name].(string)
+		if id != "" && id != e.ResourceID && !slices.ContainsFunc(out, func(t Target) bool { return t.ID == id }) {
+			out = append(out, Target{Type: key.kind, ID: id})
 		}
-		events = append(events, event)
 	}
-	return events, nil
+	return out
 }
 
 // Client describes the signed-in request an event came from. HTTP middleware stores it in the

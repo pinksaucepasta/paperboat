@@ -548,7 +548,7 @@ class WindowsChecksRunner(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(['FINAL_FIXTURES_URL', 'FINAL_FIXTURES_TOKEN_FILE', 'SMOKE_DNS_ZONE'],
                              windows_checks.missing(table['tunnel-domain'][1], self.args()))
-            self.assertEqual(['--team'], windows_checks.missing(table['team-commands'][1], self.args(team='')))
+            self.assertEqual(['--team', 'SMOKE_MAIL_URL'], windows_checks.missing(table['team-commands'][1], self.args(team='')))
             self.assertEqual([], windows_checks.missing(table['account-inventory'][1], self.args()))
 
 
@@ -663,7 +663,7 @@ class WindowsTargetScripts(unittest.TestCase):
         import tempfile
         import windows_target
         with tempfile.TemporaryDirectory() as home:
-            inbox = pathlib.Path(home) / 'Paperboat' / 'Inbox'
+            inbox = pathlib.Path(home) / 'Downloads' / 'Paperboat'
             inbox.mkdir(parents=True)
             expected = {}
             for name, data in (('smoke-a.bin', b'aaa'), ('smoke-b.bin', b'bbb')):
@@ -706,7 +706,7 @@ class WindowsTargetPlumbing(unittest.TestCase):
                 patch.object(winhost, 'pb_path', lambda: 'pb'):
             import transfer_modes_windows
             importlib.reload(transfer_modes_windows)
-            script = 'sha256sum ~/Paperboat/Inbox/a.bin 2>/dev/null | cut -d" " -f1; echo $HOME'
+            script = 'sha256sum ~/Downloads/Paperboat/a.bin 2>/dev/null | cut -d" " -f1; echo $HOME'
             argv = transfer_modes_windows.target_argv(script)
         sys.modules.pop('transfer_modes_windows', None)
         self.assertEqual(script, shlex.split(' '.join(argv))[-1])  # what the remote shell hands to bash -c

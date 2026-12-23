@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
 import { DestinationChips, phoneDestination, useDestinations, type Destination } from "@/components/files/destinations"
 import { Button } from "@/components/ui/button"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -352,17 +353,18 @@ export function SendFilesDialog({
               />
             )}
             {phones.length > 0 && !inbox && holder && (
-              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-                <span>Held on</span>
+              <Field className="gap-1.5">
+                <FieldLabel>Held on until {phones.length === 1 ? phones[0].label : "each phone"} collects them</FieldLabel>
                 <Choice
+                  field
+                  min={1}
                   name="files-phone-holder"
-                  label={holder.alias}
+                  title="Held on"
                   value={holder.id}
                   options={holders.map((entry) => ({ value: entry.id, label: entry.alias }))}
                   onChange={setHolderId}
                 />
-                <span>until {phones.length === 1 ? phones[0].label : "each phone"} collects them</span>
-              </div>
+              </Field>
             )}
             <SendNote
               selected={selected}
@@ -407,7 +409,7 @@ function SendNote({
     : closed.length
       ? `Paperboat is closed on ${closed.length === 1 ? closed[0].label : "some phones"}. Files wait up to 7 days; ${holder} must be online when you open it.`
       : selected.length === 1 && selected[0].kind === "machine"
-        ? `Files land in ${selected[0].label}’s Paperboat Inbox, in its Downloads folder.`
+        ? `Files land in ${selected[0].machine.platform === "darwin" ? "~/Paperboat/Inbox" : "Downloads/Paperboat"} on ${selected[0].label}, unless another folder was chosen there.`
         : undefined
   return text && <p className="text-xs text-muted-foreground">{text}</p>
 }

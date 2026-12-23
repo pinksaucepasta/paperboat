@@ -2,6 +2,7 @@
 
 import { queryOptions } from "@tanstack/react-query"
 import { api, type Schemas } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 
 /**
  * File transfer modes (PLAN 3b), turned on as the parts deploy: the account preference
@@ -29,18 +30,21 @@ export const pauseReasons: Record<string, string> = {
   destination_offline: "The receiving machine is offline.",
 }
 
-type Preferences = Schemas["AccountPreferences"]
+export type Preferences = Schemas["AccountPreferences"]
 
 /** The account's preferences (GET /v1/me/preferences); the CLI's transfers.mode is the same field. */
 export const preferencesQuery = queryOptions({
-  queryKey: ["me", "preferences"],
+  queryKey: queryKeys.preferences,
   queryFn: ({ signal }) => api<Preferences>("me/preferences", { signal }),
   enabled: transferModesLive.preference,
 })
 
-export const setTransferMode = (mode: TransferMode) =>
+/** Changes only the given preferences; the answer is all of them. */
+export const setPreferences = (change: Partial<Preferences>) =>
   api<Preferences>("me/preferences", {
     method: "PATCH",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ file_transfer_mode: mode }),
+    body: JSON.stringify(change),
   })
+
+export const setTransferMode = (mode: TransferMode) => setPreferences({ file_transfer_mode: mode })

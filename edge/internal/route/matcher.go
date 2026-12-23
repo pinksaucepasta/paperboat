@@ -88,6 +88,7 @@ type RouteRule struct {
 	Protocol                   string
 	PublicTCPListenerID        string
 	PublicTCPPort              uint16
+	Entry                      string
 	OriginScheme               string
 	AccessMode                 string
 	PreserveHost               bool

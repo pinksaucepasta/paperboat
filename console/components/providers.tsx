@@ -1,11 +1,11 @@
 "use client"
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { ThemeProvider } from "next-themes"
+import { QueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { ApiError } from "@/lib/api"
-import { Toaster } from "@/components/ui/sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { mutationsThatSpeakUp } from "@/lib/left-behind"
+import { AppProviders } from "@/components/app-providers"
+import { errorToast } from "@/components/error-reference"
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -19,6 +19,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        mutationCache: mutationsThatSpeakUp((error) => errorToast("Your last action didn’t go through", error)),
         defaultOptions: {
           queries: {
             staleTime: 10_000,
@@ -29,14 +30,5 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       }),
   )
-  return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          {children}
-          <Toaster position="bottom-center" />
-        </TooltipProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
-  )
+  return <AppProviders client={queryClient}>{children}</AppProviders>
 }

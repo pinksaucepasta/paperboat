@@ -62,10 +62,7 @@ class DeclaredNeed(unittest.TestCase):
         # G-58 reads the operator-local release config before it claims anything; give it a fake file
         release = world.directory / 'release.json'
         release.write_text(json.dumps({
-            'regions': [{'name': 'europe', 'host': 'root@eu.example.test', 'vantage': 'europe'},
-                        {'name': 'us', 'host': 'root@us.example.test', 'vantage': 'us'}],
-            'vantages': [{'name': 'europe', 'host': 'root@eu-canary.example.test', 'check': 'x'},
-                         {'name': 'us', 'host': 'root@us-canary.example.test', 'check': 'x'}]}))
+            'regions': [{'name': 'europe', 'host': 'root@eu.example.test'}, {'name': 'us', 'host': 'root@us.example.test'}]}))
         # a row that places its hosts is told where they are; every claim stays inside the fake board
         placed = mock.patch.dict('os.environ', {
             'E2E_G32_EU_HOSTS': 'linuxpool-1,linuxpool-2', 'E2E_G32_US_HOSTS': 'linuxpool-3',

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,13 +23,13 @@ var CSVHeader = []string{"id", "started_at", "last_seen", "ended_at", "duration_
 	"bytes_up", "bytes_down", "outcome", "reason", "count", "access_session_id"}
 
 // Export writes the workspace's flows matching q (newest first, at most AuditExportMaxRows) to w as "csv" or
-// "json" (one JSON array). Like the activity export, every page re-checks authorization in its own short
+// "jsonl" (one JSON flow a line). Like the activity export, every page re-checks authorization in its own short
 // transaction and is written after it ends, so a slow client pins nothing. The first page's transaction also
-// writes team.flows_exported, before any byte is streamed (a failed audit write means no export, and a download
+// writes flow_log.exported, before any byte is streamed (a failed audit write means no export, and a download
 // cut short is still recorded); the row count is therefore not in the event. A personal workspace gets the plan
 // check (409 plan_required) before the Team-only refusal.
 func (s *Reader) Export(ctx context.Context, account string, scope workspace.Scope, q Query, format string, w io.Writer) error {
-	if format != "csv" && format != "json" {
+	if !slices.Contains(activity.Formats, format) {
 		return ErrInvalid
 	}
 	q.Cursor, q.Limit = "", 0
@@ -53,7 +54,7 @@ func (s *Reader) Export(ctx context.Context, account string, scope workspace.Sco
 				return ErrExportNeedsTeam
 			}
 			if out == nil {
-				if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "team.flows_exported", ResourceType: "team", ResourceID: scope.TeamID,
+				if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "flow_log.exported", ResourceType: "team", ResourceID: scope.TeamID,
 					Metadata: map[string]any{"format": format, "machine_id": q.MachineID, "src_account_id": q.SrcAccountID, "consumer": q.Consumer, "outcome": q.Outcome, "since": timeText(q.Since), "until": timeText(q.Until)}}); err != nil {
 					return err
 				}
@@ -91,9 +92,8 @@ func timeText(t time.Time) string {
 }
 
 type encoder struct {
-	csv   *csv.Writer
-	json  io.Writer
-	first bool
+	csv  *csv.Writer
+	json io.Writer
 }
 
 func newEncoder(format string, w io.Writer) *encoder {
@@ -102,7 +102,7 @@ func newEncoder(format string, w io.Writer) *encoder {
 		_ = c.Write(CSVHeader)
 		return &encoder{csv: c}
 	}
-	return &encoder{json: w, first: true}
+	return &encoder{json: w}
 }
 
 func (e *encoder) flow(f Flow) error {
@@ -120,23 +120,14 @@ func (e *encoder) flow(f Flow) error {
 	if err != nil {
 		return err
 	}
-	prefix := ","
-	if e.first {
-		prefix, e.first = "[", false
-	}
-	_, err = e.json.Write(append([]byte(prefix), raw...))
+	_, err = e.json.Write(append(raw, '\n'))
 	return err
 }
 
 func (e *encoder) close() error {
-	if e.csv != nil {
-		e.csv.Flush()
-		return e.csv.Error()
+	if e.csv == nil {
+		return nil
 	}
-	end := "]"
-	if e.first {
-		end = "[]"
-	}
-	_, err := io.WriteString(e.json, end+"\n")
-	return err
+	e.csv.Flush()
+	return e.csv.Error()
 }

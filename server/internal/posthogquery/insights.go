@@ -16,6 +16,14 @@ type Pair struct {
 type Day struct {
 	Day      string `json:"day"`
 	Visitors int64  `json:"visitors"`
+	Signups  int64  `json:"signups"`
+}
+
+// ActiveDay is a day of the product: the people active on it and the new paying customers.
+type ActiveDay struct {
+	Day    string `json:"day"`
+	Active int64  `json:"active"`
+	Paid   int64  `json:"paid"`
 }
 
 type Count struct {
@@ -63,18 +71,21 @@ type Site struct {
 
 // Console is the product: who is active, whether new accounts reach their first use, and which features they use.
 type Console struct {
-	ObservedAt     time.Time         `json:"observed_at"`
-	Days           int               `json:"days"`
-	URL            string            `json:"url,omitempty"`
-	Online         int64             `json:"online"`
-	DailyActive    Pair              `json:"daily_active"`
-	WeeklyActive   Pair              `json:"weekly_active"`
-	Paid           Pair              `json:"paid"`
-	ActiveAccounts int64             `json:"active_accounts"`
-	Funnel         []FunnelStep      `json:"funnel"`
-	Retention      Retention         `json:"retention"`
-	Adoption       []Count           `json:"adoption"`
-	Errors         map[string]string `json:"errors,omitempty"`
+	ObservedAt     time.Time   `json:"observed_at"`
+	Days           int         `json:"days"`
+	URL            string      `json:"url,omitempty"`
+	Online         int64       `json:"online"`
+	DailyActive    Pair        `json:"daily_active"`
+	WeeklyActive   Pair        `json:"weekly_active"`
+	Paid           Pair        `json:"paid"`
+	ActiveAccounts int64       `json:"active_accounts"`
+	Daily          []ActiveDay `json:"daily"`
+	// Weekly is the people active per week, named by its Monday.
+	Weekly    []Count           `json:"weekly"`
+	Funnel    []FunnelStep      `json:"funnel"`
+	Retention Retention         `json:"retention"`
+	Adoption  []Count           `json:"adoption"`
+	Errors    map[string]string `json:"errors,omitempty"`
 }
 
 // Features the adoption view counts, by the server's feature_used label.
@@ -118,8 +129,36 @@ func signupsQuery(days int) string {
 }
 
 func dailyQuery(days int) string {
-	return `SELECT toString(toDate(timestamp)) AS day, uniq(distinct_id) FROM events WHERE event='$pageview' AND properties.app='site' AND ` +
-		cur(days) + ` GROUP BY day ORDER BY day`
+	return `SELECT toString(toDate(timestamp)) AS day, uniqIf(distinct_id, event='$pageview'), uniqIf(distinct_id, event='signed_up') FROM events
+ WHERE ((event='$pageview' AND properties.app='site') OR (event='signed_up' AND properties.app='server')) AND ` + cur(days) + ` GROUP BY day ORDER BY day`
+}
+
+func dailyActiveQuery(days int) string {
+	return `SELECT toString(toDate(timestamp)) AS day, uniq(distinct_id), uniqIf(distinct_id, event='checkout_completed' AND properties.app='console') FROM events
+ WHERE properties.app IN (` + activeApps + `) AND ` + cur(days) + ` GROUP BY day ORDER BY day`
+}
+
+func weeklyActiveQuery(days int) string {
+	return `SELECT toString(toMonday(timestamp)) AS week, uniq(distinct_id) FROM events WHERE properties.app IN (` + activeApps + `) AND timestamp >= toMonday(now() - INTERVAL ` +
+		fmt.Sprint(days) + ` DAY) GROUP BY week ORDER BY week`
+}
+
+// everyDay fills the days nothing happened on, which the query leaves out, so a chart has no holes.
+func everyDay[T any](now time.Time, days int, got []T, day func(T) string, empty func(string) T) []T {
+	known := map[string]T{}
+	for _, d := range got {
+		known[day(d)] = d
+	}
+	out := make([]T, 0, days)
+	for i := days - 1; i >= 0; i-- {
+		name := now.UTC().AddDate(0, 0, -i).Format(time.DateOnly)
+		if d, ok := known[name]; ok {
+			out = append(out, d)
+		} else {
+			out = append(out, empty(name))
+		}
+	}
+	return out
 }
 
 const activeApps = `'console','server'`
@@ -213,7 +252,7 @@ func (s *Service) fetchSite(ctx context.Context, days int) (Site, error) {
 	jobs := []job{
 		{"visitors", pairQuery(days, "properties.app='site'", "event='$pageview'"), one(2, func(r []any) { out.Visitors = Pair{toInt(r[0]), toInt(r[1])} })},
 		{"signups", signupsQuery(days), one(2, func(r []any) { out.Signups = Pair{toInt(r[0]), toInt(r[1])} })},
-		{"daily", dailyQuery(days), counts(&out.Daily, 2, func(r []any) Day { return Day{fmt.Sprint(r[0]), toInt(r[1])} })},
+		{"daily", dailyQuery(days), counts(&out.Daily, 3, func(r []any) Day { return Day{fmt.Sprint(r[0]), toInt(r[1]), toInt(r[2])} })},
 		{"referrers", sourceQuery(days, "properties.$referring_domain"), counts(&out.Referrers, 3, source)},
 		{"campaigns", sourceQuery(days, "properties.utm_campaign"), counts(&out.Campaigns, 3, source)},
 		{"pages", siteCountQuery(days, "properties.$pathname"), counts(&out.Pages, 2, count)},
@@ -221,6 +260,9 @@ func (s *Service) fetchSite(ctx context.Context, days int) (Site, error) {
 	}
 	failures, err := s.runJobs(ctx, jobs)
 	out.Errors = failures
+	if failures["daily"] == "" {
+		out.Daily = everyDay(s.now(), days, out.Daily, func(d Day) string { return d.Day }, func(day string) Day { return Day{Day: day} })
+	}
 	return out, err
 }
 
@@ -240,7 +282,7 @@ func (s *Service) Console(ctx context.Context, days int) (Console, error) {
 }
 
 func (s *Service) fetchConsole(ctx context.Context, days int) (Console, error) {
-	out := Console{ObservedAt: s.now().UTC(), Days: days, URL: s.projectURL("/activity/explore"), Funnel: []FunnelStep{}, Adoption: []Count{}}
+	out := Console{ObservedAt: s.now().UTC(), Days: days, URL: s.projectURL("/activity/explore"), Funnel: []FunnelStep{}, Adoption: []Count{}, Daily: []ActiveDay{}, Weekly: []Count{}}
 	var signups, machines, used int64
 	jobs := []job{
 		{"active", activeQuery(), one(4, func(r []any) {
@@ -262,10 +304,15 @@ func (s *Service) fetchConsole(ctx context.Context, days int) (Console, error) {
 			}
 			return nil
 		}},
+		{"daily", dailyActiveQuery(days), counts(&out.Daily, 3, func(r []any) ActiveDay { return ActiveDay{fmt.Sprint(r[0]), toInt(r[1]), toInt(r[2])} })},
+		{"weekly", weeklyActiveQuery(days), counts(&out.Weekly, 2, func(r []any) Count { return Count{fmt.Sprint(r[0]), toInt(r[1])} })},
 		{"adoption", adoptionQuery(days), counts(&out.Adoption, 2, func(r []any) Count { return Count{fmt.Sprint(r[0]), toInt(r[1])} })},
 	}
 	failures, err := s.runJobs(ctx, jobs)
 	out.Errors = failures
+	if failures["daily"] == "" {
+		out.Daily = everyDay(s.now(), days, out.Daily, func(d ActiveDay) string { return d.Day }, func(day string) ActiveDay { return ActiveDay{Day: day} })
+	}
 	if signups > 0 {
 		out.Funnel = []FunnelStep{{"Signed up", signups}, {"Added a machine", machines}, {"Used a terminal, command, transfer or tunnel", used}}
 	}

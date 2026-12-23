@@ -239,7 +239,6 @@ jobs:
       - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
         with: {bun-version-file: console/package.json}
       - name: Console dependencies and the browser module
-        working-directory: console
         run: |
           bun install --frozen-lockfile
           npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1
@@ -259,6 +258,12 @@ jobs:
         run: |
           PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
             node scripts/check-phone-edges.mjs
+      - name: The terminal's lines, blocks and signs, pixel by pixel at five screen scales
+        if: ${{ !cancelled() }}
+        working-directory: console
+        run: |
+          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
+            node scripts/check-terminal-glyphs.mjs
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

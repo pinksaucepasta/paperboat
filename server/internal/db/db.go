@@ -93,7 +93,7 @@ func Open(cfg config.Database) (*DB, error) {
 		// described column types; each execution is an unnamed statement, which any backend accepts.
 		poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
 	}
-	poolConfig.ConnConfig.Tracer = boundedAcquire{queryObserver: observer, timeout: cmp.Or(cfg.AcquireTimeout, 3*time.Second)}
+	poolConfig.ConnConfig.Tracer = boundedAcquire{queryObserver: observer, timeout: cmp.Or(cfg.AcquireTimeout, 3*time.Second), nested: newNestedAcquires()}
 	directConfig, err := newPoolConfig(cfg, cmp.Or(strings.TrimSpace(cfg.DirectDSN), cfg.DSN), cmp.Or(cfg.DirectMaxConns, directMaxConns), observer)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres direct dsn: %w", err)
@@ -270,6 +270,7 @@ func (d *DB) WarmPool(ctx context.Context, n int) error {
 		return errors.New("database is not open")
 	}
 	n = min(n, int(d.pool.Config().MaxConns))
+	ctx = context.WithValue(ctx, manyConnectionsKey{}, true)
 	held := make([]*pgxpool.Conn, 0, n)
 	defer func() {
 		for _, conn := range held {
@@ -559,6 +560,15 @@ func (d *DB) InReadOnlySnapshot(ctx context.Context, fn func(context.Context, *T
 	})
 }
 
+// InReadOnlySnapshotKeepingPlans is InReadOnlySnapshot for a large query with optional parameters. PostgreSQL plans such a query
+// again on every call, because a plan made for the values looks cheaper: the machine list took 9 ms to plan and 1.5 ms to run,
+// the largest load on the database in a busy hour. Here every connection plans it once.
+func (d *DB) InReadOnlySnapshotKeepingPlans(ctx context.Context, fn func(context.Context, *Tx) error) error {
+	return rideOut(ctx, txStep(fn), true, func(ctx context.Context) error {
+		return d.runInTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly, BeginQuery: "SET LOCAL plan_cache_mode TO force_generic_plan"}, fn)
+	})
+}
+
 // InReadCommittedTx is for bounded work-queue claims that use FOR UPDATE SKIP
 // LOCKED and explicit row versions. Serializable predicate locking conflicts
 // with concurrent skip-locked claimers even when their committed rows are
@@ -670,7 +680,9 @@ func rollbackFailedTx(tx pgx.Tx) error {
 }
 
 func (d *DB) runInTx(ctx context.Context, options pgx.TxOptions, fn func(context.Context, *Tx) error) error {
-	return runInTxOn(ctx, d.sealer, d.pool, options, fn)
+	after := &afterTx{}
+	defer after.run()
+	return runInTxOn(context.WithValue(ctx, afterTxKey{}, after), d.sealer, d.pool, options, fn)
 }
 
 // txBeginner is a pool or one held connection.
@@ -684,23 +696,22 @@ func runInTxOn(ctx context.Context, sealer sealer, conn txBeginner, options pgx.
 			return err
 		}
 	}
-	tx, err := conn.BeginTx(ctx, options)
+	owner := transactionOwner(reflect.ValueOf(fn).Pointer())
+	// BEGIN and the setup are one message: a round trip of its own held the connection of every transaction longer.
+	begin := options
+	begin.BeginQuery = strings.TrimSpace("begin isolation level "+string(options.IsoLevel)+" "+string(options.AccessMode)) +
+		"; SET LOCAL search_path TO paperboat; " + transactionApplicationName(owner)
+	if options.IsoLevel == pgx.Serializable {
+		begin.BeginQuery += "; " + serializableSetup
+	}
+	if options.BeginQuery != "" { // more setup of the caller's
+		begin.BeginQuery += "; " + options.BeginQuery
+	}
+	tx, err := conn.BeginTx(ctx, begin)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	wrapped := &Tx{sealer: sealer, tx: tx, q: dbsqlc.New(tx)}
-	owner := transactionOwner(reflect.ValueOf(fn).Pointer())
-	setup := `SET LOCAL search_path TO paperboat; ` + transactionApplicationName(owner)
-	if options.IsoLevel == pgx.Serializable {
-		setup += "; " + serializableSetup
-	}
-	if _, err := wrapped.Exec(ctx, setup); err != nil {
-		err = onLiveConnection(tx, err)
-		if rollbackErr := rollbackFailedTx(tx); rollbackErr != nil {
-			return &transactionCleanupFailure{operation: err, rollback: rollbackErr}
-		}
-		return fmt.Errorf("set up transaction: %w", err)
-	}
 	if err := fn(ctx, wrapped); err != nil {
 		err = onLiveConnection(tx, err)
 		if rollbackErr := rollbackFailedTx(tx); rollbackErr != nil {
@@ -779,6 +790,11 @@ func (tx *Tx) QueryRow(ctx context.Context, query string, args ...any) pgx.Row {
 
 func (tx *Tx) Query(ctx context.Context, query string, args ...any) (pgx.Rows, error) {
 	return tx.tx.Query(ctx, query, args...)
+}
+
+// SendBatch sends the statements in one round trip; they run in order, each seeing what the ones before it did.
+func (tx *Tx) SendBatch(ctx context.Context, batch *pgx.Batch) pgx.BatchResults {
+	return tx.tx.SendBatch(ctx, batch)
 }
 
 // InjectSerializationFailures makes the next n serializable transactions fail with 40001 and returns how many are

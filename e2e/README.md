@@ -169,8 +169,8 @@ in time and a missing or unreadable status are all FAIL. The cell is FAIL at `cl
 behind` (one more failed step if it already failed). The failure names every entry left; `evidence/uninstall-<device>.log`
 and, on Windows, `uninstall-<device>-status.json` keep the rest. The purge follows, so the host ends clean.
 
-The Paperboat Inbox is judged from `~/Paperboat` before and after (`fixtures/uninstall_inbox.py`; names and sizes in
-`evidence/inbox-<device>.log`; G-26 and G-33 too). With no user file in the Inbox, it and `~/Paperboat` must be gone.
+The Paperboat Inbox (`~/Downloads/Paperboat`, on a Mac `~/Paperboat/Inbox`) is judged before and after (`fixtures/uninstall_inbox.py`; names and sizes in
+`evidence/inbox-<device>.log`; G-26 and G-33 too). With no user file in the Inbox, it and a Mac's `~/Paperboat` must be gone.
 With any, each must be unchanged and uninstall must say it kept the Inbox (its sentence, or `inbox_kept`). Not user
 files: empty folders, OS clutter (`.DS_Store`, `._*`, `.localized`, `Icon\r`, `desktop.ini`, `Thumbs.db`) and
 Paperboat's own files in the Inbox folder, the journal's crash temporaries included (`MARKERS`, full names only). All else is one, other dot files and links included (a link is
@@ -720,9 +720,8 @@ row `once`, so `e2e plan --copies 3` and `e2e run --copies 3` schedule `G-58 lin
    `transport-error` phase, no 5xx. Only these hooks are read (L7's replay change), so the row fails until that change
    is deployed.
 4. The edge runs, its `/metrics` says `paperboat_reporting_enabled 1`, and its log since the restart has no control, attach
-   or carrier failure (`deploy/check-edges.sh`'s counts; saved as evidence); every region canary (`history.jsonl` on
-   each vantage host) has a green run started after the restart within 10 min. Red runs in the window are kept in
-   `evidence/g58/canary-blips.json` and noted as caused by this row.
+   or carrier failure (`deploy/check-edges.sh`'s counts; saved as evidence); the direct checks of a deploy (`deploy/direct_checks.py`)
+   are green after the restart.
 
 The driver (`browser/g58_edge_term.mjs`) and the body hand over through files in the session's output directory on the
 browser runner: `edge.json` -> `go` -> `printing` -> `restarted` or `abort`. Sabotage `printer-skips` leaves out line 7 and

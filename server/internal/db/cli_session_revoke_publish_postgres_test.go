@@ -11,7 +11,7 @@ import (
 )
 
 // Revoking a CLI session wakes the peer_network refresh of exactly the hosts that list it as a peer: the account's own
-// live machines and the machines its access sessions name; no other machine, and no later update of the revoked row.
+// live machines and the machines its access sessions and recording replays name; no other machine, and no later update of the revoked row.
 func TestCLISessionRevokePublishesPeerNetworkAndMachineAccessToItsHostsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -61,8 +61,11 @@ SELECT x,$1,'pb','laptop','cli','linux',ARRAY['machines:connect'],'active',now()
 helper_terminal_session_id,expires_at,capabilities,operation_id)
 VALUES('control_plane_signed',$1||'_access',$2,$3,$4,$5,'https://invalid.test','jti_'||$1,now()+interval '1 hour',ARRAY['terminal'],'op_'||$1)`, s, teamHost, owner, other+"_env_0", cli)
 
+	replayHost := other + "_m_2"
+	exec(`INSERT INTO paperboat.recording_native_admissions(id,recording_id,account_id,native_cli_session_id,machine_id,expires_at) VALUES($1||'_replay','rec_'||$1,$2,$3,$4,now()+interval '1 minute')`, s, owner, cli, replayHost)
+
 	own1, own2, host1, un1 := owner+"_m_1", revoked, teamHost, unrelated
-	machines := []string{own, own1, own2, host1, un1}
+	machines := []string{own, own1, own2, host1, un1, replayHost}
 	snapshot := func(name string) map[string]int64 {
 		topic = name
 		out := map[string]int64{}
@@ -80,7 +83,7 @@ VALUES('control_plane_signed',$1||'_access',$2,$3,$4,$5,'https://invalid.test','
 	exec(`UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, cli)
 	for _, name := range topics {
 		topic = name
-		for machine, want := range map[string]bool{own: true, own1: true, host1: true, own2: false, un1: false} {
+		for machine, want := range map[string]bool{own: true, own1: true, host1: true, replayHost: true, own2: false, un1: false} {
 			if moved := generation(machine) > before[name][machine]; moved != want {
 				t.Errorf("%s of %s moved=%v, want %v", name, machine, moved, want)
 			}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -54,17 +55,20 @@ func (u *UpdateNode) DownloadClient() *http.Client {
 	return &http.Client{Transport: u.node.http.Transport, Timeout: 10 * time.Minute, CheckRedirect: u.node.http.CheckRedirect}
 }
 
-// Check reports this pbh's version and returns the update to run, if any. It is called once a minute for as long as
+// Check reports this pbh's version, and on a machine Paperboat runs its usage, and returns the update to run, if any. It is called once a minute for as long as
 // pbh runs, so each call is its own request under its own support reference: the server stores few occurrences per
 // reference, and one process-long reference would stop being stored after a few failures.
-func (u *UpdateNode) Check(ctx context.Context, version string) (*UpdateRequest, error) {
+func (u *UpdateNode) Check(ctx context.Context, version string, usage *nodemetrics.HostUsage) (*UpdateRequest, error) {
 	ctx = reporting.WithSupportReference(ctx, reporting.Reference())
 	var out struct {
 		Data struct {
 			Update *UpdateRequest `json:"update"`
 		} `json:"data"`
 	}
-	status, body, reference, err := u.post(ctx, "/v1/selfhost/update/check", map[string]string{"version": version})
+	status, body, reference, err := u.post(ctx, "/v1/selfhost/update/check", struct {
+		Version string                 `json:"version"`
+		Usage   *nodemetrics.HostUsage `json:"usage,omitempty"`
+	}{version, usage})
 	if err != nil {
 		return nil, err
 	}

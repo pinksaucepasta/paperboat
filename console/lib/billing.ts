@@ -1,12 +1,12 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, formatCount } from "@/lib/format"
 import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
 
-/** `limit` is null where the plan is unlimited (public_tcp and public_udp: only on your own tunnel edge). */
+/** `limit` is null where the plan is unlimited (raw_tunnels: only on your own tunnel edge). */
 type Limit = { used: number; limit: number | null; granted?: boolean; self_hosted?: boolean }
 /** The server's product caps. `seats` is a range (`min` to `limit`); it, `team_members` and `invitations` are on teams only. */
 type ProductLimitKind =
@@ -22,9 +22,6 @@ type ProductLimitKind =
 export type BillingWorkspace = components["schemas"]["BillingWorkspace"] & {
   limits: Partial<Record<ProductLimitKind, Limit & { min?: number }>>
 }
-
-/** "10,000": a cap or count, grouped the same way everywhere in billing text. */
-export const formatCount = (count: number) => count.toLocaleString("en-US")
 
 /** "2 of 10 seats used": seats bought and used, never the product's seat cap (an internal bound, not a plan fact). */
 export const seatsUsedLabel = (used: number, bought: number) => `${formatCount(used)} of ${formatCount(bought)} seats used`
@@ -190,28 +187,30 @@ export function formatPrice(product: BillingProduct) {
   return formatMoney(product.unit_amount, product.currency)
 }
 
-/** What a plan gives, in short lines, from the limits the server enforces. The speed after the amount is on the Usage page. */
-export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
+/** The rows of a plan card, the same on every card. */
+const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | "publications" | "browser_terminals" | "raw_tunnels") => string) => [
+  { label: "Traffic included", value: traffic },
+  { label: "Relay speed", value: formatSpeed(relayMbit) },
+  { label: "Machines", value: limit("machines") },
+  { label: "Tunnels", value: limit("publications") },
+  { label: "Browser terminals", value: limit("browser_terminals") },
+  { label: "TCP and UDP tunnels", value: limit("raw_tunnels") },
+]
+
+export const planLabels = planRow("", 0, () => "").map(({ label }) => label)
+
+/** What the workspace has on its current plan, with what it uses of it. */
+export const currentPlanRows = (billing: BillingWorkspace) =>
+  planRow(formatAllowance(billing), billing.relay_mbit, (kind) => (billing.limits?.[kind] ? formatLimit(billing.limits[kind]) : "—"))
+
+/** What a plan gives, from the limits the server enforces. */
+export function productRows({ plan, catalog_type }: BillingProduct) {
   if (!plan) return []
-  const team = catalog_type === "team_subscription"
-  const { machines, publications, browser_terminals, public_tcp, public_udp } = plan.limits
-  const count = (limit: number | null, what: string) => `${limit === null ? "unlimited" : formatCount(limit)} ${what}`
-  const counts = [
-    count(machines, "machines"),
-    count(publications, "previews & tunnels"),
-    count(browser_terminals, "browser terminals"),
-  ].join(", ")
-  return [
-    ...(plan.allowance_bytes === null
-      ? []
-      : [
-          `${formatBytes(plan.allowance_bytes)} of traffic a month${team ? " per seat" : ""}, direct connections free`,
-        ]),
-    counts.charAt(0).toUpperCase() + counts.slice(1),
-    `Public links open without signing in, and ${count(public_tcp, "public TCP")} and ${count(public_udp, "UDP tunnels")}${team ? " per seat" : ""}`,
-    `${formatSpeed(plan.relay_mbit)} through relays`,
-    ...(team ? ["Shared machines, with a role for each member. SSO and SCIM are add-ons."] : []),
-  ]
+  const seat = catalog_type === "team_subscription" ? "/seat" : ""
+  return planRow(plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
+    const limit = plan.limits[kind]
+    return limit === null ? "Unlimited" : `${formatCount(limit)}${kind === "raw_tunnels" ? seat : ""}`
+  })
 }
 
 const post = (path: string, body: object, key = idempotencyKey()) =>

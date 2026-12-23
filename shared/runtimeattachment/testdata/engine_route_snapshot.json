@@ -17,6 +17,7 @@
       "edge_failure_domain": "first-domain",
       "edge_node_id": "tunnelep_225354727613071_edge",
       "edge_process_epoch": "epoch_endpoint",
+      "entry": "",
       "host_id": "tunnelep_225354727613071_machine",
       "host_override": null,
       "kind": "tunnel_http_wss",

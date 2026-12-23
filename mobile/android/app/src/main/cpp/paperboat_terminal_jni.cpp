@@ -547,7 +547,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
                                          GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR,
                                          &background);
       if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(foreground, background);
-      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) foreground = Blend(foreground, background, 155);
+      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) foreground = Blend(foreground, background, 128);
 
       uint32_t grapheme_count = 0;
       ghostty_render_state_row_cells_get(
@@ -598,7 +598,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
   return ToJavaBytes(env, writer.Take());
 }
 
-// Mode ids shared with GhosttyBridge.kt: 1 = application cursor keys, 2 = bracketed paste.
+// Mode ids shared with GhosttyBridge.kt: 1 = application cursor keys, 2 = bracketed paste, 3 = synchronized output.
 extern "C" JNIEXPORT jboolean JNICALL
 Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeModeEnabled(JNIEnv*, jclass, jlong handle,
                                                                    jint mode) {
@@ -611,6 +611,9 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeModeEnabled(JNIEnv*, jclas
       break;
     case 2:
       config.mode = GHOSTTY_MODE_BRACKETED_PASTE;
+      break;
+    case 3:
+      config.mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT;
       break;
     default:
       return JNI_FALSE;

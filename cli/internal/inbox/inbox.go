@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/transfername"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
@@ -540,12 +541,29 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 	return relativePath, nil
 }
 
+// DefaultPath is where received files go until the user chooses a folder: Paperboat in their Downloads folder.
 func DefaultPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve Paperboat Inbox home folder: %w", err)
 	}
-	return filepath.Join(home, "Paperboat", "Inbox"), nil
+	if runtime.GOOS == "darwin" {
+		return DefaultBelow(home), nil
+	}
+	path, err := userpaths.Downloads("Paperboat")
+	if err != nil {
+		return "", fmt.Errorf("resolve your Downloads folder: %w", err)
+	}
+	return path, nil
+}
+
+// DefaultBelow is DefaultPath for a home whose own settings cannot be read. macOS guards Downloads: the service would
+// have to ask for it, and again after every update, so a Mac has a folder of its own.
+func DefaultBelow(home string) string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Paperboat", "Inbox")
+	}
+	return filepath.Join(home, "Downloads", "Paperboat")
 }
 
 func EnsurePath(path string) error {

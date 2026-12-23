@@ -71,7 +71,7 @@ func TestAuthLoginMeCSRFLogoutAndAudit(t *testing.T) {
 
 	var auditCount int
 	if err := store.SQL().QueryRowContext(context.Background(), `
-SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('auth.login', 'auth.logout')`).Scan(&auditCount); err != nil {
+SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('user.signed_in', 'user.signed_out')`).Scan(&auditCount); err != nil {
 		t.Fatal(err)
 	}
 	if auditCount < 2 {
@@ -233,7 +233,7 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
 	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
+	if err := billingService.InitializeAllowancePolicy(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{PairingLifetime: 10 * time.Minute}, billingService)
@@ -279,7 +279,7 @@ BEGIN
 	INTO tables
 	FROM pg_tables
 	WHERE schemaname = 'paperboat'
-	  AND tablename NOT IN ('schema_migrations', 'goose_db_version');
+	  AND tablename NOT IN ('schema_migrations', 'goose_db_version', 'proof_nonces_since');
 
 	IF tables IS NOT NULL THEN
 		EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';
@@ -460,13 +460,20 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	if code, body := call(http.MethodPatch, `{"file_transfer_mode":"unlimited"}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
 		t.Fatalf("restore unlimited: %d %s", code, body)
 	}
+	// The terminal theme is Automatic until one is chosen, changes alone and keeps the rest.
+	if code, body := call(http.MethodGet, ""); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"automatic"`) {
+		t.Fatalf("default terminal theme: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPatch, `{"terminal_theme":"solarized-light"}`); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"solarized-light"`) || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+		t.Fatalf("set terminal theme: %d %s", code, body)
+	}
 	// A field this route does not have is ignored (a released pb may send one), an invalid value is refused.
-	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `not json`} {
+	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `{"terminal_theme":"No Theme"}`, `{"terminal_theme":""}`, `not json`} {
 		if code, body := call(http.MethodPatch, bad); code != http.StatusBadRequest {
 			t.Fatalf("patch %s: %d %s", bad, code, body)
 		}
 	}
-	if code, body := call(http.MethodPatch, `{}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
+	if code, body := call(http.MethodPatch, `{}`); code != http.StatusOK || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) || !strings.Contains(body, `"terminal_theme":"solarized-light"`) {
 		t.Fatalf("empty patch must keep the value: %d %s", code, body)
 	}
 	rec := httptest.NewRecorder()

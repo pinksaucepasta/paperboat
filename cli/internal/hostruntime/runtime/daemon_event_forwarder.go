@@ -78,7 +78,7 @@ func (f *daemonEventForwarder) Start(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-f.events.Changed():
-			case <-f.hub.Broken(): // the daemon stops trusting its authority to be current now, not at the next heartbeat
+			case <-f.hub.Turned(): // the daemon stops or starts trusting its authority to be current now, not at the next heartbeat
 			case <-ticker.C:
 			}
 		}

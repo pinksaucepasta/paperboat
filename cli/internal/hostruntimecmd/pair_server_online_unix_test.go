@@ -81,6 +81,34 @@ func TestRestartEnrolledHostServerNeverSeesOnline(t *testing.T) {
 	}
 }
 
+// A host on a slow disk takes longer than one window in all but keeps getting further: the pair waits for it. One that
+// stops getting further is given up after one window.
+func TestRestartEnrolledHostWaitsWhileTheHostProgresses(t *testing.T) {
+	old := hostProgressWindow
+	t.Cleanup(func() { hostProgressWindow = old })
+	hostProgressWindow = 1500 * time.Millisecond
+	stateRoot := t.TempDir()
+	started := time.Now()
+	fakeHostAdmin(t, func(int) (adminapi.Status, error) {
+		elapsed := time.Since(started)
+		if elapsed > time.Second {
+			writeWorkerBoot(t, stateRoot, 1)
+		}
+		if elapsed > 3*time.Second {
+			writeServerHeartbeat(t, stateRoot, 1)
+		}
+		return adminapi.Status{HostReady: elapsed > 2*time.Second, Online: true}, nil
+	})
+	if err := restartEnrolledHost(t.Context(), stateRoot); err != nil {
+		t.Fatalf("a host that kept getting further was given up: %v", err)
+	}
+	fakeHostAdmin(t, func(int) (adminapi.Status, error) { return adminapi.Status{Online: true}, nil })
+	started = time.Now()
+	if err := restartEnrolledHost(t.Context(), t.TempDir()); !errors.Is(err, context.DeadlineExceeded) || time.Since(started) > 4*time.Second {
+		t.Fatalf("a host that never started: %v after %s", err, time.Since(started))
+	}
+}
+
 // A pairing timeout names the readiness probe still pending and tags the error report with it (old
 // checkBootstrapWorkerReadyNamed, 5de27f71b6 bootstrap_unix.go:405); the first failure is kept beside the last.
 func TestRestartEnrolledHostTimeoutNamesThePendingProbe(t *testing.T) {
