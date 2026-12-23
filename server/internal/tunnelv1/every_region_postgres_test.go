@@ -1,18 +1,27 @@
 package tunnelv1
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
+
+// nameSQL binds $3, under the verified domain $2 of the tunnel's workspace, to a route of tunnel $1.
+const nameSQL = `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id,port_only)
+ SELECT 'dom_'||md5($1||$3),t.account_id,t.id,r.id,$3,'exact','x','x','none','not_applicable','ready','clear','wsd_'||left(md5($2),20),$4
+ FROM paperboat.tunnels t JOIN LATERAL (SELECT id FROM paperboat.tunnel_routes WHERE tunnel_id=t.id AND (protocol IN ('tcp','udp'))=$4 ORDER BY id LIMIT 1) r ON true WHERE t.id=$1`
 
 // name binds hostname, under the verified domain base of the tunnel's workspace, to a route of tunnel.
 func (p *portPools) name(tunnel, base, hostname string, portOnly bool) error {
-	return p.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id,port_only)
- SELECT 'dom_'||md5($1||$3),t.account_id,t.id,r.id,$3,'exact','x','x','none','not_applicable','ready','clear','wsd_'||left(md5($2),20),$4
- FROM paperboat.tunnels t JOIN LATERAL (SELECT id FROM paperboat.tunnel_routes WHERE tunnel_id=t.id AND (protocol IN ('tcp','udp'))=$4 ORDER BY id LIMIT 1) r ON true WHERE t.id=$1`, tunnel, base, hostname, portOnly)
+	return p.exec(nameSQL, tunnel, base, hostname, portOnly)
 }
 
 // domain gives the workspace of tunnel a verified domain.
@@ -110,6 +119,35 @@ func TestANameOnYourDomainTakesThePortInEveryRegionOnPostgres(t *testing.T) {
 	}
 }
 
+// A region made while a tunnel gets its name, by a transaction that is not serializable (enrolling a node, selfhost.reserve), is not
+// missed: the name's transaction, whose snapshot is older, fails with a conflict that InTx replays, and then has the number there too.
+func TestARegionMadeWhileATunnelGetsItsNameIsNotMissedOnPostgres(t *testing.T) {
+	p := newPortPools(t)
+	base := "race-" + strings.ToLower(strings.ReplaceAll(p.suffix, "_", "-")) + ".example.net"
+	p.domain(p.ta, base)
+	if err := p.add(p.ta, 28711); err != nil {
+		t.Fatal(err)
+	}
+	third, attempts := "ports-race-"+p.suffix, 0
+	if err := p.database.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+		attempts++
+		var started int
+		if err := tx.QueryRow(ctx, `SELECT 1`).Scan(&started); err != nil { // takes the snapshot
+			return err
+		}
+		if attempts == 1 {
+			p.must(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,$1,true)`, third)
+		}
+		_, err := tx.Exec(ctx, nameSQL, p.ta, base, "play."+base, true)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.pools(p.ta, 28711); !strings.Contains(got, third) || attempts < 2 {
+		t.Fatalf("claimed in %q after %d attempts, want %s too", got, attempts, third)
+	}
+}
+
 // On own edges a tunnel's address is <region>.<domain> when DNS had the region's record there as it was made, else the region's name under
 // Paperboat's domain, which it keeps; either way the number is its region's alone. The region's name is for ports: a web tunnel cannot take it, and where one has
 // it already the address is Paperboat's. Any other name under the domain takes the number in every own region.
@@ -195,5 +233,23 @@ func TestOwnEdgesUseYourDomainOnPostgres(t *testing.T) {
 	p.must(`UPDATE paperboat.tunnel_domains SET hostname=$2 WHERE hostname=$1`, "www."+first, label+"."+first)
 	if got := host(); got != label+"."+later {
 		t.Fatalf("a web tunnel's name was given as the address of ports: %q", got)
+	}
+	// Nor is a record for it asked for, which would send that web name to one region's edges only.
+	domains, err := workspacedomain.New(p.database, workspacedomain.Config{ChallengeZone: "challenges.example.test", RoutingBase: "example.test"}).
+		List(workspace.WithContext(t.Context(), workspace.Scope{ID: p.team, TeamID: p.team}), p.text(`SELECT account_id FROM paperboat.tunnels WHERE id=$1`, p.tteam))
+	if err != nil || len(domains) != 2 {
+		t.Fatalf("domains = %+v, %v", domains, err)
+	}
+	lab := strings.ReplaceAll(second, "_", "-")
+	for i, want := range [][]string{{lab + "." + first}, {label + "." + later, lab + "." + later}} {
+		var got []string
+		for _, r := range domains[i].Records {
+			if r.Purpose == "region_routing" {
+				got = append(got, r.Name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("region records of %s are %v, want %v", domains[i].Hostname, got, want)
+		}
 	}
 }

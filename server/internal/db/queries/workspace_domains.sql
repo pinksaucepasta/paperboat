@@ -45,11 +45,12 @@ SET dns_next_check_at = sqlc.arg(now), verification_attempts = 0,
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
--- Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace.
+-- Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace. A domain
+-- whose name server did not answer keeps that pace: looking would only wait for it again.
 -- name: WatchWorkspaceDomains :exec
 UPDATE workspace_domains
 SET dns_next_check_at = greatest(sqlc.arg(now)::timestamptz, dns_last_checked_at + make_interval(secs => sqlc.arg(retry_seconds)::float8))
-WHERE id = ANY(sqlc.arg(ids)::text[]) AND ownership_state = 'verified'
+WHERE id = ANY(sqlc.arg(ids)::text[]) AND ownership_state = 'verified' AND dns_failure_code IS NULL
   AND dns_next_check_at > greatest(sqlc.arg(now)::timestamptz, dns_last_checked_at + make_interval(secs => sqlc.arg(retry_seconds)::float8));
 
 -- name: ListDueWorkspaceDomainDNS :many

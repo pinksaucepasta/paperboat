@@ -1958,6 +1958,7 @@ dns
 dns-or-ip
 dns_challenge_pending
 dns_challenge_unavailable
+dns_check_failed
 dns_error
 dns_failure
 dns_health
@@ -8668,6 +8669,7 @@ worker_config_warnings
 worker_control_request
 worker_control_response
 worker_diagnostic_uploads
+worker_domain_certificates
 worker_edge_dns
 worker_edge_sets
 worker_exit
@@ -8738,9 +8740,9 @@ workspace-bound
 workspace_certificate_pending
 workspace_domain
 workspace_domain_certificate
+workspace_domain_dns
 workspace_domain_id
 workspace_domain_routing
-workspace_domains
 workspace_forbidden
 workspace_id
 workspace_policies

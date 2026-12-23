@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -38,7 +37,6 @@ const (
 
 const (
 	maxObservedValues = 16
-	lookupTimeout     = 10 * time.Second
 	// Stored observation lines are "<record name> <TYPE> <value>"; these values mark a lookup without answers.
 	observedNone        = "(none)"
 	observedUnavailable = "(unavailable)"
@@ -55,7 +53,7 @@ func queryType(t string) string {
 // observeRouting looks up the required routing records' names once per type, the wildcard through a fresh
 // random label (so no explicit record can stand in for it), and an ANAME's target too, whose addresses
 // are what the alias must answer. That target is looked up even while nothing uses the apex: the user is shown its
-// addresses. It never touches ownership.
+// addresses. ctx bounds all of it. It never touches ownership.
 func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []string {
 	seen := map[string]bool{}
 	out := []string{}
@@ -66,9 +64,7 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 			return
 		}
 		seen[key] = true
-		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
-		values, err := lookup(lctx, query, qtype)
-		cancel()
+		values, err := lookup(ctx, query, qtype)
 		switch {
 		case err != nil:
 			out = append(out, key+" "+observedUnavailable)

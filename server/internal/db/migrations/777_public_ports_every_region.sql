@@ -60,8 +60,9 @@ BEGIN
   FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
   WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND (n.region=chosen OR every_region AND n.region IS NOT NULL) ORDER BY 1); -- also those of a team they left: they may come back
  ELSIF every_region AND chosen IS NOT NULL THEN
-  -- Against operator_region_label_v1: of a claim everywhere and a region made at the same moment, the second sees the first.
-  PERFORM pg_advisory_xact_lock_shared(hashtextextended('tunnel-region-label',0));
+  -- Against operator_region_public_ports_v1, which updates this row: a region made at the same moment waits and gets the claim, or is
+  -- waited for and then seen; a serializable claim whose snapshot is older than the region fails here (40001) and is replayed.
+  PERFORM 1 FROM paperboat.operator_regions o WHERE o.id=chosen FOR SHARE;
   pools := ARRAY(SELECT o.id FROM paperboat.operator_regions o ORDER BY 1);
  ELSE
   pools := ARRAY[coalesce(chosen,'-')];
@@ -180,6 +181,7 @@ BEGIN
   DELETE FROM paperboat.tunnel_public_ports WHERE pool=OLD.id AND released_at IS NULL;
   RETURN NULL;
  END IF;
+ UPDATE paperboat.operator_regions SET revision=revision WHERE id<>NEW.id; -- waits for, or fails, the claims made now (tunnel_port_pools_v1)
  INSERT INTO paperboat.tunnel_public_ports(port,pool,tunnel_id,owner)
   SELECT DISTINCT c.port,NEW.id,c.tunnel_id,c.owner FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_public_ports c ON c.tunnel_id=d.tunnel_id
   WHERE d.port_only AND d.deleted_at IS NULL AND c.released_at IS NULL AND c.pool NOT LIKE '%:%'
@@ -190,6 +192,14 @@ END $$;
 CREATE TRIGGER operator_region_public_ports AFTER INSERT OR DELETE ON paperboat.operator_regions FOR EACH ROW EXECUTE FUNCTION paperboat.operator_region_public_ports_v1();
 
 -- +goose StatementBegin
+-- Whether a web tunnel or preview has a name, which then cannot lead to a region's ports.
+CREATE FUNCTION paperboat.tunnel_region_name_taken_v1(wanted text) RETURNS boolean LANGUAGE sql STABLE AS $$
+SELECT EXISTS (SELECT 1 FROM paperboat.tunnel_domains x WHERE x.hostname=wanted AND x.deleted_at IS NULL AND NOT x.port_only)
+ OR EXISTS (SELECT 1 FROM paperboat.preview_domains x WHERE x.hostname=wanted AND x.deleted_at IS NULL)
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 -- The workspace's domains that lead to a region of its own edges, by name, and the region's name there. The Domains page asks for a CNAME
 -- from <region>.<domain> to the region's name under Paperboat's domain (workspacedomain.regionRecords); these are the verified
 -- domains whose record DNS has, without those where a web tunnel or preview already has the name.
@@ -197,8 +207,7 @@ CREATE FUNCTION paperboat.tunnel_region_domains_v1(wanted_kind text, wanted_id t
 SELECT d.id,d.name FROM (SELECT w.id,rtrim(replace(region,'_','-'),'-')||'.'||w.hostname AS name,w.hostname,w.observed_records FROM paperboat.workspace_domains w
   WHERE w.ownership_state='verified' AND CASE WHEN wanted_kind='team' THEN w.owner_team_id=wanted_id ELSE w.owner_team_id IS NULL AND w.account_id=wanted_id END) d
  WHERE d.observed_records @> to_jsonb(d.name||' CNAME '||paperboat.tunnel_region_label_v1(wanted_kind,wanted_id,region,true)||'.'||base)
-  AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_domains x WHERE x.hostname=d.name AND x.deleted_at IS NULL AND NOT x.port_only)
-  AND NOT EXISTS (SELECT 1 FROM paperboat.preview_domains x WHERE x.hostname=d.name AND x.deleted_at IS NULL)
+  AND NOT paperboat.tunnel_region_name_taken_v1(d.name)
  ORDER BY d.hostname
 $$;
 -- +goose StatementEnd

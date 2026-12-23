@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"regexp"
 	"slices"
@@ -441,10 +442,12 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 			waiting = append(waiting, r.ID)
 		}
 	}
-	if len(waiting) == 0 {
-		return out, nil
+	if len(waiting) > 0 {
+		if err := s.db.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: waiting, Now: s.now(), RetrySeconds: dnsRetryMin.Seconds()}); err != nil {
+			slog.WarnContext(ctx, "domains lacking a region's record are not checked sooner", "error", err)
+		}
 	}
-	return out, s.db.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: waiting, Now: s.now(), RetrySeconds: dnsRetryMin.Seconds()})
+	return out, nil
 }
 
 // Records are the DNS records to add: the verification CNAME (required) and the routing records to the
@@ -476,13 +479,14 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 
 // regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
 // one answer for every region. Until DNS has one, that region's address is Paperboat's name for it (paperboat.tunnel_region_host_v1).
+// None for a name a web tunnel or preview has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
 	kind, id := "account", row.AccountID
 	if row.OwnerTeamID.Valid {
 		kind, id = "team", row.OwnerTeamID.String
 	}
 	rows, err := s.db.Pool().Query(ctx, `SELECT rtrim(replace(id,'_','-'),'-')||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$4::text
- FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
+ FROM paperboat.own_tunnel_regions_v1($1,$2) WHERE NOT paperboat.tunnel_region_name_taken_v1(rtrim(replace(id,'_','-'),'-')||'.'||$3::text) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
 	if err != nil {
 		return nil, err
 	}

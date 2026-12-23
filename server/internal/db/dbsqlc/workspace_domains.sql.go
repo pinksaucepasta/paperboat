@@ -736,7 +736,7 @@ func (q *Queries) StoreWorkspaceDomainCertificate(ctx context.Context, arg Store
 const watchWorkspaceDomains = `-- name: WatchWorkspaceDomains :exec
 UPDATE workspace_domains
 SET dns_next_check_at = greatest($1::timestamptz, dns_last_checked_at + make_interval(secs => $2::float8))
-WHERE id = ANY($3::text[]) AND ownership_state = 'verified'
+WHERE id = ANY($3::text[]) AND ownership_state = 'verified' AND dns_failure_code IS NULL
   AND dns_next_check_at > greatest($1::timestamptz, dns_last_checked_at + make_interval(secs => $2::float8))
 `
 
@@ -746,7 +746,8 @@ type WatchWorkspaceDomainsParams struct {
 	Ids          []string
 }
 
-// Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace.
+// Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace. A domain
+// whose name server did not answer keeps that pace: looking would only wait for it again.
 func (q *Queries) WatchWorkspaceDomains(ctx context.Context, arg WatchWorkspaceDomainsParams) error {
 	_, err := q.db.Exec(ctx, watchWorkspaceDomains, arg.Now, arg.RetrySeconds, arg.Ids)
 	return err

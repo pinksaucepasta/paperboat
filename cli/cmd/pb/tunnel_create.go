@@ -73,7 +73,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		if result.UDPRoute != nil {
 			protocol = "TCP and UDP"
 		}
-		fmt.Fprintf(&output, "%s (%s) -> %s\n", portEndpoint(result.Route, port), protocol, origin)
+		fmt.Fprintf(&output, "%s (%s) -> %s\n", portEndpoint(*result.Route, port), protocol, origin)
 	default:
 		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
 		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {

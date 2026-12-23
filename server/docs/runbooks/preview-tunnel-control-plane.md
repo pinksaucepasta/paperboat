@@ -118,7 +118,8 @@ every region. Such a tunnel claims its number in all regions and its entry is `*
 connection to the machine forwards to one that has, as within a region. The visitor's address reaches the owner's IP rules either way. A new
 region gets these claims when it is made; the last name's removal releases the other regions' numbers. The name is refused with
 409 `public_port_taken` when another tunnel has the number in one of them; `own_domain` on create picks one that is free everywhere.
-The same goes for own edges, in all of the workspace's regions. There a tunnel without such a name has the address
+The number is claimed in all of the workspace's regions for own edges too. Those do not forward to each other: it works because a
+machine connects to the edges of all of its workspace's regions (up to 8). There a tunnel without such a name has the address
 `<region>.<domain>:<port>` and its number in that region alone. The wildcard cannot lead to one region, so the domain lists a CNAME per
 region (`region_routing`) to the region's name under Paperboat's domain below. Until DNS has it, new tunnels get that name
 and keep it; a missing one never makes the domain unhealthy. It is looked up hourly, and every 30 s while someone reads the domain. The first verified domain by name with the record is used, unless a web tunnel or preview already
