@@ -70,6 +70,9 @@ func (s *Service) authorizeScope(ctx context.Context, actor string, scope Scope,
 	if scope.Kind == "account" && scope.ID == "" {
 		scope.ID = actor
 	}
+	if operator && !write && (scope.Kind == "account" || scope.Kind == "team") {
+		return scope, nil // staff may look at a customer's own servers
+	}
 	switch scope.Kind {
 	case "account":
 		if scope.ID != actor || actor == "" {

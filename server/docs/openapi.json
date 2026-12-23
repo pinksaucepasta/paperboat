@@ -12536,6 +12536,18 @@
       "OperatorAccount": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "primary_email",
+          "display_name",
+          "status",
+          "version",
+          "plan",
+          "billing_state",
+          "machines",
+          "last_seen_at",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -12547,14 +12559,31 @@
             "type": "string"
           },
           "status": {
-            "type": "string"
+            "type": "string",
+            "description": "active, suspended (banned) or deleted",
+            "enum": [
+              "active",
+              "suspended",
+              "deleted"
+            ]
           },
           "version": {
-            "type": "integer",
-            "format": "int64"
+            "type": "integer"
           },
-          "billing_workspace_id": {
+          "plan": {
+            "type": "string",
+            "description": "Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it."
+          },
+          "billing_state": {
             "type": "string"
+          },
+          "machines": {
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "LastSeenAt is the last time they used the console, the app or pb signed in."
           },
           "created_at": {
             "type": "string",
@@ -12562,129 +12591,121 @@
           },
           "ban_reason": {
             "type": "string",
-            "description": "The operator's reference for the running ban; absent when not banned."
+            "description": "BanReason (the operator's reference) and BannedAt are set while an operator's ban is running."
           },
           "banned_at": {
             "type": "string",
-            "format": "date-time",
-            "description": "When the running ban began; absent when not banned."
+            "format": "date-time"
           }
-        },
-        "required": [
-          "id",
-          "primary_email",
-          "display_name",
-          "status",
-          "version",
-          "created_at"
-        ]
+        }
       },
       "OperatorTeamMember": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "joined_at"
+        ],
         "properties": {
-          "account_id": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
             "type": "string"
           },
           "role": {
             "type": "string"
           },
-          "active": {
-            "type": "boolean"
-          },
-          "generation": {
-            "type": "integer",
-            "format": "int64"
+          "joined_at": {
+            "type": "string",
+            "format": "date-time"
           }
-        },
-        "required": [
-          "account_id",
-          "role",
-          "active",
-          "generation"
-        ]
+        }
       },
       "OperatorTeam": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "generation",
+          "suspended",
+          "plan",
+          "billing_state",
+          "seats",
+          "members",
+          "machines",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string"
           },
-          "owner_account": {
+          "name": {
             "type": "string"
           },
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
+          },
           "generation": {
-            "type": "integer",
-            "format": "int64"
+            "type": "integer"
           },
           "suspended": {
             "type": "boolean"
           },
           "deleted_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
-          "members": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorTeamMember"
-            }
-          },
-          "members_total": {
-            "type": "integer",
-            "description": "All of the team's members."
-          },
-          "members_truncated": {
-            "type": "boolean"
-          },
-          "members_next_after": {
-            "type": "string"
-          },
-          "billing_workspace_id": {
+          "plan": {
             "type": "string"
           },
           "billing_state": {
             "type": "string"
           },
-          "ban_reason": {
+          "seats": {
+            "type": "integer"
+          },
+          "members": {
+            "type": "integer"
+          },
+          "machines": {
+            "type": "integer"
+          },
+          "created_at": {
             "type": "string",
-            "description": "The operator's reference for the running ban; absent when not banned."
+            "format": "date-time"
+          },
+          "ban_reason": {
+            "type": "string"
           },
           "banned_at": {
             "type": "string",
-            "format": "date-time",
-            "description": "When the running ban began; absent when not banned."
+            "format": "date-time"
           }
-        },
-        "required": [
-          "id",
-          "owner_account",
-          "generation",
-          "suspended",
-          "members",
-          "members_truncated",
-          "billing_state"
-        ]
+        }
       },
       "OperatorBilling": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "workspace_id",
+          "product_code",
+          "state",
+          "quantity",
+          "cancel_at_period_end",
+          "granted",
+          "revision"
+        ],
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "scope_id": {
+          "workspace_id": {
             "type": "string"
           },
           "product_code": {
@@ -12694,72 +12715,51 @@
             "type": "string"
           },
           "quantity": {
-            "type": "integer",
-            "format": "int64"
+            "type": "integer"
           },
           "period_start": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "period_end": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "cancel_at_period_end": {
             "type": "boolean"
           },
-          "revision": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "observed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "granted": {
-            "type": "boolean",
-            "description": "A support comp: an active plan with no Stripe subscription behind it."
-          },
           "addon": {
             "type": "string",
+            "description": "Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.",
             "enum": [
               "sso",
               "scim",
               "sso_scim"
-            ],
-            "description": "The team's paid SSO/SCIM add-on."
+            ]
+          },
+          "granted": {
+            "type": "boolean",
+            "description": "Granted is a support comp: an active plan with no Stripe subscription behind it."
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "stripe_customer_id": {
+            "type": "string"
           }
-        },
-        "required": [
-          "id",
-          "scope",
-          "scope_id",
-          "product_code",
-          "state",
-          "quantity",
-          "cancel_at_period_end",
-          "revision",
-          "observed_at",
-          "granted"
-        ]
+        }
       },
       "OperatorControlOperation": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "state",
+          "attempts",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -12771,41 +12771,19 @@
             "type": "string"
           },
           "attempts": {
-            "type": "integer",
-            "format": "int64"
+            "type": "integer"
           },
           "next_attempt_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "uncertain_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "completed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "created_at": {
             "type": "string",
@@ -12815,27 +12793,24 @@
             "type": "string",
             "format": "date-time"
           }
-        },
-        "required": [
-          "id",
-          "type",
-          "state",
-          "attempts",
-          "created_at",
-          "updated_at"
-        ]
+        }
       },
       "OperatorBillingOperation": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "workspace_id",
+          "kind",
+          "state",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "type": "string"
           },
           "workspace_id": {
-            "type": "string"
-          },
-          "actor_user_id": {
             "type": "string"
           },
           "kind": {
@@ -12845,15 +12820,8 @@
             "type": "string"
           },
           "provider_attempted_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "created_at": {
             "type": "string",
@@ -12863,93 +12831,7 @@
             "type": "string",
             "format": "date-time"
           }
-        },
-        "required": [
-          "id",
-          "workspace_id",
-          "actor_user_id",
-          "kind",
-          "state",
-          "created_at",
-          "updated_at"
-        ]
-      },
-      "OperatorInfrastructure": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "desired_state": {
-            "type": "string"
-          },
-          "observed_status": {
-            "type": "string"
-          },
-          "ready": {
-            "type": "boolean"
-          },
-          "observed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "stale": {
-            "type": "boolean"
-          },
-          "revision": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "state",
-          "observed_status",
-          "ready",
-          "stale",
-          "revision"
-        ]
-      },
-      "OperatorInfrastructurePage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorInfrastructure"
-            }
-          },
-          "next_after": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "items",
-          "total"
-        ]
+        }
       },
       "OperatorAuditEvent": {
         "type": "object",
@@ -13159,7 +13041,17 @@
       "OperatorAccountPage": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "total",
+          "accounts"
+        ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "accounts": {
             "type": "array",
             "items": {
@@ -13168,117 +13060,48 @@
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "accounts",
-          "total"
-        ]
-      },
-      "OperatorTeamSummary": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "owner_account": {
-            "type": "string"
-          },
-          "generation": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "suspended": {
-            "type": "boolean"
-          },
-          "billing_workspace_id": {
-            "type": "string"
-          },
-          "billing_state": {
-            "type": "string"
-          },
-          "ban_reason": {
-            "type": "string",
-            "description": "The operator's reference for the running ban; absent when not banned."
-          },
-          "banned_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the running ban began; absent when not banned."
-          }
-        },
-        "required": [
-          "id",
-          "owner_account",
-          "generation",
-          "suspended",
-          "billing_state"
-        ]
+        }
       },
       "OperatorTeamPage": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "total",
+          "teams"
+        ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "teams": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/OperatorTeamSummary"
+              "$ref": "#/components/schemas/OperatorTeam"
             }
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "teams",
-          "total"
-        ]
-      },
-      "OperatorBillingPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "workspaces": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorBilling"
-            }
-          },
-          "next_after": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "workspaces",
-          "total"
-        ]
+        }
       },
       "OperatorBillingOperationPage": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "total",
+          "operations"
+        ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "operations": {
             "type": "array",
             "items": {
@@ -13287,24 +13110,23 @@
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "operations",
-          "total"
-        ]
+        }
       },
       "OperatorControlOperationPage": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "total",
+          "operations"
+        ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "operations": {
             "type": "array",
             "items": {
@@ -13313,124 +13135,8 @@
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "operations",
-          "total"
-        ]
-      },
-      "OperatorStateCount": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "state": {
-            "type": "string"
-          },
-          "count": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "state",
-          "count"
-        ]
-      },
-      "OperatorOverview": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "accounts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorStateCount"
-            }
-          },
-          "billing_workspaces": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorStateCount"
-            }
-          },
-          "control_operations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorStateCount"
-            }
-          },
-          "transactional_mail": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorStateCount"
-            }
-          },
-          "hosts": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "hosts_ready": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "hosts_stale": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "hosts_observed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "relays": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "relays_ready": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "relays_stale": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "relays_observed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "accounts",
-          "billing_workspaces",
-          "control_operations",
-          "transactional_mail",
-          "hosts",
-          "hosts_ready",
-          "hosts_stale",
-          "relays",
-          "relays_ready",
-          "relays_stale"
-        ]
+        }
       },
       "AdminBillingProductInput": {
         "type": "object",
@@ -13724,7 +13430,7 @@
           },
           "triaged_by": {
             "type": "string",
-            "description": "The operator who actioned or dismissed it."
+            "description": "The operator's e-mail."
           },
           "triaged_at": {
             "type": "string",
@@ -13761,6 +13467,14 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "owner": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OperatorPerson"
+              }
+            ],
+            "description": "Who serves the address now, or did when it was blocked."
           }
         }
       },
@@ -13882,6 +13596,11 @@
             "type": "string",
             "maxLength": 128,
             "description": "publication_block only: the abuse report this answers."
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "account_sessions_revoke only: the one sign-in to end. Without it every one ends, and API tokens and recipes with them."
           }
         },
         "required": [
@@ -13931,284 +13650,6 @@
           "version"
         ]
       },
-      "OperatorObservationLayer": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "states": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorStateCount"
-            }
-          },
-          "unobserved": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "latest_observed_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "states",
-          "unobserved"
-        ]
-      },
-      "OperatorTunnelStatus": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "desired_state": {
-            "type": "string"
-          },
-          "generation": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "summary_code": {
-            "type": "string"
-          },
-          "summary_transitioned_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "edge_assignments": {
-            "$ref": "#/components/schemas/OperatorObservationLayer"
-          },
-          "dns_publications": {
-            "$ref": "#/components/schemas/OperatorObservationLayer"
-          },
-          "certificates": {
-            "$ref": "#/components/schemas/OperatorObservationLayer"
-          }
-        },
-        "required": [
-          "id",
-          "desired_state",
-          "generation",
-          "summary_code",
-          "summary_transitioned_at",
-          "edge_assignments",
-          "dns_publications",
-          "certificates"
-        ]
-      },
-      "LocalSupportReference": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "support_reference",
-          "owner_id",
-          "first_seen",
-          "last_seen",
-          "reports",
-          "reporting"
-        ],
-        "properties": {
-          "support_reference": {
-            "type": "string",
-            "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "owner_id": {
-            "type": "string"
-          },
-          "first_seen": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_seen": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "reports": {
-            "type": "integer"
-          },
-          "sentry_event_id": {
-            "type": "string"
-          },
-          "reporting": {
-            "type": "string",
-            "enum": [
-              "disabled",
-              "filtered",
-              "unconfirmed"
-            ]
-          }
-        }
-      },
-      "LocalSupportReferencePage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "references"
-        ],
-        "properties": {
-          "references": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "$ref": "#/components/schemas/LocalSupportReference"
-            }
-          },
-          "next_after": {
-            "type": "string",
-            "description": "Opaque base64url cursor; clients must return it unchanged."
-          }
-        }
-      },
-      "SentryIssue": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "project",
-          "id",
-          "status",
-          "count",
-          "first_seen",
-          "last_seen"
-        ],
-        "properties": {
-          "project": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "short_id": {
-            "type": "string"
-          },
-          "level": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "count": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "first_seen": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "last_seen": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "SentryEvent": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "project",
-          "id",
-          "created_at"
-        ],
-        "properties": {
-          "project": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "platform": {
-            "type": "string"
-          },
-          "support_reference": {
-            "type": "string",
-            "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "component": {
-            "type": "string"
-          },
-          "stage": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string"
-          }
-        }
-      },
-      "SentryIssuePage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "issues"
-        ],
-        "properties": {
-          "issues": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "$ref": "#/components/schemas/SentryIssue"
-            }
-          },
-          "next_cursor": {
-            "type": "string"
-          }
-        }
-      },
-      "SentryIssueDetail": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "issue",
-          "events"
-        ],
-        "properties": {
-          "issue": {
-            "$ref": "#/components/schemas/SentryIssue"
-          },
-          "events": {
-            "type": "array",
-            "maxItems": 10,
-            "items": {
-              "$ref": "#/components/schemas/SentryEvent"
-            }
-          }
-        }
-      },
-      "SentryReferenceResolution": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "support_reference",
-          "local",
-          "issue",
-          "event"
-        ],
-        "properties": {
-          "support_reference": {
-            "type": "string",
-            "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          },
-          "local": {
-            "$ref": "#/components/schemas/LocalSupportReference"
-          },
-          "issue": {
-            "$ref": "#/components/schemas/SentryIssue"
-          },
-          "event": {
-            "$ref": "#/components/schemas/SentryEvent"
-          }
-        }
-      },
       "OperatorRegion": {
         "type": "object",
         "additionalProperties": false,
@@ -14217,7 +13658,11 @@
           "display_name",
           "enabled",
           "revision",
-          "updated_at"
+          "updated_at",
+          "servers",
+          "down",
+          "machines",
+          "bytes_month"
         ],
         "properties": {
           "id": {
@@ -14236,70 +13681,22 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "OperatorPublicationBlock": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "hostname",
-          "blocked",
-          "legal",
-          "reason",
-          "version",
-          "created_at",
-          "updated_at"
-        ],
-        "properties": {
-          "hostname": {
-            "type": "string"
           },
-          "blocked": {
-            "type": "boolean"
-          },
-          "legal": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "version": {
+          "servers": {
             "type": "integer",
-            "format": "int64",
-            "description": "The revision the next block or unblock sends."
+            "description": "Servers counts its server addresses, Down those that do not take traffic now; Machines the customers' machines connected through it; BytesMonth its traffic since the first of the month (UTC); LoadPercent its busiest server's load."
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
+          "down": {
+            "type": "integer"
           },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "OperatorPublicationBlockPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "total"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "$ref": "#/components/schemas/OperatorPublicationBlock"
-            }
+          "machines": {
+            "type": "integer"
           },
-          "next_after": {
-            "type": "string"
+          "bytes_month": {
+            "type": "integer"
           },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters."
+          "load_percent": {
+            "type": "number"
           }
         }
       },
@@ -14395,7 +13792,8 @@
           "ready",
           "protocol_version",
           "carriers",
-          "ingress_verified"
+          "ingress_verified",
+          "bytes_month"
         ],
         "properties": {
           "id": {
@@ -14526,6 +13924,28 @@
                 "minimum": 0
               }
             }
+          },
+          "site": {
+            "type": "string",
+            "description": "What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name."
+          },
+          "version": {
+            "type": "string"
+          },
+          "bytes_month": {
+            "type": "integer"
+          },
+          "installation_id": {
+            "type": "string"
+          },
+          "update_target": {
+            "type": "string"
+          },
+          "update_state": {
+            "type": "string"
+          },
+          "update_detail": {
+            "type": "string"
           }
         }
       },
@@ -20402,6 +19822,18 @@
       "OperatorMachine": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "alias",
+          "owner",
+          "platform",
+          "architecture",
+          "state",
+          "ready",
+          "created_at",
+          "version",
+          "too_old"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -20409,14 +19841,22 @@
           "alias": {
             "type": "string"
           },
-          "account_id": {
-            "type": "string"
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
           },
           "team_id": {
             "type": "string"
           },
-          "platform": {
+          "team_name": {
             "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "linux",
+              "darwin",
+              "windows"
+            ]
           },
           "architecture": {
             "type": "string"
@@ -20425,24 +19865,10 @@
             "type": "string"
           },
           "ready": {
-            "type": "boolean"
-          },
-          "stale": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "online now"
           },
           "last_seen_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "enrolled_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "revoked_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deleted_at": {
             "type": "string",
             "format": "date-time"
           },
@@ -20450,46 +19876,40 @@
             "type": "string",
             "format": "date-time"
           },
-          "host_service_version": {
+          "version": {
             "type": "string"
           },
-          "connector_state": {
+          "too_old": {
+            "type": "boolean",
+            "description": "TooOld: it runs a version below the oldest allowed one, so it must update before it can connect."
+          },
+          "update_target": {
+            "type": "string",
+            "description": "Update is the last update that did not work, empty when the last one did."
+          },
+          "update_state": {
+            "type": "string",
+            "description": "failed or rolled_back"
+          },
+          "update_error": {
             "type": "string"
-          },
-          "update_health": {
-            "type": "string"
-          },
-          "observed_capabilities": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "installation_generation": {
-            "type": "integer",
-            "format": "int64"
           }
-        },
-        "required": [
-          "id",
-          "alias",
-          "account_id",
-          "platform",
-          "architecture",
-          "state",
-          "ready",
-          "stale",
-          "created_at",
-          "connector_state",
-          "update_health",
-          "observed_capabilities",
-          "installation_generation"
-        ]
+        }
       },
       "OperatorMachinePage": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "total",
+          "machines"
+        ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "machines": {
             "type": "array",
             "items": {
@@ -20498,19 +19918,8 @@
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "machines",
-          "total"
-        ]
+        }
       },
       "OperatorAnalyticsCount": {
         "type": "object",
@@ -20793,110 +20202,6 @@
           "machines"
         ]
       },
-      "OperatorFleetOffline": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "total": {
-            "type": "integer",
-            "description": "Offline machines matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
-          },
-          "fleet_machines": {
-            "type": "integer"
-          },
-          "offline": {
-            "type": "integer"
-          },
-          "buckets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorFleetBucket"
-            }
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorFleetOfflineMachine"
-            }
-          },
-          "next_after": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "total",
-          "fleet_machines",
-          "offline",
-          "buckets",
-          "items"
-        ]
-      },
-      "OperatorFleetBucket": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "bucket": {
-            "type": "string"
-          },
-          "machines": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "bucket",
-          "machines"
-        ]
-      },
-      "OperatorFleetOfflineMachine": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "alias": {
-            "type": "string"
-          },
-          "platform": {
-            "type": "string"
-          },
-          "architecture": {
-            "type": "string"
-          },
-          "version": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "account_id": {
-            "type": "string"
-          },
-          "team_id": {
-            "type": "string"
-          },
-          "last_seen_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "bucket": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "alias",
-          "platform",
-          "architecture",
-          "version",
-          "state",
-          "account_id",
-          "bucket"
-        ]
-      },
       "OperatorFleetPoint": {
         "type": "object",
         "additionalProperties": false,
@@ -21102,50 +20407,6 @@
           "versions"
         ]
       },
-      "OperatorFleetSelfHostedKind": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "registered": {
-            "type": "integer"
-          },
-          "online": {
-            "type": "integer"
-          },
-          "reporting": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "registered",
-          "online",
-          "reporting"
-        ]
-      },
-      "OperatorFleetSelfHosted": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "relays": {
-            "$ref": "#/components/schemas/OperatorFleetSelfHostedKind"
-          },
-          "edges": {
-            "$ref": "#/components/schemas/OperatorFleetSelfHostedKind"
-          },
-          "teams": {
-            "type": "integer"
-          },
-          "accounts": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "relays",
-          "edges",
-          "teams",
-          "accounts"
-        ]
-      },
       "OperatorFleetVersions": {
         "type": "object",
         "additionalProperties": false,
@@ -21189,9 +20450,6 @@
           },
           "non_official": {
             "$ref": "#/components/schemas/OperatorFleetBuilds"
-          },
-          "self_hosted": {
-            "$ref": "#/components/schemas/OperatorFleetSelfHosted"
           }
         },
         "required": [
@@ -21203,8 +20461,7 @@
           "platforms",
           "versions",
           "failures",
-          "non_official",
-          "self_hosted"
+          "non_official"
         ]
       },
       "OperatorCapacityPage": {
@@ -21363,7 +20620,13 @@
             "type": "string"
           },
           "role": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "admin",
+              "support",
+              "billing",
+              "operations"
+            ]
           },
           "status": {
             "type": "string",
@@ -21376,12 +20639,15 @@
             "type": "boolean"
           },
           "invited": {
-            "type": "boolean",
-            "description": "Has a setup token and no password yet."
+            "type": "boolean"
           },
           "live_sessions": {
-            "type": "integer",
-            "format": "int64"
+            "type": "integer"
+          },
+          "last_sign_in_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "LastSignInAt is absent once no session of theirs is kept."
           },
           "created_at": {
             "type": "string",
@@ -21393,10 +20659,16 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "operators",
-          "total"
+          "total",
+          "operators"
         ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "operators": {
             "type": "array",
             "items": {
@@ -21405,12 +20677,6 @@
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "total_capped": {
-            "type": "boolean"
           }
         }
       },
@@ -21457,17 +20723,19 @@
             "type": "string"
           },
           "total": {
-            "type": "integer",
-            "description": "The operator's live sessions."
+            "type": "integer"
           },
-          "next_after": {
-            "type": "string"
+          "total_capped": {
+            "type": "boolean"
           },
           "sessions": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OperatorSession"
             }
+          },
+          "next_after": {
+            "type": "string"
           }
         }
       },
@@ -21729,75 +20997,6 @@
           }
         }
       },
-      "OperatorIPBlock": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "id",
-          "cidr",
-          "reason",
-          "created_by",
-          "created_at",
-          "running"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "cidr": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "description": "The operator's reference."
-          },
-          "created_by": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "revoked_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "running": {
-            "type": "boolean",
-            "description": "Not lifted and not past its end."
-          }
-        }
-      },
-      "OperatorIPBlockPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "blocks",
-          "total"
-        ],
-        "properties": {
-          "blocks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorIPBlock"
-            }
-          },
-          "next_after": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filter, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
-          }
-        }
-      },
       "OperatorRecentIP": {
         "type": "object",
         "additionalProperties": false,
@@ -22053,421 +21252,6 @@
             }
           }
         }
-      },
-      "OperatorMoneyPair": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "value": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "previous": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "value",
-          "previous"
-        ]
-      },
-      "OperatorMoneyFlow": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "mrr": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "previous_count": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "previous_mrr": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "count",
-          "mrr"
-        ]
-      },
-      "OperatorMoneyRow": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "customer": {
-            "type": "string"
-          },
-          "workspace": {
-            "type": "string"
-          },
-          "plan": {
-            "type": "string"
-          },
-          "seats": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "mrr": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "state": {
-            "type": "string"
-          },
-          "amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "attempts": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "at": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "customer",
-          "seats",
-          "mrr"
-        ]
-      },
-      "OperatorMoneyRowList": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "total": {
-            "type": "integer"
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorMoneyRow"
-            }
-          }
-        },
-        "required": [
-          "total",
-          "rows"
-        ]
-      },
-      "OperatorMoneyRowPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorMoneyRow"
-            }
-          },
-          "total": {
-            "type": "integer"
-          },
-          "next_after": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "rows",
-          "total"
-        ]
-      },
-      "OperatorMoneyReport": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "observed_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "days": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string",
-            "description": "Lower-case ISO code the sums are in; amounts are in its smallest unit."
-          },
-          "partial": {
-            "type": "boolean"
-          },
-          "skipped_currency": {
-            "type": "integer"
-          },
-          "mrr": {
-            "$ref": "#/components/schemas/OperatorMoneyPair"
-          },
-          "arr": {
-            "$ref": "#/components/schemas/OperatorMoneyPair"
-          },
-          "subscribers": {
-            "$ref": "#/components/schemas/OperatorMoneyPair"
-          },
-          "trend": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "day": {
-                  "type": "string"
-                },
-                "mrr": {
-                  "type": "integer",
-                  "format": "int64"
-                }
-              },
-              "required": [
-                "day",
-                "mrr"
-              ]
-            }
-          },
-          "plans": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "plan": {
-                  "type": "string"
-                },
-                "subscriptions": {
-                  "type": "integer",
-                  "format": "int64"
-                },
-                "seats": {
-                  "type": "integer",
-                  "format": "int64"
-                },
-                "mrr": {
-                  "type": "integer",
-                  "format": "int64"
-                }
-              },
-              "required": [
-                "plan",
-                "subscriptions",
-                "seats",
-                "mrr"
-              ]
-            }
-          },
-          "movement": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "new": {
-                "$ref": "#/components/schemas/OperatorMoneyFlow"
-              },
-              "churned": {
-                "$ref": "#/components/schemas/OperatorMoneyFlow"
-              },
-              "upgraded": {
-                "$ref": "#/components/schemas/OperatorMoneyFlow"
-              },
-              "downgraded": {
-                "$ref": "#/components/schemas/OperatorMoneyFlow"
-              },
-              "logo_churn_percent": {
-                "type": "number"
-              },
-              "previous_logo_churn_percent": {
-                "type": "number"
-              },
-              "revenue_churn_percent": {
-                "type": "number"
-              },
-              "previous_revenue_churn_percent": {
-                "type": "number"
-              },
-              "changes_unavailable": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "new",
-              "churned",
-              "upgraded",
-              "downgraded",
-              "logo_churn_percent",
-              "previous_logo_churn_percent",
-              "revenue_churn_percent",
-              "previous_revenue_churn_percent",
-              "changes_unavailable"
-            ]
-          },
-          "cash": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "collected": {
-                "$ref": "#/components/schemas/OperatorMoneyPair"
-              },
-              "refunds": {
-                "$ref": "#/components/schemas/OperatorMoneyPair"
-              },
-              "net": {
-                "$ref": "#/components/schemas/OperatorMoneyPair"
-              },
-              "failed_payments": {
-                "$ref": "#/components/schemas/OperatorMoneyPair"
-              }
-            },
-            "required": [
-              "collected",
-              "refunds",
-              "net",
-              "failed_payments"
-            ]
-          },
-          "dunning": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "count": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "at_risk_mrr": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "rows": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/OperatorMoneyRow"
-                }
-              }
-            },
-            "required": [
-              "count",
-              "at_risk_mrr",
-              "rows"
-            ]
-          },
-          "customers": {
-            "$ref": "#/components/schemas/OperatorMoneyRowList"
-          },
-          "renewals": {
-            "$ref": "#/components/schemas/OperatorMoneyRowList"
-          },
-          "ending": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "balance": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "available": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "pending": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "next_payout": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "amount": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "arrival": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "status": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "amount",
-                  "arrival",
-                  "status"
-                ]
-              }
-            },
-            "required": [
-              "available",
-              "pending"
-            ]
-          },
-          "errors": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "observed_at",
-          "days",
-          "currency",
-          "partial",
-          "skipped_currency",
-          "mrr",
-          "arr",
-          "subscribers",
-          "trend",
-          "plans",
-          "movement",
-          "dunning",
-          "customers",
-          "renewals",
-          "ending"
-        ]
-      },
-      "OperatorMoneyEventPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "events": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                },
-                "created": {
-                  "type": "integer",
-                  "format": "int64"
-                },
-                "object_id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "type",
-                "created"
-              ]
-            }
-          },
-          "next_cursor": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "events"
-        ]
       },
       "TunnelSubdomainAvailability": {
         "type": "object",
@@ -23257,6 +22041,11 @@
       "OperatorMailFailure": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "id",
+          "attempts",
+          "created_at"
+        ],
         "properties": {
           "id": {
             "type": "string"
@@ -23265,35 +22054,32 @@
             "type": "string"
           },
           "attempts": {
-            "type": "integer",
-            "format": "int64"
+            "type": "integer"
           },
           "first_attempt_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "format": "date-time"
           },
           "created_at": {
             "type": "string",
             "format": "date-time"
           }
-        },
-        "required": [
-          "id",
-          "attempts",
-          "created_at"
-        ]
+        }
       },
       "OperatorMailFailurePage": {
         "type": "object",
         "additionalProperties": false,
+        "required": [
+          "total",
+          "mails"
+        ],
         "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
           "mails": {
             "type": "array",
             "items": {
@@ -23302,19 +22088,8 @@
           },
           "next_after": {
             "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "mails",
-          "total"
-        ]
+        }
       },
       "SelfhostInboundRule": {
         "type": "object",
@@ -24372,6 +23147,685 @@
           "before",
           "after"
         ]
+      },
+      "OperatorPerson": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "email"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorAccountTeam": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorAccountRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "primary_email",
+          "display_name",
+          "status",
+          "version",
+          "plan",
+          "billing_state",
+          "machines",
+          "last_seen_at",
+          "created_at",
+          "teams",
+          "open_abuse_reports"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "primary_email": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "active, suspended (banned) or deleted",
+            "enum": [
+              "active",
+              "suspended",
+              "deleted"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "plan": {
+            "type": "string",
+            "description": "Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it."
+          },
+          "billing_state": {
+            "type": "string"
+          },
+          "machines": {
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "LastSeenAt is the last time they used the console, the app or pb signed in."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ban_reason": {
+            "type": "string",
+            "description": "BanReason (the operator's reference) and BannedAt are set while an operator's ban is running."
+          },
+          "banned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "billing": {
+            "$ref": "#/components/schemas/OperatorBilling"
+          },
+          "teams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorAccountTeam"
+            }
+          },
+          "open_abuse_reports": {
+            "type": "integer",
+            "description": "OpenAbuseReports counts unanswered reports about addresses they serve now."
+          }
+        }
+      },
+      "OperatorTeamRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "generation",
+          "suspended",
+          "plan",
+          "billing_state",
+          "seats",
+          "members",
+          "machines",
+          "created_at",
+          "open_abuse_reports"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "suspended": {
+            "type": "boolean"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "billing_state": {
+            "type": "string"
+          },
+          "seats": {
+            "type": "integer"
+          },
+          "members": {
+            "type": "integer"
+          },
+          "machines": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ban_reason": {
+            "type": "string"
+          },
+          "banned_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "billing": {
+            "$ref": "#/components/schemas/OperatorBilling"
+          },
+          "open_abuse_reports": {
+            "type": "integer"
+          }
+        }
+      },
+      "OperatorTeamMemberPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "members"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorTeamMember"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorCustomerSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "used_at",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "browser, app, cli or machine",
+            "enum": [
+              "browser",
+              "app",
+              "cli",
+              "machine"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "used_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UsedAt is when it was last used."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OperatorCustomerSessionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "sessions"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorCustomerSession"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorSupportReference": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "support_reference",
+          "last_seen",
+          "reports",
+          "component",
+          "operation",
+          "code",
+          "release"
+        ],
+        "properties": {
+          "support_reference": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reports": {
+            "type": "integer"
+          },
+          "component": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorSupportReferencePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "references"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorSupportReference"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorTunnel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "address",
+          "state",
+          "access",
+          "generation",
+          "blocked",
+          "owner",
+          "machine_id",
+          "machine_name",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "description": "active or paused",
+            "enum": [
+              "active",
+              "paused"
+            ]
+          },
+          "access": {
+            "type": "string",
+            "description": "public, private or team",
+            "enum": [
+              "public",
+              "private",
+              "team"
+            ]
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "Blocked: an operator took the address down."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
+          },
+          "team_id": {
+            "type": "string"
+          },
+          "team_name": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "machine_name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OperatorTunnelPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "tunnels"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
+          "tunnels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorTunnel"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorMachineRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "alias",
+          "owner",
+          "platform",
+          "architecture",
+          "state",
+          "ready",
+          "created_at",
+          "version",
+          "too_old",
+          "connector_state",
+          "update_health",
+          "observed_capabilities",
+          "installation_generation"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
+          },
+          "team_id": {
+            "type": "string"
+          },
+          "team_name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "linux",
+              "darwin",
+              "windows"
+            ]
+          },
+          "architecture": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "online now"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string"
+          },
+          "too_old": {
+            "type": "boolean",
+            "description": "TooOld: it runs a version below the oldest allowed one, so it must update before it can connect."
+          },
+          "update_target": {
+            "type": "string",
+            "description": "Update is the last update that did not work, empty when the last one did."
+          },
+          "update_state": {
+            "type": "string",
+            "description": "failed or rolled_back"
+          },
+          "update_error": {
+            "type": "string"
+          },
+          "enrolled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "removed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "host_service_version": {
+            "type": "string"
+          },
+          "connector_state": {
+            "type": "string"
+          },
+          "update_health": {
+            "type": "string"
+          },
+          "observed_capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "installation_generation": {
+            "type": "integer"
+          }
+        }
+      },
+      "OperatorBlock": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "value",
+          "reason",
+          "legal",
+          "created_at",
+          "running",
+          "revision"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the block's id, or the address itself"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "address"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "legal": {
+            "type": "boolean",
+            "description": "Legal: taken down on a legal order."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
+          },
+          "blocked_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "description": "what unblocking an address must name"
+          }
+        }
+      },
+      "OperatorBlockPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "blocks"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "total_capped": {
+            "type": "boolean"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorBlock"
+            }
+          },
+          "next_after": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorFound": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "detail"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "user, team, machine, tunnel, support_reference or region",
+            "enum": [
+              "user",
+              "team",
+              "machine",
+              "tunnel",
+              "support_reference",
+              "region"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorSearchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorFound"
+            }
+          }
+        }
       }
     },
     "responses": {
@@ -47974,84 +47428,10 @@
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
-    "/v1/admin/overview": {
-      "get": {
-        "operationId": "get_v1_admin_overview",
-        "summary": "Operator overview",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorOverview"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
     "/v1/admin/accounts": {
       "get": {
         "operationId": "get_v1_admin_accounts",
-        "summary": "Operator accounts",
+        "summary": "Users, newest first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -48094,7 +47474,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -48139,11 +47519,12 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 128,
+              "description": "E-mail, name or ID contains."
             }
           },
           {
-            "name": "status",
+            "name": "state",
             "in": "query",
             "required": false,
             "schema": {
@@ -48151,7 +47532,22 @@
               "maxLength": 128,
               "enum": [
                 "active",
-                "suspended"
+                "banned",
+                "deleted"
+              ],
+              "description": "Without it: everything that is not gone."
+            }
+          },
+          {
+            "name": "plan",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "enum": [
+                "free",
+                "pro"
               ]
             }
           }
@@ -48168,7 +47564,7 @@
     "/v1/admin/teams": {
       "get": {
         "operationId": "get_v1_admin_teams",
-        "summary": "Operator teams",
+        "summary": "Teams, newest first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -48211,7 +47607,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -48256,115 +47652,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "suspended",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
               "maxLength": 128,
-              "enum": [
-                "true",
-                "false"
-              ]
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "support",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/billing/workspaces": {
-      "get": {
-        "operationId": "get_v1_admin_billing_workspaces",
-        "summary": "Operator workspaces",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorBillingPage"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
+              "description": "Name or ID, or the owner's e-mail, contains."
             }
           },
           {
@@ -48373,7 +47662,13 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 32
+              "maxLength": 128,
+              "enum": [
+                "active",
+                "banned",
+                "deleted"
+              ],
+              "description": "Without it: everything that is not gone."
             }
           }
         ],
@@ -48389,7 +47684,7 @@
     "/v1/admin/billing/workspace-operations": {
       "get": {
         "operationId": "get_v1_admin_billing_workspace_operations",
-        "summary": "Operator workspace-operations",
+        "summary": "Payment actions, newest first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -48432,7 +47727,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -48477,7 +47772,22 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 32
+              "maxLength": 128,
+              "enum": [
+                "pending",
+                "succeeded",
+                "failed",
+                "uncertain"
+              ]
+            }
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
             }
           }
         ],
@@ -48486,14 +47796,14 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "billing",
+        "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
     "/v1/admin/control-operations": {
       "get": {
         "operationId": "get_v1_admin_control_operations",
-        "summary": "Operator control-operations",
+        "summary": "Jobs, newest first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -48536,7 +47846,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -48581,7 +47891,15 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 32
+              "maxLength": 128,
+              "enum": [
+                "pending",
+                "running",
+                "succeeded",
+                "failed",
+                "uncertain",
+                "dead_letter"
+              ]
             }
           }
         ],
@@ -48590,7 +47908,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "operations",
+        "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -49013,112 +48331,6 @@
       }
     },
     "/v1/admin/ip-blocks": {
-      "get": {
-        "operationId": "get_v1_admin_ip_blocks",
-        "summary": "Operator IP blocks",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorIPBlockPage"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128,
-              "enum": [
-                "running",
-                "ended"
-              ]
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Blocks of client networks, newest first; running means not lifted and not past its end."
-      },
       "post": {
         "operationId": "post_v1_admin_ip_blocks",
         "summary": "Operator IP block",
@@ -50941,82 +50153,6 @@
         }
       }
     },
-    "/v1/admin/publications": {
-      "get": {
-        "operationId": "get_admin_publications",
-        "summary": "List publication blocks",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "parameters": [
-          {
-            "name": "after",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 253
-            }
-          },
-          {
-            "name": "blocked",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Audited page of blocked (and formerly blocked) hostnames, by hostname.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorPublicationBlockPage"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/admin/publications/{hostname}/block": {
       "post": {
         "operationId": "post_v1_admin_publications_hostname_block",
@@ -51919,7 +51055,7 @@
     "/v1/admin/accounts/{account_id}": {
       "get": {
         "operationId": "get_v1_admin_accounts_account_id",
-        "summary": "Operator account_id",
+        "summary": "One user",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -51962,7 +51098,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -51972,9 +51108,19 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/OperatorAccount"
+                      "$ref": "#/components/schemas/OperatorAccountRecord"
                     }
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -51986,8 +51132,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "maxLength": 128
+              "type": "string"
             }
           }
         ],
@@ -52003,7 +51148,7 @@
     "/v1/admin/teams/{team_id}": {
       "get": {
         "operationId": "get_v1_admin_teams_team_id",
-        "summary": "Operator team_id",
+        "summary": "One team",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -52046,7 +51191,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -52056,9 +51201,19 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/OperatorTeam"
+                      "$ref": "#/components/schemas/OperatorTeamRecord"
                     }
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -52070,112 +51225,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "support",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/billing/workspaces/{workspace_id}": {
-      "get": {
-        "operationId": "get_v1_admin_billing_workspaces_workspace_id",
-        "summary": "Operator workspace_id",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorBilling"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
+              "type": "string"
             }
           }
         ],
@@ -52790,349 +51840,6 @@
         }
       }
     },
-    "/v1/admin/infrastructure": {
-      "get": {
-        "operationId": "get_v1_admin_infrastructure",
-        "summary": "Operator infrastructure",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorInfrastructurePage"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "host",
-                "relay",
-                "tunnel"
-              ],
-              "default": "host"
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/reporting": {
-      "get": {
-        "operationId": "get_v1_admin_reporting",
-        "summary": "Operator reporting",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Allowlisted observed status. Unknown or unverified is distinct from healthy. No configuration secrets.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/control-operations/{operation_id}": {
-      "get": {
-        "operationId": "get_v1_admin_control_operations_operation_id",
-        "summary": "Operator operation_id",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorControlOperation"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "operation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/billing/workspace-operations/{operation_id}": {
-      "get": {
-        "operationId": "get_v1_admin_billing_workspace_operations_operation_id",
-        "summary": "Operator operation_id",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorBillingOperation"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "operation_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "billing",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
     "/v1/operations/status/nodes": {
       "get": {
         "operationId": "get_status_nodes",
@@ -53298,294 +52005,106 @@
     },
     "/v1/admin/support": {
       "get": {
-        "operationId": "get_admin_support_feed",
-        "summary": "List bounded local support references",
-        "security": [
-          {
-            "operatorCookie": []
+        "operationId": "get_v1_admin_support",
+        "summary": "The errors one account was shown, newest first",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorSupportReferencePage"
+                    }
+                  }
+                }
+              }
+            }
           }
-        ],
-        "x-operator-capability": "support",
+        },
         "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
           {
             "name": "after",
             "in": "query",
-            "description": "Opaque cursor returned by next_after.",
-            "schema": {
-              "type": "string",
-              "maxLength": 512
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Audited local reference page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/LocalSupportReferencePage"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/sentry/issues": {
-      "get": {
-        "operationId": "get_admin_sentry_issues",
-        "summary": "List bounded issues from configured Sentry projects",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "support",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 256
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Audited allowlisted issue page.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SentryIssuePage"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/sentry/issues/{issue_id}": {
-      "get": {
-        "operationId": "get_admin_sentry_issue",
-        "summary": "Read one issue and bounded safe events from the configured Sentry project",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "support",
-        "parameters": [
-          {
-            "name": "issue_id",
-            "in": "path",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "maxLength": 128
             }
           },
           {
-            "name": "limit",
+            "name": "account",
             "in": "query",
-            "description": "Maximum safe events.",
+            "required": true,
             "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 10,
-              "default": 10
+              "type": "string",
+              "maxLength": 128
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Audited allowlisted issue detail.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SentryIssueDetail"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/sentry/references/{reference}": {
-      "get": {
-        "operationId": "get_admin_sentry_reference",
-        "summary": "Resolve one local support reference and exact owner to its Sentry issue",
         "security": [
           {
             "operatorCookie": []
           }
         ],
         "x-operator-capability": "support",
-        "parameters": [
-          {
-            "name": "reference",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-            }
-          },
-          {
-            "name": "owner_id",
-            "in": "query",
-            "required": true,
-            "description": "Exact owner_id selected from the local feed. An explicit empty value selects unattributed evidence.",
-            "allowEmptyValue": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "deprecated": true,
-            "description": "Accepted by the shared handler parser; fixed at one resolution.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1,
-              "default": 1
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Audited reference resolution.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SentryReferenceResolution"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
     "/v1/admin/regions": {
@@ -54908,64 +53427,6 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
-    "/v1/admin/tunnels/{tunnel_id}/status": {
-      "get": {
-        "operationId": "operator_tunnel_status",
-        "summary": "Read observed tunnel layers for an exact target",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "parameters": [
-          {
-            "name": "tunnel_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Audited separate layer observations with timestamps; no layer alone proves readiness.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorTunnelStatus"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
             "$ref": "#/components/responses/Error"
           },
           "503": {
@@ -56783,6 +55244,29 @@
               "type": "boolean"
             },
             "description": "Literal true or false; observed complete claim and live node readiness."
+          },
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "enum": [
+                "account",
+                "team"
+              ],
+              "description": "Whose servers: without it, Paperboat's own."
+            }
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
           }
         ],
         "description": "Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.",
@@ -68526,7 +67010,7 @@
     "/v1/admin/machines": {
       "get": {
         "operationId": "get_v1_admin_machines",
-        "summary": "Operator machines",
+        "summary": "Machines, last seen first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -68569,7 +67053,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -68614,7 +67098,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 128,
+              "description": "Name or ID, or the owner's e-mail or team, contains."
             }
           },
           {
@@ -68643,13 +67128,11 @@
               "type": "string",
               "maxLength": 128,
               "enum": [
-                "pending",
                 "online",
                 "offline",
-                "disconnected",
-                "revoked",
-                "deleted"
-              ]
+                "removed"
+              ],
+              "description": "Without it: everything that is not gone."
             }
           },
           {
@@ -68667,28 +67150,25 @@
             }
           },
           {
-            "name": "stale",
+            "name": "version",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128,
-              "enum": [
-                "true",
-                "false"
-              ]
+              "maxLength": 128
             }
           },
           {
-            "name": "deleted",
+            "name": "update",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
               "maxLength": 128,
               "enum": [
-                "true"
-              ]
+                "failed"
+              ],
+              "description": "The last update did not work."
             }
           }
         ],
@@ -68697,14 +67177,14 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "machines",
+        "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
     "/v1/admin/machines/{machine_id}": {
       "get": {
         "operationId": "get_v1_admin_machines_machine_id",
-        "summary": "Operator machine",
+        "summary": "One machine",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -68747,7 +67227,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -68757,9 +67237,19 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/OperatorMachine"
+                      "$ref": "#/components/schemas/OperatorMachineRecord"
                     }
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -68771,8 +67261,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "maxLength": 128
+              "type": "string"
             }
           }
         ],
@@ -68781,7 +67270,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "machines",
+        "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -69479,141 +67968,6 @@
         }
       }
     },
-    "/v1/admin/fleet/offline": {
-      "get": {
-        "operationId": "get_v1_admin_fleet_offline",
-        "summary": "Offline machines by how long unseen",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
-        "parameters": [
-          {
-            "name": "after",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "bucket",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "under_1_day",
-                "1_to_7_days",
-                "7_to_30_days",
-                "over_30_days",
-                "never_seen"
-              ]
-            }
-          },
-          {
-            "name": "platform",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "linux",
-                "darwin",
-                "windows"
-              ]
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorFleetOffline"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/admin/fleet/rollouts": {
       "get": {
         "operationId": "get_v1_admin_fleet_rollouts",
@@ -70031,297 +68385,6 @@
         ],
         "x-operator-capability": "admin",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/money": {
-      "get": {
-        "operationId": "get_v1_admin_money",
-        "summary": "Founders money report from Stripe: MRR, ARR, movement, revenue, dunning, balance",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Stripe not configured (money_not_configured) or Stripe unavailable (money_unavailable); evidence, provider or audit unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorMoneyReport"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "days",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "enum": [
-                7,
-                30
-              ],
-              "default": 30
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "billing",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. MRR follows Stripe's definition (active and past_due subscriptions, normalised to a month, after running discounts). Cached two minutes. Amounts are in the smallest unit of `currency`."
-      }
-    },
-    "/v1/admin/money/lists/{list}": {
-      "get": {
-        "operationId": "get_v1_admin_money_lists_list",
-        "summary": "A full list behind a money card",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Stripe not configured (money_not_configured) or Stripe unavailable (money_unavailable); evidence, provider or audit unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorMoneyRowPage"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "list",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "customers",
-                "past_due",
-                "renewals"
-              ]
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 16
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "billing",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. customers: by MRR, `at` is the first subscription start. past_due: by amount due; `amount` is what is owed, `attempts` the tries so far, `at` the next retry. renewals: next 30 days, `amount` is the renewal charge, `at` the renewal time."
-      }
-    },
-    "/v1/admin/money/events": {
-      "get": {
-        "operationId": "get_v1_admin_money_events",
-        "summary": "Recent Stripe events",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Stripe not configured (money_not_configured) or Stripe unavailable (money_unavailable); evidence, provider or audit unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorMoneyEventPage"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "billing",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Newest first; follow next_cursor."
       }
     },
     "/v1/tunnels/subdomain-availability": {
@@ -72019,7 +70082,7 @@
     "/v1/admin/transactional-mails": {
       "get": {
         "operationId": "get_v1_admin_transactional_mails",
-        "summary": "Operator transactional-mails",
+        "summary": "Mails that could not be sent, newest first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -72062,7 +70125,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -72107,8 +70170,8 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Lists mail that stayed undelivered after its retries (state failed)."
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
     "/v1/admin/transactional-mails/{mail_id}/redrive": {
@@ -73435,6 +71498,556 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ]
+      }
+    },
+    "/v1/admin/search": {
+      "get": {
+        "operationId": "get_v1_admin_search",
+        "summary": "Find a record by e-mail, name, ID, tunnel address, support reference, IP address or Stripe customer",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorSearchResult"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/accounts/{account_id}/sessions": {
+      "get": {
+        "operationId": "get_v1_admin_accounts_account_id_sessions",
+        "summary": "A user's sign-ins, last used first",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorCustomerSessionPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/teams/{team_id}/members": {
+      "get": {
+        "operationId": "get_v1_admin_teams_team_id_members",
+        "summary": "A team's members, newest first",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorTeamMemberPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/tunnels": {
+      "get": {
+        "operationId": "get_v1_admin_tunnels",
+        "summary": "The tunnels of one account, team or machine, newest first",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorTunnelPage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "machine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/blocks": {
+      "get": {
+        "operationId": "get_v1_admin_blocks",
+        "summary": "Blocked networks and addresses, newest first",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorBlockPage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Address or reason contains."
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "enum": [
+                "ended"
+              ],
+              "description": "Without it: the running ones."
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     }
   }

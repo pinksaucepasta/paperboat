@@ -126,11 +126,7 @@ when its failure class changes or a successful iteration recovers. Cleanup count
 each failed cleanup pass; its support record and log are emitted on failure and recovery
 transitions rather than once per retry.
 
-`GET /v1/admin/reporting` reports process configuration, report drop counts, and cleanup
-failure counts under `signals` even when Sentry is disabled; the
-[operator runbook](operator-admin.md) documents multi-project errors/logs/traces/metric
-APIs and partial-capability responses. Existing billing, account/team and infrastructure
-APIs remain the authoritative product/operational state. Diagnostic events
+Product and operational state is read from the product's own APIs. Diagnostic events
 are not audit records or billing evidence. A disabled Sentry integration leaves those
 APIs and local diagnostic sources usable.
 

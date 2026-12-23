@@ -60,6 +60,22 @@ func TestAccountSessionsRevokeEndsEveryCredentialAndKeepsTheAccountActive(t *tes
 	run := func(key string, revision int64) (Result, error) {
 		return s.Execute(ctx, actor, key, "account_sessions_revoke", target, "case:test", Input{Revision: revision})
 	}
+	// One sign-in can be ended alone: the others, the tokens and the account's version stay as they are.
+	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$2,$3,'csrf',now()+interval '1 hour')`, "one_"+x, target, "one_hash_"+x)
+	if got, err := s.Execute(ctx, actor, "one-"+x, "account_sessions_revoke", target, "case:test", Input{Revision: 1, SessionID: "one_" + x}); err != nil || got.Version != 1 {
+		t.Fatalf("end one session: %+v %v", got, err)
+	}
+	var ended, left int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE revoked_at IS NOT NULL),count(*) FILTER (WHERE revoked_at IS NULL) FROM paperboat.sessions WHERE user_id=$1`, target).Scan(&ended, &left); err != nil || ended != 1 || left != 1 {
+		t.Fatalf("ended=%d left=%d %v", ended, left, err)
+	}
+	var event string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT event_type FROM paperboat.audit_events WHERE actor_user_id=$1 AND resource_id=$2`, actor, target).Scan(&event); err != nil || event != "user.session_ended" {
+		t.Fatalf("event %q %v", event, err)
+	}
+	if _, err := s.Execute(ctx, actor, "other-"+x, "account_sessions_revoke", target, "case:test", Input{Revision: 1, SessionID: "one_" + x}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a session that is over: %v", err)
+	}
 	if _, err := run("stale-"+x, 99); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a stale revision: %v", err)
 	}

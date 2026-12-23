@@ -50,6 +50,9 @@ func inputFits(kind string, in Input) bool {
 		return in.Revision == 0 && !in.Legal && in.Email == "" && in.Role == "" && in.SessionID == "" && in.ProductCode == "" && in.Days == 0 && in.Quantity == 0 &&
 			(kind == "entitlement_grant") == (in.Entitlement != "") && (kind == "entitlement_grant" || (in.Amount == 0 && in.EndsAt == "")) && (kind == "entitlement_revoke") == (in.GrantID != "")
 	}
+	if kind == "account_sessions_revoke" && len(in.SessionID) <= 128 {
+		in.SessionID = "" // empty: every one
+	}
 	if !isStaffKind(kind) {
 		noOperatorFields := in.Email == "" && in.Role == "" && in.SessionID == "" && in.Entitlement == "" && in.Amount == 0 && in.EndsAt == "" && in.GrantID == ""
 		grant := in.ProductCode != "" || in.Days != 0 || in.Quantity != 0

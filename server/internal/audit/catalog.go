@@ -47,6 +47,7 @@ func init() {
 			"user.banned":                  "banned",
 			"user.unbanned":                "lifted the ban of",
 			"user.signed_out_everywhere":   "signed out every device of",
+			"user.session_ended":           "ended one sign-in of",
 		},
 		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
 		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.

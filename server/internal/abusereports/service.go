@@ -49,6 +49,13 @@ type Input struct {
 	ReporterEmail string `json:"reporter_email,omitempty"`
 }
 
+// Owner is the customer behind a reported address.
+type Owner struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
 type Report struct {
 	ID            string    `json:"id"`
 	Hostname      string    `json:"hostname"`
@@ -57,9 +64,11 @@ type Report struct {
 	Details       string    `json:"details"`
 	ReporterEmail string    `json:"reporter_email"`
 	CreatedAt     time.Time `json:"created_at"`
+	// Owner serves the address now, or did when it was blocked; absent when nobody we know does.
+	Owner *Owner `json:"owner,omitempty"`
 	// Triage: Status is open until an operator actions (takes the hostname down) or dismisses it.
 	Status     string     `json:"status"`
-	TriagedBy  string     `json:"triaged_by,omitempty"`
+	TriagedBy  string     `json:"triaged_by,omitempty"` // the operator's e-mail
 	TriagedAt  *time.Time `json:"triaged_at,omitempty"`
 	TriageNote string     `json:"triage_note,omitempty"`
 }
@@ -216,12 +225,15 @@ func alertMessage(policy config.TransactionalMail, r Report) transactionalmail.M
 	})
 }
 
-const reportColumns = `id,hostname,url,reason,details,reporter_email,created_at,status,coalesce(triaged_by,''),triaged_at,triage_note`
+const reportColumns = `id,hostname,url,reason,details,reporter_email,created_at,status,coalesce((SELECT a.email FROM operator_accounts a WHERE a.id=triaged_by),triaged_by,''),triaged_at,triage_note,
+ (SELECT jsonb_build_object('id',u.id,'name',u.display_name,'email',u.primary_email) FROM users u WHERE u.id=coalesce(
+  (SELECT e.account_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.hostname=abuse_reports.hostname ORDER BY (e.desired_state='active') DESC,e.updated_at DESC LIMIT 1),
+  (SELECT b.account_id FROM publication_blocks b WHERE b.hostname=abuse_reports.hostname)))`
 
 func scanReport(row interface{ Scan(...any) error }) (Report, error) {
 	var r Report
 	var at *time.Time
-	err := row.Scan(&r.ID, &r.Hostname, &r.URL, &r.Reason, &r.Details, &r.ReporterEmail, &r.CreatedAt, &r.Status, &r.TriagedBy, &at, &r.TriageNote)
+	err := row.Scan(&r.ID, &r.Hostname, &r.URL, &r.Reason, &r.Details, &r.ReporterEmail, &r.CreatedAt, &r.Status, &r.TriagedBy, &at, &r.TriageNote, &r.Owner)
 	r.CreatedAt = r.CreatedAt.UTC()
 	if at != nil {
 		utc := at.UTC()

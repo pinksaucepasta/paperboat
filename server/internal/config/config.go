@@ -46,9 +46,6 @@ type Reporting struct {
 	HealthMonitor      string        `json:"health_monitor"`
 	Region             string        `json:"region"`
 	Instance           string        `json:"instance"`
-	APIBaseURL         string        `json:"api_base_url"`
-	Organization       string        `json:"organization"`
-	Projects           []string      `json:"projects"`
 	Enabled            bool          `json:"enabled"`
 	LogsEnabled        *bool         `json:"logs_enabled,omitempty"`
 	MetricsEnabled     *bool         `json:"metrics_enabled,omitempty"`
@@ -642,7 +639,6 @@ type ReleaseAuthority struct {
 
 type Secrets struct {
 	ResendAPIKey        string   `json:"resend_api_key"`
-	SentryAPIToken      string   `json:"sentry_api_token"`
 	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
 	StatusNodesToken    string   `json:"status_nodes_token"`
 	TestFixturesToken   string   `json:"test_fixtures_token"`

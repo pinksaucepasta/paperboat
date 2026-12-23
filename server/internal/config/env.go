@@ -64,19 +64,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 		c.Reporting.Enabled = parsed
 	}
-	setString("PAPERBOAT_SENTRY_API_BASE_URL", &c.Reporting.APIBaseURL)
-	setString("PAPERBOAT_SENTRY_ORGANIZATION", &c.Reporting.Organization)
-	if v, ok := lookup("PAPERBOAT_SENTRY_PROJECTS"); ok {
-		c.Reporting.Projects = nil
-		if strings.TrimSpace(v) != "" {
-			for _, project := range strings.Split(v, ",") {
-				c.Reporting.Projects = append(c.Reporting.Projects, strings.TrimSpace(project))
-			}
-		}
-	}
-	if err := setSecret("PAPERBOAT_SENTRY_API_TOKEN", &c.Secrets.SentryAPIToken); err != nil {
-		return err
-	}
 	setString("PAPERBOAT_POSTHOG_HOST", &c.Analytics.PostHogHost)
 	setString("PAPERBOAT_POSTHOG_PROJECT_ID", &c.Analytics.PostHogProjectID)
 	setString("PAPERBOAT_POSTHOG_CAPTURE_HOST", &c.Analytics.PostHogCaptureHost)

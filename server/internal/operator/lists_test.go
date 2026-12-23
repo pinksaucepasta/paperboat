@@ -97,9 +97,6 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 	if _, own := after["ports:account:adm-ports"]; err != nil || own || after["ports:adm-ports"] != 70 || after["unsent_mail"] != before["unsent_mail"]+1 {
 		t.Fatalf("stuck work before=%v after=%v err=%v", before, after, err)
 	}
-	if v, err := service.Read(ctx, actor, "overview", "", "", 10); err != nil || v.(Overview).Hosts < 2 {
-		t.Fatalf("overview: %+v err=%v", v, err)
-	}
 	v, err := service.Read(ctx, actor, "accounts", filter("q", "usr_adm_"+"%"+suffix[:3]), "", 10)
 	if err != nil || v.(AccountPage).Total != 0 {
 		t.Fatalf("percent in q must be literal: %+v err=%v", v, err)
@@ -108,7 +105,7 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 	if err != nil || v.(AccountPage).Total != 1 || v.(AccountPage).Accounts[0].ID != activeID {
 		t.Fatalf("search by id: %+v err=%v", v, err)
 	}
-	v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "status", "suspended"), "", 10)
+	v, err = service.Read(ctx, actor, "accounts", filter("q", "usr_adm_", "state", "banned"), "", 10)
 	if err != nil || len(v.(AccountPage).Accounts) < 1 {
 		t.Fatalf("status filter: %+v err=%v", v, err)
 	}
@@ -117,7 +114,7 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 			t.Fatalf("status filter leaked %+v", a)
 		}
 	}
-	if _, err := service.Read(ctx, actor, "accounts", filter("status", "weird"), "", 10); !errors.Is(err, ErrInvalid) {
+	if _, err := service.Read(ctx, actor, "accounts", filter("state", "weird"), "", 10); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad status err=%v", err)
 	}
 
@@ -134,14 +131,11 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		t.Fatalf("an account filter is exact, not a prefix: %+v err=%v", v, err)
 	}
 	v, err = service.Read(ctx, actor, "machines", filter("q", activeID, "platform", "darwin"), "", 10)
-	if err != nil || v.(MachinePage).Total != 1 || v.(MachinePage).Machines[0].Alias != "adm-mac" || v.(MachinePage).Machines[0].AccountID != activeID {
+	if err != nil || v.(MachinePage).Total != 1 || v.(MachinePage).Machines[0].Alias != "adm-mac" || v.(MachinePage).Machines[0].Owner.ID != activeID {
 		t.Fatalf("machines platform filter: %+v err=%v", v, err)
 	}
-	if v, err = service.Read(ctx, actor, "machines", filter("q", activeID, "stale", "true"), "", 10); err != nil || v.(MachinePage).Total != 2 {
-		t.Fatalf("never-seen machines are stale: %+v err=%v", v, err)
-	}
 	machine, err := service.Read(ctx, actor, "machine", "host-adm-l-"+suffix, "", 1)
-	if err != nil || machine.(Machine).Alias != "adm-box" || !machine.(Machine).Stale {
+	if err != nil || machine.(MachineRecord).Alias != "adm-box" || machine.(MachineRecord).Ready || machine.(MachineRecord).LastSeenAt != nil {
 		t.Fatalf("machine detail: %+v err=%v", machine, err)
 	}
 	if _, err := service.Read(ctx, actor, "machine", "host-adm-missing-"+suffix, "", 1); !errors.Is(err, ErrNotFound) {
@@ -183,44 +177,46 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		store.Pool().Exec(context.Background(), `DELETE FROM operator_sessions WHERE operator_id=$1`, actorID)
 	})
 	for i, state := range []string{"live", "live", "live", "revoked", "expired"} {
-		exec(`INSERT INTO operator_sessions(token_hash,operator_id,csrf_hash,expires_at,revoked_at) VALUES(decode(repeat($1,32),'hex'),$2,decode(repeat('00',32),'hex'),CASE WHEN $3='expired' THEN now()-interval '1 hour' ELSE now()+interval '1 hour' END,CASE WHEN $3='revoked' THEN now() END)`, fmt.Sprintf("%02x", i+1), actorID, state)
+		exec(`INSERT INTO operator_sessions(token_hash,operator_id,csrf_hash,created_at,expires_at,revoked_at) VALUES(decode(repeat($1,32),'hex'),$2,decode(repeat('00',32),'hex'),now()+$4*interval '1 second',CASE WHEN $3='expired' THEN now()-interval '1 hour' ELSE now()+interval '1 hour' END,CASE WHEN $3='revoked' THEN now() END)`, fmt.Sprintf("%02x", i+1), actorID, state, i)
 	}
 	sessions, err := service.Read(ctx, actor, "operator_sessions", actorID, "", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sessions.(OperatorSessions); got.Total != 3 || len(got.Sessions) != 2 || got.Sessions[0].ID != strings.Repeat("01", 32) || got.NextAfter != strings.Repeat("02", 32) {
+	got := sessions.(OperatorSessions)
+	if got.Total != 3 || len(got.Sessions) != 2 || got.Sessions[0].ID != strings.Repeat("03", 32) || got.NextAfter == "" {
 		t.Fatalf("first session page = %+v", got)
 	}
-	rest, err := service.Read(ctx, actor, "operator_sessions", actorID, strings.Repeat("02", 32), 2)
+	rest, err := service.Read(ctx, actor, "operator_sessions", actorID, got.NextAfter, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := rest.(OperatorSessions); len(got.Sessions) != 1 || got.Sessions[0].ID != strings.Repeat("03", 32) || got.NextAfter != "" {
+	if got := rest.(OperatorSessions); len(got.Sessions) != 1 || got.Sessions[0].ID != strings.Repeat("01", 32) || got.NextAfter != "" {
 		t.Fatalf("second session page = %+v", got)
 	}
 
 	// A team's members are paged with the team: a total, a page and the cursor to the next one.
 	teamID := "team_adm_" + suffix
 	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, teamID, activeID)
-	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, teamID, activeID, bannedID)
+	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active,joined_at) VALUES($1,$2,1,'admin',true,now()-interval '1 day'),($1,$3,1,'member',true,now())`, teamID, activeID, bannedID)
 	t.Cleanup(func() {
 		store.Pool().Exec(context.Background(), `DELETE FROM team_members WHERE team_id=$1`, teamID)
 		store.Pool().Exec(context.Background(), `DELETE FROM teams WHERE team_id=$1`, teamID)
 	})
-	first, err := service.Read(ctx, actor, "team", teamID, "", 1)
+	first, err := service.Read(ctx, actor, "team_members", teamID, "", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if team := first.(Team); team.MembersTotal != 2 || len(team.Members) != 1 || team.Members[0].AccountID != activeID || team.MembersNextAfter != activeID {
-		t.Fatalf("first member page = %+v", team)
+	members := first.(TeamMemberPage)
+	if members.Total != 2 || len(members.Members) != 1 || members.Members[0].ID != bannedID || members.NextAfter == "" {
+		t.Fatalf("first member page = %+v", members)
 	}
-	second, err := service.Read(ctx, actor, "team", teamID, activeID, 1)
+	second, err := service.Read(ctx, actor, "team_members", teamID, members.NextAfter, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if team := second.(Team); team.MembersTotal != 2 || len(team.Members) != 1 || team.Members[0].AccountID != bannedID || team.MembersNextAfter != "" {
-		t.Fatalf("second member page = %+v", team)
+	if members := second.(TeamMemberPage); members.Total != 2 || len(members.Members) != 1 || members.Members[0].Role != "owner" || members.NextAfter != "" {
+		t.Fatalf("second member page = %+v", members)
 	}
 }
 

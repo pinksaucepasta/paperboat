@@ -146,11 +146,11 @@ func TestPlanGrantAndRevokeThroughTheWorkspaceRow(t *testing.T) {
 	// The operator read says whether the plan is a running grant.
 	reader := operator.NewService(store)
 	isGranted := func() bool {
-		v, err := reader.Read(ctx, auth.User{ID: admin}, "billing", personal, "", 1)
+		v, err := reader.Read(ctx, auth.User{ID: admin}, "account", user, "", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v.(operator.Billing).Granted
+		return v.(operator.AccountRecord).Billing.Granted
 	}
 	exec(`UPDATE paperboat.billing_workspaces SET state='active',product_code=$2,provider_subscription_id=NULL,period_start=now(),period_end=now()+interval '5 days',grant_until=now()+interval '5 days' WHERE id=$1`, personal, pro)
 	if !isGranted() {

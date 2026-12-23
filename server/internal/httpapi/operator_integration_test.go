@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
-	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -247,13 +246,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
-	reportingService, err := operatorreporting.New(store, audit.NewWriter(store), operatorreporting.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
 	serverNodes := &servernodes.Enroller{DB: store, Config: cfg, Dial: func(_ context.Context, a string) (string, error) { return a, nil }}
-	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, OperatorReporting: reportingService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")
@@ -344,13 +339,10 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatalf("audited read: %d %s", r.Code, r.Body.String())
 	}
 
-	for _, path := range []string{"/v1/admin/support"} {
+	for _, path := range []string{"/v1/admin/support?account=" + user.ID, "/v1/admin/search?q=nobody", "/v1/admin/blocks", "/v1/admin/teams"} {
 		if response := request("GET", path, "", false); response.Code != 200 {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
-	}
-	if response := request("GET", "/v1/admin/sentry/issues", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "sentry_not_configured") {
-		t.Fatalf("Sentry disabled state %d", response.Code)
 	}
 	if response := request("GET", "/v1/admin/release-authority/requests", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "release_authority_not_configured") {
 		t.Fatalf("release authority disabled state %d %s", response.Code, response.Body.String())

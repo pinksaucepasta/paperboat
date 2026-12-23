@@ -31,7 +31,8 @@ type Input struct {
 	Revision int64 `json:"revision"`
 	// Legal marks a publication_block as a legal takedown: the edge answers 451 instead of 403.
 	Legal bool `json:"legal,omitempty"`
-	// Operator management: operator_create takes Email and Role, operator_sessions_revoke a SessionID (or "all").
+	// Operator management: operator_create takes Email and Role, operator_sessions_revoke a SessionID (or "all");
+	// account_sessions_revoke takes one too, and ends every sign-in without it.
 	Email     string `json:"email,omitempty"`
 	Role      string `json:"role,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
@@ -155,7 +156,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 				return err
 			}
 		case "account_sessions_revoke":
-			if err = sessionsRevokeAction(ctx, tx, target, input.Revision, &result); err != nil {
+			if err = sessionsRevokeAction(ctx, tx, target, input.SessionID, input.Revision, &result); err != nil {
 				return err
 			}
 		case "team_ban", "team_unban":
@@ -203,6 +204,10 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 		}
 		event := audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: events[kind].name, ResourceType: resourceType(kind), ResourceID: auditResource(kind, target, result),
 			TargetName: result.name, Targets: result.targets, IdempotencyKey: key, Note: input.Note, Metadata: auditMetadata(kind, input, result)}
+		if kind == "account_sessions_revoke" && input.SessionID != "" {
+			event.EventType = "user.session_ended"
+			event.Targets = []audit.Target{{Type: "session", ID: input.SessionID}}
+		}
 		if events[kind].sent {
 			event.Reason = reason
 		} else {
@@ -349,8 +354,9 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 }
 
 // sessionsRevokeAction ends all of the account's sessions and tokens and leaves the account usable: it can sign
-// in again at once. The revision is the account's version, so a page that read an older state is refused.
-func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revision int64, out *Result) error {
+// in again at once. The revision is the account's version, so a page that read an older state is refused. With a session it
+// ends only that one: a browser, the app or pb (a machine's own login ends with the machine).
+func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target, session string, revision int64, out *Result) error {
 	var status string
 	var version int64
 	if err := tx.QueryRow(ctx, `SELECT status,version FROM users WHERE id=$1 FOR UPDATE`, target).Scan(&status, &version); err != nil {
@@ -362,6 +368,10 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revisio
 	if (status != "active" && status != "suspended") || revision != version {
 		return ErrConflict
 	}
+	if session != "" {
+		*out = Result{ResourceID: target, State: status, Version: version}
+		return endSession(ctx, tx, target, session)
+	}
 	if err := revokeUserAuthority(ctx, tx, target, "operator_revoked"); err != nil {
 		return err
 	}
@@ -369,6 +379,32 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revisio
 		return err
 	}
 	*out = Result{ResourceID: target, State: status, Version: version + 1}
+	return nil
+}
+
+func endSession(ctx context.Context, tx *db.Tx, account, session string) error {
+	var ended int64
+	for _, statement := range []string{
+		`UPDATE sessions SET revoked_at=now(),workos_refresh_token_ciphertext=NULL,updated_at=now(),version=version+1 WHERE user_id=$1 AND id=$2 AND revoked_at IS NULL`,
+		`UPDATE cli_client_sessions SET state='revoked',revoked_at=now(),revocation_reason='operator_revoked',version=version+1 WHERE user_id=$1 AND id=$2 AND state='active' AND user_machine_id IS NULL`,
+	} {
+		done, err := tx.Exec(ctx, statement, account, session)
+		if err != nil {
+			return err
+		}
+		ended += done.RowsAffected()
+	}
+	if ended == 0 {
+		return ErrNotFound
+	}
+	for _, statement := range []string{
+		`UPDATE cli_access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE cli_client_session_id=$1`,
+		`UPDATE cli_refresh_tokens SET state='revoked',revoked_at=coalesce(revoked_at,now()) WHERE cli_client_session_id=$1 AND state<>'revoked'`,
+	} {
+		if _, err := tx.Exec(ctx, statement, session); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

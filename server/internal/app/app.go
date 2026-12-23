@@ -65,7 +65,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
-	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -83,7 +82,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
-	"github.com/pinksaucepasta/paperboat/server/internal/revenue"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
@@ -718,11 +716,6 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
-	reportingService, err := operatorreporting.New(store, auditWriter, operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
 	mailEnabled := opts.Config.Mail.Enabled(opts.Config.Secrets.ResendAPIKey)
 	if opts.Config.Mail.RecordOnly {
 		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
@@ -841,8 +834,6 @@ func New(opts Options) (*App, error) {
 		ServerNodes:              newServerNodeEnroller(store, opts.Config),
 		Database:                 store,
 		TestFixtures:             fixturesService,
-		OperatorReporting:        reportingService,
-		OperatorMoney:            moneyService(stripeClient, store),
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
@@ -1238,7 +1229,6 @@ func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enrolle
 	return e
 }
 
-// moneyService reads Stripe for the operator money page; with no Stripe key it is the unconfigured service.
 // newStripeClient is nil without a key. Only production may charge real cards: anywhere else a live key is refused.
 func newStripeClient(cfg config.Config) billing.StripeClient {
 	if cfg.Secrets.StripeAPIKey == "" {
@@ -1246,12 +1236,4 @@ func newStripeClient(cfg config.Config) billing.StripeClient {
 	}
 	return billing.HTTPStripeClient{BaseURL: cfg.Providers.Stripe.BaseURL, APIKey: cfg.Secrets.StripeAPIKey,
 		AutomaticTax: cfg.Business.StripeTax, AllowLive: cfg.Environment == config.EnvironmentProduction}
-}
-
-func moneyService(client billing.StripeClient, store *db.DB) *revenue.Service {
-	getter, ok := client.(revenue.Getter)
-	if !ok {
-		return revenue.New(nil, nil)
-	}
-	return revenue.New(getter, revenue.Records{Store: store})
 }

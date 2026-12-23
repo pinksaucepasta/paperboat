@@ -3143,6 +3143,7 @@ type Team struct {
 	DirectoryMappedOnly  bool
 	EnvNamesListable     bool
 	RecordingAdminsOnly  bool
+	CreatedAt            time.Time
 }
 
 type TeamBucket struct {

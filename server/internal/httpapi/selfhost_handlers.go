@@ -174,8 +174,8 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		}
 	}
 	scope := selfhost.Scope{Kind: q.Get("scope_kind"), ID: q.Get("scope_id")}
-	if operator {
-		scope = selfhost.Scope{Kind: "global", ID: "global"}
+	if operator && (!isInventory || scope.Kind == "") {
+		scope = selfhost.Scope{Kind: "global", ID: "global"} // a list may name a customer; what changes a server is for ours alone
 	}
 	var out any = map[string]any{}
 	var e error

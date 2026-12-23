@@ -85,20 +85,24 @@ log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator
 
 ## Reads and status
 
-Use `limit` (1–100, default 50) and `after` for list pagination. List cursors are
-opaque resource IDs, not evidence of authorization. Every list page also carries
-`total` (rows matching the filters, capped at 100000 with `total_capped: true`) so
-a panel can show "a–b of N". Billing/control lists accept allowlisted `state`
-filters. Accounts take `q` (email, name or id contains) and `status`; teams take
-`q` and `suspended`.
+Use `limit` (1–100, default 50) and `after` (the last page's `next_after`) for lists. They are newest first, and hide what
+is gone (deleted accounts and teams, removed machines and servers, ended blocks) unless `state` asks for it. Every list page
+also carries `total` (rows matching the filters, capped at 100000 with `total_capped: true`).
 
-- `/v1/admin/overview`: account, billing, operation and infrastructure counts.
-- `/v1/admin/accounts` and `/{account_id}`: safe identity/status/version and the
-  personal billing workspace ID.
-- `/v1/admin/machines` and `/{machine_id}` (support, billing, operations): owner
-  account/team, platform, state, freshness (`ready`/`stale`), versions and
-  capabilities. Filters `q`, `state`, `platform`, `stale`, `deleted`. Removed
-  machines are hidden unless `deleted=true`. No workspace paths or file contents.
+- `/v1/admin/search?q=` (every role): the records an e-mail, name, ID, tunnel address, support reference, IP address or
+  Stripe customer leads to, of the kinds the role may open. IP addresses are for admins; they find who signed in from
+  one lately (sign-ins older than the packed part of the audit log are on the user's page, under `/ips`).
+- `/v1/admin/accounts` (support, billing) with `q`, `state=active|banned|deleted`, `plan=free|pro`: plan, machines, last seen.
+  `/{account_id}`: the plan with its Stripe customer, teams and open abuse reports. `/{account_id}/sessions` (admin): where
+  they are signed in; `POST …/sessions/revoke` with `session_id` ends one, without it every one, tokens and recipes too.
+- `/v1/admin/teams` (support, billing) with `q`, `state`; `/{team_id}` and `/{team_id}/members`.
+- `/v1/admin/machines` and `/{machine_id}` (support, billing, operations), last seen first, with `q`, `account`, `team`,
+  `state=online|offline|removed`, `platform`, `version`, `update=failed`. No workspace paths or file contents.
+- `/v1/admin/tunnels?account=|team=|machine=` (operations): one customer's or machine's tunnels.
+- `/v1/admin/blocks` (operations: addresses; admin: networks too) with `q`, `state=ended`: everything shut out now.
+- `/v1/admin/regions` and `/nodes?region=` (operations): our regions with servers, machines, traffic since the first of the
+  month (UTC) and load, and a region's nodes; the edge and the relay on one server share `endpoint_host`.
+- `/v1/admin/selfhost/installations?scope_kind=account|team&scope_id=` (operations): a customer's own servers, to look at only.
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
   (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),
@@ -130,33 +134,20 @@ filters. Accounts take `q` (email, name or id contains) and `status`; teams take
   relays**, since an older server rejects the new field. Day totals live in
   `node_capacity_daily` and are pruned after `retention.node_capacity_daily` (90
   days).
-- `/v1/admin/fleet/versions`, `/rollouts` and `/offline` (admin, operations): the Fleet page. Versions counts
+- `/v1/admin/fleet/versions` and `/rollouts` (admin, operations): who runs what. Versions counts
   machines, users and teams per pb version and OS (the version each machine reports in its heartbeat), the oldest
   version still online and the update failure reasons machines report. Rollouts takes each promoted release from
   the signed release decisions and counts updated, still older, failed or rolled back, and older machines last seen
   before the rollout began (offline for the whole window, so they could not have updated); its chart reads
   `fleet_version_daily`, one row per day, OS and version, rewritten every 10 minutes and pruned after
-  `retention.fleet_daily` (400 days). Offline lists machines not seen within `user_machines.offline_after`, by how long
-  unseen (under 1 day, 1 to 7, 7 to 30, over 30, never), with real totals and offset paging.
-- `/v1/admin/teams` and `/{team_id}`: ownership/generation, suspension and bounded
-  membership pages, plus the team's billing workspace ID.
-- `/v1/admin/billing/workspaces` and `/{workspace_id}`: subscription state, paid
-  quantity, period and cancellation status; no provider credentials or checkout URLs.
-- `/v1/admin/billing/workspace-operations` and `/{operation_id}`: recovery targets.
-- `/v1/admin/control-operations` and `/{operation_id}`: control recovery targets.
-- `/v1/admin/transactional-mails` and `POST /{mail_id}/redrive`: mail that stayed undelivered after 8 attempts or 23 h (invitations, deletion confirmations). Redrive puts one back in the queue with fresh attempts; a sent mail is refused. Admin: Servers, Operations tab, "Failed mail" (Overview counts it as `transactional_mail`).
-- `/v1/admin/infrastructure?kind=host|relay|tunnel`: revision, desired/observed
-  state and freshness. A stale observation never reports ready. A durable tunnel
-  configuration without a runtime observation reports unknown, not healthy.
-- `/v1/admin/tunnels/{tunnel_id}/status`: separate connector-session, edge-assignment,
-  DNS and certificate state counts, unobserved counts and observation timestamps.
-  No layer alone proves that a tunnel is fully ready.
+  `retention.fleet_daily` (400 days). The machines themselves: `/v1/admin/machines?version=` and `?update=failed`.
+- `/v1/admin/billing/workspace-operations?state=&workspace=` (billing): payment actions, to finish the uncertain ones.
+- `/v1/admin/control-operations?state=` (operations): jobs, to retry the dead ones.
+- `/v1/admin/transactional-mails` and `POST /{mail_id}/redrive`: mail that stayed undelivered after 8 attempts or 23 h (invitations, deletion confirmations). Redrive puts one back in the queue with fresh attempts; a sent mail is refused.
 - `/v1/admin/status`: backend readiness, observed subsystem state, provider
   configuration booleans and a small allowlist of deployment settings. Configured
   providers are not claimed live; readiness is not an external provider probe.
-- `/v1/admin/reporting`: server Sentry enablement, release/link readiness,
-  process-local dropped records, seven-day evidence retention and honest unknowns
-  for SaaS receipt, source-map upload and other component processes.
+- `/v1/admin/support?account=`: the errors one account was shown in the last 30 days.
 - `/v1/admin/support/{reference}?owner_id=...`: one PB reference, optional exact
   account filter, bounded timelines grouped by owner and Sentry deep links.
 
@@ -324,39 +315,7 @@ actual machines; they do not purchase or create cloud VMs.
 Production backups are pgBackRest only: see [deploy/pgbackrest/README.md](../../../deploy/pgbackrest/README.md).
 The server keeps no backup evidence, endpoint or admin page.
 
-## Error tracker issue browsing (GlitchTip)
-
-The existing `/v1/admin/support/{reference}` remains the single-reference timeline.
-`GET /v1/admin/support` adds a paginated local reference feed with owner grouping;
-its cursor is opaque and retains groups sharing the same reference.
-`GET /v1/admin/sentry/issues` lists issues across the configured projects and
-includes the project slug in every issue;
-`GET /v1/admin/sentry/issues/{issue_id}` provides bounded events, counts, status and
-allowlisted diagnostic tags. `GET /v1/admin/sentry/references/{reference}?owner_id=...`
-resolves the latest locally recorded event for the exact selected owner and verifies
-its reference tag. Use an explicitly empty `owner_id` for unattributed evidence.
-These support views require a current support, billing, or admin role.
-
-Errors go to one tracker, the self-hosted GlitchTip; there is no second tracker. These admin reads use its
-Sentry-compatible API (issues, issue events, project events). GlitchTip has no logs, traces, metrics, ingestion
-outcome or detector reads, so the server offers none.
-
-Configure `PAPERBOAT_SENTRY_API_BASE_URL` (the GlitchTip HTTPS origin; there is no default host),
-`PAPERBOAT_SENTRY_ORGANIZATION`, `PAPERBOAT_SENTRY_PROJECTS` (a comma-separated list of one to eight unique
-project slugs) and `PAPERBOAT_SENTRY_API_TOKEN_FILE` together. Use a read-only token restricted to the
-intended projects; this API does not mutate issue state. The token stays on
-the backend. This API access is separate from the DSN and
-`PAPERBOAT_SENTRY_ENABLED` capture setting. Reporting status exposes the two states
-separately; an event ID/SDK queue result is never reported as confirmed delivery.
-
-The adapter resolves configured slugs lazily and sends only their numeric IDs to
-organization-wide queries. It rejects every returned issue or event that escapes that allowlist, rejects redirects,
-and bounds deadlines, response bytes, pagination and events. Rate limiting
-returns 429; outages return unavailable, not an empty healthy result. The admin API
-omits arbitrary issue titles, exception messages, raw requests, user data, breadcrumbs,
-contexts, stack locals and other provider payloads. Detailed debugging remains in
-GlitchTip under its own access controls. Live delivery/project permissions and release
-artifacts still require qualification after deployment credentials are installed.
+## Oldest allowed version
 
 The admin-only client update policy lives at `GET/PUT /v1/admin/client-update-policy`.
 Use the separate operator session and CSRF token, allowed Origin,

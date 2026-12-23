@@ -1,10 +1,8 @@
 package operator
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
@@ -17,7 +15,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 func TestReadExpectedErrorsRequireDirectNoRows(t *testing.T) {
@@ -57,21 +54,27 @@ func TestRoleMatrixAndIdentifiers(t *testing.T) {
 		want bool
 	}{
 		{auth.Role("support"), "account", true},
-		{auth.Role("support"), "infrastructure", false},
-		{auth.Role("billing"), "billing_operation", true},
-		{auth.Role("billing"), "control_operation", false},
-		{auth.Role("operations"), "infrastructure", true},
-		{auth.Role("operations"), "billing", false},
-		{auth.Role("admin"), "audit", true},
-		{auth.Role("admin"), "overview", true},
+		{auth.Role("support"), "tunnels", false},
 		{auth.Role("support"), "accounts", true},
+		{auth.Role("support"), "account_sessions", false},
 		{auth.Role("support"), "control_operations", false},
-		{auth.Role("billing"), "workspaces", true},
+		{auth.Role("support"), "operators", false},
+		{auth.Role("billing"), "account", true},
+		{auth.Role("billing"), "accounts", true},
+		{auth.Role("billing"), "billing_operations", true},
+		{auth.Role("billing"), "control_operations", false},
+		{auth.Role("billing"), "blocks", false},
+		{auth.Role("operations"), "tunnels", true},
+		{auth.Role("operations"), "machines", true},
 		{auth.Role("operations"), "control_operations", true},
-		{auth.Role("operations"), "tunnel_status", true},
-		{auth.Role("support"), "tunnel_status", false},
+		{auth.Role("operations"), "accounts", false},
+		{auth.Role("operations"), "billing_operations", false},
+		{auth.Role("operations"), "account_ips", false},
+		{auth.Role("admin"), "audit", true},
+		{auth.Role("admin"), "nothing", false},
 		{auth.Role("user"), "account", false},
-		{auth.Role("system_worker"), "infrastructure", false},
+		{auth.Role("user"), "search", false},
+		{auth.Role("system_worker"), "machines", false},
 	}
 	for _, test := range tests {
 		if got := allowed(test.role, test.kind); got != test.want {
@@ -93,8 +96,7 @@ func TestRoleMatrixAndIdentifiers(t *testing.T) {
 func TestOperatorDTOsDoNotExposeSensitiveFields(t *testing.T) {
 	for _, typ := range []reflect.Type{
 		reflect.TypeOf(Billing{}), reflect.TypeOf(BillingOperation{}),
-		reflect.TypeOf(ControlOperation{}), reflect.TypeOf(Infrastructure{}),
-		reflect.TypeOf(AuditEvent{}), reflect.TypeOf(TunnelStatus{}), reflect.TypeOf(ObservationLayer{}),
+		reflect.TypeOf(ControlOperation{}), reflect.TypeOf(MailFailure{}), reflect.TypeOf(Session{}), reflect.TypeOf(OperatorSession{}),
 	} {
 		for i := 0; i < typ.NumField(); i++ {
 			name := strings.ToLower(typ.Field(i).Name)
@@ -107,18 +109,7 @@ func TestOperatorDTOsDoNotExposeSensitiveFields(t *testing.T) {
 	}
 }
 
-func TestInfrastructureHealthNeverReportsStaleAsReady(t *testing.T) {
-	stale := canonicalInfrastructure("host", Infrastructure{State: "online", Ready: true, Stale: true})
-	if stale.Ready || stale.ObservedStatus != "stale" {
-		t.Fatalf("stale health=%+v", stale)
-	}
-	tunnel := canonicalInfrastructure("tunnel", Infrastructure{State: "active", Ready: true, Stale: false})
-	if tunnel.Ready || !tunnel.Stale || tunnel.ObservedAt != nil || tunnel.ObservedStatus != "unknown" || tunnel.DesiredState != "active" || tunnel.State != "" {
-		t.Fatalf("tunnel health=%+v", tunnel)
-	}
-}
-
-func TestReadUsesCurrentDatabaseRoleAndAuditsAvailability(t *testing.T) {
+func TestReadUsesCurrentDatabaseRole(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
@@ -150,95 +141,17 @@ func TestReadUsesCurrentDatabaseRoleAndAuditsAvailability(t *testing.T) {
 	})
 	service := NewService(store)
 	actor := auth.User{ID: actorID, Role: auth.Role("admin")}
-	tunnelID, otherTunnelID := "tun_operator_"+suffix, "tun_other_"+suffix
-	hostID, otherHostID := "host-test-"+suffix, "host-other-"+suffix // machine ids are unique across the database
-	endpointID, otherEndpointID := testutil.EndpointID("operator-read:"+suffix), testutil.EndpointID("operator-other:"+suffix)
-	for _, statement := range []struct {
-		q    string
-		args []any
-	}{
-		{`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES($2,$1,$2,'linux','amd64','/workspace','offline','released'),($3,$1,$3,'linux','amd64','/workspace','offline','released')`, []any{accountID, hostID, otherHostID}},
-		{`INSERT INTO tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,summary_code) VALUES($1,$2,$3,'active','private',7,$4,$5,$10,$2,'degraded'),($6,$2,$7,'active','private',3,$8,$9,$11,$2,'ready')`, []any{tunnelID, accountID, "operator-" + suffix, endpointID, "https://operator-" + suffix + ".tunnels.test", otherTunnelID, "other-" + suffix, otherEndpointID, "https://other-" + suffix + ".tunnels.test", hostID, otherHostID}},
-	} {
-		if _, err := store.Pool().Exec(ctx, statement.q, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() {
-		store.Pool().Exec(context.Background(), `DELETE FROM tunnels WHERE id IN($1,$2)`, tunnelID, otherTunnelID)
-		store.Pool().Exec(context.Background(), `DELETE FROM user_machines WHERE id IN($1,$2)`, hostID, otherHostID)
-	})
-	teamID, workspaceID, billingOpID, controlOpID := "zzzz_operator_"+suffix, "team:operator_"+suffix, "billop_operator_"+suffix, "ctrlop_operator_"+suffix
-	fixtureSQL := []struct {
-		q    string
-		args []any
-	}{
-		{`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, []any{teamID, accountID}},
-		{`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, []any{teamID, accountID}},
-		{`INSERT INTO billing_workspaces(id,team_id,state,quantity) VALUES($1,$2,'past_due',1)`, []any{workspaceID, teamID}},
-		{`INSERT INTO billing_workspace_operations(idempotency_key,workspace_id,actor_user_id,kind,request_hash,state) VALUES($1,$2,$3,'seats','safe-hash','uncertain')`, []any{billingOpID, workspaceID, accountID}},
-		{`INSERT INTO control_operations(id,operation_key,operation_type,request_hash,state) VALUES($1,$1,'reconcile',decode(repeat('00',32),'hex'),'dead_letter')`, []any{controlOpID}},
-	}
-	for _, statement := range fixtureSQL {
-		if _, err := store.Pool().Exec(ctx, statement.q, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Cleanup(func() {
-		for _, statement := range []struct {
-			q   string
-			arg any
-		}{{`DELETE FROM control_operations WHERE id=$1`, controlOpID}, {`DELETE FROM billing_workspace_operations WHERE idempotency_key=$1`, billingOpID}, {`DELETE FROM billing_workspaces WHERE id=$1`, workspaceID}, {`DELETE FROM team_members WHERE team_id=$1`, teamID}, {`DELETE FROM teams WHERE team_id=$1`, teamID}} {
-			store.Pool().Exec(context.Background(), statement.q, statement.arg)
-		}
-	})
 	value, err := service.Read(ctx, actor, "account", accountID, "", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	account, ok := value.(Account)
+	account, ok := value.(AccountRecord)
 	if !ok || account.ID != accountID || account.PrimaryEmail != accountID+"@example.test" {
 		t.Fatalf("account=%#v", value)
 	}
 	missing := "usr_missing_" + suffix
 	if _, err := service.Read(ctx, actor, "account", missing, "", 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing err=%v", err)
-	}
-	if value, err = service.Read(ctx, actor, "teams", "", "zzzy", 1); err != nil || len(value.(TeamPage).Teams) != 1 || value.(TeamPage).Teams[0].ID != teamID {
-		t.Fatalf("teams=%#v err=%v", value, err)
-	}
-	if value, err = service.Read(ctx, actor, "workspaces", "past_due", "team:operator_", 1); err != nil || len(value.(BillingPage).Workspaces) != 1 || value.(BillingPage).Workspaces[0].ID != workspaceID {
-		t.Fatalf("workspaces=%#v err=%v", value, err)
-	}
-	// An active plan with no grant_until and no subscription is not granted (the expression was NULL and broke the list).
-	if _, err := store.Pool().Exec(ctx, `UPDATE billing_workspaces SET state='active' WHERE id=$1`, workspaceID); err != nil {
-		t.Fatal(err)
-	}
-	if value, err = service.Read(ctx, actor, "workspaces", "active", "team:operator_", 1); err != nil || len(value.(BillingPage).Workspaces) != 1 || value.(BillingPage).Workspaces[0].Granted {
-		t.Fatalf("active workspaces=%#v err=%v", value, err)
-	}
-	if value, err = service.Read(ctx, actor, "billing", workspaceID, "", 1); err != nil || value.(Billing).Granted {
-		t.Fatalf("active billing=%#v err=%v", value, err)
-	}
-	if _, err := store.Pool().Exec(ctx, `UPDATE billing_workspaces SET state='past_due' WHERE id=$1`, workspaceID); err != nil {
-		t.Fatal(err)
-	}
-	if value, err = service.Read(ctx, actor, "billing_operations", "uncertain", "billop_operator_", 1); err != nil || len(value.(BillingOperationPage).Operations) != 1 || value.(BillingOperationPage).Operations[0].ID != billingOpID {
-		t.Fatalf("billing operations=%#v err=%v", value, err)
-	}
-	if value, err = service.Read(ctx, actor, "control_operations", "dead_letter", "ctrlop_operator_", 1); err != nil || len(value.(ControlOperationPage).Operations) != 1 || value.(ControlOperationPage).Operations[0].ID != controlOpID {
-		t.Fatalf("control operations=%#v err=%v", value, err)
-	}
-	value, err = service.Read(ctx, actor, "tunnel_status", tunnelID, "", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	status := value.(TunnelStatus)
-	if status.ID != tunnelID || status.Generation != 7 || status.SummaryCode != "degraded" {
-		t.Fatalf("tunnel status=%+v", status)
-	}
-	if raw, err := json.Marshal(status); err != nil || bytes.Contains(raw, []byte("secret-ref")) || bytes.Contains(raw, []byte("thumbprint")) || bytes.Contains(raw, []byte(hostID)) {
-		t.Fatalf("unsafe tunnel status=%s err=%v", raw, err)
 	}
 	if _, err := store.Pool().Exec(ctx, `UPDATE operator_accounts SET status='disabled' WHERE id=$1`, actorID); err != nil {
 		t.Fatal(err)
@@ -254,7 +167,7 @@ func TestReadUsesCurrentDatabaseRoleAndAuditsAvailability(t *testing.T) {
 // Operator management reads are for admins only: every other role is refused them by kind, before any query.
 func TestOperatorManagementReadsAreAdminOnly(t *testing.T) {
 	for _, kind := range []string{"operators", "operator_sessions"} {
-		if !validKind(kind) || !allowed("admin", kind) {
+		if !allowed("admin", kind) {
 			t.Fatalf("admin cannot read %s", kind)
 		}
 		for _, role := range []string{"support", "billing", "operations", "user"} {

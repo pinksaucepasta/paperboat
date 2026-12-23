@@ -55,7 +55,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/selfhost/installations/{installationID}/update":   {"admin", "installationID", "selfhost", "server.update_requested", false},
 	"GET /v1/admin/regions":                                           {"operations", "", "regions", "", false},
 	"GET /v1/admin/nodes":                                             {"operations", "", "nodes", "", false},
-	"GET /v1/admin/publications":                                      {"operations", "", "publications", "", false},
 	"GET /v1/admin/mint/signing-keys":                                 {"admin", "", "signing-keys", "", false},
 	"POST /v1/admin/regions/{region_id}/create":                       {"admin", "region_id", "", "region.created", false},
 	"POST /v1/admin/regions/{region_id}/update":                       {"admin", "region_id", "", "region.changed", false},
@@ -76,12 +75,12 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", "", "emergency.cancelled", true},
 
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
-	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
-	"GET /v1/admin/sentry/issues/{issue_id}":                                        {"support", "issue_id", "", "", false},
-	"GET /v1/admin/sentry/references/{reference}":                                   {"support", "reference", "", "", false},
-	"GET /v1/admin/tunnels/{tunnel_id}/status":                                      {"operations", "tunnel_id", "", "customer_record.opened", false},
 	"GET /v1/admin/status":                                                          {"operations", "", "status", "", false},
-	"GET /v1/admin/overview":                                                        {"admin", "", "overview", "", false},
+	"GET /v1/admin/search":                                                          {"machines", "", "search", "", false},
+	"GET /v1/admin/tunnels":                                                         {"operations", "", "tunnels", "", false},
+	"GET /v1/admin/blocks":                                                          {"operations", "", "blocks", "", false},
+	"GET /v1/admin/teams/{team_id}/members":                                         {"support", "team_id", "", "customer_record.opened", false},
+	"GET /v1/admin/accounts/{account_id}/sessions":                                  {"admin", "account_id", "", "customer_record.opened", false},
 	"GET /v1/admin/accounts":                                                        {"support", "", "accounts", "", false},
 	"GET /v1/admin/machines":                                                        {"machines", "", "machines", "", false},
 	"GET /v1/admin/machines/{machine_id}":                                           {"machines", "machine_id", "", "customer_record.opened", false},
@@ -89,11 +88,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/analytics/status":                                                {"admin", "", "analytics", "", false},
 	"GET /v1/admin/analytics/site":                                                  {"admin", "", "analytics", "", false},
 	"GET /v1/admin/analytics/console":                                               {"admin", "", "analytics", "", false},
-	"GET /v1/admin/money":                                                           {"billing", "", "money", "", false},
-	"GET /v1/admin/money/lists/{list}":                                              {"billing", "list", "", "", false},
-	"GET /v1/admin/money/events":                                                    {"billing", "", "money-events", "", false},
 	"GET /v1/admin/teams":                                                           {"support", "", "teams", "", false},
-	"GET /v1/admin/billing/workspaces":                                              {"support", "", "workspaces", "", false},
 	"GET /v1/admin/billing/workspace-operations":                                    {"billing", "", "billing-operations", "", false},
 	"GET /v1/admin/control-operations":                                              {"operations", "", "control-operations", "", false},
 	"GET /v1/admin/transactional-mails":                                             {"operations", "", "transactional-mails", "", false},
@@ -113,7 +108,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/announcements/{announcement_id}/retract":                        {"admin", "announcement_id", "", "announcement.retracted", false},
 	"GET /v1/admin/notices":                                                         {"admin", "", "notices", "", false},
 	"POST /v1/admin/notices":                                                        {"admin", "", "notices", "notice.sent", false},
-	"GET /v1/admin/ip-blocks":                                                       {"admin", "", "ip-blocks", "", false},
 	"POST /v1/admin/ip-blocks":                                                      {"admin", "", "ip-blocks", "ip.blocked", true},
 	"POST /v1/admin/ip-blocks/{block_id}/remove":                                    {"admin", "block_id", "", "ip.unblocked", false},
 	"GET /v1/admin/accounts/{account_id}/ips":                                       {"admin", "account_id", "", "customer_record.opened", false},
@@ -137,18 +131,12 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/abuse-reports/{report_id}/triage":                               {"operations", "report_id", "", "abuse_report.answered", false},
 	"GET /v1/admin/accounts/{account_id}":                                           {"support", "account_id", "", "customer_record.opened", false},
 	"GET /v1/admin/teams/{team_id}":                                                 {"support", "team_id", "", "customer_record.opened", false},
-	"GET /v1/admin/billing/workspaces/{workspace_id}":                               {"support", "workspace_id", "", "customer_record.opened", false},
-	"GET /v1/admin/infrastructure":                                                  {"operations", "", "infrastructure", "", false},
 	"GET /v1/admin/infrastructure/capacity":                                         {"operations", "", "node-capacity", "", false},
 	"GET /v1/admin/traffic":                                                         {"operations", "", "traffic", "", false},
 	"GET /v1/admin/traffic/nodes":                                                   {"operations", "", "traffic-nodes", "", false},
 	"GET /v1/admin/fleet/versions":                                                  {"operations", "", "fleet", "", false},
 	"GET /v1/admin/fleet/rollouts":                                                  {"operations", "", "fleet", "", false},
-	"GET /v1/admin/fleet/offline":                                                   {"operations", "", "fleet", "", false},
-	"GET /v1/admin/reporting":                                                       {"operations", "", "reporting", "", false},
 	"GET /v1/admin/audit/export":                                                    {"admin", "", "audit-search", "", false},
-	"GET /v1/admin/control-operations/{operation_id}":                               {"operations", "operation_id", "", "", false},
-	"GET /v1/admin/billing/workspace-operations/{operation_id}":                     {"billing", "operation_id", "", "", false},
 	"GET /v1/admin/support/{reference}":                                             {"support", "reference", "", "customer_record.opened", false},
 	"GET /v1/admin/release-authority/bundles":                                       {"admin", "", "release-authority", "", false},
 	"POST /v1/admin/release-authority/bundles":                                      {"admin", "body:release_id", "", "release.signature_added", false},
@@ -353,9 +341,7 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		return
 	}
 	registerOperatorMutations(mux, opts)
-	registerOperatorDiagnostics(mux, opts)
 	registerOperatorAnalytics(mux, opts)
-	registerOperatorMoney(mux, opts)
 	registerOperatorInfrastructure(mux, opts)
 	registerServerNodes(mux, opts)
 	if opts.Announcements != nil {
@@ -368,39 +354,35 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		return
 	}
 	for _, route := range []struct{ pattern, kind, param string }{
-		{"GET /v1/admin/tunnels/{tunnel_id}/status", "tunnel_status", "tunnel_id"},
-		{"GET /v1/admin/overview", "overview", ""},
+		{"GET /v1/admin/search", "search", ""},
 		{"GET /v1/admin/accounts", "accounts", ""},
+		{"GET /v1/admin/accounts/{account_id}/sessions", "account_sessions", "account_id"},
+		{"GET /v1/admin/teams/{team_id}/members", "team_members", "team_id"},
+		{"GET /v1/admin/tunnels", "tunnels", ""},
+		{"GET /v1/admin/blocks", "blocks", ""},
+		{"GET /v1/admin/support", "support_references", ""},
 		{"GET /v1/admin/operators", "operators", ""},
 		{"GET /v1/admin/operators/{operator_id}/sessions", "operator_sessions", "operator_id"},
 		{"GET /v1/admin/teams", "teams", ""},
 		{"GET /v1/admin/machines", "machines", ""},
 		{"GET /v1/admin/machines/{machine_id}", "machine", "machine_id"},
 		{"GET /v1/admin/audit", "audit", ""},
-		{"GET /v1/admin/billing/workspaces", "workspaces", ""},
 		{"GET /v1/admin/billing/workspace-operations", "billing_operations", ""},
 		{"GET /v1/admin/control-operations", "control_operations", ""},
 		{"GET /v1/admin/transactional-mails", "mail_failures", ""},
 		{"GET /v1/admin/accounts/{account_id}", "account", "account_id"},
 		{"GET /v1/admin/teams/{team_id}", "team", "team_id"},
-		{"GET /v1/admin/billing/workspaces/{workspace_id}", "billing", "workspace_id"},
 		{"GET /v1/admin/billing/workspaces/{workspace_id}/entitlements", "entitlements", "workspace_id"},
-		{"GET /v1/admin/ip-blocks", "ip_blocks", ""},
 		{"GET /v1/admin/accounts/{account_id}/ips", "account_ips", "account_id"},
-		{"GET /v1/admin/infrastructure", "infrastructure", ""},
 		{"GET /v1/admin/infrastructure/capacity", "capacity", ""},
 		{"GET /v1/admin/traffic", "traffic", ""},
 		{"GET /v1/admin/traffic/nodes", "traffic_nodes", ""},
 		{"GET /v1/admin/fleet/versions", "fleet_versions", ""},
 		{"GET /v1/admin/fleet/rollouts", "fleet_rollouts", ""},
-		{"GET /v1/admin/fleet/offline", "fleet_offline", ""},
-		{"GET /v1/admin/control-operations/{operation_id}", "control_operation", "operation_id"},
-		{"GET /v1/admin/billing/workspace-operations/{operation_id}", "billing_operation", "operation_id"},
 	} {
 		mux.Handle(route.pattern, operatorRoute(opts, operatorRead(opts.Operator, route.kind, route.param)))
 	}
 	mux.Handle("GET /v1/admin/audit/export", requireOperator(opts, operatorAuditExport(opts)))
-	mux.Handle("GET /v1/admin/reporting", operatorRoute(opts, operatorReporting(opts)))
 	mux.Handle("GET /v1/admin/status", operatorRoute(opts, operatorStatus(opts)))
 }
 func operatorRead(service *operator.Service, kind, param string) http.Handler {
@@ -419,15 +401,6 @@ func operatorRead(service *operator.Service, kind, param string) http.Handler {
 		if keys, ok := operatorListFilters[kind]; ok {
 			target = operatorFilterTarget(r.URL.Query(), keys)
 		}
-		if kind == "workspaces" || kind == "billing_operations" || kind == "control_operations" || kind == "ip_blocks" {
-			target = r.URL.Query().Get("state")
-		}
-		if kind == "infrastructure" {
-			target = r.URL.Query().Get("kind")
-			if target == "" {
-				target = "host"
-			}
-		}
 		if kind == "traffic" || kind == "traffic_nodes" {
 			target = r.URL.Query().Get("period")
 			if kind == "traffic_nodes" {
@@ -445,11 +418,16 @@ func operatorRead(service *operator.Service, kind, param string) http.Handler {
 
 // Filters each list accepts; the service validates the values.
 var operatorListFilters = map[string][]string{
-	"accounts":      {"q", "status"},
-	"teams":         {"q", "suspended"},
-	"machines":      {"q", "account", "team", "state", "platform", "stale", "deleted"},
-	"fleet_offline": {"q", "bucket", "platform", "version"},
-	"audit":         {"by", "actor", "action", "about", "result", "since", "until"},
+	"search":             {"q"},
+	"accounts":           {"q", "state", "plan"},
+	"teams":              {"q", "state"},
+	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
+	"tunnels":            {"account", "team", "machine"},
+	"blocks":             {"q", "state"},
+	"support_references": {"account"},
+	"billing_operations": {"state", "workspace"},
+	"control_operations": {"state"},
+	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},
 }
 
 // operatorAuditExport streams the operator's audit log as a file. It is outside operatorGuard, which holds a whole answer in
@@ -497,20 +475,6 @@ func writeOperatorReadError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 503, "operator_unavailable", "Operator evidence is unavailable. Try again later.", err)
 	}
 }
-func operatorReporting(opts Options) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		dropped := uint64(0)
-		if opts.SupportReports != nil {
-			dropped = opts.SupportReports.Dropped()
-		}
-		state := "disabled"
-		if opts.Config.Reporting.Enabled {
-			state = "enabled_unconfirmed"
-		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"observed_at": time.Now().UTC(), "component": "paperboat-server", "reporting": state, "release": opts.Config.Reporting.Release, "release_configured": opts.Config.Reporting.Release != "", "issue_links_configured": opts.Config.Reporting.IssueURL != "", "dropped_records_process": dropped, "retention_days": 7, "delivery": "unverified", "source_maps": "not_observed_by_server", "other_components": "not_observed_by_server", "admin_api": opts.OperatorReporting.Status(), "signals": opts.SupportReports.SignalStatus()}})
-	})
-}
-
 func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 	if opts.OperatorActions != nil {
 		for _, route := range []struct{ pattern, kind, param string }{

@@ -131,7 +131,7 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 		t.Fatalf("new reports are open: %+v err=%v", open, err)
 	}
 	dismissed, err := s.Triage(ctx, operator, first.ID, "dismissed", " Not ours: a third-party host. ")
-	if err != nil || dismissed.Status != "dismissed" || dismissed.TriagedBy != operator || dismissed.TriagedAt == nil || dismissed.TriageNote != "Not ours: a third-party host." {
+	if err != nil || dismissed.Status != "dismissed" || dismissed.TriagedBy != operator+"@test.invalid" || dismissed.TriagedAt == nil || dismissed.TriageNote != "Not ours: a third-party host." {
 		t.Fatalf("dismissed=%+v err=%v", dismissed, err)
 	}
 	if open, err := s.List(ctx, host, "", "open", time.Time{}, "", 10); err != nil || open.Total != 1 || open.Reports[0].ID != second.ID {
