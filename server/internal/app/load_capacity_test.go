@@ -426,22 +426,31 @@ func (c *capacity) edge(ctx context.Context, node string) {
 }
 
 // edgeTunnels is the edge's RouteWorker: it reads its lasting tunnels when told they changed and else every 10 s
-// (routeQuietGap), reports new ones prepared and then ready, and repeats what it serves every 5 s (its control interval).
+// (routeQuietGap) and reports new ones prepared and then ready; every 5 s what the server does not have as ready, and all of
+// them every 2 minutes (RouteWorker.reportReady).
 func (c *capacity) edgeTunnels(ctx context.Context, node string, post func(name, path string, request any) (int, []byte), changed <-chan struct{}) {
 	var held []routeobservation.RouteObservation
-	report := func(state string) {
-		for i := range held {
-			held[i].State, held[i].ObservedState = state, state
+	report := func(state string, due func(routeobservation.RouteObservation) bool) {
+		var routes []routeobservation.RouteObservation
+		for _, o := range held {
+			if due(o) {
+				o.State, o.ObservedState = state, state
+				routes = append(routes, o)
+			}
 		}
-		for batch := range slices.Chunk(held, 100) {
+		for batch := range slices.Chunk(routes, 100) {
 			post("edge route-observations", "/v1/edge/routes/observations", map[string]any{"edge_node_id": node, "routes": batch})
 		}
 	}
+	var fullAt time.Time // everything is reported again 2 minutes after it, and once after a failed read
 	// read is one whole snapshot; pages of different versions are never joined.
 	read := func(version string) ([]routeobservation.RouteObservation, string) {
 		var routes []routeobservation.RouteObservation
 		for cursor, first := "", ""; ; {
 			status, raw := post("edge desired-routes", "/v1/edge/routes/desired-state", map[string]string{"edge_node_id": node, "process_epoch": capacityEdgeEpoch, "version": version, "cursor": cursor})
+			if status != http.StatusOK {
+				fullAt = time.Time{}
+			}
 			var page struct {
 				Unchanged bool                                `json:"unchanged"`
 				Version   string                              `json:"version"`
@@ -459,14 +468,26 @@ func (c *capacity) edgeTunnels(ctx context.Context, node string, post func(name,
 	}
 	version, readAt := "", time.Time{}
 	for ctx.Err() == nil {
+		fresh := func(routeobservation.RouteObservation) bool { return false }
 		if time.Since(readAt) >= 10*time.Second {
 			readAt = time.Now()
 			if routes, next := read(version); next != version {
+				known := map[string]int64{}
+				for _, o := range held {
+					known[o.AssignmentID+o.ConnectorSessionID] = o.AssignmentGeneration + o.RouteRevision
+				}
+				fresh = func(o routeobservation.RouteObservation) bool {
+					return known[o.AssignmentID+o.ConnectorSessionID] != o.AssignmentGeneration+o.RouteRevision
+				}
 				held, version = routes, next
-				report("prepared")
+				report("prepared", fresh)
 			}
 		}
-		report("ready")
+		full := time.Since(fullAt) >= 2*time.Minute
+		if full {
+			fullAt = time.Now()
+		}
+		report("ready", func(o routeobservation.RouteObservation) bool { return full || o.ObservedState != "ready" || fresh(o) })
 		select {
 		case <-ctx.Done():
 		case <-changed:
