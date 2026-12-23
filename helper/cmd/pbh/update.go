@@ -19,6 +19,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
+	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 )
@@ -355,12 +357,26 @@ func (f *checkFailures) due(err error, now time.Time) bool {
 	return true
 }
 
+// managedUsage is this machine's usage when Paperboat runs it. A self-hosted machine reports none: it is its owner's.
+func managedUsage(dir string, sampler *nodemetrics.HostSampler, out io.Writer) *nodemetrics.HostUsage {
+	if !selfhost.ClaimedGlobal(dir) {
+		return nil
+	}
+	usage, err := sampler.Sample()
+	if err != nil {
+		fmt.Fprintf(out, "machine usage could not be read: %s\n", shown(err))
+		return nil
+	}
+	return &usage
+}
+
 // updateLoop is pbh's check-in: every minute it reports its version and starts an update an operator asked for.
 // No inbound connection: the node asks. An update that stopped (pbh restarted, the host rebooted) is reported failed.
 func updateLoop(ctx context.Context, dir string, out io.Writer) {
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
 	var failures checkFailures
+	var sampler nodemetrics.HostSampler
 	for {
 		select {
 		case <-ctx.Done():
@@ -373,7 +389,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 			continue // not claimed yet
 		}
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
-		request, err := node.Check(check, version)
+		request, err := node.Check(check, version, managedUsage(dir, &sampler, out))
 		cancel()
 		if err != nil && failures.due(err, time.Now()) {
 			fmt.Fprintf(out, "update check failed: %s\n", shown(err))

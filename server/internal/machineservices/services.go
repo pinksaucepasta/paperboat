@@ -638,11 +638,11 @@ func requireWorkspaceAdmin(ctx context.Context, tx *sql.Tx, actor string, scope 
 // daemons fetch the new names at once: one machine for a machine service or front desk, else the whole workspace.
 func publishPortNames(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, nameScope, machine string) error {
 	if nameScope == wire.ScopeMachine {
-		_, e := tx.ExecContext(ctx, `SELECT paperboat.publish_account_topic(paperboat.machine_audience_accounts($1),'machine_services')`, machine)
+		_, e := tx.ExecContext(ctx, `SELECT paperboat.publish_machines_audience(ARRAY[$1::text],'machine_services')`, machine)
 		return e
 	}
 	_, e := tx.ExecContext(ctx, `WITH ws AS (`+workspaceMachines+`)
-SELECT paperboat.publish_account_topic(ARRAY(SELECT DISTINCT a FROM ws, unnest(paperboat.machine_audience_accounts(ws.id)) a),'machine_services')`, actor, scope.TeamID)
+SELECT paperboat.publish_machines_audience(ARRAY(SELECT id FROM ws),'machine_services')`, actor, scope.TeamID)
 	return e
 }
 

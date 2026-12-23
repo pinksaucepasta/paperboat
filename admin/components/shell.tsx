@@ -6,7 +6,6 @@ import { useEffect } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { BrandBar } from "@/components/brand-bar"
 import { ErrorBlock } from "@/components/error-block"
-import { NoticesBell } from "@/components/node-notices"
 import { DotsThreeVerticalIcon, MonitorIcon, MoonIcon, ShieldCheckIcon, SignOutIcon, SunIcon } from "@phosphor-icons/react"
 import { useTheme } from "next-themes"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -38,6 +37,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorQuery, post, useApiQuery, type Operator } from "@/lib/api"
+import { useProblems } from "@/lib/problems"
 import { navigationFor } from "@/lib/sections"
 
 /**
@@ -71,6 +71,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
 function PanelSidebar({ operator }: { operator: Operator }) {
   const { setOpenMobile } = useSidebar()
   const pathname = usePathname()
+  const problems = useProblems().data
+  const open = problems?.configured ? problems.open.length : 0
   return (
     <Sidebar>
       <SidebarHeader className="brand-bar h-(--header-height) justify-center overflow-hidden border-b px-4 py-0 text-white">
@@ -89,6 +91,7 @@ function PanelSidebar({ operator }: { operator: Operator }) {
                       <SidebarMenuButton isActive={active} render={<Link href={href} onClick={() => setOpenMobile(false)} />}>
                         <Icon weight={active ? "fill" : "regular"} />
                         <span>{title}</span>
+                        {href === "/problems" && open > 0 && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums" data-open-problems={open}>{open}</span>}
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )
@@ -99,9 +102,6 @@ function PanelSidebar({ operator }: { operator: Operator }) {
         </div>
       </SidebarContent>
       <SidebarFooter className="gap-0 p-0">
-        <div className="border-t p-2">
-          <NoticesBell />
-        </div>
         <div className="border-t p-2">
           <OperatorMenu operator={operator} />
         </div>
