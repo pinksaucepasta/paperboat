@@ -88,7 +88,7 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 	recipes := map[string]string{}
 	// The page's ids and their rows come from one snapshot: read separately, a machine retired (disconnected,
 	// revoked, deleted) between the two reads failed the whole list with 500.
-	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ids, total = ids[:0], -1
 		phoneIDs := []string{}
 		clear(phonesByID)

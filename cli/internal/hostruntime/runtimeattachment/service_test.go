@@ -605,7 +605,7 @@ func TestHealthyRuntimeCarrierDoesNotAskForItsAttachmentEverySecond(t *testing.T
 }
 
 // A preview or private-route event reaches the poll loop through Config.Wake: the next tick asks the
-// control plane at once, not after the 5-minute recheck.
+// control plane at once, not after healthyRecheck.
 func TestHealthyRuntimeCarrierAsksAtOnceWhenWakeFires(t *testing.T) {
 	var calls atomic.Int32
 	wake := make(chan struct{}, 1)
@@ -1185,7 +1185,7 @@ func TestDrainEndsTheBrowserTerminalsItHoldsAfterTheHandover(t *testing.T) {
 	}
 }
 
-// A preview or private-route event wakes a round although the healthy recheck (5 minutes) is far away.
+// A preview or private-route event wakes a round although the healthy recheck is far away.
 func TestPacerRunsARoundAtOnceWhenAnEventWakesIt(t *testing.T) {
 	now := time.Now()
 	pacer := roundPacer{}
@@ -1193,9 +1193,15 @@ func TestPacerRunsARoundAtOnceWhenAnEventWakesIt(t *testing.T) {
 	if pacer.due(now.Add(time.Second), false) {
 		t.Fatal("a healthy carrier asked again after a second")
 	}
-	if healthyRecheck != 5*time.Minute {
-		t.Fatalf("healthyRecheck = %v, want 5 minutes", healthyRecheck)
+	pacer.within(now, time.Minute)
+	if !pacer.due(now.Add(time.Minute), false) {
+		t.Fatal("a change of the edges did not bring a round within its spread")
 	}
+	pacer.unhealthy(now.Add(time.Second))
+	if pacer.within(now.Add(time.Hour), time.Minute); !pacer.due(now.Add(time.Second), false) {
+		t.Fatal("a change of the edges put off a round that was due sooner")
+	}
+	pacer.healthy(now, now.Add(time.Hour))
 	pacer.wake()
 	if !pacer.due(now.Add(time.Second), false) {
 		t.Fatal("a woken pacer did not run a round at once")

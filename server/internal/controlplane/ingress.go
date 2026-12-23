@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // HTTP01Source supplies the http-01 responses an edge must serve. ForEdge also
@@ -61,7 +62,12 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if s.http01 != nil {
 		responses = s.http01.ForEdge(input.NodeID)
 	}
-	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses)
+	entry, err := s.entry(r.Context(), input.NodeID)
+	if err != nil {
+		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
+		return
+	}
+	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses, entry)
 	if input.Version == version {
 		expires := make([]time.Time, len(decisions))
 		for i, d := range decisions {
@@ -70,11 +76,17 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
 		return
 	}
-	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable}
+	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entry": entry}
 	if s.http01 != nil {
 		snapshotBody["http01_responses"] = responses
 	}
 	writeEdgeSnapshot(w, r, snapshotBody)
+}
+
+// entry is the edge's region: the TCP and UDP tunnels that come in there are the ones it listens for.
+func (s *EdgeService) entry(ctx context.Context, nodeID string) (entry string, err error) {
+	err = s.store.Pool().QueryRow(ctx, `SELECT coalesce((SELECT region FROM paperboat.control_tunnel_nodes WHERE id=$1),'')`, nodeID).Scan(&entry)
+	return entry, err
 }
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles
@@ -177,8 +189,8 @@ func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []w
 // minThrottleBytesPerSecond keeps one edge's share of a throttled workspace able to move a request at all.
 const minThrottleBytesPerSecond = 1024
 
-// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: Free's or a paid plan's
-// rate (config.FairUse) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
+// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: its plan's
+// rate (limits.PlanSet.SlowMbit) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
 // plan's rate however many edges serve it (an idle edge's share is not handed to the busy one).
 // shortcut: the share is fixed per snapshot, not rebalanced by live use; rebalance if workspaces regularly span edges unevenly.
 func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.IngressThrottle) error {
@@ -187,18 +199,20 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.
 		workspace := throttled[i].Workspace
 		rate, known := rates[workspace]
 		if !known {
-			var paid bool
+			var paid, team bool
 			var edges int64
 			if err := s.store.SQL().QueryRowContext(ctx, `SELECT
- coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),
- (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &edges); err != nil {
+ coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),starts_with($1,'team:'),
+ (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &team, &edges); err != nil {
 				return err
 			}
-			base := s.fairUse.EdgeFreeBytesPerSecond
-			if paid {
-				base = s.fairUse.EdgeBytesPerSecond
+			plan := limits.Free
+			if paid && team {
+				plan = limits.Team
+			} else if paid {
+				plan = limits.Pro
 			}
-			rate = max(base/max(edges, 1), minThrottleBytesPerSecond)
+			rate = max(limits.ForPlan(plan).SlowBytesPerSecond()/max(edges, 1), minThrottleBytesPerSecond)
 			rates[workspace] = rate
 		}
 		throttled[i].BytesPerSecond = rate
@@ -226,7 +240,7 @@ WHERE p.terminal_state='active'
  AND (p.owner_session_kind='foreground' OR (p.owner_session_kind='local_lease' AND p.user_deadline IS NULL))
  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND (NOT (m.state='online' AND m.online) OR NOT EXISTS (SELECT 1 FROM endpoint_edge_assignments x
-  WHERE x.endpoint_id=p.id AND x.edge_node_id=$1 AND x.observed_ready AND x.observed_at>now()-interval '2 minutes'))
+  WHERE x.endpoint_id=p.id AND x.edge_node_id=$1 AND x.edge_process_epoch=(SELECT process_epoch FROM control_tunnel_nodes WHERE id=$1) AND x.observed_ready))
  AND paperboat.node_preview_eligible($1,p.account_id,p.id)
 ORDER BY p.id,publication.hostname`, nodeID)
 	if err != nil {

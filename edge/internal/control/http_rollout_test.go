@@ -102,7 +102,8 @@ func TestHTTPClientRequestsSurviveRolloutCut(t *testing.T) {
 			return c.ObserveRoutes(ctx, "edge", nil)
 		}, true, 0, nil},
 		{"runtime carrier observations", runtimewire.EdgeObservePath, ``, func(ctx context.Context, c *HTTPClient) error {
-			return c.ObserveRuntimeCarriers(ctx, "edge_1", "edge_epoch_1", []runtimewire.Observation{{RouteID: "route_1", SessionID: "session_1", AttachmentGeneration: 1}})
+			_, err := c.ObserveRuntimeCarriers(ctx, "edge_1", "edge_epoch_1", []runtimewire.Observation{{RouteID: "route_1", SessionID: "session_1", AttachmentGeneration: 1}})
+			return err
 		}, true, 0, nil},
 		{"distribution pull", CertificateDistributionPullPath, `{"version":1,"complete":true,"messages":[]}`, func(ctx context.Context, c *HTTPClient) error {
 			_, err := distribution(c).Pull(ctx, "edge_1", "edge_epoch_1")

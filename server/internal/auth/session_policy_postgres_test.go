@@ -31,7 +31,7 @@ func TestConfiguredLoginSessionPostgres(t *testing.T) {
 	if err = db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(store, audit.NewWriter(store), FakeWorkOSVerifier{}, []string{"session-policy-test-key"}, true)
+	s := NewService(store, audit.NewWriter(store), FakeSignInVerifier{}, []string{"session-policy-test-key"}, true)
 	p := config.DefaultBrowserSessions()
 	p.LoginLifetime = 2 * time.Hour
 	p.LoginRotateBefore = 10 * time.Minute
@@ -103,7 +103,7 @@ func TestDevelopmentLogoutRevokesBrowserSessionPostgres(t *testing.T) {
 	if err := db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(store, audit.NewWriter(store), FakeWorkOSVerifier{}, []string{"development-logout-test-key"}, false)
+	s := NewService(store, audit.NewWriter(store), FakeSignInVerifier{}, []string{"development-logout-test-key"}, false)
 	user, session, err := s.VerifyCallback(ctx, CallbackInput{Code: fmt.Sprintf("logout_%d:logout-%d@test.invalid", time.Now().UnixNano(), time.Now().UnixNano())})
 	if err != nil {
 		t.Fatal(err)
@@ -119,26 +119,26 @@ func TestDevelopmentLogoutRevokesBrowserSessionPostgres(t *testing.T) {
 	}
 }
 
-type sessionLogoutVerifier struct{ profile WorkOSProfile }
+type sessionLogoutVerifier struct{ profile SignInProfile }
 
-func (v sessionLogoutVerifier) VerifyCallback(context.Context, CallbackInput) (WorkOSProfile, error) {
+func (v sessionLogoutVerifier) VerifyCallback(context.Context, CallbackInput) (SignInProfile, error) {
 	return v.profile, nil
 }
 
 func (sessionLogoutVerifier) LogoutURL(sessionID string) string {
-	return (HTTPWorkOSVerifier{BaseURL: "https://api.workos.com"}).LogoutURL(sessionID)
+	return "https://provider.example.test/logout?session_id=" + sessionID
 }
 
 type verifiedEmailRefreshVerifier struct {
-	before WorkOSProfile
-	after  WorkOSProfile
+	before SignInProfile
+	after  SignInProfile
 }
 
-func (v verifiedEmailRefreshVerifier) VerifyCallback(context.Context, CallbackInput) (WorkOSProfile, error) {
+func (v verifiedEmailRefreshVerifier) VerifyCallback(context.Context, CallbackInput) (SignInProfile, error) {
 	return v.before, nil
 }
 
-func (v verifiedEmailRefreshVerifier) RefreshSession(context.Context, string) (WorkOSProfile, error) {
+func (v verifiedEmailRefreshVerifier) RefreshSession(context.Context, string) (SignInProfile, error) {
 	return v.after, nil
 }
 
@@ -160,11 +160,11 @@ func TestWorkOSRefreshRechecksVerifiedEmailPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	before := WorkOSProfile{Subject: fmt.Sprintf("workos_refresh_email_%d", now.UnixNano()), Email: fmt.Sprintf("allowed-%d@test.invalid", now.UnixNano()), EmailVerified: true, SessionID: "session_123456", RefreshToken: "before-refresh", AccessExpiresAt: now.Add(9 * time.Second)}
+	before := SignInProfile{Subject: fmt.Sprintf("workos_refresh_email_%d", now.UnixNano()), Email: fmt.Sprintf("allowed-%d@test.invalid", now.UnixNano()), EmailVerified: true, SessionID: "session_123456", RefreshToken: "before-refresh", AccessExpiresAt: now.Add(9 * time.Second)}
 	after := before
 	after.Email, after.EmailVerified, after.RefreshToken, after.AccessExpiresAt = fmt.Sprintf("removed-%d@test.invalid", now.UnixNano()), false, "after-refresh", now.Add(time.Hour)
 	s := NewService(store, audit.NewWriter(store), verifiedEmailRefreshVerifier{before: before, after: after}, []string{"refresh-email-test-key"}, false)
-	s.RequireWorkOSSessions("refresh-email-encryption-key")
+	s.RequireProviderSessions("refresh-email-encryption-key")
 	user, session, err := s.VerifyCallback(ctx, CallbackInput{Code: "first"})
 	if err != nil || !user.EmailVerified {
 		t.Fatalf("initial login: user=%+v err=%v", user, err)
@@ -196,7 +196,7 @@ func TestWorkOSVerifiedEmailFollowsProviderProfilePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	stamp := time.Now().UnixNano()
-	profile := WorkOSProfile{Subject: fmt.Sprintf("workos_verified_%d", stamp), Email: fmt.Sprintf("first-%d@test.invalid", stamp), EmailVerified: true}
+	profile := SignInProfile{Subject: fmt.Sprintf("workos_verified_%d", stamp), Email: fmt.Sprintf("first-%d@test.invalid", stamp), EmailVerified: true}
 	s := NewService(store, audit.NewWriter(store), sessionLogoutVerifier{profile: profile}, []string{"verified-email-test-key"}, false)
 	user, session, err := s.VerifyCallback(ctx, CallbackInput{Code: "first"})
 	if err != nil || !user.EmailVerified {
@@ -233,7 +233,7 @@ func TestWorkOSSessionLogoutPostgres(t *testing.T) {
 	if err := db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	verifier := sessionLogoutVerifier{profile: WorkOSProfile{
+	verifier := sessionLogoutVerifier{profile: SignInProfile{
 		Subject: fmt.Sprintf("workos_logout_%d", time.Now().UnixNano()),
 		Email:   fmt.Sprintf("workos-logout-%d@test.invalid", time.Now().UnixNano()), SessionID: "session_123",
 	}}
@@ -246,17 +246,17 @@ func TestWorkOSSessionLogoutPostgres(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "http://dashboard.example.test/v1/auth/logout", nil)
 	request.AddCookie(&http.Cookie{Name: DevSessionCookieName, Value: session.Token})
 	_, persisted, err := s.AuthenticateRequest(ctx, request)
-	if err != nil || persisted.WorkOSSessionID != "session_123" {
+	if err != nil || persisted.ProviderSessionID != "session_123" {
 		t.Fatalf("WorkOS session not persisted: %v", err)
 	}
 	rotated, err := s.RotateSession(ctx, persisted)
-	if err != nil || rotated.WorkOSSessionID != "session_123" {
+	if err != nil || rotated.ProviderSessionID != "session_123" {
 		t.Fatalf("WorkOS session not preserved after rotation: %v", err)
 	}
 	request = httptest.NewRequest(http.MethodPost, "http://dashboard.example.test/v1/auth/logout", nil)
 	request.AddCookie(&http.Cookie{Name: DevSessionCookieName, Value: rotated.Token})
 	logoutURL, err := s.Logout(ctx, request)
-	if err != nil || logoutURL != "https://api.workos.com/user_management/sessions/logout?session_id=session_123" {
+	if err != nil || logoutURL != "https://provider.example.test/logout?session_id=session_123" {
 		t.Fatalf("provider logout URL = %q, err = %v", logoutURL, err)
 	}
 	if _, _, err := s.AuthenticateRequest(ctx, request); err == nil {

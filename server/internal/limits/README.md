@@ -8,8 +8,9 @@ value with `limits.SetForTest`.
 Free and pro have no teams: team members, invitations and seats are 0 there and the overview of a
 personal workspace omits them. A team workspace is always on the team plan.
 
-`config.PlanLimits` (machines, publications, browser terminals, viewers, public TCP, SDK, fair use)
-remains the self-hosted override layer; its defaults come from here.
+A `PlanSet` (traffic, machines, tunnels, TCP and UDP tunnels, browser terminals, viewers of a shared terminal, relay speed and the
+speed once the traffic is used up) only starts here: a server that sells plans keeps them in the database (`billing_plan_limits`,
+`server/ee/billing/plans.go`), an admin changes them in the admin panel, and every process reads them again within half a minute.
 
 ## Client-enforced caps (phase B, done)
 

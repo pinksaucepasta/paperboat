@@ -516,7 +516,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           children: [
             for (final (value, label) in const [
               ('public', 'Anyone with the link'),
-              ('private', 'Only you'),
+              ('private', 'Only me'),
             ])
               ChoiceChip(
                 label: Text(label),

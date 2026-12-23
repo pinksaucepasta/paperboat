@@ -1,10 +1,10 @@
 ## pb config local-access
 
-Configure the local browser domain
+Show the domains of private addresses
 
 ### Synopsis
 
-Configure the DNS domain this computer uses for private browser addresses such as https://3000.homelab.<domain>. Service names and a machine's front desk are stored on the server and set with `pb service publish` and `pb port front-desk`.
+Show the domains this computer uses for private addresses such as https://3000.homelab.<domain>. A workspace adds its own with `pb domain add <domain> --for private`; every computer and phone of the workspace then uses it by itself.
 
 With --json, this command group lists its available commands.
 
@@ -31,6 +31,5 @@ pb config local-access [flags]
 ### SEE ALSO
 
 * [pb config](pb_config.md)	 - Change settings, shortcuts and config sync
-* [pb config local-access domain](pb_config_local-access_domain.md)	 - Set the local browser domain
-* [pb config local-access show](pb_config_local-access_show.md)	 - Show the local browser domain
+* [pb config local-access show](pb_config_local-access_show.md)	 - Show the domains of private addresses
 

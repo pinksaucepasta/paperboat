@@ -127,7 +127,7 @@ INSERT INTO audit_events(id, actor_user_id, actor_type, event_type, resource_typ
   account_id, actor_id, change_type, outcome, cursor_sequence, activity_workspace_id, activity_machine_id,
   activity_machine_name)
 SELECT pg_temp.pid('event', i), 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0'), 'user',
-       (ARRAY['machine.terminal.open','machine.exec','machine.file.send','preview.create','tunnel.create','auth.login'])[1 + i % 6],
+       (ARRAY['machine.terminal.open','machine.exec','machine.file.send','preview.create','tunnel.create','user.signed_in'])[1 + i % 6],
        CASE WHEN i % 5 = 0 THEN 'team' ELSE 'machine' END,
        CASE WHEN i % 5 = 0 THEN 'perf-team-' || lpad((1 + (i / 5) % 3)::text, 3, '0') ELSE pg_temp.pid('machine', 1 + i % 5000) END,
        jsonb_build_object('n', i), now() - ((200000 - i) || ' minutes')::interval,
@@ -208,13 +208,11 @@ SELECT pg_temp.pid('request', i), pg_temp.pid('operation', i), 'perf-team-001',
        now() + interval '1 day', now() - ((i % 60) || ' days')::interval, now()
 FROM generate_series(1, 5000) i;
 
-INSERT INTO resource_bandwidth_events(operation_id, workspace_id, resource_kind, resource_id, resource_name, machine_id,
-  machine_name, mode, hosting, upload_bytes, download_bytes, interval_start, interval_end, actor_account_id)
-SELECT pg_temp.pid('bw', i), CASE WHEN i % 2 = 0 THEN 'perf-team-001' ELSE 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0') END,
-       'machine', pg_temp.pid('machine', 1 + i % 5000), 'm' || (1 + i % 5000), pg_temp.pid('machine', 1 + i % 5000),
-       'm' || (1 + i % 5000), 'relay', 'managed', i % 100000, i % 300000,
+SELECT count(paperboat.record_bandwidth(pg_temp.pid('bw', i), CASE WHEN i % 2 = 0 THEN 'perf-team-001' ELSE 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0') END,
+       'machine', pg_temp.pid('machine', 1 + i % 5000), 'm' || (1 + i % 5000), '', pg_temp.pid('machine', 1 + i % 5000),
+       'm' || (1 + i % 5000), 'relay', 'managed', '', '', i % 100000, i % 300000,
        now() - ((200000 - i) || ' minutes')::interval, now() - ((200000 - i) || ' minutes')::interval + interval '1 minute',
-       'user_perf_' || lpad((1 + i % 200)::text, 4, '0')
+       'user_perf_' || lpad((1 + i % 200)::text, 4, '0'))::text)
 FROM generate_series(1, 200000) i;
 
 -- E2EE: one root per account, keys for every CLI session.

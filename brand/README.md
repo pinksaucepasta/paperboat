@@ -9,5 +9,5 @@ The Paperboat brand, in one place. The marketing site (`marketing/`) and the sta
 | `src/components/Mark.astro`, `Lockup.astro` | the mark, and the lockup (mark + wordmark; takes an `href`) |
 | `public/` | `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`; each site's `public/` links to these |
 
-Packages in the repo's Bun workspace (`../package.json`): `brand`, `marketing`, `status`. One `bun install` at the repo root installs them all; the font
+Packages in the repo's Bun workspace (`../package.json`): `admin`, `brand`, `console`, `marketing`, `packages/ui`, `status`. One `bun install` at the repo root installs them all; the font
 packages resolve from there. A change here changes both sites: build both before pushing.

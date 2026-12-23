@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 )
@@ -99,6 +100,13 @@ func TestRelayLeaseCarriesAccountSpeedAndPlanSlowTiersPostgres(t *testing.T) {
 	}
 	if out.AccountMbit != 10 || len(ungated) != 3 || ungated[paid60] != 100 || ungated[paid120] != 100 || ungated[teamer] != 100 {
 		t.Fatalf("without the gate: default %v, listed %v; want Free's 10, the two Pro accounts and the Team member at 100", out.AccountMbit, ungated)
+	}
+	core := NewEdgeService(store, "relay-observe-test-credential-0123456789")
+	planlimits.Configure(config.Default().WithoutPlans().Billing.Limits, "")
+	out = observe(core, node, users[:4]...)
+	planlimits.Configure(config.Default().Billing.Limits, "")
+	if out.AccountMbit != 0 || len(out.AccountSpeeds) != 0 {
+		t.Fatalf("a server without billing limits its relays: %+v", out)
 	}
 	gated := NewEdgeService(store, "relay-observe-test-credential-0123456789")
 	gated.SetFairUse(fair)

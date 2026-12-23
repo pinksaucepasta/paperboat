@@ -109,13 +109,31 @@ func TestRecordingKeyCreateGrantOpenAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := request{Action: "recording-command-open", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, CommandSealed: encoded(sealedCommand)}
+	command := request{Action: "recording-names-open", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, CommandSealed: encoded(sealedCommand)}
 	out, err = bob.run(ctx, command)
 	if err != nil || out.(map[string]string)["command"] != "ls -la '/tmp/a b'" {
 		t.Fatalf("command = %+v, %v", out, err)
 	}
 	if _, err := carol.run(ctx, command); err == nil {
 		t.Fatal("another viewer's copy opened the command")
+	}
+	// A holder seals a new name, which opens beside the command; one who holds no copy seals none.
+	naming := request{Action: "recording-name-seal", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, Name: "nightly deploy"}
+	if _, err := carol.run(ctx, naming); err == nil {
+		t.Fatal("another viewer's copy sealed a name")
+	}
+	out, err = bob.run(ctx, naming)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := command
+	named.NameSealed = out.(map[string]string)["name_sealed"]
+	if out, err = bob.run(ctx, named); err != nil || out.(map[string]string)["name"] != "nightly deploy" || out.(map[string]string)["command"] != "ls -la '/tmp/a b'" {
+		t.Fatalf("names = %+v, %v", out, err)
+	}
+	naming.Name = "two\nlines"
+	if _, err := bob.run(ctx, naming); err == nil {
+		t.Fatal("a name of two lines was sealed")
 	}
 	sealedCommand[len(sealedCommand)-1] ^= 1
 	tamperedCommand := command
@@ -127,6 +145,51 @@ func TestRecordingKeyCreateGrantOpenAndRead(t *testing.T) {
 	otherRecording.RecordingID = "rec_00000000-0000-4000-8000-000000000002"
 	if _, err := bob.run(ctx, otherRecording); err == nil {
 		t.Fatal("a command opened under another recording's id")
+	}
+	// Sharing: a holder makes the link, and its secret alone reads this recording and its name, without a vault; it
+	// opens no other recording, and another holder of the key gets the same link again.
+	sharing := request{Action: "recording-share-create", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, KeySealed: encoded(sealedKey.Bytes()), NameSealed: named.NameSealed, CommandSealed: command.CommandSealed}
+	if _, err := carol.run(ctx, sharing); err == nil {
+		t.Fatal("another viewer's copy shared the recording")
+	}
+	out, err = bob.run(ctx, sharing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	share := out.(map[string]string)
+	secret := request{Action: "recording-share-secret", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, SecretSealed: share["secret_sealed"]}
+	if out, err = bob.run(ctx, secret); err != nil || out.(map[string]string)["secret"] != share["secret"] {
+		t.Fatalf("the link read again = %v", err)
+	}
+	if _, err := carol.run(ctx, secret); err == nil {
+		t.Fatal("another viewer's copy opened the link's secret")
+	}
+	visitor := &engine{}
+	defer visitor.clear()
+	visit := request{Action: "recording-share-open", RecordingID: id, KeyGeneration: 1, Secret: share["secret"], KeySealed: share["key_sealed"], NameSealed: share["name_sealed"]}
+	out, err = visitor.run(ctx, visit)
+	if err != nil || out.(map[string]string)["name"] != "nightly deploy" {
+		t.Fatalf("visit = %+v, %v", out, err)
+	}
+	if out, err = visitor.run(ctx, request{Action: "recording-segment", Handle: out.(map[string]string)["handle"], File: encoded(file)}); err != nil || out.(map[string]any)["text"] != string(text) {
+		t.Fatalf("a visitor's segment = %+v, %v", out, err)
+	}
+	elsewhere := visit
+	elsewhere.RecordingID = "rec_00000000-0000-4000-8000-000000000002"
+	cut := visit
+	cut.Secret = cut.Secret[:20]
+	for name, bad := range map[string]request{"another recording": elsewhere, "half a link": cut} {
+		if _, err := visitor.run(ctx, bad); err == nil {
+			t.Fatalf("a share opened %s", name)
+		}
+	}
+	naming.Name, naming.SecretSealed = "weekly deploy", share["secret_sealed"]
+	if out, err = bob.run(ctx, naming); err != nil {
+		t.Fatal(err)
+	}
+	visit.NameSealed = out.(map[string]string)["share_name_sealed"]
+	if out, err = visitor.run(ctx, visit); err != nil || out.(map[string]string)["name"] != "weekly deploy" {
+		t.Fatalf("the shared page after a rename = %+v, %v", out, err)
 	}
 	// Locking drops open recordings.
 	out, _ = bob.run(ctx, open)

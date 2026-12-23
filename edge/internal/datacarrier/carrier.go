@@ -247,6 +247,7 @@ type Server struct {
 	drainMu        sync.Mutex
 	draining       chan struct{}
 	drainUntil     time.Time
+	moved          atomic.Bool
 	dataAccess     chan acceptResult
 	dataTerminal   chan acceptResult
 	datagrams      *udpflow.Mux
@@ -635,6 +636,13 @@ func (s *Server) Draining() <-chan struct{} {
 	defer s.drainMu.Unlock()
 	return s.draining
 }
+
+// SetMoved records whether the machine moved to other edges (its admissions are Draining) and reports a change. The carrier keeps
+// serving, unlike under a goaway: a request on a visitor connection already open here has nowhere else to go.
+func (s *Server) SetMoved(moved bool) bool { return s.moved.Swap(moved) != moved }
+
+// Moved reports whether new visitors belong on another edge.
+func (s *Server) Moved() bool { return s != nil && s.moved.Load() }
 
 // DrainUntil is when the current goaway ends; zero when there is none.
 func (s *Server) DrainUntil() time.Time {

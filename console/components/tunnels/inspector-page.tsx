@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { ended } from "@/components/tunnels/preview-list"
+import { ended } from "@/components/tunnels/tunnel-status"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
@@ -40,7 +40,7 @@ const STATUSES = { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx", none:
 const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over 1 MB", "10000000": "Over 10 MB" }
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
-/** Requests: what reached a preview or a tunnel, live (PLAN F17). */
+/** Requests: what reached a tunnel, live (PLAN F17). `preview` is the server's temporary kind of tunnel. */
 export function InspectorPage({ kind, id }: { kind: Kind; id: string }) {
   return kind === "preview" ? (
     <PreviewInspector id={id} />
@@ -55,7 +55,7 @@ function Frame({ kind, id, name, children }: { kind: Kind; id: string; name?: st
   return (
     <>
       <PageHeader>
-        <CrumbLink href={`/${kind}s`}>{kind === "preview" ? "Previews" : "Tunnels"}</CrumbLink>
+        <CrumbLink href="/tunnels">Tunnels</CrumbLink>
         {name ? (
           <CrumbLink href={`/${kind}s/${encodeURIComponent(id)}`}>{name}</CrumbLink>
         ) : (
@@ -76,11 +76,11 @@ function PreviewInspector({ id }: { id: string }) {
   const preview = query.data
   const now = useNow(10_000)
   return (
-    <Frame kind="preview" id={id} name={preview && (hostOf(preview.endpoint) || "Ended preview")}>
+    <Frame kind="preview" id={id} name={preview && (hostOf(preview.endpoint) || "Ended tunnel")}>
       {pageFailure(query) ? (
         <State
           kind="preview"
-          title={pageFailure(query) === "gone" ? "Preview not found" : "Couldn’t load"}
+          title={pageFailure(query) === "gone" ? "Tunnel not found" : "Couldn’t load"}
           detail={<ErrorMessage error={query.error} />}
         />
       ) : !preview ? (
@@ -88,8 +88,8 @@ function PreviewInspector({ id }: { id: string }) {
       ) : ended(preview, now) ? (
         <State
           kind="preview"
-          title="Preview stopped"
-          detail="This preview has stopped. Start a new preview to inspect requests."
+          title="Tunnel ended"
+          detail="It has ended. Create a new one to inspect requests."
         />
       ) : (
         <Inspector
@@ -191,13 +191,13 @@ function State({
   )
 }
 
-const phaseText = (machine: string, kind: Kind): Record<Exclude<ChannelPhase, "ready">, [string, string]> => ({
+const phaseText = (machine: string): Record<Exclude<ChannelPhase, "ready">, [string, string]> => ({
   connecting: ["Connecting", `Opening an encrypted connection to ${machine}…`],
   reconnecting: ["Connection lost", `Reconnecting to ${machine}…`],
   offline: ["Machine offline", `${machine} isn’t connected. Retrying…`],
-  denied: ["Not allowed", `You need inspect access. Ask the ${kind}’s owner.`],
-  update: ["Machine needs an update", `Update Paperboat on ${machine} to inspect its ${kind}s.`],
-  gone: [kind === "preview" ? "Preview not found" : "Tunnel not found", `This ${kind} no longer exists.`],
+  denied: ["Not allowed", `You need inspect access. Ask the tunnel’s owner.`],
+  update: ["Machine needs an update", `Update Paperboat on ${machine} to inspect its tunnels.`],
+  gone: ["Tunnel not found", "This tunnel no longer exists."],
 })
 
 /** The status the visitor got: 502 when the service didn’t answer, 0 for a private connection. */
@@ -224,7 +224,7 @@ function Inspector({
 }) {
   const { kind } = scope
   const machine = useMachine(machineId).data?.alias || "the machine"
-  const phases = phaseText(machine, kind)
+  const phases = phaseText(machine)
   const waiting = `Reconnecting to ${machine}… Requests appear again when it’s back.`
   const channel = useInspectorChannel(scope, machineId, stillRouting)
   const [paused, setPaused] = useState(false)
@@ -244,7 +244,7 @@ function Inspector({
 
   // Final states replace the page; while reconnecting the last list stays visible under a notice.
   if (!routing && channel.phase !== "ready" && feed.records.length === 0)
-    return <State kind={kind} title={`Waiting for the ${kind}`} detail={waiting} />
+    return <State kind={kind} title={"Waiting for the tunnel"} detail={waiting} />
   if (
     channel.phase !== "ready" &&
     (feed.records.length === 0 || ["denied", "update", "gone"].includes(channel.phase))
@@ -409,7 +409,7 @@ function Inspector({
         open={clearing}
         onOpenChange={setClearing}
         title="Clear captured requests?"
-        description={`Every captured request for ${kind === "preview" ? "this preview" : hostOf(address) || "this address"} is deleted from the machine.`}
+        description={`Every captured request for ${hostOf(address) || "this tunnel"} is deleted from the machine.`}
         action="Clear"
         pending="Clearing…"
         mutation={{ mutationFn: feed.clear, onSuccess: () => setPicked("") }}

@@ -106,6 +106,7 @@ def run(t):
         live['tunnel'].append(created['tunnel']['id'])
         urls['tunnel'] = created['tunnel']['stable_endpoint'].rstrip('/') + '/'
         for kind, url in urls.items():
+            common.access_key(t, machine, kind, live[kind][0], url)
             t.wait_until(common.serves(url, marker), 180, f'the {kind} to serve before the cut', interval=3)
         t.note('public_urls', ' '.join(urls.values()))
 

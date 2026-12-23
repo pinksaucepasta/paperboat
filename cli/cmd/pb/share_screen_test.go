@@ -71,7 +71,7 @@ func TestSharingAPortTakesTheDefaultAccessAndIsCopied(t *testing.T) {
 		t.Fatalf("copied %q, screens %q", script.copied, script.titles)
 	}
 	link := script.menus[0]
-	if link.Items[0].ID != "copy" || !strings.Contains(link.Subtitle, "Anyone with the link can open it") || !strings.Contains(link.Subtitle, "127.0.0.1:3000") {
+	if link.Items[0].ID != "copy" || !strings.Contains(link.Subtitle, "Who can open it: Anyone with the link") || !strings.Contains(link.Subtitle, "127.0.0.1:3000") {
 		t.Fatalf("link screen = %+v", link)
 	}
 }
@@ -115,7 +115,7 @@ func TestShareFormShowsTheWorkspaceDefault(t *testing.T) {
 	if form.access() != "public" || !slices.Contains(form.options.args(), "--public") {
 		t.Fatalf("after a choice: %q, %v", form.access(), form.options.args())
 	}
-	if who := (shareLink{access: "public", effective: tunnelv1.EffectiveAccessSignInFree}).who(); who != "You and people you add" {
+	if who := (shareLink{access: "public", effective: tunnelv1.EffectiveAccessSignInFree}).who(); who != "Only me" {
 		t.Fatalf("a public link on Free: %q", who)
 	}
 }

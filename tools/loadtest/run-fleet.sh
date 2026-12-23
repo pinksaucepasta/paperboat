@@ -1,11 +1,11 @@
 #!/bin/bash
 # Simulated machine fleet against the real router and an isolated PostgreSQL 17 with pg_stat_statements, on a staging
 # VM (never the production host or database). Per step it prints the server's and PostgreSQL's CPU cores per machine
-# (server/internal/app/load_fleet_test.go) and PostgreSQL's top statements by total time and calls.
+# (server/ee/e2e/load_fleet_test.go) and PostgreSQL's top statements by total time and calls.
 #
 #   tools/loadtest/run-fleet.sh <app.load.test> [machines,...]    default 500,1500,3000
 #
-# Build the binary from a clean tree: (cd server && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./internal/app/)
+# Build the binary from a clean tree: (cd server && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./ee/e2e)
 # Env: PAPERBOAT_FLEET_SECONDS (measured window, 300), PAPERBOAT_FLEET_ACCOUNTS (300), PAPERBOAT_FLEET_SETTLE_SECONDS (90),
 # PAPERBOAT_FLEET_OUT (result directory, default ./fleet-results).
 set -euo pipefail

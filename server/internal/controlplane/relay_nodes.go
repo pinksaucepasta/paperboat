@@ -20,8 +20,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 )
 
@@ -135,8 +138,11 @@ func relayServingPin(pin string) (canonical string, ok bool) {
 
 // relayStoredObservation is the fragment a relay report merges into the node's stored observation: the mesh counters (nil
 // leaves none) and the serving pin (empty leaves the stored pin as it is).
-func relayStoredObservation(mesh *nodemesh.Stats, servingPin string) ([]byte, error) {
+func relayStoredObservation(mesh *nodemesh.Stats, servingPin, reportedIP string) ([]byte, error) {
 	fragment := map[string]any{}
+	if reportedIP != "" {
+		fragment["reported_ip"] = reportedIP // as an edge's (Heartbeat)
+	}
 	if mesh != nil {
 		fragment["mesh"] = mesh
 	}
@@ -157,7 +163,7 @@ func (s *EdgeService) StartRelayNode(ctx context.Context, in relayNodeStart) (re
 	if !ok {
 		return out, invalidUsage("relay_nodes.go:serving_spki_sha256")
 	}
-	fragment, err := relayStoredObservation(nil, servingPin)
+	fragment, err := relayStoredObservation(nil, servingPin, "")
 	if err != nil {
 		return out, err
 	}
@@ -284,10 +290,14 @@ func (s *EdgeService) ObserveRelayNode(ctx context.Context, in relayNodeObservat
 // split among them is max-min fair as in Doorman's FairShare (github.com/youtube/doorman); a central bucket would put the control plane on every
 // packet's path.
 func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand map[string]relayshare.Demand, set relaySubjectSet, now time.Time, out *relayNodeLeaseDocument) error {
+	if planlimits.NoPlans() { // the relay's own ceiling
+		return nil
+	}
 	if customerOwned, err := s.customerOwnedNode(ctx, nodeID); err != nil || customerOwned {
 		return err // a customer-owned relay is never limited, and its accounts' demand is not Paperboat's to divide
 	}
-	out.AccountMbit = s.fairUse.RelayMbitFree // an account the plan lookup did not list: Free's speed
+	free := limits.ForPlan(limits.Free)
+	out.AccountMbit = free.RelayMbit // an account the plan lookup did not list: Free's speed
 	accounts := make([]string, 0, len(set.list))
 	listed := map[string]bool{}
 	for _, subject := range set.list {
@@ -300,10 +310,10 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 	if s.relayPool != nil {
 		slow = s.relayPool.DeniedAmong(ctx, accounts, now, relayPoolFreshLookups)
 	}
-	// One plan lookup for every listed account: paid ones run at the paid speed, or the paid slow speed once their pool is used up.
-	paid, err := bandwidthgate.PaidAccounts(ctx, s.store, accounts)
+	// One plan lookup for every listed account: each runs at its plan's speed, or at its plan's slow speed once a pool is used up.
+	plans, err := bandwidthgate.Plans(ctx, s.store, accounts)
 	if err != nil {
-		paid, slow = nil, nil // fail-safe: a failed plan lookup leaves the accounts at the Free speed this round
+		plans, slow = nil, nil // fail-safe: a failed plan lookup leaves the accounts at the Free speed this round
 	}
 	isSlow := make(map[string]bool, len(slow))
 	for _, account := range slow {
@@ -311,18 +321,20 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 	}
 	plan := make(map[string]float64, len(accounts))
 	for _, account := range accounts {
-		mbit := s.fairUse.RelayMbitFree
-		if paid[account] {
-			mbit = s.fairUse.RelayMbitPaid
+		// The best of its plans. The slow speed is the one its edge traffic runs at (one pool, one slow speed).
+		fast, slowest := 0.0, 0.0
+		for _, name := range plans[account] {
+			set := limits.ForPlan(name)
+			fast, slowest = max(fast, set.RelayMbit), max(slowest, set.SlowMbit)
 		}
-		if isSlow[account] {
-			// the plan's slow speed, the same one the account's edge traffic runs at (one pool, one slow speed)
-			mbit = float64(s.fairUse.EdgeFreeBytesPerSecond) * 8 / 1e6
-			if paid[account] {
-				mbit = float64(s.fairUse.EdgeBytesPerSecond) * 8 / 1e6
-			}
+		switch {
+		case fast == 0:
+			plan[account] = free.RelayMbit
+		case isSlow[account]:
+			plan[account] = slowest
+		default:
+			plan[account] = fast
 		}
-		plan[account] = mbit
 	}
 	// An account more than one relay carries gets this relay's share of its speed (a new connection here starts at the start
 	// allowance, not at the full speed); one carried here alone is listed when its plan speed is not the default.
@@ -331,7 +343,7 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 		mbit := plan[account]
 		if share, shared := shares[account]; shared {
 			mbit = share
-		} else if mbit == s.fairUse.RelayMbitFree {
+		} else if mbit == free.RelayMbit {
 			continue
 		}
 		out.AccountSpeeds = append(out.AccountSpeeds, relayAccountSpeed{Account: account, Mbit: mbit})
@@ -399,7 +411,7 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 	// below tells it to drain. Refusing it killed the relay at once and fenced every restart (a 409 loop until undrain).
 	// The mesh counters ride in the node's stored observation (operatorinfra.Node.Forward reads them); a relay that sends none clears them.
 	// The serving pin stays unless the relay reports another: the update below only replaces the mesh counters.
-	observation, err := relayStoredObservation(in.Mesh, in.ServingSPKISHA256)
+	observation, err := relayStoredObservation(in.Mesh, in.ServingSPKISHA256, audit.ClientFrom(ctx).IP)
 	if err != nil {
 		return out, set, required, err
 	}

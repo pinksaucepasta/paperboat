@@ -2,7 +2,7 @@
 .TH "PB-PREVIEW-STATUS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview-status - Show temporary preview status
+pb-preview-status - Show a temporary tunnel's status
 
 
 .SH SYNOPSIS
@@ -10,7 +10,7 @@ pb-preview-status - Show temporary preview status
 
 
 .SH DESCRIPTION
-Show one preview's access, target, state and deadline. A preview that exists is not
+Show one temporary tunnel's access, target, state and deadline. One that exists is not
 necessarily reachable: if nothing answers on the target yet, visitors see "App not responding"
 until your app starts.
 
@@ -24,7 +24,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--json\fP[=false]
-	print the canonical preview resource as JSON
+	print the tunnel as JSON
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

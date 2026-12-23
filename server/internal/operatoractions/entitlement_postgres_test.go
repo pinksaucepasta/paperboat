@@ -98,7 +98,7 @@ func TestEntitlementGrantAndRevokeThroughReceipts(t *testing.T) {
 		t.Fatalf("running grants %d of %d bytes (a replay must not add one)", n, amount)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.entitlement_grant' AND resource_id=$1 AND resource_type='billing_workspace' AND metadata->>'entitlement'='bandwidth' AND metadata->>'grant_id'=$2`, personal, granted.GrantID).Scan(&events); err != nil || events != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='allowance.granted' AND resource_id=$1 AND resource_type='billing_workspace' AND metadata->>'entitlement'='bandwidth' AND metadata->>'grant_id'=$2`, personal, granted.GrantID).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("audit events=%d %v", events, err)
 	}
 
@@ -132,7 +132,7 @@ func TestEntitlementGrantAndRevokeThroughReceipts(t *testing.T) {
 	if _, n := running(personal, "bandwidth"); n != 0 {
 		t.Fatal("a revoked grant still runs")
 	}
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.entitlement_revoke' AND resource_id=$1 AND metadata->>'grant_id'=$2`, personal, granted.GrantID).Scan(&events); err != nil || events != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='allowance.ended' AND resource_id=$1 AND metadata->>'grant_id'=$2`, personal, granted.GrantID).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("revoke audit events=%d %v", events, err)
 	}
 }

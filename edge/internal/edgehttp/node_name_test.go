@@ -98,7 +98,7 @@ func TestForwardedVisitorLeavesALogLine(t *testing.T) {
 	listener := &SharedTLSListener{ctx: context.Background()}
 	server, client := net.Pipe()
 	defer client.Close()
-	if !listener.forwardVisitor(&ForwardHooks{Forwarder: dir}, server, server, "app.example.test") {
+	if !listener.forwardVisitor(&ForwardHooks{Forwarder: dir}, server, server, "app.example.test", false) {
 		t.Fatal("visitor was not forwarded")
 	}
 	var line struct {

@@ -626,6 +626,26 @@ SET state = sqlc.arg(state), online = sqlc.arg(online), last_seen_at = now(),
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND deleted_at IS NULL
   AND state NOT IN ('revoked','deleted');
 
+-- name: RuntimeObservationUnchanged :one
+-- Whether an observation says only what the row already holds, so recording it (the four statements below under the
+-- row's lock) would write nothing. Each condition is the negation of one of theirs: presence and what the reporter is
+-- (MarkUserMachineOnlineFromHelper), a pairing still waiting for its machine (MarkPairingInstallationReady), and the
+-- diagnostics (RecordUserMachineRuntimeDiagnostics; has_diagnostics is false for a report without a worker).
+SELECT (EXISTS(SELECT 1 FROM user_machines um
+  WHERE um.id = sqlc.arg(id) AND um.environment_id = sqlc.arg(environment_id)
+    AND um.seat_state = 'occupied' AND um.deleted_at IS NULL AND um.state = 'online' AND um.online
+    AND um.last_seen_at >= now() - make_interval(secs => sqlc.arg(presence_refresh_seconds)::double precision)
+    AND um.observed_capabilities = paperboat.machine_observed_capabilities(sqlc.arg(observed_capabilities)::text[])
+    AND sqlc.arg(reporter_version)::text IN ('', um.reporter_version) AND sqlc.arg(reporter_sha256)::text IN ('', um.reporter_sha256)
+    AND sqlc.arg(reporter_protocol_version)::integer IN (0, um.reporter_protocol_version)
+    AND sqlc.arg(reporter_capability_version)::integer IN (0, um.reporter_capability_version)
+    AND (NOT sqlc.arg(has_diagnostics)::boolean OR (um.runtime_diagnostics_observed_at IS NOT NULL
+      AND um.worker_generation = sqlc.arg(worker_generation) AND um.os_boot_id = sqlc.arg(os_boot_id)
+      AND um.worker_service_scope = sqlc.arg(worker_service_scope) AND um.connector_state = sqlc.arg(connector_state)
+      AND um.connector_generation = sqlc.arg(connector_generation))))
+  AND NOT EXISTS(SELECT 1 FROM user_machine_pairings p WHERE p.user_machine_id = sqlc.arg(id)
+    AND p.installation_state IN ('approved','material_issued','installing','connecting')))::boolean AS unchanged;
+
 -- name: MarkUserMachineOnlineFromHelper :one
 -- A heartbeat writes the row only when presence or capabilities change, or to refresh last_seen_at once it is
 -- older than presence_refresh_seconds (half the offline cutoff); an unchanged heartbeat writes nothing. A new
@@ -659,26 +679,45 @@ WITH present AS (
   FROM due d WHERE m.id = d.machine_id
   RETURNING m.id
 )
-SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible;
+SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible,
+  EXISTS(SELECT 1 FROM present WHERE prior_state <> 'online' OR NOT prior_online)::boolean AS came_online;
 
--- name: TouchUserMachinesPresence :many
--- The held machine-events wait is an idle machine's presence signal: it refreshes last_seen_at of the machines that
--- are already online once their row is older than gate_seconds, and writes nothing else (no version, no capabilities).
--- It never brings an offline machine online: that takes an observation, which also restores its capabilities. One
--- statement for every wait of the last flush interval (metering.PresenceFlushEvery).
+-- name: ClaimUserMachinesPresence :many
+-- The held machine-events wait is a machine's presence signal: from here on the server process vouches for the online
+-- ones (presence_server, migration 796), and their row is not written again while they stay. It never brings an offline
+-- machine online: that takes an observation, which also restores its capabilities.
 -- Rows are locked in id order and a row another transaction holds is skipped, so two statements touching many machines
--- cannot deadlock. It returns the skipped ones: the next flush touches them again, because the machine's next wait can
--- start after the offline cutoff.
+-- cannot deadlock; a skipped one is answered with held = false.
 WITH due AS (
   SELECT id FROM user_machines
   WHERE id = ANY(sqlc.arg(ids)::text[]) AND state = 'online' AND online AND deleted_at IS NULL
-    AND (last_seen_at IS NULL OR last_seen_at < now() - make_interval(secs => sqlc.arg(gate_seconds)::float8))
-  ORDER BY id FOR UPDATE SKIP LOCKED), touched AS (
-  UPDATE user_machines SET last_seen_at = now() FROM due WHERE user_machines.id = due.id RETURNING user_machines.id)
+    AND presence_server IS DISTINCT FROM sqlc.arg(server)::text
+  ORDER BY id FOR UPDATE SKIP LOCKED), claimed AS (
+  UPDATE user_machines SET presence_server = sqlc.arg(server)::text FROM due WHERE user_machines.id = due.id)
+SELECT m.id, (m.presence_server IS NOT DISTINCT FROM sqlc.arg(server)::text OR m.id IN (SELECT due.id FROM due))::boolean AS held
+FROM user_machines m
+WHERE m.id = ANY(sqlc.arg(ids)::text[]) AND m.state = 'online' AND m.online AND m.deleted_at IS NULL;
+
+-- name: ReleaseUserMachinesPresence :many
+-- The process has not heard the machines for quiet_seconds: they were last seen then, and MarkStaleUserMachinesOffline
+-- takes those that do not come back. It returns those still held, because another transaction had their row.
+WITH mine AS (
+  SELECT id FROM user_machines WHERE id = ANY(sqlc.arg(ids)::text[]) AND presence_server = sqlc.arg(server)::text
+  ORDER BY id FOR UPDATE SKIP LOCKED), released AS (
+  UPDATE user_machines m SET presence_server = NULL, last_seen_at = now() - make_interval(secs => quiet.seconds)
+  FROM mine JOIN (SELECT unnest(sqlc.arg(ids)::text[]) AS id, unnest(sqlc.arg(quiet_seconds)::float8[]) AS seconds) quiet ON quiet.id = mine.id
+  WHERE m.id = mine.id)
 SELECT m.id FROM user_machines m
-WHERE m.id = ANY(sqlc.arg(ids)::text[]) AND m.state = 'online' AND m.online AND m.deleted_at IS NULL
-  AND (m.last_seen_at IS NULL OR m.last_seen_at < now() - make_interval(secs => sqlc.arg(gate_seconds)::float8))
-  AND m.id NOT IN (SELECT touched.id FROM touched);
+WHERE m.id = ANY(sqlc.arg(ids)::text[]) AND m.presence_server = sqlc.arg(server)::text AND m.id NOT IN (SELECT mine.id FROM mine);
+
+-- name: BeatPresenceServer :exec
+INSERT INTO presence_servers(id, seen_at) VALUES (sqlc.arg(server), now())
+ON CONFLICT (id) DO UPDATE SET seen_at = now();
+
+-- name: ReleaseGonePresenceServers :execrows
+-- The machines of server processes that stopped (or cannot reach the database) were last seen when their process was.
+WITH gone AS (DELETE FROM presence_servers WHERE seen_at < sqlc.arg(cutoff) RETURNING id, seen_at)
+UPDATE user_machines m SET presence_server = NULL, last_seen_at = gone.seen_at FROM gone WHERE m.presence_server = gone.id;
 
 -- name: GetUserMachineRuntimeInstanceForUpdate :one
 SELECT online, last_seen_at, os_boot_id, worker_generation
@@ -699,11 +738,12 @@ RETURNING id;
 -- name: MarkStaleUserMachinesOffline :many
 -- At most 1,000 machines per statement, so a fleet swept at once (a write stall) neither holds its rows together nor is
 -- woken in one instant; the next tick takes the rest.
+-- A machine a server process vouches for is not looked at.
 UPDATE user_machines
 SET state = 'offline', online = false, observed_capabilities = '{}'::text[], updated_at = now(), version = version + 1
-WHERE user_machines.state = 'online' AND user_machines.online = true AND user_machines.last_seen_at < sqlc.arg(cutoff) AND user_machines.id IN (
+WHERE user_machines.state = 'online' AND user_machines.online AND user_machines.presence_server IS NULL AND user_machines.last_seen_at < sqlc.arg(cutoff) AND user_machines.id IN (
   SELECT stale.id FROM user_machines stale
-  WHERE stale.state = 'online' AND stale.online = true AND stale.last_seen_at < sqlc.arg(cutoff)
+  WHERE stale.state = 'online' AND stale.online AND stale.presence_server IS NULL AND stale.last_seen_at < sqlc.arg(cutoff)
   ORDER BY stale.id LIMIT 1000)
 RETURNING id;
 
@@ -1376,3 +1416,6 @@ WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL AND (
 SELECT d.workspace::text AS workspace, coalesce(d.reason, '')::text AS reason, coalesce(d.policy_version, 0)::bigint AS policy_version
 FROM machine_access_decision(sqlc.arg(actor)::text, sqlc.arg(machine)::text, sqlc.arg(capability)::text,
  sqlc.arg(scope_set)::boolean, sqlc.narg(scope_team)::text) d;
+
+-- name: APITokenSeesMachine :one
+SELECT paperboat.api_token_scope_sees(sqlc.arg(token)::text, sqlc.arg(machine_id)::text, NULL)::boolean;

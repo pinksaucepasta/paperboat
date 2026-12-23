@@ -464,7 +464,7 @@ ignores `state` and returns deleted tombstones (console/NOTES.md).
 
 - F9-01: `https://<port>.<m>.<local domain>` and `https://<m>.<local domain>:<port>` open with trusted HTTPS from every client platform — all pairs.
 - F9-02: Raw TCP via `127.100.x.x` and `pb access machine <m> --port <p> --listen 127.0.0.1:<q>`.
-- F9-03: `pb config local-access` alias, domain and proxy settings apply and reset correctly.
+- F9-03: a workspace's own domain for private access works on every computer and phone of the workspace with nothing to run there.
 - F9-04: Access is denied without permission; revoking access ends active flows.
 - F9-05: Works over direct P2P and over relay fallback (block UDP to force relay).
 - F9-06: `pb edge list`, `pb relay list` correct; console Network shows edges, relays and real latency.

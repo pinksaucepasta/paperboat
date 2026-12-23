@@ -22,7 +22,7 @@ import { dateInDays, daysUntil, expiryChoices, permissionDetails, tokenScope } f
 import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { TokenMachines } from "@/components/access/token-machines"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { NativeSelect } from "@/components/native-select"
 import { SecretOnce } from "@/components/secret-once"
 import { SectionHeading } from "@/components/section"

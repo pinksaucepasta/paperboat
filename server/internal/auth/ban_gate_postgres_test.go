@@ -46,10 +46,10 @@ func TestBannedIdentityAndBlockedNetworkCannotSignInPostgres(t *testing.T) {
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.ip_blocks WHERE reason=$1`, prefix)
 		store.SQL().ExecContext(bg, `DELETE FROM paperboat.users WHERE workos_subject LIKE $1`, prefix+"%")
 	})
-	s := NewService(store, nil, FakeWorkOSVerifier{}, []string{"test-ban-key"}, true)
+	s := NewService(store, nil, FakeSignInVerifier{}, []string{"test-ban-key"}, true)
 	login := func(ctx context.Context, subject, email string) (User, error) {
 		service := *s
-		service.verifier = sessionLogoutVerifier{profile: WorkOSProfile{Subject: prefix + subject, Email: email, EmailVerified: true}}
+		service.verifier = sessionLogoutVerifier{profile: SignInProfile{Subject: prefix + subject, Email: email, EmailVerified: true}}
 		user, _, err := service.VerifyCallback(ctx, CallbackInput{Code: "verified-provider-code"})
 		return user, err
 	}
@@ -79,7 +79,7 @@ func TestBannedIdentityAndBlockedNetworkCannotSignInPostgres(t *testing.T) {
 	}
 	// An unverified alias of the banned address is refused as banned, not as "verify first" (which tells it the address has an account).
 	unverified := *s
-	unverified.verifier = sessionLogoutVerifier{profile: WorkOSProfile{Subject: prefix + "unverified", Email: prefix + ".person+x@example.test"}}
+	unverified.verifier = sessionLogoutVerifier{profile: SignInProfile{Subject: prefix + "unverified", Email: prefix + ".person+x@example.test"}}
 	if _, _, err := unverified.VerifyCallback(ctx, CallbackInput{Code: "verified-provider-code"}); !errors.Is(err, ErrAccountBanned) {
 		t.Fatalf("unverified alias: %v, want ErrAccountBanned", err)
 	}

@@ -24,7 +24,7 @@ type testNonces struct {
 
 func newTestNonces() *testNonces { return &testNonces{seen: map[string]bool{}} }
 
-func (n *testNonces) ReserveProofNonce(_ context.Context, signer, nonce, _ string, _ time.Time) (bool, error) {
+func (n *testNonces) ReserveProofNonce(_ context.Context, signer, nonce, _ string, _, _ time.Time) (bool, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.seen[signer+"\x00"+nonce] {

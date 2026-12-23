@@ -3,13 +3,12 @@
 import { toast } from "sonner"
 import { CheckIcon, PencilSimpleIcon, WarningIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
 import {
   addressParts,
   hostOf,
   patchTunnel,
   subdomainAvailabilityQuery,
-  subdomainPattern,
+  wellFormedSubdomain,
   type Tunnel,
 } from "@/lib/tunnels"
 import { Button } from "@/components/ui/button"
@@ -24,6 +23,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { useSettled } from "@/lib/use-settled"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** The pencil next to a tunnel's address; opens the dialog that picks a new one. */
@@ -46,16 +46,6 @@ export function ChangeAddress({ tunnel, disabled }: { tunnel: Tunnel; disabled?:
   )
 }
 
-/** The typed label once the typing has paused, so the availability check runs per name, not per keystroke. */
-function useSettled(value: string) {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), 400)
-    return () => clearTimeout(timer)
-  }, [value])
-  return settled
-}
-
 function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () => void }) {
   const queryClient = useQueryClient()
   const { label: current, base } = addressParts(tunnel.stable_endpoint)
@@ -63,7 +53,7 @@ function ChangeAddressDialog({ tunnel, onClose }: { tunnel: Tunnel; onClose: () 
   const label = typed.trim()
   const settled = useSettled(label)
   const unchanged = label === current
-  const wellFormed = subdomainPattern.test(label) && !/^\d+$/.test(label) && !label.startsWith("xn--")
+  const wellFormed = wellFormedSubdomain(label)
   const check = useQuery({
     ...subdomainAvailabilityQuery(tunnel.id, settled),
     enabled: settled === label && !unchanged && wellFormed,

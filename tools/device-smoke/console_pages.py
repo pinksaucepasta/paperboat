@@ -5,7 +5,7 @@ against the live console and removes everything again. The browser may run on an
   console-public          F15-06, W-14, W-08, W-13, F14-09 (console half): read only, on the smoke team owner's session
   console-account         F2-02, F1-12, F1-01 (Linux), F2-07, F2-06 (keep awake), F18-09, F18-11, F9-06
   console-account-delete  F2-09, with a machine, preview, tunnel, ENV vault and API token
-  console-previews        F7-06 (New preview dialog on an account's first and next preview, list, stop), F17-01..F17-06
+  console-previews        F7-06 (New tunnel dialog on an account's first and next temporary tunnel, list, delete), F17-01..F17-06
   console-tunnels         F8-08, F8-16, W-10, W-11, preview and tunnel IP rules
   console-files           F6-06 (own machines): the Files screens
   console-team            F6-06 (team requests), F12-07, F12-04, F27-01, W-15, F10-08 (team), F2-09 (refusal)
@@ -146,25 +146,15 @@ def inspector_refusals(m, owner_state, stranger_state, prefix):
         m.at(prefix, '%s preview stop %s --json' % (f.PB, preview), check=False, timeout=120)
 
 
-def stop_previews(m, state):
-    """Whatever a failed preview check left running on the throwaway account."""
-    for item in data(m, state, '/v1/previews?workspace=personal')['items']:
-        if item['state'] in ('ready', 'provisioning', 'starting'):
-            api(m, state, 'DELETE', '/v1/previews/' + item['id'])
-
-
 def console_previews(m):
     f = fx()
     _, state = m.account('prev')
     name, _, prefix = machine(m, 'pv', state)
     serve(m, prefix, 18088)
-    # The account's first preview and then another: the page of an account without previews is a different one.
+    # The account's first tunnel and then another: the page of an account without tunnels is a different one.
     wanted = {'__port': '18088', '__machine': name}
-    results = [paste(m, 'check-previews.js', '/previews', state, wanted, label='first-preview', timeout=600)]
-    if results[0][1]:
-        stop_previews(m, state)
-    results.append(paste(m, 'check-previews.js', '/previews', state, wanted, label='next-preview', timeout=600))
-    stop_previews(m, state)
+    results = [paste(m, 'check-previews.js', '/tunnels', state, wanted, label='first-tunnel', timeout=600)]
+    results.append(paste(m, 'check-previews.js', '/tunnels', state, wanted, label='next-tunnel', timeout=600))
     results.append(shell(m, 'inspector', [str(HERE / 'final_console_inspector.sh'), f.HOST, name], state,
                          env=dict(browser_env(), HOLD=f.ENV.get('SMOKE_INSPECTOR_HOLD', '300')), timeout=1500))
     _, stranger = m.account('prev-other')

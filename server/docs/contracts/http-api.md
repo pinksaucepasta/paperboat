@@ -343,6 +343,25 @@ ENV injection default on; a deny rule in the machine's home access policy turns 
 (for its owner too). Turning an incoming service off does not disable outgoing access, and it
 never replaces exact-resource authorization, revocation or readiness.
 
+### Tunnels and previews as one list
+
+- `GET /v1/publications` (`workspace`, `q`, `state=live|paused|ended`, `owner`, `machine_id`, `cursor`,
+  `limit`) returns the workspace's tunnels and previews together, told apart by `kind`. Each row is exactly what
+  `GET /v1/tunnels` or `GET /v1/previews` returns to the same person, and needs both `tunnels:read` and `previews:read`.
+  What runs comes first, newest first, then paused tunnels; ended previews and tunnels past their time limit are listed
+  only with `state=ended`. `counts` says how many are live, paused and ended under the other filters.
+
+### A new tunnel's address
+
+- `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
+  with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
+  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>` (on own edges `<region>.<domain>:<port>` while DNS has the region's record, else `<ip>:<port>`).
+- Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
+  public port number. Both routes are created, or neither.
+- `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can
+  have the label (limited like address changes) and names the `domain` the address is under. An empty `subdomain` asks only for
+  that domain. Clients show this domain and never build an address themselves.
+
 ### Preview Leases
 
 - `POST /v1/previews` creates one durable `preview_lease` plus a resumable create
@@ -432,6 +451,10 @@ regions. The managed hostname is always admitted; a custom alias is admitted
 only while its exact domain binding is ownership-verified with certificate
 strategy `none`. The origin presents and owns the certificate. Wildcards,
 missing SNI, HTTP paths/headers, and edge HTTP authentication do not apply.
+
+A public `tcp` or `udp` route takes no domain binding: `POST /v1/tunnels/{id}/domains` answers 400 `hostname_not_available` with
+the address that works. A tunnel of such ports answers `stable_endpoint` as `host:port`. The port belongs to the tunnel until its
+route is deleted, whatever edge serves it and however often it is paused.
 
 - HTTPS origins use system CA and hostname verification by default. `custom_ca` trusts
   the route's own CA: `ca_pem`, PEM CA certificates (at most 8, 16 KiB), validated on write. Optional
@@ -567,7 +590,8 @@ for diagnostics. The response
 is `{data: {schema: "paperboat.runtime-carrier/v1", binding, attachment_generation,
 config_content_hash, edge_endpoints, hostname, route_kind, route_revision,
 expires_at, backup, edge_candidates, active_edge_node_id,
-active_edge_process_epoch}}` (plus `endpoints_served` and `tunnel_endpoints_served` when every
+active_edge_process_epoch}}` (plus `edge_address`, where the server verified that a workspace's own edge answers: it is dialed
+before the host of `edge_endpoints`, which TLS verifies; and `endpoints_served` and `tunnel_endpoints_served` when every
 edge of the attachment serves endpoint and tunnel routes on these carriers). `backup` is a second complete admission when a
 separate eligible failure domain exists. Candidates are bounded to 32 and
 carry probe addresses only; the carrier still authenticates its exact edge.
@@ -674,8 +698,7 @@ unredeemed tickets it may; they lapse after 30 seconds) and `unauthenticated` (4
 ended). A caller never retries a 404 or 409 in a loop.
 
 Code admission is bounded to 120 attempts/minute and the shared-terminal viewer cap of
-unexpired guest identities per terminal (`billing.limits.viewers_per_shared_terminal`,
-default 50), serialized in PostgreSQL across server processes. Rate limits return
+unexpired guest identities per terminal (the plan's, 50 to start with), serialized in PostgreSQL across server processes. Rate limits return
 429 with `Retry-After: 60`; capacity returns 409 with guidance to reset access.
 Normal code expiry choices support a small collaboration session through a full
 workday, with an explicit 24-hour maximum rather than permanent guest authority.

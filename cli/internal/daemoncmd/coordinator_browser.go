@@ -73,24 +73,30 @@ func (c *Coordinator) prepareBrowserGatewayLocked(ctx context.Context, client gu
 	state := &browserGatewayState{}
 	state.set(routes, denied)
 	life := c.ctx // the handshake's certificate and trust steps also end when Stop cancels the coordinator
-	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), Routes: routes, IssueCertificate: func(certCtx context.Context, hostname string) (tls.Certificate, error) {
+	proxy, err := splitdns.NewProxy(splitdns.ProxyConfig{ConsoleURL: c.cfg.ConsoleURL, DeniedHosts: denied, Domain: c.localDomain(), OwnDomain: c.private.served, Routes: routes, IssueCertificate: func(certCtx context.Context, asked string) (tls.Certificate, error) {
 		certCtx, cancel := context.WithCancel(certCtx)
 		defer cancel()
 		if life != nil {
 			defer context.AfterFunc(life, cancel)()
+		}
+		hostname := asked // as the routes know it; the certificate is for the asked name
+		if own := c.private.served(); own != "" {
+			if name, ok := strings.CutSuffix(asked, "."+own); ok {
+				hostname = name + "." + c.localDomain()
+			}
 		}
 		current, deniedNow := state.get()
 		if deniedNow[hostname] {
 			return tls.Certificate{}, errors.New("configured browser alias destination is unavailable")
 		}
 		if hostname == c.localDomain() { // the bare-domain page: no machine or port behind it
-			return c.issueBrowserCertificate(certCtx, client, hostname, "", 0)
+			return c.issueBrowserCertificate(certCtx, client, asked, "", 0)
 		}
 		route, ok := browserRouteForHostDomain(current, hostname, c.localDomain())
 		if !ok {
 			return tls.Certificate{}, errors.New("unregistered browser certificate route")
 		}
-		return c.issueBrowserCertificate(certCtx, client, hostname, route.MachineID, route.Port)
+		return c.issueBrowserCertificate(certCtx, client, asked, route.MachineID, route.Port)
 	}, RevocationList: func(crlCtx context.Context, _ string) ([]byte, []byte, error) {
 		issuer, ok := client.(interface {
 			Certificate(context.Context, string) (machineguard.CertificateBundle, error)
@@ -401,8 +407,8 @@ func (c *Coordinator) issueBrowserCertificate(ctx context.Context, client guarde
 		return tls.Certificate{}, errors.New("invalid local certificate issuer")
 	}
 	root, err := x509.ParseCertificate(rootBlock.Bytes)
-	if err != nil || !root.IsCA || !root.PermittedDNSDomainsCritical || len(root.PermittedDNSDomains) != 1 || !splitdns.CAConstraintMatches(root.PermittedDNSDomains[0], c.localDomain()) {
-		return tls.Certificate{}, errors.New("local certificate issuer must be namespace constrained")
+	if err != nil || !root.IsCA {
+		return tls.Certificate{}, errors.New("local certificate issuer is not a certificate authority")
 	}
 	cert, err := tls.X509KeyPair(bundle.CertificatePEM, bundle.PrivateKeyPEM)
 	if err != nil {

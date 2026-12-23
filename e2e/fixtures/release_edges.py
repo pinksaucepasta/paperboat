@@ -15,7 +15,7 @@ from pathlib import Path
 
 from e2e.core import verdict as V
 
-SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host") and "vantages" (each with "name" and an ssh "host"), like deploy/release.example.json'
+SHAPE = 'a JSON object with non-empty "regions" (each with "name" and an ssh "host"), like deploy/release.example.json'
 EDGE = "--filter 'name=paperboat-pbh-.*-edge'"  # pbh's edge container (deploy/check-edges.sh, as G-58)
 CONTAINER = f"docker ps -q {EDGE} | head -1"
 NODE_SCAN = (f"docker ps -q {EDGE} | xargs -r docker inspect --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}'"
@@ -49,9 +49,8 @@ def release_config():
     except (OSError, ValueError) as problem:
         raise V.SetupError(f'no usable release config at {path} (set E2E_RELEASE_CONFIG to its path or place it '
                            f'there): it must be {SHAPE}: {problem}') from None
-    if not config.get('regions') or not config.get('vantages'):
-        raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions or vantages: it must be {SHAPE} '
-                           f'(have regions: {bool(config.get("regions"))}, vantages: {bool(config.get("vantages"))})')
+    if not config.get('regions'):
+        raise V.SetupError(f'{path} (E2E_RELEASE_CONFIG) names no regions: it must be {SHAPE}')
     return config
 
 

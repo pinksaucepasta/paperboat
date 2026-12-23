@@ -20,8 +20,8 @@ var (
 	ErrNotFound             = errors.New("team resource not found")
 	ErrConflict             = errors.New("team changed; refresh and retry")
 	ErrMachineAliasConflict = errors.New("machine alias already exists in the destination; rename the machine before transferring it")
-	ErrMachinePublication   = errors.New("stop public previews and make public tunnels private/team or delete them before transferring this machine")
-	ErrMachineTeamResources = errors.New("end the team's previews and tunnels on this machine before moving it to a personal account")
+	ErrMachinePublication   = errors.New("stop the public temporary tunnels and make the others private/team or delete them before transferring this machine")
+	ErrMachineTeamResources = errors.New("end the team's tunnels on this machine before moving it to a personal account")
 	ErrMachineOwnerLeft     = errors.New("the person who enrolled this machine is no longer in the team; remove the machine instead")
 	ErrBillingActive        = errors.New("cancel the team subscription before deleting the team")
 	ErrExpired              = errors.New("team invitation expired or already used")
@@ -72,7 +72,7 @@ func (e *LimitError) Noun() string {
 	case "team":
 		return "teams for this account"
 	}
-	return "previews and tunnels"
+	return "tunnels"
 }
 
 // CheckResourceCapTx refuses binding one more entry of kind when the team already holds its plan's team ceiling
