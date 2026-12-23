@@ -52,6 +52,8 @@ type Config struct {
 	// Wake makes the next poll tick run an attachment round at once: a preview or private route changed (their
 	// machine events). Without it a healthy carrier asks again only every healthyRecheck.
 	Wake <-chan struct{}
+	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
+	EdgesChanged <-chan struct{}
 }
 
 type Service struct {
@@ -432,6 +434,11 @@ func (s *Service) run(ctx context.Context) {
 		select {
 		case <-s.config.Wake:
 			pacer.wake()
+		default:
+		}
+		select {
+		case <-s.config.EdgesChanged:
+			pacer.within(time.Now(), edgesChangedSpread)
 		default:
 		}
 		if s.leaving.Load() || !pacer.due(time.Now(), carrierLost(lives, publisherKey)) {

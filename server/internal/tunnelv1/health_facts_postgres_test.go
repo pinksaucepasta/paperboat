@@ -104,6 +104,15 @@ VALUES ($1,$2,$3,$4,$5,'exact','dns-challenge://test','stable.example.test','gen
 	if err != nil || facts.HostConnected {
 		t.Fatalf("an agent whose carrier expired still counts as online: %+v err=%v", facts, err)
 	}
+	// A carrier that is up has no deadline: when its edge dies too, the machine's own presence says whether it is there.
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at='9999-01-01' WHERE route_id=$1`, carrierRoute)
+	for _, online := range []bool{true, false} {
+		exec(`UPDATE paperboat.user_machines SET online=$2,state=CASE WHEN $2 THEN 'online' ELSE 'offline' END WHERE id=$1`, host, online)
+		if facts, err = f.repository.HealthFacts(ctx, account, tunnel, now.Add(2*time.Hour)); err != nil || facts.HostConnected != online {
+			t.Fatalf("dead edge, machine online=%v: %+v err=%v", online, facts, err)
+		}
+	}
+	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=$2::timestamptz+interval '1 hour' WHERE route_id=$1`, carrierRoute, now)
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,true,$6)`, route, tunnel, node, epoch, session, now)
 	facts, err = f.repository.HealthFacts(ctx, account, tunnel, now)
 	if err != nil || !facts.EngineServed {

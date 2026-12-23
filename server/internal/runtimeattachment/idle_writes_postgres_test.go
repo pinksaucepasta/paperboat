@@ -124,6 +124,52 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 	assertLifetime(pulled[0], before)
 }
 
+// A carrier that is up has nothing to renew: hours after its admission the attachment writes nothing and lets the machine ask
+// rarely, and the route on it stays valid. Its deadline counts again from the moment the edge reports it down.
+func TestConnectedCarrierNeedsNoRenewalOnPostgres(t *testing.T) {
+	f := newAgentFixture(t, "connected")
+	a, err := f.service.Attach(f.ctx, f.proof, f.request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carrier := carrierOn(t, a, f.node)
+	report := func(ready bool) {
+		t.Helper()
+		if err := f.service.Observe(f.ctx, f.edge, []runtimewire.Observation{{RouteID: f.route, SessionID: carrier.Binding.SessionID, AttachmentGeneration: carrier.AttachmentGeneration, Ready: ready}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remaining := func() time.Duration {
+		t.Helper()
+		var deadline time.Time
+		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT expires_at FROM runtime_carrier_attachments WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node).Scan(&deadline); err != nil {
+			t.Fatal(err)
+		}
+		return time.Until(deadline)
+	}
+	report(true)
+	if remaining() < 24*time.Hour {
+		t.Fatalf("a connected carrier still ends in %v", remaining())
+	}
+	again, err := f.service.Attach(f.ctx, f.proof, f.request)
+	if err != nil || time.Until(carrierOn(t, again, f.node).ExpiresAt) < 24*time.Hour || carrierOn(t, again, f.node).Binding.SessionID != carrier.Binding.SessionID {
+		t.Fatalf("the attachment of a connected carrier = %+v, %v", again, err)
+	}
+	// An attachment that rewrites the row (other capabilities) keeps the connected carrier's deadline.
+	changed := f.request
+	changed.Capabilities = []string{runtimewire.CapabilityEndpoints}
+	if _, err := f.service.Attach(f.ctx, f.proof, changed); err != nil || remaining() < 24*time.Hour {
+		t.Fatalf("a rewritten connected carrier ends in %v: %v", remaining(), err)
+	}
+	if pulled, err := f.service.Pull(f.ctx, f.edge, nil); err != nil || len(pulled) != 1 || time.Until(pulled[0].ExpiresAt) > 10*time.Minute {
+		t.Fatalf("the edge's own deadline must stay short: %+v %v", pulled, err)
+	}
+	report(false)
+	if remaining() > 10*time.Minute || remaining() < 9*time.Minute {
+		t.Fatalf("a carrier that went down can come back for %v, want ten minutes", remaining())
+	}
+}
+
 // A ready carrier counts while its edge reports its carriers (within 2 minutes) and sends heartbeats; its own row is
 // written only when it changes.
 func TestCarrierReadinessNeedsAReportingEdgeOnPostgres(t *testing.T) {

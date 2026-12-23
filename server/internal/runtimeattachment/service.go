@@ -58,6 +58,13 @@ func (e staticFailure) Unwrap() error { return e.cause }
 // DefaultAdmissionLifetime bounds carrier dial handshakes, independently of signed credentials.
 const DefaultAdmissionLifetime = 10 * time.Minute
 
+// connectedDeadline is the stored deadline of a carrier that is up. The edge that holds it says when it ends, and an edge
+// that no longer reports loses its carriers (carriers_reported_at), so the machine has nothing to renew; the deadline counts
+// again from the moment the edge reports the carrier down. NetBird and Headscale likewise keep a connected peer connected
+// until its stream ends (~/ref/netbird management/server/store/sql_store_peer_connection.go, ~/ref/headscale
+// hscontrol/poll.go).
+var connectedDeadline = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
 type Service struct {
 	DB                *db.DB
 	AdmissionLifetime time.Duration
@@ -145,12 +152,13 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		}
 		previous := map[string]runtimewire.Admission{}
 		previousCapabilities := map[string][]string{}
+		connected := map[string]bool{} // the edge says the carrier is up
 		previewSessions := map[string]string{}
 		var generation uint64
 		var activeNode, activeEpoch string
 		// This route's own carrier row; Attach holds endpoints.LockMachine, so a second attach waits instead of failing
 		// here with 40001 (prod 2026-11-20: 10 in 30 min).
-		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
+		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,ready,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
 		if err != nil {
 			return err
 		}
@@ -159,9 +167,9 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			var raw []byte
 			var expiresAt time.Time
 			var priorGeneration uint64
-			var active bool
+			var active, ready bool
 			var priorCapabilities []string
-			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &previewSessionID, &priorCapabilities); err != nil {
+			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &ready, &previewSessionID, &priorCapabilities); err != nil {
 				break
 			}
 			var a runtimewire.Admission
@@ -173,7 +181,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 				break
 			}
 			a.ExpiresAt = expiresAt.UTC() // a renewal moves only the column
-			previous[nodeID] = a
+			previous[nodeID], connected[nodeID] = a, ready
 			previousCapabilities[nodeID] = priorCapabilities
 			previewSessions[nodeID] = previewSessionID
 			if priorGeneration > generation {
@@ -315,15 +323,18 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			encoded, _ := json.Marshal(binding)
 			hash := sha256.Sum256(encoded)
 			admission := runtimewire.Admission{Schema: runtimewire.Schema, Binding: binding, AttachmentGeneration: rowGeneration, ConfigContentHash: "sha256:" + hex.EncodeToString(hash[:]), EdgeEndpoints: edgeEndpoints(edge.endpoint, edge.tcp, edge.quic, edge.tunnelHost), Hostname: host, RouteKind: "runtime_https_wss", RouteRevision: uint64(revision), ExpiresAt: admission.Deadline(time.Now(), s.admissionLifetime())}
+			if same && connected[edge.node] {
+				admission.ExpiresAt = connectedDeadline
+			}
 			encoded, err = json.Marshal(admission)
 			if err != nil {
 				return err
 			}
-			// While the stored admission is the same apart from its deadline, return it: with 60 % of its lifetime left
-			// nothing is written, else only the deadline (the whole row is 3 KB, half of it certificates, and every machine
-			// renews one for each edge). A machine asks again 4 to 5 minutes after a renewal (runtimeattachment/pacing.go in
-			// cli), with 5 to 6 of the 10 minutes left, so that check renews; at half, most renewed nothing and a second one
-			// followed. Every reader sets its own deadline on the stored admission.
+			// While the stored admission is the same apart from its deadline, return it. A carrier that is up needs no new
+			// one (connectedDeadline); one that is not up yet gets one when less than 60 % is left, and only the deadline is
+			// written (the whole row is 3 KB, half of it certificates). A machine asks again 4 to 5 minutes later
+			// (runtimeattachment/pacing.go in cli), with 5 to 6 of the 10 minutes left, so that check renews; at half, most
+			// renewed nothing and a second one followed. Every edge answer sets its own deadline on the stored admission.
 			if same && slices.Equal(previousCapabilities[edge.node], capabilities) {
 				kept := admission
 				kept.ExpiresAt = prior.ExpiresAt
@@ -803,7 +814,7 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 			}
 			active, unchanged := state.active, state.set && state.ready == o.Ready && (!o.Ready || state.everReady)
 			if !unchanged {
-				err := tx.QueryRow(ctx, `UPDATE runtime_carrier_attachments SET ready=$6,ever_ready=ever_ready OR $6,observed_at=now() WHERE route_id=$1 AND generation=$2 AND session_id=$3 AND edge_node_id=$4 AND edge_process_epoch=$5 AND (NOT $6 OR paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false)) RETURNING active`, o.RouteID, o.AttachmentGeneration, o.SessionID, edge.NodeID, edge.ProcessEpoch, o.Ready).Scan(&active)
+				err := tx.QueryRow(ctx, `UPDATE runtime_carrier_attachments SET ready=$6,ever_ready=ever_ready OR $6,observed_at=now(),expires_at=CASE WHEN drain_until IS NOT NULL THEN expires_at WHEN $6 THEN $7 ELSE $8 END WHERE route_id=$1 AND generation=$2 AND session_id=$3 AND edge_node_id=$4 AND edge_process_epoch=$5 AND (NOT $6 OR paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false)) RETURNING active`, o.RouteID, o.AttachmentGeneration, o.SessionID, edge.NodeID, edge.ProcessEpoch, o.Ready, connectedDeadline, admission.Deadline(time.Now(), s.admissionLifetime())).Scan(&active)
 				if errors.Is(err, pgx.ErrNoRows) {
 					stale = append(stale, o.RouteID)
 					continue

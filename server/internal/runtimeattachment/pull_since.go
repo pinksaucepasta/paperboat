@@ -25,12 +25,8 @@ type heldPull struct {
 	carriers map[string]heldCarrier
 }
 
-// heldCarrier identifies one stored admission: every write of one sets a new deadline.
-type heldCarrier struct {
-	generation int64
-	session    string
-	written    time.Time
-}
+// heldCarrier identifies one stored admission by the row version it was read from: every write makes a new one.
+type heldCarrier uint32
 
 // PullSince answers an edge's carrier pull. since is the cursor of its last answer: the answer then holds the carriers
 // admitted or rewritten after it, the routes no longer valid, and the deadline of those it keeps. Without a cursor this
@@ -50,7 +46,7 @@ func (s *Service) PullSince(ctx context.Context, edge previewattachment.PreviewE
 		last.carriers = nil
 	}
 	// OFFSET 0: read this edge's rows once, not one lookup for each valid route.
-	rows, err := s.DB.Pool().Query(ctx, `SELECT route_id,generation,session_id,expires_at FROM (SELECT * FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 OFFSET 0) a WHERE route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false))`, edge.NodeID, edge.ProcessEpoch)
+	rows, err := s.DB.Pool().Query(ctx, `SELECT route_id,version::text::bigint FROM (SELECT route_id,xmin AS version FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 OFFSET 0) a WHERE route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false))`, edge.NodeID, edge.ProcessEpoch)
 	if err != nil {
 		return runtimewire.Snapshot{}, err
 	}
@@ -59,11 +55,11 @@ func (s *Service) PullSince(ctx context.Context, edge previewattachment.PreviewE
 	for rows.Next() {
 		var route string
 		var carrier heldCarrier
-		if err := rows.Scan(&route, &carrier.generation, &carrier.session, &carrier.written); err != nil {
+		if err := rows.Scan(&route, &carrier); err != nil {
 			return runtimewire.Snapshot{}, err
 		}
 		next.carriers[route] = carrier
-		if held, ok := last.carriers[route]; !ok || held.generation != carrier.generation || held.session != carrier.session || !held.written.Equal(carrier.written) {
+		if held, ok := last.carriers[route]; !ok || held != carrier {
 			changed = append(changed, route)
 		}
 	}

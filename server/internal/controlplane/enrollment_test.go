@@ -232,7 +232,8 @@ func TestMachineControlRequestRejectsSupersededAndRevokedSessions(t *testing.T) 
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			_, err := wait(jti, generation)
-			if errors.Is(err, ErrHelperProof) && ProofRejectionReason(err) == reason {
+			// The refusal is VerifyMachineRequest's, which names the control credential's reason first and then its own.
+			if errors.Is(err, ErrHelperProof) && strings.HasPrefix(ProofRejectionReason(err), reason) {
 				return
 			}
 			if time.Now().After(deadline) {

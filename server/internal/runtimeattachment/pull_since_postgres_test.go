@@ -33,6 +33,7 @@ func TestPullSinceAnswersWhatChangedOnPostgres(t *testing.T) {
 	pull("", true, 1, 0)
 	pull(cursor, false, 0, 0)
 	pull("unknown", true, 1, 0)
+	// Any write of the stored admission sends it again, whatever it changed.
 	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=expires_at+interval '1 minute' WHERE route_id=$1 AND edge_node_id=$2`, f.route, f.node)
 	pull(cursor, false, 1, 0)
 	f.exec(t, `UPDATE control_environments SET desired_state='suspended' WHERE id=$1`, f.env)

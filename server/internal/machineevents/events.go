@@ -50,9 +50,13 @@ const (
 	// TopicLANRequests moves when the machine has a LAN discovery to run or a Wake-on-LAN packet to send
 	// (GET /v1/runtime-lan-requests).
 	TopicLANRequests = "lan_requests"
+	// TopicEdges moves when the set of Paperboat's serving edges changes (edgeset.announceServing): an edge started, came
+	// back or left. It is one number for everybody, and it wakes nobody: a machine reads it in the answer of its current
+	// wait, at most MaxWait later, so they do not all come at once.
+	TopicEdges = "edges"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
@@ -155,6 +159,7 @@ type Hub struct {
 	// generations are, so a wait that finds nothing new reads nothing.
 	caches []invalidated
 	known  *Cache[generations]
+	edges  *Cache[int64] // the generation of TopicEdges
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
 	// host waits again on a server that stays up instead of having its request reset (F21-09).
 	draining  chan struct{}
@@ -164,6 +169,7 @@ type Hub struct {
 func NewHub(pool *db.Pool, direct *pgxpool.Pool) *Hub {
 	h := &Hub{pool: pool, direct: direct, subs: map[string]map[chan struct{}]struct{}{}, accountWaits: map[string]int{}, draining: make(chan struct{})}
 	h.known = NewCache[generations](h, knownMaxAge)
+	h.edges = NewCache[int64](h, knownMaxAge)
 	return h
 }
 
@@ -569,7 +575,34 @@ func (h *Hub) changed(ctx context.Context, machineID, account string, known map[
 			changed[topic] = generation
 		}
 	}
+	if knownGeneration, waited := known[TopicEdges]; waited {
+		generation, err := h.edgesGeneration(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if generation > knownGeneration {
+			changed[TopicEdges] = generation
+		}
+	}
 	return changed, nil
+}
+
+// NotifyEdges says that the generation of Paperboat's serving edges moved, in the transaction that moves it.
+func NotifyEdges(ctx context.Context, tx Execer) error {
+	_, err := tx.Exec(ctx, `SELECT pg_notify($1,$2)`, channel, TopicEdges)
+	return err
+}
+
+func (h *Hub) edgesGeneration(ctx context.Context) (generation int64, err error) {
+	if generation, ok := h.edges.Get(TopicEdges); ok {
+		return generation, nil
+	}
+	store := h.edges.Begin(TopicEdges, TopicEdges)
+	err = h.pool.QueryRow(ctx, `SELECT coalesce(max(generation),0) FROM paperboat.serving_edges WHERE scope_kind='managed'`).Scan(&generation)
+	if err == nil {
+		store(generation)
+	}
+	return generation, err
 }
 
 // current is every topic's generation for a machine of account, from memory while nothing it is made of changed. The
