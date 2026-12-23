@@ -23,11 +23,11 @@ const (
 	// freeSignInMessage answers a browser page load of a Free plan publication that has no sign-in yet.
 	// listedSignInMessage answers a page of a public link whose owner chose who can open it in a browser.
 	listedSignInMessage = "The owner of this link chose who can open it. Open this address in your browser to sign in."
-	freeSignInMessage   = "On the free plan, visitors must sign in. Open this address in your browser to sign in. Upgrade to Pro for fully public."
+	freeSignInMessage   = "On the free plan, a link is open only to its owner and the people they add. Open this address in your browser to sign in."
 	// accessKeyMessage answers a script at a public link that is not open to anyone.
 	accessKeyMessage = "This link needs an access key. Create one on the tunnel's page in Paperboat and send it in the Paperboat-Access-Token header."
 	// freeNotListedMessage answers a signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
-	freeNotListedMessage = "On the free plan, visitors must be the owner or a viewer the owner added. This account is not one of them. Ask the owner to add you."
+	freeNotListedMessage = "On the free plan, a link is open only to its owner and the people they add. This account is not one of them. Ask the owner to add you."
 	// noAccessMessage answers a visitor a private address does not admit.
 	noAccessMessage = "This account cannot open this address. Sign in with the account it was shared with, or ask its owner to add you."
 	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to Paperboat support."

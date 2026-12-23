@@ -551,13 +551,14 @@ Every alias requires a separate handoff/session, and revocation fences all alias
 Non-navigation requests, WebSockets, APIs, and webhook POSTs never redirect or buffer
 and resend bodies for login: unauthenticated is 401, authenticated unauthorized or
 nonexistent resource is the same non-enumerating 404. Authorized origin failure is
-503 with a typed safe reason. Scoped machine credentials are resource/action-bound,
-valid at most 5 minutes and subject to the same revocation limit. Cross-origin
+503 with a typed safe reason. A public link that is not open to anyone (the Free plan, or a list of
+people) answers 401 and says that it needs an access key: its name is no secret. An access key is bound to one
+resource, lasts until it is deleted, never opens a page load, and is subject to the same revocation limit. Cross-origin
 cookie-authenticated unsafe methods and WebSocket handshakes require exact origin;
 configured application CORS does not widen Paperboat authority. An unauthenticated
 navigation may begin login without disclosing existence; post-login denial is the
-same 404. Public webhook publication is explicit; the application verifies provider
-signatures. No restricted-to-public recovery or automatic POST replay.
+same 404. A webhook sender uses a restricted resource with an access key in its link; on a public one the
+application verifies provider signatures. No restricted-to-public recovery or automatic POST replay.
 
 ### Revocation and loss of authority
 

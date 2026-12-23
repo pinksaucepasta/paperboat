@@ -115,11 +115,24 @@ func linkTools() []Tool {
 		New(Tool{Name: "preview_stop", Title: "Stop a preview", Toolset: "previews", Kind: Destroy, Idempotent: true, Scope: previewScope,
 			Description: "Stop a preview. Its address stops working."}, nil, nil, stopPreview),
 		New(Tool{Name: "access_get", Title: "Show who can open a link", Toolset: "access",
-			Description: "Show who can open a tunnel or preview: its access mode and the people on its list."}, nil, nil,
+			Description: "Show who can open a tunnel or preview: its access mode, the people on its list, and the access keys scripts use. The person creates keys in the console or with pb; their secrets are never shown here."}, nil, nil,
 			func(ctx context.Context, c *Caller, in linkInput) (any, error) {
 				a, err := c.access(ctx, in)
-				return a.show(), err
+				if err != nil {
+					return nil, err
+				}
+				out := a.show()
+				keys, err := c.accessKeys(ctx, a)
+				if len(keys) > 0 {
+					out["access_keys"] = keys
+				}
+				return out, err
 			}),
+		New(Tool{Name: "access_key_delete", Title: "Delete an access key", Toolset: "access", Kind: Destroy, Idempotent: true, Scope: tunnelScope + " " + previewScope,
+			Description: "Delete an access key of a tunnel or preview. Scripts and webhooks that use it stop working."}, nil,
+			func(in accessKeyInput, names Names) string {
+				return "Delete the access key " + strconv.Quote(in.Key) + " of " + names.link(in.linkInput) + ". Scripts and webhooks that use it stop working."
+			}, deleteAccessKey),
 		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope + " " + previewScope,
 			Description: "Change who can open a tunnel or preview. Private is only the person and the people on the list. Letting more people in needs the person's approval."},
 			map[string][]string{"access": accessModes},

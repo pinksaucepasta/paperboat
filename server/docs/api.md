@@ -96,14 +96,28 @@ A private preview or private HTTP tunnel route takes `owner`, `specific_emails` 
 When a team owns it, or owns its machine, a listed viewer must also have that team's access
 to it, so the list only narrows. A team resource takes only `owner`. A lazy preview has no viewer policy.
 
-On a public preview or public HTTP tunnel route a saved list decides who may open its pages in
-a browser, on every plan. Page loads sign in, and an answer that is a page is withheld (`401`, or the
-app's own error status) from any request that did not, whatever headers or method it sends. Everything else
-passes without signing in: APIs, webhooks, WebSockets, scripts and files, and every answer to a POST. Make
-the resource private to close those too. On the Free plan page loads sign in without a list as well (its owner only), and
-`public` is refused with `409 browser_public_needs_pro`. A public preview on a paid plan takes
-`specific_emails`, `email_domain` or `public`. A policy also narrows machine
-credentials, and never adds one.
+A public preview or public HTTP tunnel route with a saved list is open to its owner and the people on the list only, on
+every plan: every request, a page or not, needs one of them signed in, or an access key. A request with neither gets `401`
+(a browser page load starts the sign-in); only a CORS preflight passes, and its answer has no body. On the Free plan, on
+Paperboat's edges, this holds without a list as well (its owner only), and `public` is refused with
+`409 browser_public_needs_pro`. A public preview on a paid plan takes `specific_emails`, `email_domain` or `public`.
+
+### Access keys
+
+A script, app or webhook sender uses a web tunnel or preview that is not open to anyone with an access key, without a
+sign-in: `GET` and `POST /v1/tunnels/{tunnel_id}/access-keys`, `DELETE /v1/tunnels/{tunnel_id}/access-keys/{key_id}`, and
+the same under `/v1/previews/{preview_id}`. They need the right to change who can open the link. `POST` takes a `name` and
+answers the `secret` once; only its hash is stored. Agents, API tokens and recipes can list and delete keys where their
+scope allows it, never create one (`403 access_key_needs_person`). A link has at most 10 keys.
+
+The key goes in the header `Paperboat-Access-Token`, or in the link as `?paperboat-access-token=` for senders that cannot
+set headers. The edge removes both before the app, the inspector or a log sees them, and leaves the rest of the query as it
+was. A key opens API calls, WebSockets, event streams and downloads. It never opens a page load in a browser: that signs
+in, and an address with a key in it is redirected to the same address without it. The app gets no visitor assertion.
+
+A key works in every access mode that is not open to anyone. It ends when it is deleted, when its link ends, and when the
+person who made it can no longer manage the link (`stopped` in the list); requests it opened that are still running end
+within seconds. A preview made permanent keeps its keys.
 
 `pb preview --allow` and `pb tunnel create --allow` create the resource private and then save
 this policy, so it is open to nobody but its owner until the list is in place.

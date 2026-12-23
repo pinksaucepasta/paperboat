@@ -48,8 +48,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
     title: "Public links",
     rows: [
       { feature: "Previews and tunnels over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket", cells: [true, true, true] },
-      { feature: "Who can open a public link in a browser", cells: ["You and people you add", "Everyone", "Everyone"] },
-      { feature: "APIs and webhooks through a public link", cells: [true, true, true] },
+      { feature: "Who can open a public link", cells: ["You and people you add", "Everyone", "Everyone"] },
+      { feature: "Access keys for scripts and webhooks", cells: [true, true, true] },
       { feature: "Your own domains, with certificates", cells: [true, true, true] },
       { feature: "Request inspector and replay", cells: [true, true, true] },
       { feature: "Self-hosted relays and tunnel servers", cells: [true, true, true] },

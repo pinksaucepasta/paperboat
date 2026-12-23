@@ -296,6 +296,23 @@ routes has a list per route: name one with --route.`,
   pb tunnel access web private --allow ana@example.com
   pb tunnel access web --allow '*@example.com' --remove ana@example.com
   pb tunnel access web public`},
+	"pb tunnel key": {
+		Long: `An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
+not open to anyone. A key works for API calls, WebSockets and downloads, never for opening a page in
+a browser. It lasts until you delete it, and a tunnel has at most 10.
+
+Send it in the header Paperboat-Access-Token. A sender that cannot set headers takes the link with
+?paperboat-access-token= and the key. Paperboat removes both before your app sees the request.`,
+		Example: `
+  pb tunnel key create web "deploy hook"
+  pb tunnel key list web
+  pb tunnel key delete web "deploy hook"`},
+	"pb tunnel key list": {Example: `
+  pb tunnel key list web`},
+	"pb tunnel key create": {Example: `
+  pb tunnel key create web "deploy hook"`},
+	"pb tunnel key delete": {Example: `
+  pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `
   pb tunnel ip-rules web
   pb tunnel ip-rules web --allow 203.0.113.0/24 --deny 203.0.113.7
@@ -400,6 +417,23 @@ who can open it in a browser; APIs, webhooks and other programs keep passing wit
   pb preview access preview_abc123 private --allow ana@example.com
   pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
   pb preview access preview_abc123 public`},
+	"pb preview key": {
+		Long: `An access key lets a script, app or webhook sender use this preview without signing in, when it is
+not open to anyone. A key works for API calls, WebSockets and downloads, never for opening a page in
+a browser. It lasts until you delete it, and a preview has at most 10.
+
+Send it in the header Paperboat-Access-Token. A sender that cannot set headers takes the link with
+?paperboat-access-token= and the key. Paperboat removes both before your app sees the request.`,
+		Example: `
+  pb preview key create preview_abc123 "deploy hook"
+  pb preview key list preview_abc123
+  pb preview key delete preview_abc123 "deploy hook"`},
+	"pb preview key list": {Example: `
+  pb preview key list preview_abc123`},
+	"pb preview key create": {Example: `
+  pb preview key create preview_abc123 "deploy hook"`},
+	"pb preview key delete": {Example: `
+  pb preview key delete preview_abc123 "deploy hook"`},
 	"pb preview ip-rules": {Example: `
   pb preview ip-rules preview_abc123
   pb preview ip-rules preview_abc123 --allow 203.0.113.0/24

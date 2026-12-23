@@ -67,7 +67,7 @@ func previewCobraCommandV1() *cobra.Command {
 	// Inspector views and deliberate replay share the exact tunnel implementation.
 	inspect := previewInspectCommand()
 	replay := previewReplayCommand()
-	command.AddCommand(list, status, previewMakePermanentCommand(), stop, deleteCommand, inspect, replay, ipRulesCommand("preview"), linkAccessCommand("preview"))
+	command.AddCommand(list, status, previewMakePermanentCommand(), stop, deleteCommand, inspect, replay, ipRulesCommand("preview"), linkAccessCommand("preview"), accessKeyCommand("preview"))
 	return command
 }
 

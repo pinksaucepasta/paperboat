@@ -434,6 +434,28 @@ export const saveIpRules = (kind: "tunnel" | "preview", id: string, rules: IPRul
     body: JSON.stringify(rules),
   })
 
+export type AccessKey = Data<"/v1/tunnels/{tunnel_id}/access-keys">["items"][number]
+
+const accessKeysPath = (kind: "tunnel" | "preview", id: string) =>
+  `${kind === "tunnel" ? tunnelPath(id) : previewPath(id)}/access-keys`
+
+export const accessKeysQuery = (kind: "tunnel" | "preview", id: string) =>
+  queryOptions({
+    queryKey: [kind, id, "access-keys"] as const,
+    queryFn: ({ signal }) => api<{ items: AccessKey[] }>(accessKeysPath(kind, id), { signal }),
+  })
+
+/** The answer carries the key itself, which the server never shows again. */
+export const createAccessKey = (kind: "tunnel" | "preview", id: string, name: string) =>
+  api<AccessKey & { secret: string }>(accessKeysPath(kind, id), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  })
+
+export const deleteAccessKey = (kind: "tunnel" | "preview", id: string, key: string) =>
+  api(`${accessKeysPath(kind, id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
+
 export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}">
 /** One route of a preview or tunnel: a viewer policy is kept per route. */
 export type ViewerTarget = { kind: "tunnel" | "preview"; id: string; routeId: string }
