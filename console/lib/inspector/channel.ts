@@ -136,6 +136,12 @@ function finalPhase(error: unknown): ChannelPhase | undefined {
   return undefined
 }
 
+/** Whether a failed read of the preview or tunnel replaces its page: a passing failure leaves what is open alone. */
+export function pageFailure({ error, data }: { error: unknown; data?: unknown }): "gone" | "unread" | null {
+  if (error instanceof ApiError && error.status === 404) return "gone"
+  return error && !data ? "unread" : null
+}
+
 /**
  * `stillRouting` re-reads the preview or tunnel: the server refuses inspection while it does not route, and that is no
  * lost right. One scope per mounted hook: a page that shows another route remounts it.

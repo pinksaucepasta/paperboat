@@ -29,6 +29,9 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
+import { RememberedEmpty } from "@/components/remembered-empty"
+import { useLastCount } from "@/lib/last-count"
+import { useWorkspaceId } from "@/lib/workspace"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -42,12 +45,26 @@ export function BillingPage() {
   const workspace = useWorkspace()
   const billing = useApiQuery(billingQuery(workspace))
   const confirming = useConfirmingCheckout(workspace, billing.data)
+  const subscribed = Boolean(billing.data?.product_code) && !planEnded(billing.data!, time.now)
+  // Whether there was a plan last time: a paid workspace loads as its plan, any other as Free and what it can buy.
+  const lastPaid = useLastCount(
+    `billing-paid:${useWorkspaceId()}:`,
+    billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined,
+  )
 
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
-  if (!workspace || billing.isPending || !time.now) return <BillingSkeleton />
+  if (!workspace || billing.isPending || !time.now)
+    return lastPaid === undefined ? (
+      <RememberedEmpty name="billing-paid" empty={<BillingSkeleton />}>
+        <FreeSkeleton />
+      </RememberedEmpty>
+    ) : lastPaid ? (
+      <BillingSkeleton />
+    ) : (
+      <FreeSkeleton />
+    )
   if (billing.isError) return <LoadError what="billing" error={billing.error} retry={() => billing.refetch()} />
-  const subscribed = Boolean(billing.data.product_code) && !planEnded(billing.data, time.now)
   return (
     <div className="flex flex-col gap-10">
       <Plan workspace={workspace} billing={billing.data} confirming={confirming} />
@@ -180,9 +197,7 @@ function Plan({
       )}
       <Row label="Traffic included">
         {formatAllowance(billing)}
-        {billing.allowance_bytes !== null && (
-          <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
-        )}
+        {billing.allowance_bytes !== null && monthly}
       </Row>
       {billing.limits && (
         <>
@@ -207,31 +222,16 @@ function Plan({
 function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingWorkspace }) {
   const subscribe = billing.granted
   const products = useApiQuery(billingProductsQuery(workspace))
-  const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
+  const [interval, intervalToggle] = usePlanInterval()
   const terms = usePurchaseTerms()
-  const loading = <Skeleton className="h-24 w-full" />
+  const loading = <PlansSkeleton />
   if (products.isPending) return loading
-  if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
+  if (products.isError)
+    return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
   const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
   if (!products.data.length) return null
   return (
-    <Section
-      title={subscribe ? "Subscribe" : "Upgrade"}
-      action={
-        <ToggleGroup
-          value={[interval]}
-          onValueChange={(next) => next[0] && setPeriod(next[0] as BillingInterval)}
-          variant="outline"
-          spacing={0}
-        >
-          {Object.entries(intervals).map(([value, label]) => (
-            <ToggleGroupItem key={value} value={value}>
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      }
-    >
+    <Section title={subscribe ? "Subscribe" : "Upgrade"} action={intervalToggle}>
       {shown.map((product) => (
         <PlanOffer
           key={product.code}
@@ -247,20 +247,43 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
       ) : (
         <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
       )}
-      {workspace.kind === "personal" && (
-        <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
-          <span className="flex flex-col gap-1">
-            <span className="font-medium">Teams</span>
-            <span className="text-muted-foreground">
-              Work on shared machines together, with a role for each member. Billed per seat.
-            </span>
-          </span>
-          <Button variant="outline" nativeButton={false} render={<Link href="/team?create=1" />}>
-            Create team
-          </Button>
-        </div>
-      )}
+      {workspace.kind === "personal" && <TeamsOffer />}
     </Section>
+  )
+}
+
+function usePlanInterval() {
+  const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
+  const toggle = (
+    <ToggleGroup
+      value={[interval]}
+      onValueChange={(next) => next[0] && setPeriod(next[0] as BillingInterval)}
+      variant="outline"
+      spacing={0}
+    >
+      {Object.entries(intervals).map(([value, label]) => (
+        <ToggleGroupItem key={value} value={value}>
+          {label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  )
+  return [interval, toggle] as const
+}
+
+function TeamsOffer() {
+  return (
+    <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
+      <span className="flex flex-col gap-1">
+        <span className="font-medium">Teams</span>
+        <span className="text-muted-foreground">
+          Work on shared machines together, with a role for each member. Billed per seat.
+        </span>
+      </span>
+      <Button variant="outline" nativeButton={false} render={<Link href="/team?create=1" />}>
+        Create team
+      </Button>
+    </div>
   )
 }
 
@@ -303,7 +326,10 @@ function PlanOffer({
             {formatPrice(product)}/{product.interval}
             {seat}
           </span>
-          <ul className="flex flex-col gap-0.5 pt-1 text-muted-foreground" aria-label={`What ${planName(product)} includes`}>
+          <ul
+            className="flex flex-col gap-0.5 pt-1 text-muted-foreground"
+            aria-label={`What ${planName(product)} includes`}
+          >
             {planFacts(product).map((fact) => (
               <li key={fact}>{fact}</li>
             ))}
@@ -349,29 +375,73 @@ function stateLabel(state: string): string | undefined {
   return labels[state]
 }
 
+/** What a workspace can buy while its plans load: one offer the size of `PlanOffer`, under the section's own words. */
+function PlansSkeleton() {
+  const [, intervalToggle] = usePlanInterval()
+  const line = (width: string) => (
+    <span className="flex h-[1lh] items-center">
+      <Skeleton className={`h-3 ${width}`} />
+    </span>
+  )
+  return (
+    <Section title="Upgrade" action={intervalToggle}>
+      <div className="flex items-center justify-between gap-6 border-b border-divider py-3 text-sm">
+        <span className="flex flex-col gap-1">
+          {line("w-8")}
+          {line("w-20")}
+          <span className="flex flex-col gap-0.5 pt-1">
+            {line("w-72")}
+            {line("w-80")}
+            {line("w-96")}
+            {line("w-48")}
+          </span>
+        </span>
+        <Button disabled>Upgrade</Button>
+      </div>
+      <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
+      <TeamsOffer />
+    </Section>
+  )
+}
+
+const planValue = (width: string) => <Skeleton className={`my-[4px] ml-auto h-3 ${width}`} />
+const monthly = <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
+const planLimits = ["Machines", "Previews & tunnels", "Browser terminals", "Public TCP tunnels", "Public UDP tunnels"]
+
+/** The page of a workspace without a plan before billing is known: what Free includes, and what it can buy. */
+function FreeSkeleton() {
+  return (
+    <div className="flex flex-col gap-10">
+      <Section title="Plan">
+        <Row label="Plan">{planValue("w-8")}</Row>
+        <Row label="Traffic included">
+          {planValue("w-36")}
+          {monthly}
+        </Row>
+        {planLimits.map((label) => (
+          <Row key={label} label={label}>
+            {planValue("w-14")}
+          </Row>
+        ))}
+      </Section>
+      <PlansSkeleton />
+    </div>
+  )
+}
+
 /**
  * The plan page before billing is known (the prerendered shell): its headings, row labels and
  * buttons as a subscribed plan shows them, with placeholders where the plan's own values go.
  */
 function BillingSkeleton() {
-  const value = (width: string) => <Skeleton className={`my-[4px] ml-auto h-3 ${width}`} />
   const button = (width: string) => <Skeleton className={`ml-auto h-7 ${width}`} />
   return (
     <div className="flex flex-col gap-10">
       <Section title="Plan" action={<Skeleton className="h-8 w-28" />}>
-        {[
-          "Plan",
-          "Renews",
-          "Traffic included",
-          "Machines",
-          "Previews & tunnels",
-          "Browser terminals",
-          "Public TCP tunnels",
-          "Public UDP tunnels",
-        ].map((label) => (
+        {["Plan", "Renews", "Traffic included", ...planLimits].map((label) => (
           <Row key={label} label={label}>
-            {value("w-24")}
-            {label === "Traffic included" && <Skeleton className="my-1 ml-auto h-2.5 w-64 max-w-full" />}
+            {planValue("w-24")}
+            {label === "Traffic included" && monthly}
           </Row>
         ))}
         <Row label="Billing period">{button("w-40")}</Row>
