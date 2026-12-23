@@ -615,7 +615,7 @@ func (s *Service) run(ctx context.Context) {
 			refusedSince = time.Time{}
 		}
 		switch now := time.Now(); {
-		case err == nil && holdsAll(lives, wanted) && carriersReady(lives, publisherKey, noTerminalEdge):
+		case err == nil && len(lives) <= maxHeldCarriers && holdsAll(lives, wanted) && carriersReady(lives, publisherKey, noTerminalEdge):
 			pacer.healthy(now, now.Add(serverclock.Until(expiresAt)))
 		case !answered || anyDraining(lives): // a draining edge's replacement may be listed any second
 			pacer.unhealthy(time.Time{})

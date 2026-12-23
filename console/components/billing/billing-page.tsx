@@ -324,10 +324,11 @@ function PlanCard({
     <article aria-label={name} className="flex flex-col gap-4 rounded-lg bg-surface p-4 text-sm">
       <div className="flex flex-col gap-1">
         <h3 className="font-medium">{name}</h3>
-        <p>
-          <span className="text-2xl font-semibold tracking-tight">{price}</span>{" "}
+        {/* A div: the price may be a skeleton, which is one, and a <div> inside a <p> is a hydration error. */}
+        <div className="flex h-8 items-baseline gap-1.5">
+          <div className="text-2xl font-semibold tracking-tight">{price}</div>
           <span className="text-muted-foreground">{per}</span>
-        </p>
+        </div>
       </div>
       <dl className="divide-y divide-divider border-y border-divider">
         {rows.map(({ label, value }) => (
@@ -459,7 +460,7 @@ function PlansSkeleton({ team }: { team?: boolean }) {
   const card = (name: string, per: string, kind: keyof typeof extras, action: string) => (
     <PlanCard
       name={name}
-      price={<Skeleton className="inline-block h-6 w-10 align-middle" />}
+      price={<Skeleton className="h-6 w-10" />}
       per={per}
       rows={planLabels.map((label) => ({ label, value: planValue("w-14") }))}
       extras={extras[kind]}

@@ -24,10 +24,12 @@ type Pagination struct {
 // UserMachine describes an enrolled machine. The control plane owns its lifecycle
 // and authorization; the CLI uses this metadata to select and manage it.
 type UserMachine struct {
-	Ownership    string   `json:"ownership"`
-	OwnerAccount string   `json:"owner_account,omitempty"`
-	OwnerTeamID  string   `json:"owner_team_id,omitempty"`
-	Permissions  []string `json:"permissions"`
+	Ownership    string `json:"ownership"`
+	OwnerAccount string `json:"owner_account,omitempty"`
+	OwnerTeamID  string `json:"owner_team_id,omitempty"`
+	// RecordingTeamID is set only for the caller's own personal machine shared into a team: whose key it records with.
+	RecordingTeamID string   `json:"recording_team_id,omitempty"`
+	Permissions     []string `json:"permissions"`
 	// Reach is set when only a rule for ports, services or the exit node lets the account see the machine: its details
 	// are empty then.
 	Reach *MachineReach `json:"reach,omitempty"`

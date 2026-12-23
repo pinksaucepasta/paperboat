@@ -81,10 +81,11 @@ func (s *Service) KeyState(ctx context.Context, account, workspace string) (reco
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = start
-		team, _, err := scopeTx(ctx, tx, account, workspace, teams.PermissionTeamRead)
+		team, role, err := scopeTx(ctx, tx, account, workspace, teams.PermissionTeamRead)
 		if err != nil {
 			return err
 		}
+		out.CanCreate = teams.Allowed(role, teams.PermissionSecurityManage)
 		// Only the owner starts a recording on a personal machine.
 		adminsOnly := isPersonalScope(team)
 		if !adminsOnly {

@@ -97,6 +97,13 @@ var eraseSteps = []struct{ name, query string }{
 	{"GitHub repository provisioning", `DELETE FROM github_repo_provisioning_attempts WHERE user_id=$1`},
 	{"GitHub OAuth tokens", `DELETE FROM github_oauth_tokens WHERE user_id=$1`},
 
+	// Usage history: its names and what late reports are matched to go here, in a few rows. Without them no page shows the
+	// sums, and retention removes those in batches (deletedUsageTables). Charged totals stay with the billing record. In a
+	// team's history the bytes stay the team's, without the member.
+	{"usage names", `DELETE FROM bandwidth_paths WHERE workspace_id='personal:'||$1`},
+	{"usage authorities", `DELETE FROM native_usage_authorities WHERE workspace_id='personal:'||$1`},
+	{"usage member in teams", `UPDATE bandwidth_paths SET actor_account_id='' WHERE actor_account_id=$1 AND workspace_id IN (SELECT 'team:'||team_id FROM team_members WHERE account_id=$1)`},
+
 	{"billing portal operations", `DELETE FROM billing_portal_operations WHERE user_id=$1`},
 	{"billing checkout reservations", `DELETE FROM billing_checkout_reservations WHERE user_id=$1`},
 

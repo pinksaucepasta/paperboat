@@ -19,13 +19,16 @@ type RecordingControlRequest struct {
 	Action    string `json:"action"`
 }
 
-// RecordingControlResult is the session acted on and its recording now (nil after a stop).
+// RecordingControlResult is the session acted on, its machine and its recording now (nil after a stop). Refusal is the
+// machine's refusal code when it did not do it.
 type RecordingControlResult struct {
 	SessionID string      `json:"session_id"`
+	MachineID string      `json:"machine_id"`
 	Recording *wire.State `json:"recording"`
+	Refusal   string      `json:"refusal,omitempty"`
 }
 
-// Recording control refusals of the daemon itself; the host's refusals keep their shared codes.
+// Recording control refusals of the daemon itself; the host's travel as RecordingControlResult.Refusal.
 const (
 	RecordingNotAttachedCode = "recording_session_not_attached"
 	RecordingAmbiguousCode   = "recording_session_ambiguous"
@@ -57,12 +60,13 @@ func (s *Server) recordingControl(writer http.ResponseWriter, request *http.Requ
 		switch {
 		case errors.As(err, &refused):
 			writeError(writer, http.StatusConflict, requestID, refused.Code, refused.Message)
+			return
 		case errors.As(err, &coded) && recordingRefusal(coded.RemoteCode()):
-			writeError(writer, http.StatusForbidden, requestID, coded.RemoteCode(), "the machine refused the recording request")
+			result.Refusal = coded.RemoteCode()
 		default:
 			writeError(writer, http.StatusServiceUnavailable, requestID, "recording_control_unavailable", "the machine could not be reached; check the terminal connection")
+			return
 		}
-		return
 	}
 	writer.Header().Set("Content-Type", "application/json")
 	writer.Header().Set("X-Paperboat-Protocol", ProtocolV1)
@@ -102,9 +106,5 @@ func (c *Client) RecordingControl(ctx context.Context, value RecordingControlReq
 }
 
 func recordingRefusal(code string) bool {
-	switch code {
-	case wire.ErrorUnavailable, wire.ErrorForbidden, wire.ErrorActive, wire.ErrorInactive, "not_found_or_forbidden":
-		return true
-	}
-	return false
+	return wire.StartRefusal(code) || code == wire.ErrorActive || code == wire.ErrorInactive || code == "not_found_or_forbidden"
 }

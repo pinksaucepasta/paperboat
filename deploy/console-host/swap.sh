@@ -1,8 +1,8 @@
 #!/bin/sh
 # Moves the console to slot NEW without a gap (run on the console host by tools/console-prod.sh, after the slot's files are
-# in place): start it beside the serving slot, wait until the proxy container reaches it, reload the proxy onto it, then
-# stop the old one, which finishes its open requests. The same order as the server's upgrade (helper serve: both run, the
-# proxy is reloaded, the old one drains). Until the reload nothing the users reach has changed, so a failure only stops NEW.
+# in place): start it beside the serving slot, wait until the proxy container reaches it, then stop the old one, which
+# finishes its open requests. The proxy knows both slots and uses the ones that answer (Caddyfile); it is reloaded only when
+# its configuration changed, because a reload can drop a request. A slot that does not answer gets none: a failure only stops NEW.
 # Usage: swap.sh a|b    reads the proxy's configuration from Caddyfile.next beside the live Caddyfile
 set -eu
 new=$1
@@ -18,17 +18,18 @@ until docker exec "$ct" wget -q -T 5 -O /dev/null "http://172.18.0.1:$port/api/v
   n=$((n + 1)); [ $n -lt 30 ] || fail "slot $new did not answer the proxy on port $port (is the port open to pb0?)"
   sleep 1
 done
-# Written in place: the container mounts the file itself, and a renamed one would stay unseen.
-cp "$proxy/Caddyfile" "$proxy/Caddyfile.previous"
-sed "s/^\(\treverse_proxy 172\.18\.0\.1:\)310[23] /\1$port /" "$proxy/Caddyfile.next" > "$proxy/Caddyfile.slot"
-grep -q "reverse_proxy 172.18.0.1:$port " "$proxy/Caddyfile.slot" || fail "the proxy configuration names no console slot"
-cat "$proxy/Caddyfile.slot" > "$proxy/Caddyfile"
-rm "$proxy/Caddyfile.slot" "$proxy/Caddyfile.next"
-# An invalid configuration is refused by the reload and the running one stays.
-docker exec "$ct" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || {
-  cat "$proxy/Caddyfile.previous" > "$proxy/Caddyfile"
-  fail "the proxy refused its new configuration"
-}
+if ! cmp -s "$proxy/Caddyfile.next" "$proxy/Caddyfile"; then
+  # Written in place: the container mounts the file itself, and a renamed one would stay unseen.
+  cp "$proxy/Caddyfile" "$proxy/Caddyfile.previous"
+  cat "$proxy/Caddyfile.next" > "$proxy/Caddyfile"
+  # An invalid configuration is refused by the reload and the running one stays.
+  docker exec "$ct" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || {
+    cat "$proxy/Caddyfile.previous" > "$proxy/Caddyfile"
+    fail "the proxy refused its new configuration"
+  }
+fi
+rm "$proxy/Caddyfile.next"
+sleep 3 # one health check (health_interval), so the proxy counts the new slot in before the old one goes
 systemctl enable "paperboat-console@$new" >/dev/null 2>&1
 systemctl disable "paperboat-console@$old" >/dev/null 2>&1 || true
 systemctl stop "paperboat-console@$old"

@@ -131,7 +131,7 @@ func installationFeed(dir string) (releaseFeed, error) {
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard → Network (pbh selfhost code prints the code), then run pbh update again", err)
+		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard > Network (pbh selfhost code prints the code), then run pbh update again", err)
 	}
 	return nodeFeed(node), nil
 }

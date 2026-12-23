@@ -45,7 +45,7 @@ func actionExecCobra(cobraCommand *cobra.Command, args []string, shorthand bool)
 			return invocationError(err)
 		}
 	}
-	return actionRemoteExec(actionContext(cobraCommand, args), args[0], request, jsonOutput)
+	return actionRemoteExec(cobraCommand, actionContext(cobraCommand, args), args[0], request, jsonOutput)
 }
 
 func parseExecEnvironment(values []string) (map[string]string, error) {
@@ -311,8 +311,11 @@ func writeExecJSONFailure(writer io.Writer, operationID, errorCode, detail strin
 }
 
 func publicExecErrorCode(code string) string {
+	if wire.StartRefusal(code) {
+		return code
+	}
 	switch code {
-	case "environment_unavailable", wire.ErrorUnavailable, "", "exec_timeout", "exec_canceled", "exec_result_unavailable", "exec_failed", "exec_start_failed", "exec_start_uncertain", "exec_cancel_failed", "exec_wait_failed", "exec_already_running", "failed", "canceled":
+	case "environment_unavailable", "", "exec_timeout", "exec_canceled", "exec_result_unavailable", "exec_failed", "exec_start_failed", "exec_start_uncertain", "exec_cancel_failed", "exec_wait_failed", "exec_already_running", "failed", "canceled":
 		return code
 	default:
 		return "exec_failed"

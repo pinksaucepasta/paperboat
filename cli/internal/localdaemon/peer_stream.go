@@ -211,7 +211,7 @@ func TunnelPeerStreamOpener(stopping context.Context, peerTunnel *tunnel.PeerTer
 				defer func() { terminalInputOwners.finish(terminalPayload.InputOwner, request.MachineID, target, time.Now()) }()
 			}
 			if link, ok := remote.(tunnel.RecordingController); ok && request.Consumer == "terminal" {
-				defer attachedTerminals.add(link)()
+				defer attachedTerminals.add(link, request.MachineID)()
 			}
 			if request.Consumer == "terminal" && terminalPayload.Debug {
 				reportLocalPeerBridgeFailure(lifetime, tunnel.ServeLocalPeerDebugTerminalConn(lifetime, server, remote, cursor))
