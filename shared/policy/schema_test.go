@@ -32,7 +32,7 @@ func TestSchemaAgreesWithTheServer(t *testing.T) {
 		            {"src": ["*"], "dst": ["machine:db1"], "allow": ["private_access"], "ports": [5432, "8000-8100"]},
 		            {"src": ["user:bo@example.test"], "dst": ["machine:*"], "deny": ["files"]}], // comment
 		  "tests": [{"src": "user:ana@example.test", "dst": "machine:db1", "allow": ["exec"], "deny": ["files"]}],
-		  "config_sync": [{"dst": ["tag:db", "machine:*"], "repository": "https://git.example.test/c.git", "branch": "main"}]}`,
+		  "config_sync": [{"dst": ["tag:db", "machine:*"], "repository": "https://git.example.test/c.git", "branch": "main", "allow_other_repository": false}]}`,
 		`{"tags": {"tag:db": ["machine:db1"]}, "rules": [{"src": ["*"], "dst": ["service:db1/nas", "service:web1/*", "service:*"], "allow": ["private_access"]},
 		            {"src": ["role:member"], "dst": ["machine:*"], "deny": ["publish_service"]},
 		            {"src": ["role:admin"], "dst": ["tag:db"], "allow": ["exit_node"]}],

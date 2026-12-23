@@ -45,6 +45,14 @@
       "additionalProperties": false,
       "description": "One rule choosing the config sync repository for the machines in dst.",
       "properties": {
+        "allow_other_repository": {
+          "default": true,
+          "description": "Whether the owner of a machine may choose another repository for it: false refuses that; a team setting.",
+          "examples": [
+            false
+          ],
+          "type": "boolean"
+        },
         "branch": {
           "default": "main",
           "description": "The Git branch to sync.",

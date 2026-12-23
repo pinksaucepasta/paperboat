@@ -141,84 +141,28 @@ SELECT * FROM control_config_repository_lease_operations WHERE operation_id = sq
 SELECT * FROM control_config_assignments WHERE environment_id = $1;
 
 -- name: SetControlConfigAssignment :one
-INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source)
+INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source, adopted_team_id)
 SELECT sqlc.arg(assignment_id), machine.id, sqlc.arg(environment_id), sqlc.arg(repository_id),
-       sqlc.narg(push_repository_id), sqlc.arg(mode), sqlc.arg(consent_state), sqlc.narg(warning_revision), sqlc.arg(automatic_updates), sqlc.arg(path_rules), sqlc.arg(repository_bindings), sqlc.arg(configuration_revision), sqlc.arg(source)
+       sqlc.narg(push_repository_id), sqlc.arg(mode), sqlc.arg(consent_state), sqlc.narg(warning_revision), sqlc.arg(automatic_updates), sqlc.arg(path_rules), sqlc.arg(repository_bindings), sqlc.arg(configuration_revision), sqlc.arg(source), sqlc.narg(adopted_team_id)
 FROM user_machines machine
 WHERE machine.environment_id = sqlc.arg(environment_id) AND machine.deleted_at IS NULL
 ON CONFLICT (machine_id) DO UPDATE
 -- A live assignment keeps its id when its configuration changes: the machine's sync state (last
--- synced baseline, conflicts, comparisons) is keyed by it. A revoked or adopted assignment starts a
--- new lifecycle with a new id.
+-- synced baseline, conflicts, comparisons) is keyed by it. A revoked assignment, or one moved to or from a
+-- team's repository, starts a new lifecycle with a new id.
 SET id = CASE WHEN control_config_assignments.revoked_at IS NULL
                   AND control_config_assignments.consent_state <> 'revoked'
-                  AND control_config_assignments.adopted_team_id IS NULL
+                  AND control_config_assignments.adopted_team_id IS NOT DISTINCT FROM EXCLUDED.adopted_team_id
              THEN control_config_assignments.id ELSE EXCLUDED.id END,
     repository_id = EXCLUDED.repository_id, push_repository_id = EXCLUDED.push_repository_id,
     mode = EXCLUDED.mode, consent_state = EXCLUDED.consent_state, automatic_updates = EXCLUDED.automatic_updates,
     path_rules = EXCLUDED.path_rules, repository_bindings = EXCLUDED.repository_bindings,
     configuration_revision = EXCLUDED.configuration_revision, source = EXCLUDED.source,
-    adopted_team_id = NULL, adopted_default_version = NULL, approved_pull_revision = NULL, approved_at = NULL,
+    adopted_team_id = EXCLUDED.adopted_team_id, approved_pull_revision = NULL, approved_at = NULL,
     warning_revision = EXCLUDED.warning_revision, accepted_at = NULL, revoked_at = NULL,
     version = control_config_assignments.version + 1, updated_at = sqlc.arg(now)
 WHERE control_config_assignments.version = sqlc.arg(expected_version)
 RETURNING *;
-
--- name: GetTeamConfigDefault :one
-SELECT * FROM team_config_defaults WHERE team_id = sqlc.arg(team_id);
-
--- name: SetTeamConfigDefault :one
-INSERT INTO team_config_defaults (team_id,provider,external_repository_id,display_name,branch,updated_by)
-VALUES (sqlc.arg(team_id),sqlc.arg(provider),sqlc.arg(external_repository_id),sqlc.arg(display_name),sqlc.arg(branch),sqlc.arg(updated_by))
-ON CONFLICT (team_id) DO UPDATE SET
- provider=EXCLUDED.provider, external_repository_id=EXCLUDED.external_repository_id,
- display_name=EXCLUDED.display_name, branch=EXCLUDED.branch, updated_by=EXCLUDED.updated_by,
- version=team_config_defaults.version+1, updated_at=now()
-WHERE team_config_defaults.version=sqlc.arg(expected_version)
-RETURNING *;
-
--- name: DeleteTeamConfigDefault :one
-DELETE FROM team_config_defaults d USING teams t
-WHERE d.team_id=sqlc.arg(team_id) AND t.team_id=d.team_id
-  AND d.version=sqlc.arg(expected_version)
-RETURNING d.*;
-
--- name: GetTeamConfigDefaultAuthority :one
-SELECT t.owner_account, t.generation, m.role, m.active
-FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=sqlc.arg(account_id)
-WHERE t.team_id=sqlc.arg(team_id) AND t.deleted_at IS NULL;
-
--- name: AdoptTeamConfigDefault :one
-INSERT INTO team_config_default_adoptions (team_id,account_id,default_version,repository_id)
-SELECT d.team_id, sqlc.arg(account_id), d.version, r.id
-FROM team_config_defaults d
-JOIN teams t ON t.team_id=d.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=d.team_id AND m.account_id=sqlc.arg(account_id) AND m.active
-JOIN control_config_repositories r ON r.owner_user_id=sqlc.arg(account_id)
- AND r.provider=d.provider AND coalesce(r.external_repository_id, r.external_ref)=d.external_repository_id
- AND r.state='active' AND r.disconnected_at IS NULL
-WHERE d.team_id=sqlc.arg(team_id) AND d.version=sqlc.arg(default_version)
- AND (t.owner_account=sqlc.arg(account_id) OR m.account_id IS NOT NULL)
-ON CONFLICT (account_id) DO UPDATE SET team_id=EXCLUDED.team_id,
- default_version=EXCLUDED.default_version, repository_id=EXCLUDED.repository_id, adopted_at=now()
-RETURNING *;
-
--- name: GetTeamConfigDefaultAdoption :one
-SELECT a.*, d.provider, d.external_repository_id, d.display_name, d.branch, d.version AS current_default_version
-FROM team_config_default_adoptions a JOIN team_config_defaults d USING(team_id)
-JOIN teams t ON t.team_id=a.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=a.team_id AND m.account_id=a.account_id AND m.active
-WHERE a.account_id=sqlc.arg(account_id) AND (t.owner_account=a.account_id OR m.account_id IS NOT NULL);
-
--- name: DeleteTeamConfigDefaultAdoption :one
-DELETE FROM team_config_default_adoptions WHERE account_id=sqlc.arg(account_id) RETURNING *;
-
--- name: RevokeAdoptedTeamConfigAssignments :execrows
-UPDATE control_config_assignments a SET consent_state='revoked', revoked_at=sqlc.arg(now),
- approved_pull_revision=NULL, approved_at=NULL, version=a.version+1, updated_at=sqlc.arg(now)
-FROM user_machines m
-WHERE a.machine_id=m.id AND m.user_id=sqlc.arg(account_id)
- AND a.adopted_team_id=sqlc.arg(team_id) AND a.revoked_at IS NULL;
 
 -- name: ApproveControlConfigPullRevision :one
 UPDATE control_config_assignments a
@@ -245,14 +189,9 @@ WHERE a.environment_id = sqlc.arg(environment_id) AND m.id = sqlc.arg(machine_id
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r;
 
 -- name: GetEligibleMachineConfigAssignment :one
@@ -268,14 +207,9 @@ WHERE a.machine_id = sqlc.arg(machine_id) AND a.environment_id = sqlc.arg(enviro
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r;
 
 -- name: CreateControlConfigCredential :one

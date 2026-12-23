@@ -121,7 +121,8 @@ Portal, SSO, Directory Sync and Events.
 
 Every workspace has an audit log: console **Activity**, `pb team activity`, and the API
 `GET /v1/activity?workspace=<personal|team>`. In a team, the owner, admins and auditors read it
-(`audit.read`); in a personal workspace, its owner.
+(`audit.read`), every other member only what they did and what happened on their own machines; in a personal
+workspace, its owner.
 
 ### Event
 

@@ -80,6 +80,11 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	if d.RecordingStart != "" && !inv.Team {
 		c.add("/recording_start", "team_only", "recording_start is a team setting; in a personal workspace only you start recordings")
 	}
+	for i, r := range d.ConfigSync {
+		if r.AllowOtherRepository != nil && !inv.Team {
+			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
+		}
+	}
 	allow, deny := newBuilder(), newBuilder()
 	for i, r := range d.Rules {
 		compileRule(c, allow, deny, x, groups, tags, pointer("/rules", i), i, r)

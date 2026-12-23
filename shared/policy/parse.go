@@ -345,10 +345,14 @@ func parseConfigSync(c *collector, path string, v hujson.Value) []ConfigSyncRule
 				r.Repository, _ = str(c, fp, m.value)
 			case "branch":
 				r.Branch, _ = str(c, fp, m.value)
+			case "allow_other_repository":
+				if allow, ok := boolean(c, fp, m.value); ok {
+					r.AllowOtherRepository = &allow
+				}
 			case "note":
 				r.Note, _ = str(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, note", m.name)
+				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, note", m.name)
 			}
 		}
 		for _, k := range []string{"dst", "repository"} {

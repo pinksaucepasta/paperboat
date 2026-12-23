@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -17,163 +16,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-func TestTeamConfigLifecycleAuthorityCASAndAuditAtomicity(t *testing.T) {
-	store := openControlPlaneTestDB(t)
-	ctx := context.Background()
-	suffix := uniqueScope(t)
-	owner := "cfg43_lifecycle_owner_" + suffix
-	admin := "cfg43_lifecycle_admin_" + suffix
-	member := "cfg43_lifecycle_member_" + suffix
-	teamSlugSuffix := fmt.Sprintf("%x", sha256.Sum256([]byte(t.Name())))[:10]
-	teamID := "cfg43-lifecycle-" + teamSlugSuffix
-	otherTeamID := "cfg43-other-" + teamSlugSuffix
-	cleanupConfigTeamLifecycleFixture(t, store, []string{owner, admin, member}, []string{teamID, otherTeamID}, nil, nil)
-	for _, user := range []string{owner, admin, member} {
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, user, "workos_"+user, user+"@example.test"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.teams (team_id,owner_account,generation) VALUES ($1,$2,1)`, teamID, owner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.teams (team_id,owner_account,generation) VALUES ($1,$2,1)`, otherTeamID, owner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_members (team_id,account_id,membership_generation,role,active) VALUES ($1,$2,1,'admin',true),($1,$3,1,'member',true)`, teamID, admin, member); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_members (team_id,account_id,membership_generation,role,active) VALUES ($1,$2,1,'admin',true)`, otherTeamID, admin); err != nil {
-		t.Fatal(err)
-	}
-	teamContext := workspace.WithContext(ctx, workspace.Scope{ID: teamID, TeamID: teamID})
-	otherTeamContext := workspace.WithContext(ctx, workspace.Scope{ID: otherTeamID, TeamID: otherTeamID})
-	service := NewConfigAssignmentService(store, nil, "warning")
-	service.SetRepositoryResolver(testConfigRepositoryResolver())
-	adminRepo, err := service.ConnectRepository(ctx, admin, "github", "lifecycle-repo", "Lifecycle")
-	if err != nil {
-		t.Fatal(err)
-	}
-	memberRepo, err := service.ConnectRepository(ctx, member, "github", "lifecycle-repo", "Lifecycle")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := service.SetTeamDefault(ctx, member, teamID, memberRepo.ID, 0); !errors.Is(err, ErrAssignmentForbidden) {
-		t.Fatalf("member set error = %v", err)
-	}
-	created, err := service.SetTeamDefault(teamContext, admin, teamID, adminRepo.ID, 0)
-	if err != nil || created.Version != 1 {
-		t.Fatalf("created = %+v, error = %v", created, err)
-	}
-	if _, err := service.TeamDefault(otherTeamContext, admin, teamID); !errors.Is(err, ErrAssignmentForbidden) {
-		t.Fatalf("selected other team read target error = %v", err)
-	}
-	if _, err := service.SetTeamDefault(otherTeamContext, admin, teamID, adminRepo.ID, 1); !errors.Is(err, ErrAssignmentForbidden) {
-		t.Fatalf("selected other team mutation target error = %v", err)
-	}
-	if _, err := service.SetTeamDefault(teamContext, admin, teamID, adminRepo.ID, 0); !errors.Is(err, ErrAssignmentConflict) {
-		t.Fatalf("stale set error = %v", err)
-	}
-	assertConfigAudit(t, store, teamID, "team.config_default_changed", admin, 1, adminRepo.ID)
-	if _, err := service.AdoptTeamDefault(teamContext, member, teamID, 1); err != nil {
-		t.Fatal(err)
-	}
-	assertConfigAudit(t, store, teamID, "team.config_default_adopted", member, 1, memberRepo.ID)
-	if err := service.UnadoptTeamDefault(teamContext, member); err != nil {
-		t.Fatal(err)
-	}
-	assertConfigAudit(t, store, teamID, "team.config_default_unadopted", member, 1, memberRepo.ID)
-
-	rollbackTime := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
-	service.clock = func() time.Time { return rollbackTime }
-	triggerSuffix := strings.ToLower(suffix)
-	functionName := "reject_cfg_audit_" + triggerSuffix
-	triggerName := "reject_cfg_audit_trigger_" + triggerSuffix
-	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE FUNCTION paperboat.%s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'intentional config audit failure'; END $$; CREATE TRIGGER %s BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.resource_id = %s) EXECUTE FUNCTION paperboat.%s()`, functionName, triggerName, "'"+teamID+"'", functionName)); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON paperboat.audit_events; DROP FUNCTION IF EXISTS paperboat.%s()`, triggerName, functionName))
-	})
-	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err == nil {
-		t.Fatal("delete unexpectedly committed when its audit insert failed")
-	}
-	if current, err := service.TeamDefault(teamContext, member, teamID); err != nil || current.Version != 1 {
-		t.Fatalf("default after audit rollback = %+v, error = %v", current, err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`DROP TRIGGER %s ON paperboat.audit_events`, triggerName)); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 2); !errors.Is(err, ErrAssignmentConflict) {
-		t.Fatalf("delete of a default under another version = %v; want a conflict", err)
-	}
-	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err != nil {
-		t.Fatal(err)
-	}
-	assertConfigAudit(t, store, teamID, "team.config_default_deleted", admin, 1, "")
-	// A repeated remove (double click, or a page still showing the removed default) has its outcome already: it
-	// succeeds without a second audit event, where it used to answer "changed; refresh and retry" forever.
-	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err != nil {
-		t.Fatalf("removing an already removed default = %v; want success", err)
-	}
-	var deletions int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.config_default_deleted'`, teamID).Scan(&deletions); err != nil || deletions != 1 {
-		t.Fatalf("delete audit events = %d err=%v; want 1", deletions, err)
-	}
-	if err := service.DeleteTeamDefault(teamContext, member, teamID, 1); !errors.Is(err, ErrAssignmentForbidden) {
-		t.Fatalf("a member removing the (absent) default = %v; want forbidden", err)
-	}
-}
-
-func TestTeamConfigDefaultDatabaseFailuresAreNotReportedAsForbidden(t *testing.T) {
-	store := openControlPlaneTestDB(t)
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	service := NewConfigAssignmentService(store, nil, "warning")
-	ctx := context.Background()
-	assertOperationalFailure := func(operation string, err error) {
-		t.Helper()
-		if err == nil || errors.Is(err, ErrAssignmentForbidden) || errors.Is(err, ErrAssignmentConflict) {
-			t.Fatalf("%s error = %v; want the database failure preserved", operation, err)
-		}
-	}
-	if _, err := service.TeamDefault(ctx, "member", "team"); err != nil {
-		assertOperationalFailure("team default read", err)
-	} else {
-		t.Fatal("team default read unexpectedly succeeded")
-	}
-	if _, err := service.SetTeamDefault(ctx, "admin", "team", "repository", 1); err != nil {
-		assertOperationalFailure("team default set", err)
-	} else {
-		t.Fatal("team default set unexpectedly succeeded")
-	}
-	if err := service.DeleteTeamDefault(ctx, "admin", "team", 1); err != nil {
-		assertOperationalFailure("team default delete", err)
-	} else {
-		t.Fatal("team default delete unexpectedly succeeded")
-	}
-	if _, err := service.AdoptTeamDefault(ctx, "member", "team", 1); err != nil {
-		assertOperationalFailure("team default adoption", err)
-	} else {
-		t.Fatal("team default adoption unexpectedly succeeded")
-	}
-	if _, err := service.TeamDefaultAdoption(ctx, "member"); err != nil {
-		assertOperationalFailure("team default adoption read", err)
-	} else {
-		t.Fatal("team default adoption read unexpectedly succeeded")
-	}
-	if err := service.UnadoptTeamDefault(ctx, "member"); err != nil {
-		assertOperationalFailure("team default unadoption", err)
-	} else {
-		t.Fatal("team default unadoption unexpectedly succeeded")
-	}
-}
-
-func TestTeamConfigPublicationAuditUsesAuthoritativeAdoptionAndCommitsAtomically(t *testing.T) {
+func TestConfigStatusFollowsTheReplacedAssignment(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := uniqueScope(t)
@@ -219,34 +64,17 @@ func TestTeamConfigPublicationAuditUsesAuthoritativeAdoptionAndCommitsAtomically
 	}
 	assignments := NewConfigAssignmentService(store, audit.NewWriter(store), "warning-publish")
 	assignments.SetRepositoryResolver(testConfigRepositoryResolver())
-	ownerRepo, err := assignments.ConnectRepository(ctx, owner, "github", "publish-repository", "")
+	repository, err := assignments.ConnectRepository(ctx, member, "github", "publish-repository", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	memberRepo, err := assignments.ConnectRepository(ctx, member, "github", "publish-repository", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := assignments.SetTeamDefault(ctx, owner, teamID, ownerRepo.ID, 0); err != nil {
-		t.Fatal(err)
-	}
-	adoption, err := assignments.AdoptTeamDefault(ctx, member, teamID, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assignment, err := store.Queries().GetControlConfigAssignment(ctx, environmentID)
+	assignment, err := assignConfigTestProjection(assignments, ctx, member, machineID, repository.ID, ConfigModePullOnly, "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	machine, err := store.Queries().GetCanonicalMachineForEnvironment(ctx, environmentID)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if assignment.ID == "" || assignment.EnvironmentID != environmentID || assignment.MachineID != identity.MachineID || machine.ID != identity.MachineID ||
-		!assignment.RepositoryID.Valid || assignment.RepositoryID.String != adoption.RepositoryID ||
-		assignment.PushRepositoryID.Valid || !assignment.WarningRevision.Valid || assignment.WarningRevision.String != "warning-publish" || assignment.Mode != ConfigModePullOnly ||
-		assignment.RevokedAt.Valid || machine.InstallationGeneration < 1 {
-		t.Fatalf("adopted assignment does not match authoritative fixture: assignment=%+v identity_machine=%q machine=%q adoption_repo=%q", assignment, identity.MachineID, machine.ID, adoption.RepositoryID)
 	}
 	statuses := NewConfigStatusService(store, enrollment, 10)
 	statuses.clock = func() time.Time { return now }
@@ -265,67 +93,8 @@ func TestTeamConfigPublicationAuditUsesAuthoritativeAdoptionAndCommitsAtomically
 	if err := record("publish-status-01"); err != nil {
 		t.Fatal(err)
 	}
-	teamStatus, err := statuses.account(workspace.WithContext(ctx, workspace.Scope{ID: teamID, TeamID: teamID}), member, nil)
-	if err != nil || len(teamStatus.Environments) != 1 || teamStatus.Environments[0].AdoptedTeamID != teamID {
-		t.Fatalf("selected team config status = %+v, error = %v", teamStatus.Environments, err)
-	}
-	personalStatus, err := statuses.account(workspace.WithContext(ctx, workspace.Scope{ID: "personal"}), member, nil)
-	if err != nil || len(personalStatus.Environments) != 0 {
-		t.Fatalf("Personal config status included team adoption: %+v, error = %v", personalStatus.Environments, err)
-	}
-	assertTeamPublicationAudit(t, store, teamID, member, "published-1", 1)
-	report.SyncRevision = 2
-	if err := record("publish-status-02"); err != nil {
-		t.Fatal(err)
-	}
-	assertTeamPublicationAudit(t, store, teamID, member, "published-1", 1)
-
-	triggerTag := fmt.Sprintf("%x", sha256.Sum256([]byte(suffix)))[:12]
-	functionName, triggerName := "reject_publish_audit_"+triggerTag, "reject_publish_audit_trigger_"+triggerTag
-	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE FUNCTION paperboat.%s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'intentional publication audit failure'; END $$`, functionName)); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON paperboat.audit_events`, triggerName))
-		_, _ = store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS paperboat.%s()`, functionName))
-	})
-	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.resource_id = '%s' AND NEW.event_type = 'team.config_published') EXECUTE FUNCTION paperboat.%s()`, triggerName, teamID, functionName)); err != nil {
-		t.Fatal(err)
-	}
-	report.SyncRevision, report.LastPublishedRevision = 3, "published-2"
-	if err := record("publish-status-03"); err == nil {
-		t.Fatal("publication status unexpectedly committed when team audit failed")
-	}
-	var persistedRevision int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT sync_revision FROM paperboat.control_config_sync_statuses WHERE environment_id=$1`, environmentID).Scan(&persistedRevision); err != nil || persistedRevision != 2 {
-		t.Fatalf("status after audit rollback revision=%d error=%v", persistedRevision, err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`DROP TRIGGER %s ON paperboat.audit_events`, triggerName)); err != nil {
-		t.Fatal(err)
-	}
-	if err := record("publish-status-04"); err != nil {
-		t.Fatal(err)
-	}
-	assertTeamPublicationAudit(t, store, teamID, member, "published-2", 2)
-
-	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, teamID, member); err != nil {
-		t.Fatal(err)
-	}
-	report.SyncRevision, report.LastPublishedRevision = 4, "published-after-removal"
-	if err := record("publish-status-05"); err != nil {
-		t.Fatal(err)
-	}
-	assertTeamPublicationAudit(t, store, teamID, member, "published-2", 2)
-	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.control_config_assignments SET adopted_team_id=NULL,adopted_default_version=NULL WHERE id=$1`, assignment.ID); err != nil {
-		t.Fatal(err)
-	}
-	report.SyncRevision, report.LastPublishedRevision = 5, "personal-publication"
-	if err := record("publish-status-06"); err != nil {
-		t.Fatal(err)
-	}
-	assertTeamPublicationAudit(t, store, teamID, member, "published-2", 2)
 	// Replacement assignments retain the environment's monotonic history.
-	replacement, err := assignConfigTestProjection(assignments, ctx, member, machineID, memberRepo.ID, ConfigModePushOnly, "", assignment.Version)
+	replacement, err := assignConfigTestProjection(assignments, ctx, member, machineID, repository.ID, ConfigModePushOnly, "", assignment.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,6 +154,7 @@ func cleanupConfigTeamLifecycleFixture(t *testing.T, store *db.DB, users, teams,
 			{`DELETE FROM paperboat.audit_events WHERE actor_user_id=ANY($1::text[]) OR resource_id=ANY($2::text[]) OR resource_id=ANY($3::text[]) OR resource_id=ANY($4::text[])`, []any{users, teams, environments, machines}},
 			{`DELETE FROM paperboat.control_config_sync_statuses WHERE environment_id=ANY($1::text[])`, []any{environments}},
 			{`DELETE FROM paperboat.control_config_assignments WHERE environment_id=ANY($1::text[])`, []any{environments}},
+			{`DELETE FROM paperboat.workspace_policies WHERE team_id=ANY($1::text[])`, []any{teams}},
 			{`DELETE FROM paperboat.teams WHERE team_id=ANY($1::text[])`, []any{teams}},
 			{`DELETE FROM paperboat.user_machines WHERE id=ANY($1::text[])`, []any{machines}},
 			{`DELETE FROM paperboat.control_environments WHERE id=ANY($1::text[])`, []any{environments}},
@@ -403,104 +173,4 @@ func cleanupConfigTeamLifecycleFixture(t *testing.T, store *db.DB, users, teams,
 			t.Errorf("commit config team lifecycle cleanup: %v", err)
 		}
 	})
-}
-
-func assertTeamPublicationAudit(t *testing.T, store interface{ SQL() *sql.DB }, teamID, actor, revision string, count int) {
-	t.Helper()
-	var gotActor, gotRevision string
-	var gotCount int
-	err := store.SQL().QueryRowContext(context.Background(), `SELECT actor_user_id,metadata->>'published_revision',count(*) OVER () FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type='team.config_published' ORDER BY created_at DESC LIMIT 1`, teamID).Scan(&gotActor, &gotRevision, &gotCount)
-	if err != nil || gotActor != actor || gotRevision != revision || gotCount != count {
-		t.Fatalf("publication audit actor=%q revision=%q count=%d error=%v", gotActor, gotRevision, gotCount, err)
-	}
-}
-
-func assertConfigAudit(t *testing.T, store interface{ SQL() *sql.DB }, teamID, eventType, actor string, version int64, repositoryID string) {
-	t.Helper()
-	var gotActor string
-	var raw []byte
-	var count int
-	err := store.SQL().QueryRowContext(context.Background(), `SELECT actor_user_id,metadata,count(*) OVER () FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type=$2 ORDER BY created_at DESC LIMIT 1`, teamID, eventType).Scan(&gotActor, &raw, &count)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var metadata map[string]any
-	if err := json.Unmarshal(raw, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 || gotActor != actor || int64(metadata["version"].(float64)) != version {
-		t.Fatalf("audit actor=%q metadata=%v", gotActor, metadata)
-	}
-	if repositoryID != "" && metadata["repository_id"] != repositoryID {
-		t.Fatalf("audit repository ID = %v, want %q", metadata["repository_id"], repositoryID)
-	}
-	for _, forbidden := range []string{"display_name", "branch", "provider", "url", "content"} {
-		if _, ok := metadata[forbidden]; ok {
-			t.Fatalf("audit metadata contains %q: %v", forbidden, metadata)
-		}
-	}
-}
-
-// Unadopt revokes the adopted assignment but keeps adopted_team_id; the machine is personal again.
-// It stayed team-scoped, so every personal config call on it answered 404 and `pb config sync apply`
-// failed on each machine that had been through an adopt and unadopt (Linux test VM).
-func TestUnadoptedMachineIsPersonalAgain(t *testing.T) {
-	store := openControlPlaneTestDB(t)
-	ctx := context.Background()
-	suffix := uniqueScope(t)
-	owner, member := "cfg_unadopt_owner_"+suffix, "cfg_unadopt_member_"+suffix
-	teamID := "cfg-unadopt-" + fmt.Sprintf("%x", sha256.Sum256([]byte(t.Name())))[:10]
-	environmentID, machineID := "cfg_unadopt_env_"+suffix, "cfg_unadopt_machine_"+suffix
-	cleanupConfigTeamLifecycleFixture(t, store, []string{owner, member}, []string{teamID}, []string{environmentID}, []string{machineID})
-	for _, user := range []string{owner, member} {
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id,workos_subject,primary_email,status) VALUES ($1,$2,$3,'active')`, user, "workos_"+user, user+"@example.test"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, statement := range []struct {
-		query string
-		args  []any
-	}{
-		{`INSERT INTO paperboat.teams (team_id,owner_account,generation) VALUES ($1,$2,1)`, []any{teamID, owner}},
-		{`INSERT INTO paperboat.team_members (team_id,account_id,membership_generation,role,active) VALUES ($1,$2,1,'member',true)`, []any{teamID, member}},
-		{`INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id) VALUES ($1,$2,$3)`, []any{environmentID, "workspace_" + suffix, member}},
-		{`INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,seat_state) VALUES ($1,$2,$3,'linux','unknown','/workspace','occupied')`, []any{machineID, member, environmentID}},
-	} {
-		if _, err := store.SQL().ExecContext(ctx, statement.query, statement.args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	service := NewConfigAssignmentService(store, nil, "warning")
-	service.SetRepositoryResolver(testConfigRepositoryResolver())
-	ownerRepo, err := service.ConnectRepository(ctx, owner, "github", "unadopt-repository", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.ConnectRepository(ctx, member, "github", "unadopt-repository", ""); err != nil {
-		t.Fatal(err)
-	}
-	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
-	team := workspace.WithContext(ctx, workspace.Scope{ID: teamID, TeamID: teamID})
-	if _, err := service.SetTeamDefault(ctx, owner, teamID, ownerRepo.ID, 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.AdoptTeamDefault(ctx, member, teamID, 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.Assignment(personal, member, machineID); !errors.Is(err, ErrAssignmentForbidden) {
-		t.Fatalf("adopted machine read in Personal: %v", err)
-	}
-	if _, err := service.Assignment(team, member, machineID); err != nil {
-		t.Fatalf("adopted machine read in its team: %v", err)
-	}
-	if err := service.UnadoptTeamDefault(ctx, member); err != nil {
-		t.Fatal(err)
-	}
-	assignment, err := service.Assignment(personal, member, machineID)
-	if err != nil || !assignment.RevokedAt.Valid {
-		t.Fatalf("unadopted machine read in Personal = %+v, error = %v", assignment, err)
-	}
-	if _, err := service.Assignment(team, member, machineID); !errors.Is(err, ErrAssignmentForbidden) {
-		t.Fatalf("unadopted machine still read in the team: %v", err)
-	}
 }

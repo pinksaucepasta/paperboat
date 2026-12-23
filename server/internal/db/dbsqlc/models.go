@@ -3177,6 +3177,18 @@ type TeamConfigDefaultAdoption struct {
 	AdoptedAt      time.Time
 }
 
+type TeamConfigRepository struct {
+	TeamID               string
+	ExternalRepositoryID string
+	InstallationID       int64
+	DisplayName          string
+	CloneUrl             string
+	DefaultBranch        string
+	ConnectedBy          sql.NullString
+	ConnectedAt          time.Time
+	EndedAt              sql.NullTime
+}
+
 type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string

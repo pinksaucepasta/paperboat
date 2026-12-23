@@ -218,11 +218,13 @@ assignment, approval, and runtime API bodies remain JSON.
   Changing targets, path rules, repository bindings, mode, warning revision, adoption, or re-enabling a revoked assignment creates
   a new identity. Personal targets belong to the authenticated account. `POST .../approve` binds approval
   to the exact currently observed pull revision and assignment version; stale revisions fail.
-- `GET|PUT|DELETE /v1/teams/{team_id}/config-default` exposes the owner/admin-managed
-  default pull repository identity. `GET|PUT|DELETE /v1/config-sync/team-default-adoption`
-  exposes the current account's single explicit adoption. Adoption succeeds only when the
-  active member has independently connected the same provider repository. Defaults never
-  contain credentials or push targets, and PB membership changes do not revoke provider access.
+- `GET /v1/teams/{team_id}/config-repositories` and `PUT|DELETE .../{repository_id}` are the GitHub repositories a team
+  gave its machines: owners and admins, console session only. PUT checks with GitHub that the person administers the
+  repository in an installation of the App, and connects it or repairs a connection that ended (`state: "ended"`).
+  Which machines use one is only the policy's `config_sync`. The server then reads it with an installation token for
+  that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection
+  stays when the person who made it leaves. Machines only pull: another mode answers `409 repository_read_only`.
+  With `"allow_other_repository": false` in the rule, another repository answers `409 repository_not_allowed`.
 - `POST /v1/config-sync/environments/{environment_id}/conflict-resolutions` accepts
   native user bearer authentication with `machines:connect`; browser sessions still
   require a trusted Origin and CSRF. The adjacent `/force` route uses the same

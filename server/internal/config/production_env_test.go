@@ -166,13 +166,14 @@ var productionDerived = []string{
 	"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
 	"PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
 	// never read by the server
-	"PAPERBOAT_PROVIDERS_FAKE_MODE", "PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE",
+	"PAPERBOAT_PROVIDERS_FAKE_MODE",
 }
 
 // productionGoldenDropped are golden fields this change deleted or added on purpose.
 var productionGoldenDropped = map[string][]string{
 	"":            {"domain", "state_directory"},
 	"access":      {"route_subdomain_prefix"},
+	"secrets":     {"github_app_private_key"},
 	"config_sync": {"home_override", "shutdown_grace_period", "shutdown_report_timeout"},
 }
 

@@ -68,4 +68,30 @@ func TestConfigMachineRuleTeamBeforePersonalAndOwnerRepository(t *testing.T) {
 	if err != nil || rule.TeamID != team || rule.Target != "tag:prod" || rule.Repository != "https://git.example.test/acme/prod.git" || rule.Branch != "live" || rule.State != "connected" || rule.RepositoryID != connected.ID {
 		t.Fatalf("team tag rule: %+v %v", rule, err)
 	}
+
+	// The team's own connection to that address comes before the owner's repository, whatever form the policy writes.
+	if !rule.AllowOtherRepository || rule.ReadOnly {
+		t.Fatalf("owner's repository under a team rule: %+v", rule)
+	}
+	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by) VALUES($1,'41',7,'acme/prod','https://git.example.test/Acme/prod.git','main',$2)`, team, user)
+	rule, err = service.MachineRule(ctx, user, machine)
+	if err != nil || rule.RepositoryID == "" || rule.RepositoryID == connected.ID || !rule.ReadOnly || rule.State != "connected" || rule.Branch != "live" {
+		t.Fatalf("team repository: %+v %v", rule, err)
+	}
+	if again, err := service.MachineRule(ctx, user, machine); err != nil || again.RepositoryID != rule.RepositoryID {
+		t.Fatalf("a second read made another row: %+v %v", again, err)
+	}
+}
+
+func TestRepositoryAddressNamesTheSameRepository(t *testing.T) {
+	for _, form := range []string{"https://git.example.test/Acme/Prod.git", "https://git.example.test/acme/prod/", "git@git.example.test:acme/prod.git", "ssh://git@git.example.test/acme/prod"} {
+		if got := repositoryAddress(form); got != "git.example.test/acme/prod" {
+			t.Errorf("%s: %s", form, got)
+		}
+	}
+	for _, other := range []string{"https://git.example.test/acme/prod2.git", "https://evil.example.test/git.example.test/acme/prod", "https://evil.example.test/x@git.example.test/acme/prod"} {
+		if repositoryAddress(other) == "git.example.test/acme/prod" {
+			t.Errorf("%s passes for the repository", other)
+		}
+	}
 }

@@ -37,10 +37,17 @@ type ScopedRepositoryCredential struct {
 
 type ConfigRepositoryAccessIssuer interface {
 	IssueRepositoryAccess(context.Context, string, string, string) (ScopedRepositoryCredential, error)
+	// IssueTeamRepositoryAccess reads one repository through an installation of the provider's App.
+	IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error)
 }
 
 type ConfigRepositoryAccessIssuerFuncs struct {
-	Issue func(context.Context, string, string, string) (ScopedRepositoryCredential, error)
+	Issue     func(context.Context, string, string, string) (ScopedRepositoryCredential, error)
+	IssueTeam func(context.Context, int64, string) (ScopedRepositoryCredential, error)
+}
+
+func (f ConfigRepositoryAccessIssuerFuncs) IssueTeamRepositoryAccess(ctx context.Context, installationID int64, repositoryID string) (ScopedRepositoryCredential, error) {
+	return f.IssueTeam(ctx, installationID, repositoryID)
 }
 
 func (f ConfigRepositoryAccessIssuerFuncs) IssueRepositoryAccess(ctx context.Context, userID, repositoryID, contentsPermission string) (ScopedRepositoryCredential, error) {
@@ -150,12 +157,23 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 				cloneURL, publishURL = binding.URL, binding.URL
 			}
 		}
-	} else if repository.Provider != "github" || !repository.AuthorizationRef.Valid || repository.AuthorizationRef.String == "" || !repository.ExternalRepositoryID.Valid || repository.ExternalRepositoryID.String == "" || repository.CredentialCapability.String != "provider_user_repository" || s.issuer == nil || !safeRepositoryCoordinate(cloneURL) || !safeRepositoryCoordinate(publishURL) {
+	} else if repository.Provider != "github" || !repository.AuthorizationRef.Valid || repository.AuthorizationRef.String == "" || !repository.ExternalRepositoryID.Valid || repository.ExternalRepositoryID.String == "" || (repository.CredentialCapability.String != "provider_user_repository" && ConfigRepositoryTeam(repository) == "") || s.issuer == nil || !safeRepositoryCoordinate(cloneURL) || !safeRepositoryCoordinate(publishURL) {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
 	}
 	transport, ok := ConfigRepositoryTransport(cloneURL)
 	publishTransport, publishOK := ConfigRepositoryTransport(publishURL)
 	if !ok || !publishOK || transport != publishTransport {
+		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
+	}
+	// The policy decides now, not only when the owner applied it.
+	rule, err := machineRule(ctx, s.store, environment.OwnerUserID.String, holder.MachineID)
+	if err != nil {
+		return ConfigRepositoryAccess{}, err
+	}
+	if !rule.allows(repository) {
+		return ConfigRepositoryAccess{}, ErrAssignmentRepositoryRefused
+	}
+	if ConfigRepositoryTeam(repository) != "" && contentsPermission != "read" {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
 	}
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -193,7 +211,11 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	username := ""
 	if !custom {
 		var issueErr error
-		issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, repository.OwnerUserID, repository.ExternalRepositoryID.String, contentsPermission)
+		if ConfigRepositoryTeam(repository) != "" {
+			issued, issueErr = s.issueTeam(ctx, repository)
+		} else {
+			issued, issueErr = s.issuer.IssueRepositoryAccess(ctx, repository.OwnerUserID, repository.ExternalRepositoryID.String, contentsPermission)
+		}
 		if issueErr != nil {
 			if errors.Is(issueErr, ErrConfigRepositoryUnreachable) {
 				// No token was issued: the operation records why and the machine is told it is final.

@@ -230,11 +230,8 @@ func init() {
 			"config.lease_released":                "released the config lock of",
 			"config.lease_lost":                    "lost the config lock of",
 			"github.config_repo.provisioned":       "created the config repository",
-			"team.config_published":                "published the team's config",
-			"team.config_default_changed":          "changed the team's config default",
-			"team.config_default_adopted":          "adopted the team's config default",
-			"team.config_default_unadopted":        "stopped using the team's config default",
-			"team.config_default_deleted":          "removed the team's config default",
+			"team.config_repository_connected":     "gave a config repository to",
+			"team.config_repository_disconnected":  "removed a config repository from",
 		},
 		"team": {
 			"team.create":                     "created the team",

@@ -7032,9 +7032,6 @@
                 "adopted_team_id": {
                   "type": "string"
                 },
-                "adopted_default_version": {
-                  "type": "integer"
-                },
                 "source": {
                   "type": "string",
                   "description": "Who chose the repository: machine (the owner, for this machine), tag_rule (a policy config_sync rule), recipe (the machine's recipe [config]) or team_default (the adopted team default). Absent without an assignment.",
@@ -7042,7 +7039,7 @@
                     "machine",
                     "tag_rule",
                     "recipe",
-                    "team_default"
+                    "team"
                   ]
                 },
                 "consent_state": {
@@ -15607,9 +15604,9 @@
             "type": "integer",
             "description": "Machines whose live config assignment pulls from or pushes to this repository (listed repositories)."
           },
-          "team_default": {
-            "type": "boolean",
-            "description": "In a team workspace, whether this repository is the team's config default."
+          "team_id": {
+            "type": "string",
+            "description": "The team whose GitHub connection reads this repository; absent for the owner's own."
           }
         },
         "required": [
@@ -19517,82 +19514,6 @@
           "default_branch"
         ]
       },
-      "ConfigTeamDefault": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "team_id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "external_repository_id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "team_id",
-          "provider",
-          "external_repository_id",
-          "display_name",
-          "branch",
-          "version"
-        ]
-      },
-      "ConfigTeamDefaultAdoption": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "team_id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "external_repository_id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "branch": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer"
-          },
-          "repository_id": {
-            "type": "string"
-          },
-          "adopted_version": {
-            "type": "integer"
-          },
-          "update_pending": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "team_id",
-          "provider",
-          "external_repository_id",
-          "display_name",
-          "branch",
-          "version",
-          "repository_id",
-          "adopted_version",
-          "update_pending"
-        ]
-      },
       "GitHubStatus": {
         "type": "object",
         "additionalProperties": false,
@@ -20265,7 +20186,9 @@
         "additionalProperties": false,
         "required": [
           "matched",
-          "state"
+          "state",
+          "allow_other_repository",
+          "read_only"
         ],
         "properties": {
           "matched": {
@@ -20288,7 +20211,7 @@
           },
           "repository_id": {
             "type": "string",
-            "description": "The owner's connected repository with this URL and branch."
+            "description": "The repository the team connected at this address, or the owner's connected repository with this URL and branch."
           },
           "state": {
             "type": "string",
@@ -20298,6 +20221,14 @@
               "connect_on_apply"
             ],
             "description": "connect_on_apply: pb config sync apply connects the repository for the owner."
+          },
+          "allow_other_repository": {
+            "type": "boolean",
+            "description": "False: the server refuses another repository for this machine."
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "The team's GitHub connection reads the repository; nothing is written to it."
           }
         }
       },
@@ -24351,6 +24282,54 @@
               "read",
               "change"
             ]
+          }
+        }
+      },
+      "TeamConfigRepository": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository_id",
+          "display_name",
+          "url",
+          "default_branch",
+          "connected_at",
+          "state",
+          "machine_count"
+        ],
+        "properties": {
+          "repository_id": {
+            "type": "string",
+            "description": "GitHub's id of the repository."
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The address a config_sync rule names it by."
+          },
+          "default_branch": {
+            "type": "string"
+          },
+          "connected_by": {
+            "type": "string",
+            "description": "The name of the person who connected it."
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "ended"
+            ],
+            "description": "ended: GitHub no longer gives Paperboat access; connecting it again repairs it."
+          },
+          "machine_count": {
+            "type": "integer"
           }
         }
       }
@@ -29364,221 +29343,6 @@
           }
         },
         "operationId": "post_v1_machines_machine_id_config_assignment_approve",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      }
-    },
-    "/v1/teams/{team_id}/config-default": {
-      "get": {
-        "summary": "Read a team default pull repository",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefault"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_teams_team_id_config_default"
-      },
-      "put": {
-        "summary": "Set a team default pull repository",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefault"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "put_v1_teams_team_id_config_default"
-      },
-      "delete": {
-        "summary": "Delete a team default pull repository",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Team configuration default deleted."
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "delete_v1_teams_team_id_config_default"
-      }
-    },
-    "/v1/config-sync/team-default-adoption": {
-      "get": {
-        "summary": "Read the authenticated account's adopted team default",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:read"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefaultAdoption"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "get_v1_config_sync_team_default_adoption",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      },
-      "put": {
-        "summary": "Explicitly adopt one team default using personal provider access",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/ConfigTeamDefaultAdoption"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "put_v1_config_sync_team_default_adoption",
-        "parameters": [
-          {
-            "name": "workspace",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 63
-            },
-            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
-          }
-        ]
-      },
-      "delete": {
-        "summary": "Unadopt the current team default without changing personal targets",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Team default unadopted."
-          }
-        },
-        "operationId": "delete_v1_config_sync_team_default_adoption",
         "parameters": [
           {
             "name": "workspace",
@@ -73866,6 +73630,142 @@
               "maxLength": 63
             },
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/config-repositories": {
+      "get": {
+        "summary": "List the GitHub repositories the team connected (owners and admins)",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/TeamConfigRepository"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_teams_team_id_config_repositories",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/config-repositories/{repository_id}": {
+      "put": {
+        "summary": "Connect a GitHub repository for the team, or repair its connection",
+        "description": "The person must be an owner or admin of the team and an admin of the repository on GitHub, which their own GitHub connection proves. From then on the team's machines read it with the GitHub App's installation.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Connected."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "put_v1_teams_team_id_config_repositories_repository_id",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Remove a GitHub repository from the team",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed; machines that used it stop syncing."
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "delete_v1_teams_team_id_config_repositories_repository_id",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repository_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
