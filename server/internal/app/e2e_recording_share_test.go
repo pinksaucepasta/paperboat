@@ -21,18 +21,20 @@ func (e *e2eCore) shareRecording(from, on string) {
 	e.step("recording: it is listed as ended", func() error {
 		return waitFor(60*time.Second, func() error {
 			var list struct {
-				Recordings []struct{ ID, State string }
+				Data struct {
+					Recordings []struct{ ID, State string }
+				}
 			}
 			if err := e.pbJSON(&list, from, "recordings", "list"); err != nil {
 				return err
 			}
-			for _, r := range list.Recordings {
+			for _, r := range list.Data.Recordings {
 				if r.State == "ended" {
 					id = r.ID
 					return nil
 				}
 			}
-			return fmt.Errorf("listed %+v", list.Recordings)
+			return fmt.Errorf("listed %+v", list.Data.Recordings)
 		})
 	})
 	// open is the link's page asking for the recording, signed out: the status and what it got.
