@@ -234,9 +234,9 @@ func TestFirewallAddAndRemovePerKind(t *testing.T) {
 		wantAdd []string // command prefixes that must have run on add
 		wantDel []string // ... and on remove
 	}{
-		"ufw": {"ufw", map[string]string{"ufw status": "Status: active\n", "ufw allow 7277/tcp": "Rule added", "ufw allow 443/tcp": "Rule added", "ufw allow 443/udp": "Rule added", "ufw allow 7272/tcp": "Rule added", "ufw allow 7273/udp": "Rule added", "ufw allow 10000:59999/tcp": "Skipping adding existing rule", "ufw allow 10000:59999/udp": "Rule added", "ufw delete allow 10000:59999/udp": "",
-			"ufw delete allow 7277/tcp": "", "ufw delete allow 443/tcp": "", "ufw delete allow 443/udp": "", "ufw delete allow 7272/tcp": "", "ufw delete allow 7273/udp": ""},
-			[]string{"7277/tcp", "443/tcp", "443/udp", "7272/tcp", "7273/udp", "10000:59999/udp"},
+		"ufw": {"ufw", map[string]string{"ufw status": "Status: active\n", "ufw allow 7277/tcp": "Rule added", "ufw allow 443/tcp": "Rule added", "ufw allow 443/udp": "Rule added", "ufw allow 80/tcp": "Rule added", "ufw allow 7272/tcp": "Rule added", "ufw allow 7273/udp": "Rule added", "ufw allow 10000:59999/tcp": "Skipping adding existing rule", "ufw allow 10000:59999/udp": "Rule added", "ufw delete allow 10000:59999/udp": "",
+			"ufw delete allow 7277/tcp": "", "ufw delete allow 443/tcp": "", "ufw delete allow 443/udp": "", "ufw delete allow 80/tcp": "", "ufw delete allow 7272/tcp": "", "ufw delete allow 7273/udp": ""},
+			[]string{"7277/tcp", "443/tcp", "443/udp", "80/tcp", "7272/tcp", "7273/udp", "10000:59999/udp"},
 			[]string{"ufw allow 7277/tcp", "ufw allow 443/udp", "ufw allow 7273/udp", "ufw allow 10000:59999/tcp"},
 			[]string{"ufw delete allow 7277/tcp", "ufw delete allow 443/udp", "ufw delete allow 7273/udp"}},
 		"firewalld": {"firewalld", map[string]string{"firewall-cmd --get-default-zone": "public\n", "firewall-cmd --permanent --zone=public --query-port=443/tcp": "yes", "firewall-cmd --reload": "success",

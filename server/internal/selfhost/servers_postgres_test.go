@@ -257,6 +257,10 @@ func TestTurningARoleOffMovesItsWorkBeforePbhStopsIt(t *testing.T) {
 		t.Fatalf("a new server runs %+v; its ports wait for its roles", got)
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now() WHERE id IN (SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1)`, server)
+	if run().CheckPorts {
+		t.Fatal("the ports are checked before the server's address is known to be reachable")
+	}
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_verified_at=now() WHERE id IN (SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1)`, server)
 	if !run().CheckPorts {
 		t.Fatal("the ports are not checked once both roles are up")
 	}
