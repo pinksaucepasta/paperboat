@@ -226,9 +226,11 @@ cli_extras() {
     grep -q -- '--- PASS: TestGatewayRealDevServerVite' /tmp/devserver.log && grep -q -- '--- PASS: TestGatewayRealDevServerWebpack' /tmp/devserver.log ||
       { echo "a real dev server test did not pass"; failed=1; }
     step "forged Paperboat-User-* headers against real Python and Node.js servers"
-    run_go realservers --verbose -count=1 -timeout 5m -run '^TestReal' ./internal/hostruntime/appidentity | tee /tmp/realservers.log
+    python3 -m venv /tmp/realservers || { apt_install python3-venv; check python3 -m venv /tmp/realservers; }
+    check /tmp/realservers/bin/pip install -q gunicorn==23.0.0 waitress==3.0.2
+    PATH=/tmp/realservers/bin:$PATH run_go realservers --verbose -count=1 -timeout 5m -run '^TestReal' ./internal/hostruntime/appidentity | tee /tmp/realservers.log
     [ "${PIPESTATUS[0]}" = 0 ] || failed=1
-    for t in Python Node Go; do # a skip passes silently
+    for t in PythonServersGetNoForgedNames/gunicorn PythonServersGetNoForgedNames/waitress Python Node Go; do # a skip passes silently
       grep -q -- "--- PASS: TestReal$t" /tmp/realservers.log || { echo "the real $t server test did not pass"; failed=1; }
     done
   fi

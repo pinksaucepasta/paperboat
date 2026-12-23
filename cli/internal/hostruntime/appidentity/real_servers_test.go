@@ -44,6 +44,22 @@ class Quiet(WSGIRequestHandler):
 def app(environ, start):
     start("200 OK", [("Content-Type", "text/plain")])
     return [("user=%s;" % environ.get("HTTP_PAPERBOAT_USER_EMAIL")).encode()]
+if sys.argv[1] == "gunicorn":
+    from gunicorn.app.base import BaseApplication
+    class Gunicorn(BaseApplication):
+        def load_config(self):
+            for name, value in {
+                "bind": "127.0.0.1:0", "worker_class": "gthread", "threads": 64, "timeout": 4,
+                "when_ready": lambda server: print(server.LISTENERS[0].sock.getsockname()[1], flush=True),
+            }.items():
+                self.cfg.set(name, value)
+        def load(self): return app
+    Gunicorn().run()
+if sys.argv[1] == "waitress":
+    import waitress
+    server = waitress.create_server(app, host="127.0.0.1", port=0, threads=64)
+    print(server.effective_port, flush=True)
+    server.run()
 if sys.argv[1] == "wsgiref":
     class Server(Threads, WSGIServer): pass
     server = Server(("127.0.0.1", 0), Quiet)
@@ -66,6 +82,7 @@ func startServer(t *testing.T, program string, args ...string) string {
 	command := exec.Command(program, args...)
 	var log bytes.Buffer
 	command.Stderr = &log
+	command.WaitDelay = time.Second // gunicorn's worker outlives it for a moment
 	output, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +125,15 @@ func TestRealPythonServersGetNoForgedNames(t *testing.T) {
 		// "kept by an old line" fools Python 3.12.3 too, but not the newer Python of CI, so it is not asked for here.
 		checkRealServer(t, startServer(t, python, script, "http.server"), "no such method")
 	})
+	// These two are installed by tools/ci-job.sh (cli, real servers step).
+	for name, fooled := range map[string]string{"gunicorn": "LF in the target", "waitress": "POST, any target"} {
+		t.Run(name, func(t *testing.T) {
+			if exec.Command(python, "-c", "import "+name+", "+name+map[string]string{"gunicorn": ".app.base"}[name]).Run() != nil {
+				t.Skip("no " + name + " on this machine")
+			}
+			checkRealServer(t, startServer(t, python, script, name), fooled)
+		})
+	}
 }
 
 func TestRealNodeServerGetsNoForgedNames(t *testing.T) {

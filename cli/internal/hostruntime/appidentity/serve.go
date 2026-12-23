@@ -145,11 +145,14 @@ func notToken(b byte) bool {
 }
 
 // guard passes on the bytes of a client that did not begin with a plain HTTP request. Its first line is read as each
-// server we know would read it, in three ways:
+// server we know would read it, with three ends:
 //   - a line with an HTTP version, sent slowly or in disguise, ends the connection;
 //   - a line some server takes for a request all the same keeps its connection, but no later line of it may begin with the
 //     name of a Paperboat-* header and a colon, which is how a header, of this or a later request, begins;
 //   - after any other line a server has to answer 400 and close (RFC 9112), so what follows passes unread.
+//
+// shortcut: waitress reads headers after a line like "FOO x", and an app could accept that method; closing this would
+// watch every SMTP client ("EHLO x"), so do it only if such an app turns up.
 type guard struct {
 	source io.Reader
 	next   func(byte) error // what the next byte is part of; nil once the rest passes unread
@@ -157,6 +160,7 @@ type guard struct {
 	prefix int // bytes of proxyPreface seen
 	size   int // what is left of the block after it
 	first  requestLine
+	crlf   crlfLine
 	jdk    jdkLine
 	watch  bool   // some server takes the first line for a request
 	begun  bool   // a line that may still be a header has begun
@@ -217,17 +221,24 @@ func (g *guard) line(b byte) error {
 	if !g.jdk.ended && g.jdk.read(b) {
 		g.watch = true
 	}
+	if !g.crlf.ended {
+		if err := g.crlf.read(b); err != nil {
+			return err
+		}
+	}
 	if !g.first.ended {
 		if err := g.first.read(b); err != nil {
 			return err
 		}
-		if g.first.ended && string(g.first.command) == "PROXY" { // version 1: a line of its own, then the client's first line
-			g.first, g.jdk, g.watch = requestLine{}, jdkLine{}, false
-		} else if g.first.ended && g.first.request() {
+		proxy := string(g.first.command) == "PROXY"
+		if g.first.ended && (proxy || g.first.request()) {
 			g.watch, g.begun, g.name = true, true, g.name[:0]
 		}
+		if g.first.ended && proxy { // a PROXY preface, version 1, or a method of that name: the next line may be the first
+			g.first, g.crlf, g.jdk = requestLine{}, crlfLine{}, jdkLine{}
+		}
 	}
-	if g.first.ended && g.jdk.ended {
+	if g.first.ended && g.crlf.ended && g.jdk.ended {
 		if g.next = nil; g.watch {
 			g.next = g.header
 		}
@@ -291,11 +302,48 @@ func (l *requestLine) read(b byte) error {
 	return nil
 }
 
-// request reports whether a server might read headers after this line, which names no HTTP version. Python does after any
-// GET with two words, as HTTP/0.9.
+// request reports whether a server might read headers after this line, which names no HTTP version. Python and waitress
+// do after a common method, whatever follows it.
 func (l *requestLine) request() bool {
-	command := string(l.command)
-	return !l.binary && (l.target || command == "GET" && l.words == 2 || command == "CONNECT")
+	return !l.binary && (l.target || slices.Contains(commonMethods, string(l.command)))
+}
+
+// crlfLine reads a first line as gunicorn does: only CRLF ends it, so a line feed may be in it. Version 23 divides it at
+// single spaces, version 21 at any ASCII white space. It is over once both know their third word.
+type crlfLine struct {
+	ended  bool
+	cr     bool // the last byte was CR
+	words  int
+	inWord bool
+	word   []byte // the first bytes of the third word
+	spaces int
+	part   []byte // the first bytes after the second space
+}
+
+func (l *crlfLine) read(b byte) error {
+	if l.cr && b == '\n' {
+		*l = crlfLine{ended: l.words > 0} // an empty line does not count
+		return nil
+	}
+	l.cr = b == '\r'
+	space := b == ' ' || b >= '\t' && b <= '\r'
+	if !space && !l.inWord {
+		l.words++
+	}
+	l.inWord = !space
+	if l.words == 3 && !space && len(l.word) < len("HTTP/") {
+		l.word = append(l.word, b)
+	}
+	if b == ' ' {
+		l.spaces++
+	} else if l.spaces == 2 && len(l.part) < len("HTTP/") {
+		l.part = append(l.part, b)
+	}
+	if isVersion(l.word) || isVersion(l.part) {
+		return errUnchecked
+	}
+	l.ended = (l.words > 3 || l.words == 3 && (space || len(l.word) == len("HTTP/"))) && (l.spaces > 2 || len(l.part) == len("HTTP/"))
+	return nil
 }
 
 // jdkLine reads a first line as the JDK's own web server does (jdk-21-ga, sun.net.httpserver Request.readLine and
@@ -304,7 +352,7 @@ func (l *requestLine) request() bool {
 type jdkLine struct {
 	ended    bool
 	empty    int  // 1 after a CR that may end an empty line, which is skipped; 2 once there is a method
-	cr       bool // the last byte was CR
+	cr       bool // the last byte was a CR that an LF may complete
 	inTarget bool
 	size     int // of the target
 	colon    bool
@@ -314,7 +362,7 @@ type jdkLine struct {
 // read reports true at the byte that makes the line a request.
 func (l *jdkLine) read(b byte) bool {
 	crlf := l.cr && b == '\n'
-	l.cr = b == '\r'
+	l.cr = b == '\r' && !l.cr // the JDK takes a second CR as an ordinary character
 	switch {
 	case crlf && l.empty == 1:
 		l.empty = 0
