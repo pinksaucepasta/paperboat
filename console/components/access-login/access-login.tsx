@@ -36,7 +36,7 @@ export function AccessLogin() {
   return <BrandScreen>{transaction ? <Handoff transaction={transaction} /> : <Expired />}</BrandScreen>
 }
 
-function SwitchAccount({ returnTo }: { returnTo: string }) {
+export function SwitchAccount({ returnTo }: { returnTo: string }) {
   const form = useRef<HTMLFormElement>(null)
   useEffect(() => form.current?.submit(), [])
   return (

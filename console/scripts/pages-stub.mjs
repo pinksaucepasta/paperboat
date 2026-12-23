@@ -349,13 +349,32 @@ const recording = (i, kind, over = {}) =>
     segments: 1,
     state: "ended",
     archived_segments: 0,
+    shareable: (over.state ?? "ended") === "ended",
+    share: null,
+    ...over,
+  })
+const recordingShare = (audience, over = {}) =>
+  named("RecordingShare", {
+    id: "rsh_AAAAAAAAAAAAAAAAAAAAAA",
+    audience,
+    allowed_emails: audience === "public" ? [] : ["bo@example.test", "*@partner.example.test"],
+    expires_at: ago(-6 * day),
+    created_by: me.id,
+    created_at: ago(day),
+    secret_sealed: "c2VhbGVk",
     ...over,
   })
 const recordings = [
   recording(1, "terminal", { state: "recording", ended_at: undefined, started_at: ago(6 * minute) }),
   recording(2, "exec"),
   recording(3, "exec", { exit_code: 1, machine_id: "m3", machine_name: "build-runner", run_as: "root" }),
-  recording(4, "terminal", { machine_id: "m2", machine_name: "macbook", started_by: "acc_1", accounts: ["acc_1"] }),
+  recording(4, "terminal", {
+    machine_id: "m2",
+    machine_name: "macbook",
+    started_by: "acc_1",
+    accounts: ["acc_1"],
+    share: { audience: "specific_emails", expires_at: ago(-6 * day) },
+  }),
   recording(5, "terminal", { state: "deleted" }),
   recording(6, "exec", { machine_id: "m3", machine_name: "build-runner" }),
 ]
@@ -1206,7 +1225,29 @@ function answer(path, url, scenario, wrote) {
     const rows = pick(recordings, big?.recordings ?? manyRecordings, (row) => row.machine_id).filter(
       (row) => !kind || row.kind === kind,
     )
-    return { recordings: paged(rows, url).items, total: rows.length }
+    return {
+      recordings: paged(rows, url).items,
+      total: rows.length,
+      team_id: m[1] === "personal" ? `personal:${me.id}` : m[1],
+      viewer_key: { generation: 1, sealed: "c2VhbGVk" },
+      chain: [],
+    }
+  }
+  if ((m = path.match(/^recordings\/(rec_\d+)\/share$/))) {
+    const listed = recordings.find((row) => row.id === m[1])
+    if (!(m[1] in state.recordingShares)) state.recordingShares[m[1]] = listed?.share ? recordingShare(listed.share.audience) : null
+    return named("RecordingShareState", {
+      share: state.recordingShares[m[1]],
+      public_refused: url.searchParams.get("plan") === "free" ? "plan" : "",
+      emails_refused: "",
+      team_id: `personal:${me.id}`,
+      key_generation: 1,
+      key_sealed: "c2VhbGVk",
+      name_sealed: "c2VhbGVk",
+      command_sealed: null,
+      viewer_key: { generation: 1, sealed: "c2VhbGVk" },
+      chain: [],
+    })
   }
   if ((m = path.match(/^previews\/([^/]+)$/)))
     return one(
@@ -1292,6 +1333,7 @@ const state = {
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
   manualStart: "anyone",
+  recordingShares: {},
   policy: {},
   shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })),
 }
@@ -1453,6 +1495,35 @@ function change(method, path, body) {
       allow: body.allow.map(cidr),
       deny: body.deny.map(cidr),
       notes: body.allow.length ? ["Visitors who arrive over IPv6 are refused."] : [],
+    })
+  }
+  // A visitor's page: rsh_people asks for sign-in, rsh_other is for somebody else, rsh_offline's machine is off.
+  if ((m = path.match(/^recording-shares\/(rsh_\w+)\/open$/))) {
+    const no = { rsh_people: [401, "sign_in"], rsh_other: [403, "not_allowed"], rsh_gone: [404, "ended"] }[m[1]]
+    if (no) return { refused: no[0], code: `recording_share_${no[1]}`, message: "No." }
+    if (body.source && m[1] === "rsh_offline") return { refused: 409, code: "recording_not_archived", message: "No copy." }
+    return {
+      recording_id: "rec_2",
+      key_generation: 1,
+      key_sealed: "c2VhbGVk",
+      name_sealed: "c2VhbGVk",
+      kind: "terminal",
+      started_at: ago(3 * hour),
+      ended_at: ago(3 * hour - 95_000),
+      archived: m[1] !== "rsh_offline",
+      ...(body.source && { segments: [{ url: "https://bucket.example.test/segment", headers: {} }], final: true }),
+    }
+  }
+  if ((m = path.match(/^recordings\/(rec_\d+)\/share$/))) {
+    if (method === "DELETE") {
+      state.recordingShares[m[1]] = null
+      return { stopped: true }
+    }
+    const ends = body.ttl_seconds === undefined ? {} : { expires_at: body.ttl_seconds ? ago(-body.ttl_seconds * 1000) : null }
+    return (state.recordingShares[m[1]] = {
+      ...(state.recordingShares[m[1]] ?? recordingShare(body.audience)),
+      ...(body.audience && { audience: body.audience, allowed_emails: body.allowed_emails ?? [] }),
+      ...ends,
     })
   }
   if (method === "PUT" && path.endsWith("/recording-settings"))

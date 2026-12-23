@@ -1,6 +1,6 @@
 "use client"
 
-import { LockSimpleIcon, PencilSimpleIcon, PlayIcon, RecordIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
+import { LockSimpleIcon, PencilSimpleIcon, PlayIcon, RecordIcon, ShareNetworkIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
@@ -27,6 +27,7 @@ import { EnvUnlock } from "@/components/environment/env-unlock"
 import { StatusDot } from "@/components/machine-status"
 import { RecordingAccess } from "@/components/recordings/recording-access"
 import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
+import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
@@ -206,9 +207,11 @@ function Row({
   const names = useRecordingNames(recording, keys)
   const { title, ran, code } = useRecordingTitle(recording.kind, recording.started_at, names)
   const [renaming, setRenaming] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const detail = [recording.run_as && `as ${recording.run_as}`, recording.exit_code != null && `exit ${recording.exit_code}`].filter(Boolean)
   const entries: Entry[] = [
     { kind: "item", label: "Play", icon: PlayIcon, href },
+    { kind: "item", label: "Share…", icon: ShareNetworkIcon, disabled: !recording.shareable, onSelect: () => setSharing(true) },
     { kind: "item", label: "Rename…", icon: PencilSimpleIcon, disabled: !keys?.viewer_key, onSelect: () => setRenaming(true) },
   ]
   const row = (actions: React.ReactNode) => (
@@ -260,6 +263,16 @@ function Row({
               Recording
             </span>
           )}
+          {recording.share && (
+            <span
+              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+              title={`${recording.share.audience === "public" ? "Anyone with the link" : "People you chose"}${recording.share.expires_at ? `, ends ${relative(recording.share.expires_at)}` : ""}`}
+              data-recording-shared={recording.share.audience}
+            >
+              <ShareNetworkIcon className="size-3.5" />
+              Shared
+            </span>
+          )}
           {deleted && <span className="ml-auto shrink-0 text-xs text-muted-foreground">Deleted</span>}
         </div>
       </td>
@@ -284,8 +297,12 @@ function Row({
       entries={entries}
       row={row}
       dialogs={
-        renaming &&
-        keys && <RenameRecordingDialog recording={recording} keys={keys} names={names} onClose={() => setRenaming(false)} />
+        sharing ? (
+          <ShareRecordingDialog id={recording.id} title={title} onClose={() => setSharing(false)} />
+        ) : (
+          renaming &&
+          keys && <RenameRecordingDialog recording={recording} keys={keys} names={names} onClose={() => setRenaming(false)} />
+        )
       }
     />
   )
