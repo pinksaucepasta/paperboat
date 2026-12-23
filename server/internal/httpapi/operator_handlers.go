@@ -102,7 +102,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/billing/workspaces/{workspace_id}/grant":                        {"admin", "workspace_id", "", "plan.granted", true},
 	"POST /v1/admin/billing/workspaces/{workspace_id}/revoke":                       {"admin", "workspace_id", "", "plan.grant_ended", true},
 	"GET /v1/admin/announcements":                                                   {"admin", "", "announcements", "", false},
-	"GET /v1/admin/node-notices":                                                    {"operations", "", "announcements", "", false},
 	"POST /v1/admin/announcements":                                                  {"admin", "", "announcements", "announcement.created", false},
 	"PUT /v1/admin/announcements/{announcement_id}":                                 {"admin", "announcement_id", "", "announcement.changed", false},
 	"POST /v1/admin/announcements/{announcement_id}/retract":                        {"admin", "announcement_id", "", "announcement.retracted", false},
@@ -626,7 +625,7 @@ func operatorStatus(opts Options) http.Handler {
 	})
 }
 
-// releaseMetadataHealth is the Overview item for signed release metadata: failed once a role has expired or cannot be
+// releaseMetadataHealth is what the panel warns about on Problems for signed release metadata: failed once a role has expired or cannot be
 // read, degraded while one is inside its warning window (the refresh is not running), healthy otherwise.
 func releaseMetadataHealth(directory string, now time.Time) map[string]any {
 	expiries, err := releases.ReadMetadataExpiry(directory)

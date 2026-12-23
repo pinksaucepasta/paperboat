@@ -12,19 +12,40 @@ import { count } from "@/lib/format"
 
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
-/** Mails, jobs and payments that gave up and wait for a person; nothing when there are none. */
+/** The part of the server's status this page needs: the signed release files, which machines refuse once they expire. */
+type Status = { dimensions: { release_metadata?: { status: "healthy" | "degraded" | "failed"; since?: string } } }
+
+/** Mails, jobs and payments that gave up, and release files nobody renewed: they wait for a person; nothing when there are none. */
 export function StuckWork() {
   const operate = useCan("operate")
   const billing = useCan("billing")
   const mails = useApiQuery<Data<"/v1/admin/transactional-mails">>(["failed-mails"], operate ? "/v1/admin/transactional-mails?limit=20" : null, 60_000).data
   const jobs = useApiQuery<Data<"/v1/admin/control-operations">>(["stuck-jobs"], operate ? "/v1/admin/control-operations?state=dead_letter&limit=20" : null, 60_000).data
   const payments = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(["stuck-payments"], billing ? "/v1/admin/billing/workspace-operations?state=uncertain&limit=20" : null, 60_000).data
+  const files = useApiQuery<Status>(["server-status"], operate ? "/v1/admin/status" : null, 60_000).data?.dimensions.release_metadata
+  const expiring = files && files.status !== "healthy" ? files : undefined
   const total = (mails?.total ?? 0) + (jobs?.total ?? 0) + (payments?.total ?? 0)
-  if (total === 0) return null
+  if (total === 0 && !expiring) return null
   const shown = (mails?.mails.length ?? 0) + (jobs?.operations.length ?? 0) + (payments?.operations.length ?? 0)
   return (
     <Panel title="Waiting for you">
       <ul className="border-t border-divider" data-stuck={total}>
+        {expiring && (
+          <li className={row}>
+            <Text
+              title={expiring.status === "failed" ? "Machines can’t update" : "Updates will stop soon"}
+              tried={
+                expiring.since ? (
+                  <>
+                    The signed release files {expiring.status === "failed" ? "expired" : "expire"} <Time iso={expiring.since} relative />. Renew them as the release-metadata runbook says.
+                  </>
+                ) : (
+                  "The signed release files can’t be read."
+                )
+              }
+            />
+          </li>
+        )}
         {payments?.operations.map((o) => (
           <li key={o.id} className={row}>
             <Text title="A payment needs a decision" tried={<Time iso={o.created_at} relative />} />

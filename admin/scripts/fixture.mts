@@ -426,6 +426,8 @@ function read(w: World, url: URL): unknown {
       if (!id) return paged("references", w.size === "none" ? [] : [ref], url, (r) => r.support_reference)
       return { support_reference: id, owner_id: "usr_1000", status: "available", records_by_owner: {}, truncated: false, sentry_links: {}, sentry_search_url: "https://errors.example.test", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
     }
+    case "status":
+      return { dimensions: { release_metadata: w.stuck ? { status: "degraded", since: new Date(Date.now() + 9 * hour).toISOString() } : { status: "healthy" } } }
     case "transactional-mails":
       return paged("mails", w.stuck ? [{ id: "mail_1", attempts: 5, first_attempt_at: ago(5 * hour), created_at: ago(5 * hour) }] : [], url, (m) => m.id)
     case "control-operations":
