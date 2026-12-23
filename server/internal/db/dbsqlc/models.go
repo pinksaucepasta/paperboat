@@ -1818,6 +1818,41 @@ type InstallationEdition struct {
 	Edition   string
 }
 
+type InstallationJoinCode struct {
+	CodeHash  []byte
+	Parts     []string
+	CreatedBy string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	MachineID sql.NullString
+	UsedAt    sql.NullTime
+}
+
+type InstallationMachine struct {
+	MachineID    string
+	Name         string
+	Parts        []string
+	PublicKey    []byte
+	Address      string
+	Version      string
+	JoinedAt     time.Time
+	LastReportAt sql.NullTime
+	Report       []byte
+}
+
+type InstallationRecovery struct {
+	OnlyRow   bool
+	Locked    []byte
+	UpdatedAt time.Time
+}
+
+type InstallationSetting struct {
+	Name      string
+	Value     []byte
+	UpdatedAt time.Time
+	UpdatedBy string
+}
+
 type IpBlock struct {
 	ID        string
 	Seq       sql.NullInt64
