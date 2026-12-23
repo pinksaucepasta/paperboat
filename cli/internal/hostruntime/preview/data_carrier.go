@@ -6,10 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
-	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"log/slog"
 	"net"
@@ -19,6 +15,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
@@ -557,18 +559,20 @@ func (c *DataCarrierPreviewCarrier) Run(ctx context.Context, lease Lease, ready 
 		registry, store := c.registry, c.inspector
 		c.mu.Unlock()
 		// The lease no longer has an active target: deliberate replay must
-		// stop immediately. Captures are keyed by the owner-visible lease ID
-		// (the carrier route is an opaque server hash). Retained captures are
+		// stop immediately. Captures are kept under the tunnel's own route, which
+		// a tunnel made lasting serves on, so they stay then. Retained captures are
 		// additionally purged when the lease itself ended (canceled owner
 		// context, passed deadline or closed carrier); transient forwarding
 		// errors keep them for the retry instead of forcing the owner to
 		// re-enable capture.
-		if registry != nil && strings.TrimSpace(lease.ID) != "" {
-			registry.Unregister(lease.ID)
+		route := tunnelv1.DefaultRouteID(lease.ID)
+		lasting := c.currentLease != nil && c.currentLease().Permanent
+		if registry != nil && !lasting {
+			registry.Unregister(route)
 		}
-		if store != nil && strings.TrimSpace(lease.ID) != "" && (ctx.Err() != nil || !serverclock.Now().UTC().Before(lease.LeaseDeadline) || c.isClosed()) {
+		if store != nil && !lasting && (ctx.Err() != nil || !serverclock.Now().UTC().Before(lease.LeaseDeadline) || c.isClosed()) {
 			// The in-memory revoke is immediate; a failed policy-file rewrite only leaves a stale entry for restart.
-			if err := store.Revoke(lease.ID); err != nil {
+			if err := store.Revoke(route); err != nil {
 				slog.Warn("inspector policy file was not rewritten after revoke", "preview", lease.ID, "error", err)
 			}
 		}

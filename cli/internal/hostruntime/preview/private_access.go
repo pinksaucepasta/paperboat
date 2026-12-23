@@ -214,7 +214,7 @@ func (s *PrivateAccessSource) registerEndpoint(currentLease func() Lease, hub *D
 		expires = until
 	}
 	admission := CarrierAdmission{AccessMode: "private", ExpiresAt: expires, Binding: Binding{
-		AccountID: lease.AccountID, PreviewID: lease.ID, OperationID: lease.ID, RouteID: lease.ID, HostID: identity.HostID,
+		AccountID: lease.AccountID, ResourceID: lease.ID, OperationID: lease.ID, RouteID: lease.ID, HostID: identity.HostID,
 		LeaseGeneration: 1, RouteGeneration: 1, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID,
 		SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation,
 		EdgeNodeID: nodeID, EdgeProcessEpoch: epoch,
@@ -440,7 +440,7 @@ func (s *PrivateAccessSource) Open(ctx context.Context, host string) (io.ReadWri
 	expires = expires.UTC().Truncate(time.Second)
 	binding := entry.admission.Binding
 	issue := privateAccessGrantIssue{
-		ResourceKind: "preview", ResourceID: binding.PreviewID, RouteID: binding.RouteID, Audience: "paperboat-preview-http",
+		ResourceKind: "tunnel", ResourceID: binding.ResourceID, RouteID: binding.RouteID, Audience: "paperboat-tunnel-http",
 		ExpiresAt: expires, Nonce: "nonce_" + identifier, OperationID: binding.OperationID, CarrierSessionID: binding.SessionID,
 		RouteGeneration: binding.RouteGeneration, ProcessGeneration: binding.ProcessGeneration, ConfigGeneration: binding.ConfigGeneration,
 		SessionGeneration: binding.LeaseGeneration, AssignmentGeneration: binding.LeaseGeneration,
@@ -549,9 +549,6 @@ func (s *PrivateAccessSource) openAccessorProtocol(ctx context.Context, host str
 	}
 	expires = expires.UTC().Truncate(time.Second)
 	audience, method, path, kind := "paperboat-tunnel-http", http.MethodConnect, "/", connectorprotocol.PrivateAccessHTTP
-	if a.ResourceKind == "preview" {
-		audience = "paperboat-preview-http"
-	}
 	if protocol == "tcp" {
 		audience, method, path, kind = "paperboat-tunnel-tcp", "", "", connectorprotocol.PrivateAccessTCP
 	}

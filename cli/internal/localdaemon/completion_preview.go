@@ -21,13 +21,13 @@ func previewCompletionItems(ctx context.Context, client *api.Client, machines []
 			return nil, api.ErrPreviewLeaseInvalid
 		}
 		seen[cursor] = true
-		// Completion offers only live previews; walking ended history cost ~600 ms per page on every daemon each minute.
+		// Completion offers only live temporary tunnels; walking ended history cost ~600 ms per page on every daemon each minute.
 		page, err := client.ListPreviewLeasesFiltered(ctx, cursor, min(200, maximum-len(items)), url.Values{"state": {"active"}})
 		if err != nil {
 			return nil, err
 		}
 		for _, preview := range page.Items {
-			items = append(items, localapi.CompletionItem{Kind: "preview", Value: preview.ID, Description: completionDescription(preview.Endpoint, preview.State), EnvironmentID: environments[preview.OwnerMachineID]})
+			items = append(items, localapi.CompletionItem{Kind: "tunnel", Value: preview.ID, Description: completionDescription(preview.Endpoint, preview.State), EnvironmentID: environments[preview.OwnerMachineID]})
 		}
 		if page.NextCursor == "" {
 			break

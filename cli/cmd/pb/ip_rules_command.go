@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ipRulesCommand shows or changes a tunnel's or preview's owner IP lists (edge abuse plan 3.5). A
+// ipRulesCommand shows or changes a tunnel's owner IP lists (edge abuse plan 3.5). A
 // list given by flags replaces that list; the other is kept. --clear removes both.
 func ipRulesCommand(kind string) *cobra.Command {
 	command := &cobra.Command{Use: "ip-rules <" + kind + ">", Short: "Show or set which client addresses may open this " + kind,
@@ -32,20 +32,11 @@ func ipRulesCommand(kind string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var id string
-			resource := kind + "s"
-			if kind == "tunnel" {
-				if id, err = tunnelDependenciesOf(command.Context()).resolve(command.Context(), client, args[0]); err != nil {
-					return err
-				}
-			} else {
-				lease, err := client.GetPreviewLease(command.Context(), args[0])
-				if err != nil {
-					return err
-				}
-				id = lease.ID
+			id, err := tunnelDependenciesOf(command.Context()).resolve(command.Context(), client, args[0])
+			if err != nil {
+				return err
 			}
-			rules, err := client.IPRules(command.Context(), resource, id)
+			rules, err := client.IPRules(command.Context(), id)
 			if err != nil {
 				return err
 			}
@@ -59,7 +50,7 @@ func ipRulesCommand(kind string) *cobra.Command {
 				if setDeny {
 					rules.Deny = deny
 				}
-				if rules, err = client.PutIPRules(command.Context(), resource, id, rules); err != nil {
+				if rules, err = client.PutIPRules(command.Context(), id, rules); err != nil {
 					return err
 				}
 			}

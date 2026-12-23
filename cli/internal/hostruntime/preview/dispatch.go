@@ -161,7 +161,7 @@ type dispatchOperation struct {
 // foreground preview. The in-memory session is the authoritative owner; a
 // stopped or replaced session cannot be revived by an unexpired grant.
 func (m *DispatchManager) ValidateNativePrivateTarget(binding nativeprivate.Binding) error {
-	if m == nil || binding.ValidateShape() != nil || binding.ResourceKind != "preview" || binding.OwnerEndpointID != m.config.MachineID || binding.ResourceID != binding.RouteID || binding.ResourceGeneration != binding.RouteGeneration || binding.RouteGeneration != binding.TargetGeneration {
+	if m == nil || binding.ValidateShape() != nil || binding.ResourceKind != "tunnel" || binding.OwnerEndpointID != m.config.MachineID || binding.ResourceID != binding.RouteID || binding.ResourceGeneration != binding.RouteGeneration || binding.RouteGeneration != binding.TargetGeneration {
 		return ErrDispatchUnavailable
 	}
 	for _, session := range m.sessions() {
@@ -663,9 +663,8 @@ func (r DispatchRequest) Lease() Lease {
 		endpointState = "custom_domain_not_ready"
 	}
 	return Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: r.PreviewID,
-		AccountID: r.AccountID, ActorID: r.ActorID, OwnerMachineID: r.OwnerMachineID, OwnerSessionID: r.OwnerSessionID, OwnerSessionKind: r.OwnerSessionKind,
-		Target: leaseTarget(r.Target), AccessMode: r.AccessMode, Persistent: false, Endpoint: r.Endpoint, EndpointState: endpointState,
+		ID: r.PreviewID, AccountID: r.AccountID, ActorID: r.ActorID, OwnerMachineID: r.OwnerMachineID, OwnerSessionID: r.OwnerSessionID, OwnerSessionKind: r.OwnerSessionKind,
+		Target: leaseTarget(r.Target), AccessMode: r.AccessMode, Endpoint: r.Endpoint, EndpointState: endpointState,
 		LeaseDeadline: r.LeaseDeadline.UTC(), UserDeadline: utcTimePointer(r.UserDeadline), State: r.State,
 		AllocationState: r.AllocationState, EdgeState: r.EdgeState, OriginState: r.OriginState, CreatedAt: r.CreatedAt.UTC(),
 		LastRenewedAt: r.LastRenewedAt.UTC(), CreateOperationID: r.OperationID, ETag: r.LeaseETag, Generation: r.ExpectedGeneration,
@@ -768,7 +767,7 @@ func (c *readinessCarrier) RunWithLease(ctx context.Context, currentLease func()
 func (c *readinessCarrier) Close(ctx context.Context) error { return c.inner.Close(ctx) }
 
 func validateReadyLeaseMutation(expected, updated Lease, previousGeneration int64) error {
-	if !isReadyLease(updated) || !sameLeaseIdentity(expected, updated) || updated.Generation <= previousGeneration || leaseGenerationForID(updated.ID, updated.ETag) != updated.Generation {
+	if !isReadyLease(updated) || !sameLeaseIdentity(expected, updated) || updated.Generation <= previousGeneration && !updated.Permanent || leaseGenerationForID(updated.ID, updated.ETag) != updated.Generation {
 		return ErrDispatchInvalid
 	}
 	return nil
@@ -793,7 +792,7 @@ func isPublishedLease(lease Lease) bool {
 // sameLeaseIdentity ignores the access mode (its owner may change who can open a running preview) and, once right was
 // made permanent, the time limit it lost.
 func sameLeaseIdentity(left, right Lease) bool {
-	return right.Schema == left.Schema && right.Kind == left.Kind && right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.Persistent == left.Persistent && right.CreatedAt.Equal(left.CreatedAt) && (right.TunnelID != "" || equalOptionalTime(right.UserDeadline, left.UserDeadline))
+	return right.ID == left.ID && right.AccountID == left.AccountID && right.ActorID == left.ActorID && right.OwnerMachineID == left.OwnerMachineID && right.OwnerSessionID == left.OwnerSessionID && right.OwnerSessionKind == left.OwnerSessionKind && right.Target == left.Target && right.CreatedAt.Equal(left.CreatedAt) && (right.Permanent || equalOptionalTime(right.UserDeadline, left.UserDeadline))
 }
 
 func equalOptionalTime(left, right *time.Time) bool {

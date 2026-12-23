@@ -176,8 +176,12 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	}
 	var leaseClient preview.LeaseClient
 	var leaseReader preview.LeaseReader
+	leases, err := preview.NewAPILeaseClient(client)
+	if err != nil {
+		return err
+	}
 	domainClient := &previewDomainLeaseClient{
-		client: client, domains: append([]string(nil), domains...),
+		APILeaseClient: leases, client: client, domains: append([]string(nil), domains...),
 	}
 	leaseClient, leaseReader = domainClient, domainClient
 	if observer, ok := carrier.(interface {
@@ -229,7 +233,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		if ownerLeaseClient != nil && ownerLease.ID != "" && !retainOwnerLease {
 			// Made permanent: this computer's service goes on serving the preview until its tunnel is up everywhere and
 			// the open streams had their time; the server ends it then.
-			permanent := madeHere || published && domainClient.becameTunnel(command.Context(), foregroundLeaseID) != ""
+			permanent := madeHere || published && domainClient.becameTunnel(command.Context(), foregroundLeaseID)
 			releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(command.Context()), 2*time.Second)
 			if permanent {
 				_, releaseErr = ownerLeaseClient.TransferBackground(releaseCtx, ownerLease, time.Now().UTC().Add(time.Hour))
@@ -471,7 +475,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 				return previewFailure("read preview domains", err, waitErr)
 			}
 		} else {
-			value = apiLeaseFromPreview(foreground.Lease)
+			value = preview.LeaseToAPI(foreground.Lease)
 		}
 		if err := encodePreviewAPILease(command.OutOrStdout(), value); err != nil {
 			cancel()
@@ -498,11 +502,11 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		domainObserverCancel = observerCancel
 		done := make(chan error, 1)
 		domainObserverDone = done
-		observe := func(domain api.PreviewDomainSummary) error {
+		observe := func(domain api.TunnelDomain) error {
 			return writePreviewDomainStatus(command.OutOrStdout(), domain)
 		}
 		if jsonOutput {
-			observe = func(domain api.PreviewDomainSummary) error {
+			observe = func(domain api.TunnelDomain) error {
 				return writePreviewDomainJSON(command.OutOrStdout(), foreground.Lease.ID, domain)
 			}
 		}
@@ -581,7 +585,7 @@ func runPreviewListCobra(command *cobra.Command, _ []string) error {
 	if err := writePreviewLeaseTable(command.OutOrStdout(), page.Items); err != nil {
 		return err
 	}
-	writePageTotal(command.ErrOrStderr(), len(page.Items), page.Total, "previews")
+	writePageTotal(command.ErrOrStderr(), len(page.Items), page.Total, "temporary tunnels")
 	return writeInventoryContinuation(command, nil, page.NextCursor, limit)
 }
 
@@ -619,7 +623,7 @@ func previewStopCompletion(command *cobra.Command, args []string, toComplete str
 	if len(args) > 0 {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	return localCompletion(command, "preview", "", toComplete)
+	return localCompletion(command, "tunnel", "", toComplete)
 }
 
 func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {

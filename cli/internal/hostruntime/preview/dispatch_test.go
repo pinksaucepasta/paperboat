@@ -21,7 +21,7 @@ func TestDispatchManagerValidatesCurrentNativePrivatePreview(t *testing.T) {
 	done := make(chan struct{})
 	session := &Session{lease: Lease{ID: "preview_1", OwnerMachineID: "machine_1", AccessMode: "private", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, LeaseDeadline: now.Add(time.Minute), Generation: 2}, done: done}
 	manager := &DispatchManager{config: DispatchManagerConfig{MachineID: "machine_1", Now: func() time.Time { return now }}, operations: map[string]dispatchOperation{"operation_1": {session: session}}}
-	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "preview", ResourceID: "preview_1", ResourceGeneration: 2, RouteID: "preview_1", RouteGeneration: 2, TargetGeneration: 2, OwnerEndpointID: "machine_1", Protocol: "http", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", ExpiresAt: now.Add(time.Minute)}
+	binding := nativeprivate.Binding{Schema: nativeprivate.SchemaV1, ResourceKind: "tunnel", ResourceID: "preview_1", ResourceGeneration: 2, RouteID: "preview_1", RouteGeneration: 2, TargetGeneration: 2, OwnerEndpointID: "machine_1", Protocol: "http", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", ExpiresAt: now.Add(time.Minute)}
 	if err := manager.ValidateNativePrivateTarget(binding); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDispatchRequestHashMatchesTheSharedGoldenVector(t *testing.T) {
 		IdempotencyKey: "idem_1", RequestID: "req_1", CorrelationID: "cor_1",
 	}}
 	got, err := request.ComputeRequestHash()
-	if err != nil || got != "e142084de5fe437e40d9db15cff56f406aed2a4af2c98d314a658b3d3769e1dc" {
+	if err != nil || got != "7165337b975e98052281094974837d2859edcfd8f63043d53f66d8ec02767d82" {
 		t.Fatalf("hash = %q, %v", got, err)
 	}
 }
@@ -517,7 +517,7 @@ func TestReadinessCarrierUsesCurrentCustomDomainProjection(t *testing.T) {
 			calls := 0
 			observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{
 				ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"),
-				Proofs: &readinessProofSource{t: t, operation: "op_projection", path: "/v1/previews/prv_dispatch_1/readiness"},
+				Proofs: &readinessProofSource{t: t, operation: "op_projection", path: "/v1/tunnels/prv_dispatch_1/readiness"},
 				Transport: readinessRoundTripper(func(request *http.Request) (*http.Response, error) {
 					calls++
 					if request.Method != http.MethodPost {

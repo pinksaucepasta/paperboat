@@ -292,7 +292,7 @@ func (r *runner) build(index int) (*machine, error) {
 		global := index*f.routes + route
 		a := m.runtime
 		a.Binding.RouteID = fmt.Sprintf("route_ep_%s%d", f.runID, global)
-		a.Hostname, a.EndpointID, a.AccessMode, a.RouteKind = routeHost(f, global), fmt.Sprintf("endpoint_load_%s%d", f.runID, global), "public", runtimewire.EndpointPublicRouteKind
+		a.Hostname, a.EndpointID, a.AccessMode, a.RouteKind = routeHost(f, global), fmt.Sprintf("endpoint_load_%s%d", f.runID, global), "public", runtimewire.TunnelRouteKind
 		m.routes = append(m.routes, a)
 	}
 	carrier := connector.DefaultDataCarrierPoolConfig()

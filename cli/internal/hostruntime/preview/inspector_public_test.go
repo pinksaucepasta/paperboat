@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // TestInspectorPublicCaptureAndReplay proves the default-audience ephemeral
@@ -45,7 +46,7 @@ func TestInspectorPublicCaptureAndReplay(t *testing.T) {
 	registry := inspector.NewRegistry()
 	grantNow := time.Now().UTC()
 	grantDecision := func(principal, action string) inspectorapi.Decision {
-		return inspectorapi.Decision{Principal: principal, Owner: "owner_01", ResourceKind: "preview", ResourceID: "preview-public", RouteID: "preview-public", ResourceGeneration: 2, RouteGeneration: 2, TargetGeneration: 2, IssuedAt: grantNow, ExpiresAt: grantNow.Add(time.Minute)}
+		return inspectorapi.Decision{Principal: principal, Owner: "owner_01", ResourceKind: "tunnel", ResourceID: "preview-public", RouteID: tunnelv1.DefaultRouteID("preview-public"), ResourceGeneration: 2, RouteGeneration: 2, TargetGeneration: 2, IssuedAt: grantNow, ExpiresAt: grantNow.Add(time.Minute)}
 	}
 	grants := map[string]inspectorapi.Decision{
 		"grant_owner_inspect": grantDecision("owner_01", "inspect"),
@@ -54,7 +55,7 @@ func TestInspectorPublicCaptureAndReplay(t *testing.T) {
 	grantActions := map[string]string{"grant_owner_inspect": "inspect", "grant_owner_replay": "replay"}
 	service, err := inspectorapi.New(inspectorapi.Config{Store: store, Registry: registry, Authorize: func(_ context.Context, grantToken, kind, resource, route, action string) (inspectorapi.Decision, error) {
 		decision, ok := grants[grantToken]
-		if !ok || grantActions[grantToken] != action || kind != "preview" || resource != "preview-public" || route != "preview-public" {
+		if !ok || grantActions[grantToken] != action || kind != "tunnel" || resource != "preview-public" || route != tunnelv1.DefaultRouteID("preview-public") {
 			return inspectorapi.Decision{}, inspectorapi.ErrDenied
 		}
 		return decision, nil
@@ -141,7 +142,7 @@ func TestInspectorPublicCaptureAndReplay(t *testing.T) {
 	}
 	_ = warm.Close()
 	hits.Store(0)
-	if status, payload := call(http.MethodPut, "/v1/inspector/policy", map[string]any{"resource_kind": "preview", "resource_id": lease.ID, "route_id": lease.ID, "enabled": true, "capture_request_body": true, "capture_response_body": true, "capture_raw": true}, "grant_owner_replay"); status != http.StatusOK {
+	if status, payload := call(http.MethodPut, "/v1/inspector/policy", map[string]any{"resource_kind": "tunnel", "resource_id": lease.ID, "route_id": tunnelv1.DefaultRouteID(lease.ID), "enabled": true, "capture_request_body": true, "capture_response_body": true, "capture_raw": true}, "grant_owner_replay"); status != http.StatusOK {
 		t.Fatalf("enable = %d: %s", status, payload)
 	}
 
@@ -199,7 +200,7 @@ func TestInspectorPublicCaptureAndReplay(t *testing.T) {
 		t.Fatalf("complete public capture must be replayable: %+v", record)
 	}
 
-	status, payload = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "preview", "resource_id": lease.ID, "route_id": lease.ID, "capture_id": record.ID, "idempotency_key": "replay_public_01"}, "grant_owner_replay")
+	status, payload = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "tunnel", "resource_id": lease.ID, "route_id": tunnelv1.DefaultRouteID(lease.ID), "capture_id": record.ID, "idempotency_key": "replay_public_01"}, "grant_owner_replay")
 	if status != http.StatusOK {
 		t.Fatalf("replay = %d: %s", status, payload)
 	}

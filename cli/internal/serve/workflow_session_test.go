@@ -95,7 +95,7 @@ func readyForegroundSession(waitResult error) *foregroundSession {
 	now := time.Now().UTC()
 	session := &foregroundSession{
 		ready: preview.Lease{
-			Schema: preview.PreviewTunnelSchemaV1, Kind: preview.PreviewLeaseKind, ID: "prv_1", AccountID: "acct_1",
+			ID: "prv_1", AccountID: "acct_1",
 			OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", AccessMode: "public", Endpoint: "https://quiet.preview.test", EndpointState: "ready",
 			LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready",
 			ETag: `"preview:1"`, Target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, CreatedAt: now,
@@ -209,10 +209,10 @@ func TestForegroundComposesCanonicalSessionAfterActualListenerPort(t *testing.T)
 	source := mustResolveSource(t, file)
 	now := time.Now().UTC()
 	client := &composedLeaseClient{lease: preview.Lease{
-		Schema: preview.PreviewTunnelSchemaV1, Kind: preview.PreviewLeaseKind, ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
+		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
 		AccessMode: "public", Endpoint: "https://quiet.preview.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready",
 		AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
-		ETag: `"ptv1:preview_lease:cHJ2XzE:1"`,
+		ETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

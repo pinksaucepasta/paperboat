@@ -19,9 +19,9 @@ import (
 func batchTestLease(id string) api.PreviewLease {
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) // fixed: CreatedAt is part of a lease identity
 	return api.PreviewLease{
-		Schema: api.PreviewTunnelSchemaV1, Kind: "preview_lease", ID: id, AccountID: "acct_1", ActorID: "actor_1",
+		ID: id, AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "local_lease",
-		Target: api.PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
+		Target: api.TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
 		Endpoint: "https://" + id + ".preview.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(30 * time.Minute).UTC(),
 		State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
 		ETag: batchTestETag(id, 1),
@@ -29,7 +29,7 @@ func batchTestLease(id string) api.PreviewLease {
 }
 
 func batchTestETag(id string, generation int) string {
-	return fmt.Sprintf(`"ptv1:preview_lease:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
+	return fmt.Sprintf(`"ptv1:tunnel:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
 }
 
 // F21-168: a machine with many previews sends a few batched requests per renewal interval, not one each.
@@ -37,7 +37,7 @@ func TestAPILeaseClientRenewsManyPreviewsInAFewRequests(t *testing.T) {
 	const previews = 250
 	var batches, singles, largest atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/preview-lease-renewals" {
+		if r.URL.Path != "/v1/tunnel-lease-renewals" {
 			singles.Add(1)
 			http.NotFound(w, r)
 			return
@@ -45,7 +45,7 @@ func TestAPILeaseClientRenewsManyPreviewsInAFewRequests(t *testing.T) {
 		batches.Add(1)
 		var body struct {
 			Renewals []struct {
-				PreviewID string `json:"preview_id"`
+				TunnelID string `json:"tunnel_id"`
 			} `json:"renewals"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -56,7 +56,7 @@ func TestAPILeaseClientRenewsManyPreviewsInAFewRequests(t *testing.T) {
 		}
 		results := []map[string]any{}
 		for _, item := range body.Renewals {
-			results = append(results, map[string]any{"preview_id": item.PreviewID, "status": 200, "etag": batchTestETag(item.PreviewID, 2), "preview": batchTestLease(item.PreviewID)})
+			results = append(results, map[string]any{"tunnel_id": item.TunnelID, "status": 200, "etag": batchTestETag(item.TunnelID, 2), "tunnel": batchTestLease(item.TunnelID)})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"results": results}})
@@ -72,7 +72,7 @@ func TestAPILeaseClientRenewsManyPreviewsInAFewRequests(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			id := fmt.Sprintf("prv_%d", i)
-			lease := leaseFromAPI(batchTestLease(id))
+			lease := LeaseFromAPI(batchTestLease(id))
 			renewed, err := leases.Renew(context.Background(), lease, "operation_"+id)
 			if err != nil || renewed.ID != id || renewed.ETag != batchTestETag(id, 2) {
 				t.Errorf("%s renewed %+v err %v", id, renewed, err)
@@ -109,7 +109,7 @@ func TestRenewBatcherNeverNamesALeaseTwiceInOneRequest(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := b.renew(context.Background(), api.PreviewLeaseRenewal{Lease: batchTestLease("prv_1"), IdempotencyKey: "k"}); err != nil {
+			if _, err := b.renew(context.Background(), api.PreviewLeaseRenewal{Lease: batchTestLease("prv_1")}); err != nil {
 				t.Error(err)
 			}
 		}()

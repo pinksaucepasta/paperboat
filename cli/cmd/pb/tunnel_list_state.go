@@ -45,9 +45,17 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 	}
 	line("ID", "NAME", "LINK", "ACCESS", "STATE")
 	for _, item := range items {
-		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, item.DesiredState)
+		line(item.ID, item.Name, tunnelAddress(item), item.AccessMode, tunnelState(item))
 	}
 	return table.Flush()
+}
+
+// tunnelState is what a list says about a tunnel: a temporary one also says so, with how it is doing.
+func tunnelState(tunnel api.Tunnel) string {
+	if tunnel.Lease == nil {
+		return tunnel.DesiredState
+	}
+	return "temporary, " + strings.ReplaceAll(tunnel.Lease.State, "_", " ")
 }
 
 func tunnelListCommand() *cobra.Command {

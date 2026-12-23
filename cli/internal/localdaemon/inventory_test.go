@@ -76,7 +76,7 @@ func TestInventoryPublishesSortedAuthoritativeMachines(t *testing.T) {
 	observed := now.Add(-time.Minute)
 	source := &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{
 		{ID: "machine_2", Alias: "studio-mac", InstallationGeneration: 0, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true}}},
-		{ID: "machine_1", Alias: "build-host", Online: true, InstallationGeneration: 7, SSHAuthority: api.SSHAuthority{TargetGeneration: 7, HostKeyGeneration: 7}, SSHLocalReady: true, RuntimeDiagnostics: api.RuntimeDiagnostics{ObservedAt: &observed}, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}, PreviewLaunch: api.MachineCapability{Configured: true, Observed: true}}},
+		{ID: "machine_1", Alias: "build-host", Online: true, InstallationGeneration: 7, SSHAuthority: api.SSHAuthority{TargetGeneration: 7, HostKeyGeneration: 7}, SSHLocalReady: true, RuntimeDiagnostics: api.RuntimeDiagnostics{ObservedAt: &observed}, Capabilities: api.MachineCapabilities{FileReceive: api.MachineCapability{Configured: true, Observed: true}, TunnelHost: api.MachineCapability{Configured: true, Observed: true}}},
 		{ID: "machine_3", Alias: "build-host", State: "revoked", InstallationGeneration: 2},
 	}}}}
 	inventory, store := newTestInventory(t, source, func() time.Time { return now })

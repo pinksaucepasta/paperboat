@@ -26,9 +26,8 @@ type policyFile struct {
 }
 
 // RestorePolicies makes capture the owner enabled survive a restart: it loads the owner-only policy file at path,
-// keeps the entries keep accepts (a preview that cannot resume has no use for its policy), and from then on writes
-// every policy change back. Captures themselves stay in memory. An unreadable file holds nothing to restore.
-func (s *Store) RestorePolicies(path string, keep func(resourceID string) bool) error {
+// and from then on writes every policy change back. Captures themselves stay in memory. An unreadable file holds nothing to restore.
+func (s *Store) RestorePolicies(path string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.policyPath = path
@@ -44,7 +43,7 @@ func (s *Store) RestorePolicies(path string, keep func(resourceID string) bool) 
 		return nil
 	}
 	for id, p := range file.Policies {
-		if !validResourceID(id) || !keep(id) || len(s.policies) >= DaemonMaxRecords {
+		if !validResourceID(id) || len(s.policies) >= DaemonMaxRecords {
 			continue
 		}
 		s.policyEpochs[id]++

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func validateRequestedPreviewDomains(requested []string, lease PreviewLease) error {
@@ -53,9 +54,13 @@ func validatePreviewDomainSummaries(lease PreviewLease) error {
 	}
 	seenIDs := make(map[string]struct{}, len(lease.Domains))
 	seenHosts := make(map[string]struct{}, len(lease.Domains))
-	for index, domain := range lease.Domains {
-		if err := validatePreviewDomainSummary(lease, domain); err != nil {
+	for index := range lease.Domains {
+		domain := &lease.Domains[index]
+		if err := validateDomain(domain); err != nil {
 			return fmt.Errorf("%w: invalid domain at index %d: %w", ErrPreviewLeaseInvalid, index, err)
+		}
+		if domain.TunnelID != lease.ID {
+			return fmt.Errorf("%w: domain at index %d belongs to another tunnel", ErrPreviewLeaseInvalid, index)
 		}
 		if _, ok := seenIDs[domain.ID]; ok {
 			return fmt.Errorf("%w: duplicate domain ID", ErrPreviewLeaseInvalid)
@@ -69,133 +74,8 @@ func validatePreviewDomainSummaries(lease PreviewLease) error {
 	return nil
 }
 
-func validatePreviewDomainSummary(lease PreviewLease, domain PreviewDomainSummary) error {
-	if !validPreviewID(domain.ID) || domain.TargetKind != "preview_lease" || domain.PreviewID != lease.ID {
-		return errors.New("domain target binding is invalid")
-	}
-	canonical, err := NormalizePreviewDomain(domain.Hostname)
-	if err != nil || canonical != domain.Hostname {
-		return errors.New("domain hostname is not canonical")
-	}
-	switch domain.MatchType {
-	case "exact":
-		if strings.HasPrefix(domain.Hostname, "*.") || domain.WildcardLabels != nil {
-			return errors.New("exact domain cannot have wildcard labels")
-		}
-	case "one_label_wildcard":
-		if !strings.HasPrefix(domain.Hostname, "*.") || domain.WildcardLabels == nil || *domain.WildcardLabels != 1 {
-			return errors.New("one-label wildcard domain is invalid")
-		}
-	default:
-		return errors.New("domain match type is invalid")
-	}
-	if !validatePreviewDomainState(domain.State) || domain.Generation < 1 {
-		return errors.New("domain state or generation is invalid")
-	}
-	if err := validatePreviewDomainDNS(domain.DNS); err != nil {
-		return err
-	}
-	if err := validatePreviewDomainCertificate(domain.Certificate); err != nil {
-		return err
-	}
-	if err := validatePreviewResourceETag(domain.ETag); err != nil {
-		return err
-	}
-	return nil
-}
-
-func validatePreviewDomainDNS(dns PreviewDomainDNS) error {
-	if strings.TrimSpace(dns.Target) == "" || len(dns.Target) > 253 || strings.ContainsAny(dns.Target, "\r\n\x00") {
-		return errors.New("domain DNS target is invalid")
-	}
-	if len(dns.ObservedRecords) > 32 {
-		return errors.New("domain DNS observations exceed the limit")
-	}
-	for _, record := range dns.ObservedRecords {
-		if strings.TrimSpace(record) == "" || len(record) > 253 || strings.ContainsAny(record, "\r\n\x00") {
-			return errors.New("domain DNS observation is invalid")
-		}
-	}
-	if dns.LastCheckedAt != nil && dns.LastCheckedAt.IsZero() {
-		return errors.New("domain DNS check time is invalid")
-	}
-	return nil
-}
-
-func validatePreviewDomainCertificate(certificate PreviewDomainCertificate) error {
-	switch certificate.State {
-	case "not_requested", "issuing", "ready", "renewing", "failed", "expired", "revoked":
-	default:
-		return errors.New("domain certificate state is invalid")
-	}
-	if certificate.Reference != "" && (len(certificate.Reference) > 512 || strings.ContainsAny(certificate.Reference, "\r\n\x00") || strings.Contains(certificate.Reference, "-----BEGIN")) {
-		return errors.New("domain certificate reference is invalid")
-	}
-	if certificate.ExpiresAt != nil && certificate.ExpiresAt.IsZero() {
-		return errors.New("domain certificate expiry is invalid")
-	}
-	return validatePreviewSafeObject(certificate.Failure, 0)
-}
-
-func validatePreviewResourceETag(etag string) error {
-	if len(etag) < 3 || len(etag) > 512 || etag[0] != '"' || etag[len(etag)-1] != '"' || strings.ContainsAny(etag[1:len(etag)-1], "\r\n\x00\"") {
-		return errors.New("domain ETag is not strong")
-	}
-	return nil
-}
-
-func validatePreviewDomainState(value string) bool {
-	switch value {
-	case "requested", "waiting_dns", "verified", "issuing_tls", "ready", "conflict", "dns_error", "tls_error", "expired", "quarantined", "released":
-		return true
-	default:
-		return false
-	}
-}
-
-func validatePreviewSafeObject(value map[string]any, depth int) error {
-	if value == nil {
-		return nil
-	}
-	if depth > 4 || len(value) > 32 {
-		return errors.New("domain failure metadata exceeds the limit")
-	}
-	for key, item := range value {
-		if strings.TrimSpace(key) == "" || len(key) > 64 || strings.ContainsAny(key, "\r\n\x00") || strings.Contains(strings.ToLower(key), "token") || strings.Contains(strings.ToLower(key), "secret") || strings.Contains(strings.ToLower(key), "private") || strings.Contains(strings.ToLower(key), "authorization") || strings.Contains(strings.ToLower(key), "password") || strings.Contains(strings.ToLower(key), "cookie") {
-			return errors.New("domain failure metadata contains a secret field")
-		}
-		switch typed := item.(type) {
-		case string:
-			if len(typed) > 500 || strings.ContainsAny(typed, "\r\n\x00") {
-				return errors.New("domain failure metadata string is invalid")
-			}
-		case map[string]any:
-			if err := validatePreviewSafeObject(typed, depth+1); err != nil {
-				return err
-			}
-		case []any:
-			if len(typed) > 32 {
-				return errors.New("domain failure metadata array exceeds the limit")
-			}
-			for _, child := range typed {
-				if nested, ok := child.(map[string]any); ok {
-					if err := validatePreviewSafeObject(nested, depth+1); err != nil {
-						return err
-					}
-				} else if text, ok := child.(string); ok && (len(text) > 500 || strings.ContainsAny(text, "\r\n\x00")) {
-					return errors.New("domain failure metadata string is invalid")
-				}
-			}
-		case nil, bool, float64:
-		default:
-			return errors.New("domain failure metadata type is invalid")
-		}
-	}
-	return nil
-}
-
 func validatePreviewLeaseCreateInput(input PreviewLeaseCreateRequest) error {
-	if !validPreviewID(input.OwnerMachineID) || !validPreviewID(input.OwnerSessionID) || (input.OwnerSessionKind != "local_lease" && input.OwnerSessionKind != "foreground") {
+	if !validPreviewID(input.Lease.OwnerMachineID) || !validPreviewID(input.Lease.OwnerSessionID) || (input.Lease.OwnerSessionKind != "local_lease" && input.Lease.OwnerSessionKind != "foreground") {
 		return fmt.Errorf("%w: owner machine and session are required", ErrPreviewLeaseInvalid)
 	}
 	mode := strings.ToLower(strings.TrimSpace(input.AccessMode))
@@ -205,11 +85,11 @@ func validatePreviewLeaseCreateInput(input PreviewLeaseCreateRequest) error {
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now().UTC()) {
 		return fmt.Errorf("%w: expiration must be in the future", ErrPreviewLeaseInvalid)
 	}
-	scheme := strings.ToLower(strings.TrimSpace(input.Target.Scheme))
+	scheme := strings.ToLower(strings.TrimSpace(input.Origin.Scheme))
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" {
 		return fmt.Errorf("%w: target scheme is unsupported", ErrPreviewLeaseInvalid)
 	}
-	if strings.TrimSpace(input.Target.Address) == "" || len(input.Target.Address) > 512 || strings.ContainsAny(input.Target.Address, "\r\n") {
+	if strings.TrimSpace(input.Origin.Address) == "" || len(input.Origin.Address) > 512 || strings.ContainsAny(input.Origin.Address, "\r\n") {
 		return fmt.Errorf("%w: target address is invalid", ErrPreviewLeaseInvalid)
 	}
 	if _, err := NormalizePreviewDomains(input.Domains); err != nil {
@@ -251,7 +131,7 @@ func validatePreviewLeaseIdempotencyKey(value string) error {
 }
 
 func validatePreviewLease(lease PreviewLease) error {
-	if lease.Schema != PreviewTunnelSchemaV1 || lease.Kind != "preview_lease" || !validPreviewID(lease.ID) || !validPreviewID(lease.AccountID) || !validPreviewID(lease.ActorID) || !validPreviewID(lease.OwnerMachineID) || !validPreviewID(lease.OwnerSessionID) || !validPreviewOwnerSessionKind(lease.OwnerSessionKind) {
+	if !validPreviewID(lease.ID) || !validPreviewID(lease.AccountID) || !validPreviewID(lease.ActorID) || !validPreviewID(lease.OwnerMachineID) || !validPreviewID(lease.OwnerSessionID) || !validPreviewOwnerSessionKind(lease.OwnerSessionKind) {
 		return fmt.Errorf("%w: required identity fields are missing", ErrPreviewLeaseInvalid)
 	}
 	if lease.RouteID != "" && !validPreviewID(lease.RouteID) {
@@ -260,10 +140,7 @@ func validatePreviewLease(lease PreviewLease) error {
 	if lease.AccessMode != "public" && lease.AccessMode != "private" && lease.AccessMode != "team" {
 		return fmt.Errorf("%w: unsupported access mode", ErrPreviewLeaseInvalid)
 	}
-	if lease.Persistent {
-		return fmt.Errorf("%w: preview leases cannot be persistent", ErrPreviewLeaseInvalid)
-	}
-	if err := validatePreviewLeaseTarget(lease.Target); err != nil {
+	if err := validateTunnelTarget(lease.Target); err != nil {
 		return err
 	}
 	switch lease.EndpointState {
@@ -309,10 +186,10 @@ func validPreviewHTTPSURL(value string) bool {
 
 // samePreviewLeaseIdentity ignores the access mode: its owner may change who can open a running preview.
 func samePreviewLeaseIdentity(left, right PreviewLease) bool {
-	return left.Schema == right.Schema && left.Kind == right.Kind && left.ID == right.ID &&
+	return left.ID == right.ID &&
 		left.AccountID == right.AccountID && left.ActorID == right.ActorID &&
 		left.OwnerMachineID == right.OwnerMachineID && left.OwnerSessionID == right.OwnerSessionID && left.OwnerSessionKind == right.OwnerSessionKind &&
-		left.Target == right.Target && left.Persistent == right.Persistent &&
+		left.Target == right.Target &&
 		left.CreatedAt.Equal(right.CreatedAt) && equalPreviewOptionalTime(left.UserDeadline, right.UserDeadline)
 }
 
@@ -323,7 +200,7 @@ func equalPreviewOptionalTime(left, right *time.Time) bool {
 	return left.Equal(*right)
 }
 
-func validatePreviewLeaseTarget(target PreviewLeaseTarget) error {
+func validateTunnelTarget(target TunnelTarget) error {
 	scheme := strings.ToLower(strings.TrimSpace(target.Scheme))
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "unix" && scheme != "tcp" && scheme != "file" {
 		return fmt.Errorf("%w: target scheme is unsupported", ErrPreviewLeaseInvalid)
@@ -335,28 +212,6 @@ func validatePreviewLeaseTarget(target PreviewLeaseTarget) error {
 		return fmt.Errorf("%w: target host header is invalid", ErrPreviewLeaseInvalid)
 	}
 	return nil
-}
-
-func validatePreviewLeaseOperation(operation PreviewLeaseOperation) error {
-	if operation.Schema != PreviewTunnelSchemaV1 || operation.Kind != "operation" || !validPreviewID(operation.ID) || operation.ResourceKind != "preview_lease" || !validPreviewID(operation.ResourceID) || !validPreviewOperationPhase(operation.Phase) || operation.Progress < 0 || operation.Progress > 100 || !validPreviewID(operation.CorrelationID) || operation.CreatedAt.IsZero() || operation.UpdatedAt.IsZero() || operation.NextRetryAt != nil && operation.NextRetryAt.IsZero() {
-		return ErrPreviewLeaseInvalid
-	}
-	projectOperationError(operation.Error)
-	switch operation.State {
-	case "pending", "running", "succeeded", "failed", "canceled":
-		return nil
-	default:
-		return ErrPreviewLeaseInvalid
-	}
-}
-
-func validPreviewOperationPhase(value string) bool {
-	switch value {
-	case "validating", "persisting", "waiting_for_dns", "issuing_certificate", "installing_service", "connecting", "checking_origin", "draining", "rolling_back", "ready", "failed":
-		return true
-	default:
-		return false
-	}
 }
 
 func validPreviewID(value string) bool {
@@ -414,7 +269,7 @@ func previewLeaseETag(id, etag string) (int64, error) {
 		return 0, fmt.Errorf("%w: lease ETag is not strong", ErrPreviewLeaseInvalid)
 	}
 	parts := strings.Split(strings.Trim(value, `"`), ":")
-	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "preview_lease" {
+	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != tunnelv1.Kind {
 		return 0, fmt.Errorf("%w: lease ETag has the wrong resource", ErrPreviewLeaseInvalid)
 	}
 	decoded, err := base64url.Decode(parts[2])

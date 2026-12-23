@@ -20,12 +20,12 @@ const ClientID = "paperboat"
 
 var ClientScopes = []string{
 	"account:read", "clients:revoke", "machines:read", "machines:connect", "session:refresh", "diagnostics:upload",
-	"previews:read", "previews:write", "tunnels:read", "tunnels:write", "operations:read", "operations:write",
+	"tunnels:read", "tunnels:write", "operations:read", "operations:write",
 }
 
 // AppScopes is what the mobile app asks for: the server refuses an app that asks for more
 // (server/internal/auth/device.go appScopes). inbox:share is accepted only on the Inbox share route.
-var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 
 type DeviceAuthorization struct {
 	DeviceCode              string `json:"device_code"`

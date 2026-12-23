@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
@@ -417,11 +418,7 @@ func NewNativeDispatchHandler(config NativeDispatchConfig) (*NativeDispatchHandl
 				defer lease.Close()
 				lifetime := lease.Context()
 				if config.CaptureStore != nil && verified.Protocol == "http" {
-					resourceID := verified.RouteID
-					if verified.ResourceKind == "preview" {
-						resourceID = verified.ResourceID
-					}
-					if pending, captureErr := config.CaptureStore.TryBegin(resourceID); captureErr == nil {
+					if pending, captureErr := config.CaptureStore.TryBegin(verified.CaptureID()); captureErr == nil {
 						defer func() {
 							_, _ = config.CaptureStore.Finish(pending, inspector.CompletedCapture{
 								Method: http.MethodConnect, RawURL: (&url.URL{Scheme: verified.TargetScheme, Host: verified.TargetAddress}).String(),

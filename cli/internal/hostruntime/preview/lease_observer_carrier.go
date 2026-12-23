@@ -232,7 +232,7 @@ func (c *LeaseObserverCarrier) Run(ctx context.Context, lease Lease, ready func(
 				if hubErr != nil {
 					return hubErr
 				}
-				changeHub, changes = hub, hub.Subscribe(machineevents.TopicPreviews)
+				changeHub, changes = hub, hub.Subscribe(machineevents.TopicTunnels)
 				if hubErr := hub.Start(runCtx); hubErr != nil {
 					return hubErr
 				}

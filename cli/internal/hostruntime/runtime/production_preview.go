@@ -5,7 +5,6 @@ package runtime
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -181,7 +183,7 @@ func newProductionPreviewAssembly(config productionPreviewAssemblyConfig) (*prod
 	if store := config.InspectorStore; store != nil {
 		// A preview deleted just before a restart never runs again to end its capture setting itself.
 		background.Dropped = func(previewID string) {
-			if err := store.Forget(previewID); err != nil {
+			if err := store.Forget(tunnelv1.DefaultRouteID(previewID)); err != nil {
 				slog.Warn("inspector policy file was not rewritten for a preview that will not resume", "preview", previewID, "error", err)
 			}
 		}

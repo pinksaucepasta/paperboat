@@ -204,10 +204,10 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	var mu sync.Mutex
 	var ownerSessionID string
 	saved := api.ViewerPolicy{}
-	const policy = "/v1/browser-access/policies/preview/prv_cli_1/prv_cli_1"
-	lease := func(state string) map[string]any {
+	const policy = "/v1/browser-access/policies/tunnel/prv_cli_1/rte_prv_cli_1_default"
+	lease := func(state string) leaseDocument {
 		value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", state)
-		value["access_mode"], value["route_id"] = "private", "prv_cli_1"
+		value["access_mode"] = "private"
 		return value
 	}
 	server := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
@@ -215,14 +215,14 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 		defer mu.Unlock()
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/previews":
+		case "POST /v1/tunnels":
 			if body["access_mode"] != "private" {
 				t.Errorf("--allow created access_mode %#v", body["access_mode"])
 			}
-			ownerSessionID, _ = body["owner_session_id"].(string)
-			return lease("connecting"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
-		case "GET /v1/previews/prv_cli_1":
-			return lease("ready"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
+			ownerSessionID, _ = requestLease(body)["owner_session_id"].(string)
+			return lease("connecting"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
+		case "GET /v1/tunnels/prv_cli_1":
+			return lease("ready"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
 		case "GET " + policy:
 			return saved, "", http.StatusOK
 		case "PUT " + policy:
@@ -231,10 +231,10 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 			}
 			saved = api.ViewerPolicy{Audience: "specific_emails", AllowedEmails: []string{"*@company.test"}, Configured: true, Generation: 1}
 			return saved, "", http.StatusOK
-		case "DELETE /v1/previews/prv_cli_1":
+		case "DELETE /v1/tunnels/prv_cli_1":
 			value := lease("stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
-			return value, `"ptv1:preview_lease:cHJ2X2NsaV8x:2"`, http.StatusOK
+			return value, `"ptv1:tunnel:cHJ2X2NsaV8x:2"`, http.StatusOK
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusTeapot
@@ -288,7 +288,7 @@ func TestPreviewAllowPublishesAPrivatePreviewWithItsList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(requests, "PUT /v1/browser-access/policies/preview/prv_cli_1/prv_cli_1") {
+	if !slices.Contains(requests, "PUT /v1/browser-access/policies/tunnel/prv_cli_1/rte_prv_cli_1_default") {
 		t.Fatalf("requests = %v", requests)
 	}
 	if !strings.Contains(stderr, "you and *@company.test") || !strings.Contains(stdout, "Tunnel ready") {
@@ -305,7 +305,7 @@ func TestPreviewAllowFailureStopsThePreviewAndNeverPrintsItsAddress(t *testing.T
 	if strings.Contains(stdout, "preview.example.test") {
 		t.Fatalf("the address of an unshared preview was printed: %q", stdout)
 	}
-	if !slices.Contains(requests, "DELETE /v1/previews/prv_cli_1") {
+	if !slices.Contains(requests, "DELETE /v1/tunnels/prv_cli_1") {
 		t.Fatalf("the preview was not stopped: %v", requests)
 	}
 	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "Nobody but you could open it") {

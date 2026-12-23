@@ -38,7 +38,7 @@ func writeRecipeFile(t *testing.T, name, text string) string {
 // with install lines from discovery (F26-01).
 func TestRecipeCreateSendsIDAndAuthAndPrintsTheTokenOnce(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("POST "+recipeBase, 201, data(`{"recipe":`+recipeJSON(1, `{"tags":["ci"],"expires":"90d","max_machines":20,"remove_after_offline":"30m","preview":[{"port":3000,"ttl":"2h"}]}`)+`}`))
+	fake.on("POST "+recipeBase, 201, data(`{"recipe":`+recipeJSON(1, `{"tags":["ci"],"expires":"90d","max_machines":20,"remove_after_offline":"30m","tunnel":[{"port":3000,"ttl":"2h"}]}`)+`}`))
 	fake.on("GET /v1/client-configuration", 200, data(recipeClientConf))
 	code, out, errOut := runPolicyCLI(t, url, "recipe", "create", "-f", writeRecipeFile(t, "ci.jsonc", ciRecipeSource))
 	if code != 0 {
@@ -99,7 +99,7 @@ func TestRecipeListShowAndUpdate(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Recipe ci, revision 2, token pbr_k7f3q5xa2m_…") || !strings.Contains(out, "// CI runner") || !strings.Contains(out, "Machines (2 of 20)") || !strings.Contains(out, "preview failed: preview limit reached") {
 		t.Fatalf("show code=%d out=%s err=%s", code, out, errOut)
 	}
-	fake.on("PUT "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(3, `{"preview":[{"port":3000,"ttl":"4h"}]}`)+`,"previous":`+recipeJSON(2, `{"preview":[{"port":3000,"ttl":"2h"}]}`)+`,"online_machines":2}`))
+	fake.on("PUT "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(3, `{"tunnel":[{"port":3000,"ttl":"4h"}]}`)+`,"previous":`+recipeJSON(2, `{"tunnel":[{"port":3000,"ttl":"2h"}]}`)+`,"online_machines":2}`))
 	code, out, errOut = runPolicyCLI(t, url, "recipe", "update", "-f", writeRecipeFile(t, "ci.jsonc", ciRecipeSource))
 	if code != 0 || !strings.Contains(out, "Recipe ci updated to revision 3: preview changed. 2 online machines will apply it now.") {
 		t.Fatalf("update code=%d out=%s err=%s", code, out, errOut)

@@ -57,7 +57,7 @@ type previewConsoleModel struct {
 	polls         int // status polls applied; part of layoutKey (domain rows change the content)
 	lastPollFault *previewConsoleFailureClass
 	pollObserved  bool
-	domainStatus  []api.PreviewDomainSummary
+	domainStatus  []api.TunnelDomain
 	browserGate   string // the Free plan's browser sign-in line, from the server's effective_access
 	view          viewport.Model
 	width, height int
@@ -133,7 +133,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.pollError = previewConsoleFailureText("Status unavailable: "+userFacingError(v.err), fault, m.pollObserved)
 		} else {
-			if v.lease.TunnelID != "" { // made permanent from somewhere else: this view has nothing left to hold open
+			if v.lease.Permanent { // made permanent from somewhere else: this view has nothing left to hold open
 				m.stopped = true
 				m.outcome.err = errPreviewMadePermanent
 				return m, tea.Quit
@@ -243,7 +243,7 @@ func (m previewConsoleModel) panelsContent() string {
 		lifetime = "Until " + m.lease.UserDeadline.Local().Format(time.RFC1123)
 	}
 	ui := preferences.FromContext(m.ctx).TUI
-	panels := ui.PreviewPanels
+	panels := ui.TunnelPanels
 	if panels == nil {
 		panels = []string{"target", "access", "expiry", "domains"}
 	}
@@ -290,7 +290,7 @@ func (m previewConsoleModel) content() string {
 		fmt.Fprintf(&b, "  %s\n\n", m.status)
 	}
 	keys := previewConsoleKeys(m.ctx)
-	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make permanent   %s stop\n  Runs in this terminal: Esc / Ctrl+C ends it.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
+	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make permanent   %s stop\n  Runs in this terminal: Esc / Ctrl+C ends it.\n", keys["tunnel_open"], keys["tunnel_background"], keys["tunnel_permanent"], keys["tunnel_stop"])
 	content := previewConsoleText(b.String())
 	if ui.Density == "compact" {
 		content = strings.TrimLeft(strings.ReplaceAll(content, "\n\n", "\n"), "\n")
@@ -319,7 +319,7 @@ func previewConsoleFailureText(message string, fault errorreport.Fault, observed
 const previewConsoleCopy = "c"
 
 func previewConsoleKeys(ctx context.Context) map[string]string {
-	keys := map[string]string{"preview_open": "o", "preview_background": "b", "preview_tunnel": "t", "preview_stop": "s"}
+	keys := map[string]string{"tunnel_open": "o", "tunnel_background": "b", "tunnel_permanent": "t", "tunnel_stop": "s"}
 	for action, key := range preferences.FromContext(ctx).TUI.Keys {
 		if _, ok := keys[action]; ok && key != "" {
 			keys[action] = key
@@ -332,7 +332,7 @@ func previewConsoleKeys(ctx context.Context) map[string]string {
 func (m previewConsoleModel) bindings() (open, background, tunnel, stop, leave key.Binding) {
 	keys := previewConsoleKeys(m.ctx)
 	bind := func(action, desc string) key.Binding { return selector.Hint(keys[action], desc, keys[action]) }
-	return bind("preview_open", "open"), bind("preview_background", "background"), bind("preview_tunnel", "make permanent"), bind("preview_stop", "stop"), selector.Leave(m.ctx, "stop")
+	return bind("tunnel_open", "open"), bind("tunnel_background", "background"), bind("tunnel_permanent", "make permanent"), bind("tunnel_stop", "stop"), selector.Leave(m.ctx, "stop")
 }
 
 func (m previewConsoleModel) frame() ([]string, []string) {

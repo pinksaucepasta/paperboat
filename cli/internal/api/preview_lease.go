@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/wirejson"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 
 	"github.com/google/uuid"
 	"golang.org/x/net/idna"
@@ -48,10 +50,10 @@ func (c *Client) CreatePreviewLease(ctx context.Context, input PreviewLeaseCreat
 	if err := c.bindCreateWorkspace(&input.Workspace); err != nil {
 		return PreviewLease{}, err
 	}
-	input.OwnerMachineID = strings.TrimSpace(input.OwnerMachineID)
-	input.OwnerSessionID = strings.TrimSpace(input.OwnerSessionID)
-	input.Target.Scheme = strings.ToLower(strings.TrimSpace(input.Target.Scheme))
-	input.Target.Address = strings.TrimSpace(input.Target.Address)
+	input.Lease.OwnerMachineID = strings.TrimSpace(input.Lease.OwnerMachineID)
+	input.Lease.OwnerSessionID = strings.TrimSpace(input.Lease.OwnerSessionID)
+	input.Origin.Scheme = strings.ToLower(strings.TrimSpace(input.Origin.Scheme))
+	input.Origin.Address = strings.TrimSpace(input.Origin.Address)
 	input.AccessMode = strings.ToLower(strings.TrimSpace(input.AccessMode))
 	domains, err := NormalizePreviewDomains(input.Domains)
 	if err != nil {
@@ -66,7 +68,7 @@ func (c *Client) CreatePreviewLease(ctx context.Context, input PreviewLeaseCreat
 	// Right after a server restart the create can answer unavailable_retryable; the same key repeats it safely.
 	err = retryIssuance(ctx, func() error {
 		response = previewLeaseCreateResponse{}
-		return c.doRequestMeta(ctx, http.MethodPost, "/v1/previews", input, &response, http.Header{
+		return c.doRequestMeta(ctx, http.MethodPost, "/v1/tunnels", input, &response, http.Header{
 			"Idempotency-Key": []string{idempotencyKey},
 			// The control plane's ETag is a strong OCC token. Explicitly request
 			// the identity representation so an intermediary compression layer
@@ -95,7 +97,7 @@ func (c *Client) CreatePreviewLease(ctx context.Context, input PreviewLeaseCreat
 		}
 		return *response.Lease, nil
 	}
-	if response.Operation == nil || validatePreviewLeaseOperation(*response.Operation) != nil {
+	if response.Operation == nil || validateOperation(response.Operation, tunnelv1.Kind, response.Operation.ResourceID) != nil {
 		return PreviewLease{}, fmt.Errorf("%w: create response has neither lease nor resource operation", ErrPreviewLeaseInvalid)
 	}
 	if response.Operation.ID != createOperationID {
@@ -123,7 +125,7 @@ func (c *Client) GetPreviewLease(ctx context.Context, previewID string) (Preview
 	}
 	var lease PreviewLease
 	var headers http.Header
-	path := "/v1/previews/" + url.PathEscape(previewID)
+	path := "/v1/tunnels/" + url.PathEscape(previewID)
 	if err := c.doRequestMeta(ctx, http.MethodGet, path, nil, &lease, http.Header{
 		// A strong ETag describes the exact representation used for OCC. Do
 		// not let a proxy's response encoder transform this representation.
@@ -144,62 +146,6 @@ func (c *Client) GetPreviewLease(ctx context.Context, previewID string) (Preview
 	return lease, nil
 }
 
-// RenewPreviewLease extends a live lease while preserving its immutable
-// identity. Endpoint is a server-projected public URL and can change when a
-// self-hosted custom domain becomes ready or stops being usable.
-func (c *Client) RenewPreviewLease(ctx context.Context, lease PreviewLease, ownerSessionID, idempotencyKey string) (PreviewLease, error) {
-	if err := validateMutationLease(lease, idempotencyKey); err != nil {
-		return PreviewLease{}, err
-	}
-	if strings.TrimSpace(ownerSessionID) == "" {
-		return PreviewLease{}, fmt.Errorf("%w: owner session is required", ErrPreviewLeaseInvalid)
-	}
-	var renewed PreviewLease
-	var headers http.Header
-	path := "/v1/previews/" + url.PathEscape(lease.ID) + "/lease/renew"
-	err := c.doRequestMeta(ctx, http.MethodPost, path, struct {
-		OwnerSessionID string `json:"owner_session_id"`
-	}{OwnerSessionID: ownerSessionID}, &renewed, http.Header{
-		"If-Match":        []string{lease.ETag},
-		"Idempotency-Key": []string{idempotencyKey},
-		"Accept-Encoding": []string{"identity"},
-	}, true, &headers)
-	if err != nil {
-		return PreviewLease{}, err
-	}
-	renewed.ETag = strings.TrimSpace(headers.Get("ETag"))
-	if err := validatePreviewLease(renewed); err != nil {
-		return PreviewLease{}, err
-	}
-	if _, err := previewLeaseETag(renewed.ID, renewed.ETag); err != nil {
-		return PreviewLease{}, err
-	}
-	if !samePreviewLeaseIdentity(lease, renewed) {
-		return PreviewLease{}, fmt.Errorf("%w: renewal changed lease identity", ErrPreviewLeaseInvalid)
-	}
-	return renewed, nil
-}
-
-// SetPreviewAccess changes who can open a running preview; its address stays.
-func (c *Client) SetPreviewAccess(ctx context.Context, id, accessMode string) (PreviewLease, error) {
-	if strings.TrimSpace(id) == "" {
-		return PreviewLease{}, fmt.Errorf("%w: preview ID is required", ErrPreviewLeaseInvalid)
-	}
-	var changed PreviewLease
-	var headers http.Header
-	if err := c.doRequestMeta(ctx, http.MethodPatch, "/v1/previews/"+url.PathEscape(id), map[string]string{"access_mode": accessMode}, &changed, http.Header{"Accept-Encoding": []string{"identity"}}, true, &headers); err != nil {
-		return PreviewLease{}, err
-	}
-	changed.ETag = strings.TrimSpace(headers.Get("ETag"))
-	if err := validatePreviewLease(changed); err != nil {
-		return PreviewLease{}, err
-	}
-	if changed.ID != id || changed.AccessMode != accessMode {
-		return PreviewLease{}, fmt.Errorf("%w: the answer is not the change that was asked for", ErrPreviewLeaseInvalid)
-	}
-	return changed, nil
-}
-
 // MakePreviewPermanent turns a preview into a tunnel in place: its address, access and domains stay, its time limit goes.
 // An empty name lets the server take the first label of the address.
 func (c *Client) MakePreviewPermanent(ctx context.Context, lease PreviewLease, name, idempotencyKey string) (TunnelMutation, error) {
@@ -217,7 +163,7 @@ func (c *Client) MakePreviewPermanent(ctx context.Context, lease PreviewLease, n
 	var out TunnelMutation
 	for attempt := 0; ; attempt++ {
 		out = TunnelMutation{}
-		err := c.doTunnelRequest(ctx, http.MethodPost, "/v1/previews/"+url.PathEscape(lease.ID)+"/make-permanent", body, &out, http.Header{
+		err := c.doTunnelRequest(ctx, http.MethodPost, "/v1/tunnels/"+url.PathEscape(lease.ID)+"/make-permanent", body, &out, http.Header{
 			"If-Match": []string{lease.ETag}, "Idempotency-Key": []string{idempotencyKey},
 		}, nil)
 		if err == nil {
@@ -265,10 +211,10 @@ func (c *Client) StopPreviewLease(ctx context.Context, lease PreviewLease, idemp
 	}
 	var stopped PreviewLease
 	var headers http.Header
-	path := "/v1/previews/" + url.PathEscape(lease.ID)
+	path := "/v1/tunnels/" + url.PathEscape(lease.ID)
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
-		err = c.doRequestMeta(ctx, http.MethodDelete, path, nil, &stopped, http.Header{
+		err = c.doRequestMeta(WithHostProof(ctx), http.MethodDelete, path, nil, &stopped, http.Header{
 			"If-Match": []string{lease.ETag}, "Idempotency-Key": []string{idempotencyKey},
 			"Accept-Encoding": []string{"identity"},
 		}, true, &headers)
@@ -303,67 +249,29 @@ func (c *Client) StopPreviewLease(ctx context.Context, lease PreviewLease, idemp
 	return stopped, nil
 }
 
-// PreviewLeasePage is the keyset-paginated response for GET /v1/previews.
-// Items are complete canonical preview_lease resources; the cursor is an
-// opaque server value and must only be replayed for the same account.
+// PreviewLeasePage is one page of the workspace's temporary tunnels.
 type PreviewLeasePage struct {
 	Items      []PreviewLease `json:"items"`
 	NextCursor string         `json:"next_cursor,omitempty"`
-	// Total counts every preview matching the filters, not only this page (PQ-04).
+	// Total counts everything the filters match, not only this page.
 	Total int `json:"total"`
 }
 
-// ListPreviewLeases returns one bounded page of temporary preview leases.
-// The API owns cursor semantics, so the CLI never decodes or manufactures a
-// cursor. A zero limit uses the protocol default; callers cannot request an
-// unbounded response.
-func (c *Client) ListPreviewLeases(ctx context.Context, cursor string, limit int) (PreviewLeasePage, error) {
-	return c.ListPreviewLeasesFiltered(ctx, cursor, limit, nil)
-}
-
+// ListPreviewLeasesFiltered lists temporary tunnels by their own states (active, ended, ready, …).
 func (c *Client) ListPreviewLeasesFiltered(ctx context.Context, cursor string, limit int, filters url.Values) (PreviewLeasePage, error) {
-	if limit == 0 {
-		limit = 100
-	}
-	if limit < 1 || limit > 200 {
-		return PreviewLeasePage{}, fmt.Errorf("%w: preview page limit must be between 1 and 200", ErrPreviewLeaseInvalid)
-	}
-	values := url.Values{"limit": []string{strconv.Itoa(limit)}}
-	for _, key := range []string{"q", "state", "owner", "machine_id"} {
-		if value := filters.Get(key); value != "" {
-			values.Set(key, value)
-		}
-	}
-	if strings.TrimSpace(cursor) != "" {
-		cursor = strings.TrimSpace(cursor)
-		if len(cursor) > 4096 || strings.ContainsAny(cursor, "\r\n") {
-			return PreviewLeasePage{}, fmt.Errorf("%w: preview cursor is invalid", ErrPreviewLeaseInvalid)
-		}
-		values.Set("cursor", cursor)
-	}
-	var page PreviewLeasePage
-	path := "/v1/previews?" + values.Encode()
-	if err := c.doChecked(ctx, http.MethodGet, path, nil, &page); err != nil {
+	query := url.Values{"lifetime": {"temporary"}}
+	maps.Copy(query, filters)
+	page, err := c.ListTunnelsV1Filtered(ctx, cursor, limit, query)
+	if err != nil {
 		return PreviewLeasePage{}, err
 	}
-	if len(page.Items) > limit || page.Total < 0 {
-		return PreviewLeasePage{}, fmt.Errorf("%w: preview page exceeds requested limit", ErrPreviewLeaseInvalid)
-	}
-	if len(page.NextCursor) > 4096 || strings.ContainsAny(page.NextCursor, "\r\n") {
-		return PreviewLeasePage{}, fmt.Errorf("%w: preview next cursor is invalid", ErrPreviewLeaseInvalid)
-	}
-	seen := make(map[string]struct{}, len(page.Items))
-	for index := range page.Items {
-		item := page.Items[index]
-		if err := validatePreviewLease(item); err != nil {
-			return PreviewLeasePage{}, fmt.Errorf("%w: invalid preview at index %d: %w", ErrPreviewLeaseInvalid, index, err)
+	out := PreviewLeasePage{Items: make([]PreviewLease, len(page.Items)), NextCursor: page.NextCursor, Total: page.Total}
+	for i, tunnel := range page.Items {
+		if out.Items[i], err = tunnel.Leased(); err != nil {
+			return PreviewLeasePage{}, err
 		}
-		if _, ok := seen[item.ID]; ok {
-			return PreviewLeasePage{}, fmt.Errorf("%w: duplicate preview resource", ErrPreviewLeaseInvalid)
-		}
-		seen[item.ID] = struct{}{}
 	}
-	return page, nil
+	return out, nil
 }
 
 // NormalizePreviewDomains converts user-supplied exact, apex, and one-label
@@ -371,12 +279,6 @@ func (c *Client) ListPreviewLeasesFiltered(ctx context.Context, cursor string, l
 // result and rejects duplicate names after normalization, so the same request
 // always has the same JSON and idempotency hash.
 func NormalizePreviewDomains(domains []string) ([]string, error) {
-	if len(domains) == 0 {
-		// The v1 wire contract requires an explicit array. Returning a
-		// non-nil empty slice prevents ordinary previews from silently
-		// omitting the field and being rejected by the server.
-		return []string{}, nil
-	}
 	if len(domains) > MaxPreviewDomains {
 		return nil, fmt.Errorf("%w: at most %d domains are allowed", ErrPreviewLeaseInvalid, MaxPreviewDomains)
 	}

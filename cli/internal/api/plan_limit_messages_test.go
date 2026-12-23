@@ -14,7 +14,7 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if !strings.Contains(machines, "allows 100 machines") || !strings.Contains(machines, "pb machine revoke") || !strings.HasSuffix(machines, ": https://console.example.test/billing") {
 		t.Fatalf("machines: %q", machines)
 	}
-	previews := apiErrorMessageFor("preview_limit_reached", http.StatusConflict, details)
+	previews := apiErrorMessageFor("tunnel_limit_reached", http.StatusConflict, details)
 	if !strings.Contains(previews, "allows 100 running tunnels") || !strings.Contains(previews, "Stop one") || !strings.HasSuffix(previews, "https://console.example.test/billing") {
 		t.Fatalf("previews: %q", previews)
 	}
@@ -33,7 +33,7 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if free != RawTunnelsNeedPro+" Upgrade: https://console.example.test/billing" {
 		t.Fatalf("TCP and UDP tunnels on Free: %q", free)
 	}
-	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"} {
+	for _, code := range []string{"machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"} {
 		if (&APIError{Code: code}).PublicCode() != code {
 			t.Fatalf("%s is not a public code", code)
 		}

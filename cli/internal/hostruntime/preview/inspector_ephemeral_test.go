@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // TestInspectorEphemeralCaptureAndReplay proves one shared daemon inspector
@@ -46,7 +47,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	registry := inspector.NewRegistry()
 	grantNow := time.Now().UTC()
 	grantDecision := func(principal, action string) inspectorapi.Decision {
-		return inspectorapi.Decision{Principal: principal, Owner: "owner_01", ResourceKind: "preview", ResourceID: "preview-inspector", RouteID: "preview-inspector", ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, IssuedAt: grantNow, ExpiresAt: grantNow.Add(time.Minute)}
+		return inspectorapi.Decision{Principal: principal, Owner: "owner_01", ResourceKind: "tunnel", ResourceID: "preview-inspector", RouteID: tunnelv1.DefaultRouteID("preview-inspector"), ResourceGeneration: 1, RouteGeneration: 1, TargetGeneration: 1, IssuedAt: grantNow, ExpiresAt: grantNow.Add(time.Minute)}
 	}
 	grants := map[string]inspectorapi.Decision{
 		"grant_owner_inspect": grantDecision("owner_01", "inspect"),
@@ -55,7 +56,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	grantActions := map[string]string{"grant_owner_inspect": "inspect", "grant_owner_replay": "replay"}
 	service, err := inspectorapi.New(inspectorapi.Config{Store: store, Registry: registry, Authorize: func(_ context.Context, grantToken, kind, resource, route, action string) (inspectorapi.Decision, error) {
 		decision, ok := grants[grantToken]
-		if !ok || grantActions[grantToken] != action || kind != "preview" || resource != "preview-inspector" || route != "preview-inspector" {
+		if !ok || grantActions[grantToken] != action || kind != "tunnel" || resource != "preview-inspector" || route != tunnelv1.DefaultRouteID("preview-inspector") {
 			return inspectorapi.Decision{}, inspectorapi.ErrDenied
 		}
 		return decision, nil
@@ -114,7 +115,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "env-browser", AccountID: identity.AccountID, TunnelID: identity.TunnelID, Lifecycle: "ephemeral", ResourceGeneration: 1, RouteID: "pvc_rte_test", RouteGeneration: 1, TargetID: "pvc_rte_test", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: lease.AccessMode, ConnectionMethod: "edge", Protocol: "http", Hostname: "browser.example.test", PathPrefix: "/", OriginScheme: lease.Target.Scheme, OriginAddress: lease.Target.Address, TLSVerification: "not_applicable", PublicationID: lease.ID, PublicationGeneration: 1}, DecisionID: "decision-inspector", PolicyGeneration: 1, EdgeNodeID: "edge-browser", EdgeProcessEpoch: "epoch-1234567890123456789012345678", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "owner-01", GrantID: "grant-inspector", GrantGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 
 	// Owner enables capture before traffic.
-	if status, payload := call(http.MethodPut, "/v1/inspector/policy", map[string]any{"resource_kind": "preview", "resource_id": lease.ID, "route_id": lease.ID, "enabled": true, "capture_request_body": true, "capture_response_body": true, "capture_raw": true}, "grant_owner_replay"); status != http.StatusOK {
+	if status, payload := call(http.MethodPut, "/v1/inspector/policy", map[string]any{"resource_kind": "tunnel", "resource_id": lease.ID, "route_id": tunnelv1.DefaultRouteID(lease.ID), "enabled": true, "capture_request_body": true, "capture_response_body": true, "capture_raw": true}, "grant_owner_replay"); status != http.StatusOK {
 		t.Fatalf("enable = %d: %s", status, payload)
 	}
 
@@ -209,7 +210,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	}
 
 	// Deliberate replay reuses exact bytes to the same origin and is audited.
-	status, payload = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "preview", "resource_id": lease.ID, "route_id": lease.ID, "capture_id": record.ID, "idempotency_key": "replay_ephemeral_01"}, "grant_owner_replay")
+	status, payload = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "tunnel", "resource_id": lease.ID, "route_id": tunnelv1.DefaultRouteID(lease.ID), "capture_id": record.ID, "idempotency_key": "replay_ephemeral_01"}, "grant_owner_replay")
 	if status != http.StatusOK {
 		t.Fatalf("replay = %d: %s", status, payload)
 	}
@@ -225,7 +226,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	if hits.Load() != 2 || methods[1] != "GET" || uris[1] != "/items?session=secret" || auths[1] != "Bearer client-secret" {
 		t.Fatalf("replay did not preserve bytes: %+v %+v %+v hits=%d", methods, uris, auths, hits.Load())
 	}
-	_, payload = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "preview", "resource_id": lease.ID, "route_id": lease.ID, "capture_id": record.ID, "idempotency_key": "replay_ephemeral_01"}, "grant_owner_replay")
+	_, payload = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "tunnel", "resource_id": lease.ID, "route_id": tunnelv1.DefaultRouteID(lease.ID), "capture_id": record.ID, "idempotency_key": "replay_ephemeral_01"}, "grant_owner_replay")
 	var duplicate struct {
 		OperationID string `json:"operation_id"`
 	}
@@ -252,7 +253,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	if status != http.StatusUnauthorized && status != http.StatusNotFound && status != http.StatusGone {
 		t.Fatalf("purged list = %d, want denial", status)
 	}
-	status, _ = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "preview", "resource_id": lease.ID, "route_id": lease.ID, "capture_id": record.ID, "idempotency_key": "replay_ephemeral_02"}, "grant_owner_replay")
+	status, _ = call(http.MethodPost, "/v1/inspector/replay", map[string]any{"resource_kind": "tunnel", "resource_id": lease.ID, "route_id": tunnelv1.DefaultRouteID(lease.ID), "capture_id": record.ID, "idempotency_key": "replay_ephemeral_02"}, "grant_owner_replay")
 	if status == http.StatusOK {
 		t.Fatal("replay after purge must not succeed")
 	}

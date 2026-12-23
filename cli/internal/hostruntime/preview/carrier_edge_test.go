@@ -12,12 +12,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // formatLeaseETag is the test-only lease ETag formatter: production parses this
 // exact format (leaseGenerationForID) but no longer formats it.
 func formatLeaseETag(id string, generation int64) string {
-	return fmt.Sprintf(`"ptv1:%s:%s:%d"`, PreviewLeaseKind, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
+	return fmt.Sprintf(`"ptv1:%s:%s:%d"`, tunnelv1.Kind, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
 }
 
 // newPreviewEdgeCarrier builds the fake edge end of a carrier pair: a yamux

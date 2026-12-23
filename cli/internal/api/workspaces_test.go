@@ -5,12 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
@@ -69,7 +70,7 @@ func TestScopedPreviewCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" || r.URL.Query().Get("workspace") != "team-a" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" || r.URL.Query().Get("workspace") != "team-a" {
 			t.Fatalf("request = %s %s", r.Method, r.URL.RequestURI())
 		}
 		body, err := io.ReadAll(r.Body)
@@ -100,8 +101,8 @@ func TestScopedPreviewCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
 	}
 	client.SetMachineAuth(machineAuthTestSource{})
 	_, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
-		Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		Lease:  LeaseOwner{OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground"},
+		Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"},
 	}, "preview-operation")
 	var workspaceErr *WorkspaceAccessError
 	if err == nil || !strings.Contains(err.Error(), "workspace \"team-a\"") || !errors.As(err, &workspaceErr) {
@@ -197,7 +198,7 @@ func TestWorkspaceAccessErrorUsesOnlyCanonicalSelectorErrorCodes(t *testing.T) {
 		{code: "workspace_unavailable", status: http.StatusForbidden, want: true},
 		{code: "invalid_workspace", status: http.StatusBadRequest, want: true},
 		{code: "machine_access_denied", status: http.StatusForbidden, want: false},
-		{code: "preview_workspace_policy_denied", status: http.StatusForbidden, want: false},
+		{code: "tunnel_workspace_policy_denied", status: http.StatusForbidden, want: false},
 	} {
 		err := client.workspaceRequestError("/v1/machines", &APIError{Status: test.status, Code: test.code})
 		var workspaceErr *WorkspaceAccessError

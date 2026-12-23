@@ -17,9 +17,9 @@ import (
 func renewalTestLease(id string) PreviewLease {
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) // fixed: CreatedAt is part of a lease identity
 	return PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: id, AccountID: "acct_1", ActorID: "actor_1",
+		ID: id, AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "local_lease",
-		Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
+		Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
 		Endpoint: "https://" + id + ".preview.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(30 * time.Minute).UTC(),
 		State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
 		ETag: renewalTestETag(id, 1),
@@ -27,24 +27,22 @@ func renewalTestLease(id string) PreviewLease {
 }
 
 func renewalTestETag(id string, generation int) string {
-	return `"ptv1:preview_lease:` + base64.RawURLEncoding.EncodeToString([]byte(id)) + `:` + string(rune('0'+generation)) + `"`
+	return `"ptv1:tunnel:` + base64.RawURLEncoding.EncodeToString([]byte(id)) + `:` + string(rune('0'+generation)) + `"`
 }
 
 func TestRenewPreviewLeasesAnswersEachItemAlone(t *testing.T) {
 	type wireItem struct {
-		PreviewID      string `json:"preview_id"`
-		ETag           string `json:"etag"`
-		IdempotencyKey string `json:"idempotency_key"`
+		TunnelID       string `json:"tunnel_id"`
 		OwnerSessionID string `json:"owner_session_id"`
 	}
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/preview-lease-renewals" || r.Header.Get("Idempotency-Key") != "batch-key" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnel-lease-renewals" || r.Header.Get("Idempotency-Key") != "batch-key" {
 			t.Errorf("request = %s %s key %q", r.Method, r.URL.Path, r.Header.Get("Idempotency-Key"))
 		}
 		proof, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
-		if r.Header.Get("X-Paperboat-Machine-Identity") != "machine-token" || !strings.HasPrefix(string(proof), "batch-key|POST|/v1/preview-lease-renewals|") {
+		if r.Header.Get("X-Paperboat-Machine-Identity") != "machine-token" || !strings.HasPrefix(string(proof), "batch-key|POST|/v1/tunnel-lease-renewals|") {
 			t.Errorf("batch is not machine-signed with its own key: identity %q proof %q", r.Header.Get("X-Paperboat-Machine-Identity"), proof)
 		}
 		var body struct {
@@ -55,15 +53,15 @@ func TestRenewPreviewLeasesAnswersEachItemAlone(t *testing.T) {
 		}
 		results := []map[string]any{}
 		for i, item := range body.Renewals {
-			if item.OwnerSessionID != "session_1" || item.IdempotencyKey != "key-"+item.PreviewID {
+			if item.OwnerSessionID != "session_1" {
 				t.Errorf("item = %+v", item)
 			}
 			if i == 1 {
-				results = append(results, map[string]any{"preview_id": item.PreviewID, "status": 412, "error": map[string]any{"code": "generation_conflict", "message": "The tunnel changed; refresh it and retry."}})
+				results = append(results, map[string]any{"tunnel_id": item.TunnelID, "status": 412, "error": map[string]any{"code": "generation_conflict", "message": "The tunnel changed; refresh it and retry."}})
 				continue
 			}
-			renewed := renewalTestLease(item.PreviewID)
-			results = append(results, map[string]any{"preview_id": item.PreviewID, "status": 200, "etag": renewalTestETag(item.PreviewID, 2), "preview": renewed})
+			renewed := renewalTestLease(item.TunnelID)
+			results = append(results, map[string]any{"tunnel_id": item.TunnelID, "status": 200, "etag": renewalTestETag(item.TunnelID, 2), "tunnel": renewed})
 		}
 		writePreviewLeaseEnvelope(t, w, map[string]any{"results": results})
 	}))
@@ -72,7 +70,7 @@ func TestRenewPreviewLeasesAnswersEachItemAlone(t *testing.T) {
 	client.SetMachineAuth(machineAuthTestSource{})
 	items := []PreviewLeaseRenewal{}
 	for _, id := range []string{"prv_a", "prv_b", "prv_c"} {
-		items = append(items, PreviewLeaseRenewal{Lease: renewalTestLease(id), OwnerSessionID: "session_1", IdempotencyKey: "key-" + id})
+		items = append(items, PreviewLeaseRenewal{Lease: renewalTestLease(id), OwnerSessionID: "session_1"})
 	}
 	results, err := client.RenewPreviewLeases(context.Background(), items, "batch-key")
 	if err != nil || len(results) != 3 || requests != 1 {

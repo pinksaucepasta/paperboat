@@ -85,9 +85,6 @@ func (o *HTTPDispatchReadinessObserver) ObservePreviewReadiness(ctx context.Cont
 		if err := readinessProjectionFailure(method, 0, lease, current, expectedGeneration); err != nil {
 			return Lease{}, err
 		}
-		if current.Generation <= expectedGeneration {
-			return Lease{}, readinessFailed(method, "stale_generation", 0, ErrDispatchInvalid, nil)
-		}
 		if isReadyLease(current) {
 			return current, nil
 		}
@@ -172,7 +169,7 @@ func (o *HTTPDispatchReadinessObserver) readinessRequest(ctx context.Context, me
 	if method == http.MethodGet {
 		body = nil
 	}
-	path := "/v1/previews/" + url.PathEscape(lease.ID) + "/readiness"
+	path := "/v1/tunnels/" + url.PathEscape(lease.ID) + "/readiness"
 	identity, err := o.identities.Token(ctx)
 	if err != nil || identity == "" || len(identity) > 16<<10 {
 		return Lease{}, readinessFailed(method, "identity", 0, ErrDispatchUnavailable, err)
@@ -209,7 +206,7 @@ func (o *HTTPDispatchReadinessObserver) readinessRequest(ctx context.Context, me
 		return Lease{}, readinessFailed(method, "response_body", response.StatusCode, ErrDispatchUnavailable, err)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		if response.StatusCode == http.StatusConflict && previewErrorCode(data) == "preview_attachment_not_ready" {
+		if response.StatusCode == http.StatusConflict && previewErrorCode(data) == "tunnel_not_ready" {
 			return Lease{}, readinessFailed(method, "http_status", response.StatusCode, ErrDispatchNotServed, nil)
 		}
 		if response.StatusCode == http.StatusConflict || response.StatusCode == http.StatusPreconditionFailed {
@@ -234,7 +231,7 @@ func (o *HTTPDispatchReadinessObserver) readinessRequest(ctx context.Context, me
 		return Lease{}, readinessFailed(method, "json_decode", response.StatusCode, ErrDispatchInvalid, err)
 	}
 	envelope.Data.ETag = strings.TrimSpace(response.Header.Get("ETag"))
-	observed := leaseFromAPI(envelope.Data)
+	observed := LeaseFromAPI(envelope.Data)
 	if observed.Generation < 1 {
 		return Lease{}, readinessFailed(method, "etag_invalid", response.StatusCode, ErrDispatchInvalid, nil)
 	}

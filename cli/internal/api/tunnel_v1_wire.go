@@ -7,12 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 	"io"
 	"math"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
@@ -278,8 +279,7 @@ func (c *Client) doTunnelRequest(ctx context.Context, method, requestPath string
 		}
 	}
 	machineToken := ""
-	// The host proof signs the mutation only: the read that follows an operation-only answer has no Idempotency-Key.
-	if c.machineAuth != nil && (machineAuthorizedRequest(method, req.URL.Path) || hostProofRequested(ctx) && method != http.MethodGet) {
+	if c.signsAsMachine(ctx, method, req.URL.Path) {
 		token, tokenErr := c.machineAuth.Token(ctx)
 		machineToken = token
 		if tokenErr != nil {

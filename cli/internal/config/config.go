@@ -377,7 +377,7 @@ func (c *Config) Validate() error {
 	}
 	seenFavorites := make(map[string]struct{}, len(c.Favorites))
 	for _, favorite := range c.Favorites {
-		if favorite.Kind != "machine" && favorite.Kind != "session" && favorite.Kind != "preview" {
+		if favorite.Kind != "machine" && favorite.Kind != "session" {
 			return fmt.Errorf("favorites contains unsupported kind %q", favorite.Kind)
 		}
 		if strings.TrimSpace(favorite.ID) == "" {

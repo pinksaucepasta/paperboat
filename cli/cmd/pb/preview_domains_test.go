@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -32,8 +33,8 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 		mu.Unlock()
 
 		var body struct {
-			OwnerSessionID string   `json:"owner_session_id"`
-			Domains        []string `json:"domains"`
+			Lease   api.LeaseOwner `json:"lease"`
+			Domains []string       `json:"domains"`
 		}
 		if r.Body != nil && r.ContentLength != 0 {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -41,23 +42,23 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 			}
 		}
 
-		var value map[string]any
+		var value leaseDocument
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/previews":
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels":
 			createDomains = append([]string(nil), body.Domains...)
-			ownerSessionID = body.OwnerSessionID
+			ownerSessionID = body.Lease.OwnerSessionID
 			value = previewDomainCommandLease(now, "connecting", ownerSessionID)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/previews/prv_domains":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_domains":
 			value = previewDomainCommandLease(now, "ready", ownerSessionID)
-		case r.Method == http.MethodDelete && r.URL.Path == "/v1/previews/prv_domains":
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/tunnels/prv_domains":
 			value = previewDomainCommandLease(now, "stopped", ownerSessionID)
 			value["allocation_state"], value["edge_state"] = "released", "down"
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2X2RvbWFpbnM:1"`)
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/previews" {
+		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
 			w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_domains")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": value})
@@ -114,7 +115,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 	if got := []string{lease.Domains[0].Hostname, lease.Domains[1].Hostname}; !reflect.DeepEqual(got, []string{"app.example.com", "xn--bcher-kva.example"}) {
 		t.Fatalf("domain projection = %#v", got)
 	}
-	if lease.Domains[0].TargetKind != "preview_lease" || lease.Domains[0].PreviewID != lease.ID {
+	if lease.Domains[0].TunnelID != lease.ID {
 		t.Fatalf("domain binding = %#v", lease.Domains[0])
 	}
 	if bytes.Contains(output.Bytes(), []byte("token")) || bytes.Contains(output.Bytes(), []byte("private_key")) {
@@ -141,15 +142,15 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 		var event struct {
 			OK   bool `json:"ok"`
 			Data struct {
-				Event     string                   `json:"event"`
-				PreviewID string                   `json:"preview_id"`
-				Domain    api.PreviewDomainSummary `json:"domain"`
+				Event    string           `json:"event"`
+				TunnelID string           `json:"tunnel_id"`
+				Domain   api.TunnelDomain `json:"domain"`
 			} `json:"data"`
 		}
 		if err := decoder.Decode(&event); err != nil {
 			t.Fatal(err)
 		}
-		if !event.OK || event.Data.Event != "domain_status" || event.Data.PreviewID != lease.ID || event.Data.Domain.State != "ready" {
+		if !event.OK || event.Data.Event != "domain_status" || event.Data.TunnelID != lease.ID || event.Data.Domain.State != "ready" {
 			t.Fatalf("invalid domain event: %#v", event)
 		}
 	}
@@ -163,16 +164,16 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 	if !reflect.DeepEqual(gotCreateDomains, []string{"app.example.com", "xn--bcher-kva.example"}) {
 		t.Fatalf("create domains = %#v", gotCreateDomains)
 	}
-	if len(gotRequests) < 3 || gotRequests[0] != "POST /v1/previews" || gotRequests[1] != "GET /v1/previews/prv_domains" {
+	if len(gotRequests) < 3 || gotRequests[0] != "POST /v1/tunnels" || gotRequests[1] != "GET /v1/tunnels/prv_domains" {
 		t.Fatalf("API request sequence = %#v", gotRequests)
 	}
 }
 
-func previewDomainCommandLease(now time.Time, state, ownerSessionID string) map[string]any {
-	lease := map[string]any{
-		"schema": api.PreviewTunnelSchemaV1, "kind": "preview_lease", "id": "prv_domains", "account_id": "acct_cli", "actor_id": "actor_cli",
+func previewDomainCommandLease(now time.Time, state, ownerSessionID string) leaseDocument {
+	lease := leaseDocument{
+		"id": "prv_domains", "account_id": "acct_cli", "actor_id": "actor_cli",
 		"owner_machine_id": "machine_cli", "owner_session_id": ownerSessionID, "owner_session_kind": "foreground",
-		"target": map[string]string{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "persistent": false,
+		"target": map[string]string{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public",
 		"endpoint": "https://preview-domain.preview.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour), "user_deadline": nil,
 		"state": state, "allocation_state": "pending", "edge_state": "pending", "origin_state": "unknown",
 		"created_at": now, "last_renewed_at": now,
@@ -182,12 +183,12 @@ func previewDomainCommandLease(now time.Time, state, ownerSessionID string) map[
 	}
 	lease["domains"] = []map[string]any{
 		{
-			"id": "domain_app", "target_kind": "preview_lease", "preview_id": "prv_domains", "hostname": "app.example.com", "match_type": "exact", "state": "ready",
+			"schema": tunnelv1.Schema, "kind": "domain_binding", "id": "domain_app", "account_id": "acct_cli", "tunnel_id": "prv_domains", "route_id": tunnelv1.DefaultRouteID("prv_domains"), "certificate_strategy": "managed", "hostname": "app.example.com", "match_type": "exact", "state": "ready",
 			"dns":         map[string]any{"target": "domains.example.test", "observed_records": []string{"domains.example.test"}},
 			"certificate": map[string]any{"state": "ready", "reference": "certificate_app", "expires_at": now.Add(30 * 24 * time.Hour)}, "generation": 1, "etag": `"domain_app:1"`,
 		},
 		{
-			"id": "domain_bucher", "target_kind": "preview_lease", "preview_id": "prv_domains", "hostname": "xn--bcher-kva.example", "match_type": "exact", "state": "ready",
+			"schema": tunnelv1.Schema, "kind": "domain_binding", "id": "domain_bucher", "account_id": "acct_cli", "tunnel_id": "prv_domains", "route_id": tunnelv1.DefaultRouteID("prv_domains"), "certificate_strategy": "managed", "hostname": "xn--bcher-kva.example", "match_type": "exact", "state": "ready",
 			"dns": map[string]any{"target": "domains.example.test"}, "certificate": map[string]any{"state": "ready"}, "generation": 1, "etag": `"domain_bucher:1"`,
 		},
 	}
@@ -199,7 +200,7 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 	var mu sync.Mutex
 	getCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/v1/previews/prv_domains" {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/tunnels/prv_domains" {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 		mu.Lock()
@@ -214,7 +215,7 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 			domains[0]["certificate"].(map[string]any)["state"] = "issuing"
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2X2RvbWFpbnM:1"`)
+		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": value})
 	}))
 	defer server.Close()
@@ -223,7 +224,7 @@ func TestObservePreviewDomainsDoesNotReportReadyBeforeCertificate(t *testing.T) 
 	writer := &previewDomainTestWriter{first: make(chan struct{})}
 	done := make(chan struct{})
 	go func() {
-		observePreviewDomainChanges(context.Background(), client, "prv_domains", []string{"app.example.com"}, func(domain api.PreviewDomainSummary) error {
+		observePreviewDomainChanges(context.Background(), client, "prv_domains", []string{"app.example.com"}, func(domain api.TunnelDomain) error {
 			return writePreviewDomainStatus(writer, domain)
 		})
 		close(done)
@@ -289,7 +290,7 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 		state, owner := "ready", "session_cli"
 		if r.Method == http.MethodPost {
 			state = "connecting"
-			owner = body["owner_session_id"].(string)
+			owner = requestLease(body)["owner_session_id"].(string)
 		}
 		if r.Method == http.MethodDelete {
 			mu.Lock()
@@ -302,7 +303,7 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 		if state == "stopped" {
 			value["allocation_state"], value["edge_state"] = "released", "down"
 		}
-		return value, `"ptv1:preview_lease:cHJ2X2RvbWFpbnM:1"`, http.StatusOK
+		return value, `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`, http.StatusOK
 	})
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
@@ -339,7 +340,7 @@ func TestObservePreviewDomainsBacksOffWhileNothingChanges(t *testing.T) {
 	var mu sync.Mutex
 	getCalls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/v1/previews/prv_domains" {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/tunnels/prv_domains" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			return
 		}
@@ -351,14 +352,14 @@ func TestObservePreviewDomainsBacksOffWhileNothingChanges(t *testing.T) {
 		domains[0]["state"] = "waiting_dns"
 		domains[0]["certificate"].(map[string]any)["state"] = "issuing"
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2X2RvbWFpbnM:1"`)
+		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": value})
 	}))
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{AccessToken: "test-token"}, server.Client())
 	ctx, cancel := context.WithTimeout(context.Background(), 3200*time.Millisecond)
 	defer cancel()
-	if err := observePreviewDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.PreviewDomainSummary) error { return nil }); err != nil {
+	if err := observePreviewDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.TunnelDomain) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()

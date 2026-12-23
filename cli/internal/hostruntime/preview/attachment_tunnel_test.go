@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,19 +45,6 @@ func TestEdgeTunnelEndpointIsUsedOnlyWhenParseURLAccepts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What the server signs for preview admissions too (CarrierAdmission.Validate).
-	validate := func(endpoints []string) error {
-		a := machineAttachmentAdmission(t, store, now, identityValue, endpoints)
-		a.Schema, a.Kind, a.AttachmentGeneration, a.Endpoint = PreviewTunnelSchemaV1, PreviewCarrierAttachmentKind, 1, "https://api.example.test"
-		a.ConfigContentHash = "sha256:" + strings.Repeat("ab", 32)
-		b := &a.Binding
-		b.PreviewID, b.OperationID, b.OwnerMachineID, b.OwnerSessionID, b.RouteID = "preview_1", "operation_1", b.HostID, "owner_session_1", "route_1"
-		b.LeaseGeneration, b.RouteGeneration = 1, 1
-		return a.Validate(now)
-	}
-	if err := validate([]string{"h3://edge.example.test:7272", "h2://edge.example.test:7272"}); err != nil {
-		t.Fatalf("admission without a tunnel: %v", err) // so each refusal below is the tunnel entry's
-	}
 	for _, c := range []struct {
 		name, tunnel string
 		usable       bool
@@ -72,9 +58,6 @@ func TestEdgeTunnelEndpointIsUsedOnlyWhenParseURLAccepts(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			endpoints := []string{"h3://edge.example.test:7272", "h2://edge.example.test:7272", c.tunnel}
-			if err := validate(endpoints); (err == nil) != c.usable {
-				t.Fatalf("Validate = %v, want usable %v", err, c.usable)
-			}
 			admission := machineAttachmentAdmission(t, store, now, identityValue, endpoints)
 			_, _, _, prepared, _, err := prepareTestAdmission(source, admission, now)
 			if !c.usable {
@@ -96,9 +79,6 @@ func TestEdgeTunnelEndpointIsUsedOnlyWhenParseURLAccepts(t *testing.T) {
 		})
 	}
 	duplicate := []string{"h2://edge.example.test:7272", good, good}
-	if err := validate(duplicate); err == nil {
-		t.Fatal("Validate accepted two tunnel endpoints")
-	}
 	admission := machineAttachmentAdmission(t, store, now, identityValue, duplicate)
 	if _, _, _, _, _, err := prepareTestAdmission(source, admission, now); !errors.Is(err, ErrMachineAttachmentSessionInvalid) {
 		t.Fatalf("duplicate tunnel endpoint = %v", err)

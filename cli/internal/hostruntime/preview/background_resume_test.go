@@ -243,7 +243,7 @@ func TestBackgroundPreviewMadePermanentResumesAfterARestart(t *testing.T) {
 
 	second := startRuntimeRun(t, store, "boot_1", now, func(ctx context.Context, stored Lease) (Lease, error) {
 		lease, err := serverLease(request, 4, "ready")(ctx, stored)
-		lease.UserDeadline, lease.TunnelID = nil, "tunnel_1"
+		lease.UserDeadline, lease.Permanent = nil, true
 		return lease, err
 	})
 	second.manager.RestoreBackground(context.Background())

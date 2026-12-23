@@ -3,12 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/google/uuid"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/spf13/cobra"
 )
@@ -206,7 +207,7 @@ func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
 	daemon := inspectorTestDaemon(t, func(writer http.ResponseWriter, request *http.Request) {
 		hits.Add(1)
 		query := request.URL.Query()
-		if query.Get("resource") != "preview_01" || query.Get("route") != "preview_01" {
+		if query.Get("resource") != "preview_01" || query.Get("route") != "rte_preview_01_default" {
 			t.Errorf("preview scope = %v", query)
 		}
 		writer.Header().Set("Content-Type", "application/json")
@@ -224,7 +225,7 @@ func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
 	if !strings.Contains(output.String(), "No captures") {
 		t.Fatalf("alias output = %q", output.String())
 	}
-	if len(fixture.issued) != 1 || fixture.issued[0]["resource_kind"] != "preview" || fixture.issued[0]["action"] != "inspect" {
+	if len(fixture.issued) != 1 || fixture.issued[0]["resource_kind"] != "tunnel" || fixture.issued[0]["action"] != "inspect" {
 		t.Fatalf("alias issuance scope = %v", fixture.issued)
 	}
 }

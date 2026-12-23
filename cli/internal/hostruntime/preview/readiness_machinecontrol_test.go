@@ -40,7 +40,7 @@ func TestReadinessPublicationUsesProductionMachineControlProofs(t *testing.T) {
 	var methods []string
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if r.URL.Path != "/v1/previews/prv_dispatch_1/readiness" || r.Header.Get("Authorization") != "Bearer "+credential || r.Header.Get("X-Paperboat-Machine-Identity") != credential {
+		if r.URL.Path != "/v1/tunnels/prv_dispatch_1/readiness" || r.Header.Get("Authorization") != "Bearer "+credential || r.Header.Get("X-Paperboat-Machine-Identity") != credential {
 			t.Error("readiness used the wrong resource or machine identity")
 		}
 		verifyReadinessProductionProof(t, key.Public(), r, body, now)
@@ -54,7 +54,7 @@ func TestReadinessPublicationUsesProductionMachineControlProofs(t *testing.T) {
 			t.Error("publication GET was not an empty, independently signed read")
 		}
 		w.Header().Set("ETag", formatLeaseETag(lease.ID, 2))
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": leaseToAPI(observed)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": LeaseToAPI(observed)})
 	}))
 	defer server.Close()
 	source, err := machinecontrol.NewSource(machinecontrol.Config{ControlURL: server.URL, StateRoot: root, Transport: server.Client().Transport, Clock: func() time.Time { return now }})
@@ -62,7 +62,7 @@ func TestReadinessPublicationUsesProductionMachineControlProofs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, method := range []string{http.MethodHead, http.MethodOptions} {
-		if _, err := source.Proof(t.Context(), "operation_dispatch_1", method, "/v1/previews/prv_dispatch_1/readiness", nil); !errors.Is(err, machinecontrol.ErrInvalid) {
+		if _, err := source.Proof(t.Context(), "operation_dispatch_1", method, "/v1/tunnels/prv_dispatch_1/readiness", nil); !errors.Is(err, machinecontrol.ErrInvalid) {
 			t.Fatalf("unsupported method %s was accepted", method)
 		}
 	}

@@ -22,19 +22,16 @@ import (
 )
 
 // A recipe's sections are applied with pb's own commands, once: re-applying the same revision runs
-// nothing, a removed preview is stopped, and a confirmation is answered with --yes (F26-05, P-20).
+// nothing, a removed tunnel is deleted, and a confirmation is answered with --yes (F26-05, P-20).
 func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	var ran []string
 	run := func(_ context.Context, args ...string) ([]byte, error) {
 		line := strings.Join(args, " ")
 		ran = append(ran, line)
 		switch {
-		case args[0] == "preview" && args[1] != "stop":
-			// pb preview --json prints the bare preview resource (F26-05 device check, rcp-l).
-			return []byte(`{"schema":"paperboat.preview-tunnel/v1","kind":"preview_lease","id":"calm-summer-beach","state":"ready"}`), nil
 		case args[0] == "tunnel" && args[1] == "create":
 			// pb tunnel create --json prints the resource under "tunnel" (F26-05 device check, a test Mac).
-			return []byte(`{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel_create","tunnel":{"kind":"tunnel","id":"tunnel_1","name":"` + args[2] + `"}}`), nil
+			return []byte(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_create","tunnel":{"kind":"tunnel","id":"tunnel_1","name":"` + args[2] + `"}}`), nil
 		case args[0] == "config" && !strings.Contains(line, "--yes"):
 			// pb's own answer without --yes (cli/cmd/pb/confirmation.go confirmationRequired; P-20).
 			return []byte(`{"schema_version":"1.0","ok":false,"error":{"code":"confirmation_required","category":"user_action","message":"This changes resources and needs confirmation; run it again with --yes.","retryable":true,"state_changed":false,"recovery":"add --yes"}}`), errors.New("exit status 2")
@@ -43,18 +40,18 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
-	r := recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "2h"}}, Tunnel: []recipe.Tunnel{{Port: 8123, Private: true, TTL: "7d"}},
+	r := recipe.Recipe{Tunnel: []recipe.Tunnel{{Port: 8123, Private: true, TTL: "7d", HostHeader: "app.example.test"}},
 		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
 	sections, err := a.apply(context.Background(), 1, r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"preview 3000 --background --ttl 2h0m0s --json", "tunnel create runner-7 --json --port 8123 --private --ttl 168h0m0s",
+	want := []string{"tunnel create runner-7 --json --port 8123 --private --host-header app.example.test --ttl 168h0m0s",
 		"config sync apply --repository dotfiles --json", "config sync apply --repository dotfiles --json --yes", "env hook --install --system"}
 	if strings.Join(ran, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
 	}
-	for _, s := range []string{"preview", "tunnel", "config", "env"} {
+	for _, s := range []string{"tunnel", "config", "env"} {
 		if v, ok := sections[s].(map[string]any); !ok || v["ok"] != true {
 			t.Fatalf("section %s = %v", s, sections[s])
 		}
@@ -78,9 +75,9 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 
 	ran = nil
-	r.Preview = nil
-	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "preview stop calm-summer-beach --json\nenv hook --install --system" {
-		t.Fatalf("removed preview: ran %v (%v)", ran, err)
+	r.Tunnel = nil
+	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "tunnel delete runner-7 --json\nenv hook --install --system" {
+		t.Fatalf("removed tunnel: ran %v (%v)", ran, err)
 	}
 }
 
@@ -130,16 +127,28 @@ func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
 // A failing section is reported with pb's reason and fails the step, so it is retried.
 func TestRecipeApplyReportsAFailedSection(t *testing.T) {
 	run := func(_ context.Context, args ...string) ([]byte, error) {
-		return []byte(`{"ok":false,"error":{"message":"preview limit reached"}}`), recipeCommandError(args, []byte(`{"ok":false,"error":{"message":"preview limit reached"}}`), nil, errors.New("exit status 3"))
+		return []byte(`{"ok":false,"error":{"message":"tunnel limit reached"}}`), recipeCommandError(args, []byte(`{"ok":false,"error":{"message":"tunnel limit reached"}}`), nil, errors.New("exit status 3"))
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), run: run}
-	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}})
-	v, _ := sections["preview"].(map[string]any)
-	if err == nil || v["error"] != "pb preview 3000: preview limit reached" {
+	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Port: 3000, TTL: "1h"}}})
+	v, _ := sections["tunnel"].(map[string]any)
+	if err == nil || v["error"] != "pb tunnel create: tunnel limit reached" {
 		t.Fatalf("err=%v sections=%v", err, sections)
 	}
-	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Preview: []recipe.Preview{{Port: 3000, TTL: "1h"}}}); again["preview"] == nil {
-		t.Fatal("a failed preview is tried again")
+	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Port: 3000, TTL: "1h"}}}); again["tunnel"] == nil {
+		t.Fatal("a failed tunnel is tried again")
+	}
+}
+
+// Tunnels the recipe gives no name are named after the machine, so several also need their port.
+func TestRecipeTunnelNamesDoNotCollide(t *testing.T) {
+	specs := tunnelSpecs([]recipe.Tunnel{{Port: 3000}, {Port: 8080}, {Port: 9000, Name: "dash"}}, "runner-7")
+	names := map[string]bool{}
+	for _, args := range specs {
+		names[args[2]] = true
+	}
+	if len(names) != 3 || !names["runner-7-3000"] || !names["runner-7-8080"] || !names["dash"] {
+		t.Fatalf("names %v", names)
 	}
 }
 

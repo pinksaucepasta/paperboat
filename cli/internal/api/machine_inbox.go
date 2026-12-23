@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // A machine's Inbox as the app reads it: the server signs a native stream to the machine and one single-use credential
@@ -253,7 +254,7 @@ func (c *Client) ShareMachineInboxFile(ctx context.Context, machineID, fileID, a
 		}
 		return response.Lease.ID, nil
 	}
-	if response.Operation == nil || validatePreviewLeaseOperation(*response.Operation) != nil {
+	if response.Operation == nil || validateOperation(response.Operation, tunnelv1.Kind, response.Operation.ResourceID) != nil {
 		return "", fmt.Errorf("%w: share response has neither lease nor operation", ErrPreviewLeaseInvalid)
 	}
 	return response.Operation.ResourceID, nil

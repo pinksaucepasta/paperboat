@@ -463,7 +463,7 @@ func boundedCLIJSONMessage(value string) string {
 // refusal, or another field, is not echoed.
 func planLimitJSONDetails(e *api.APIError) map[string]any {
 	switch e.Code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 	default:
 		return nil
 	}

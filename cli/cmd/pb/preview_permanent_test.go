@@ -33,20 +33,20 @@ type permanentAPI struct {
 	target    string // scheme of the preview's target
 	conflicts int    // make-permanent calls answered with a stale generation first
 	refusal   string // error code of make-permanent
-	permanent bool   // the lease carries tunnel_id
+	permanent bool   // the lease says it is lasting now
 }
 
 func permanentETag(generation int) string {
-	return fmt.Sprintf(`"ptv1:preview_lease:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte("prv_1")), generation)
+	return fmt.Sprintf(`"ptv1:tunnel:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte("prv_1")), generation)
 }
 
-func (a *permanentAPI) lease() map[string]any {
+func (a *permanentAPI) lease() leaseDocument {
 	lease := previewCommandLease("prv_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 	if a.target == "file" {
 		lease["target"] = map[string]string{"scheme": "file", "address": "item_1"}
 	}
 	if a.permanent {
-		lease["tunnel_id"] = "tun_1"
+		lease["permanent"] = true
 	}
 	return lease
 }
@@ -69,17 +69,17 @@ func (a *permanentAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.keys = append(a.keys, r.Header.Get("Idempotency-Key"))
 	}
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v1/previews/prv_1":
+	case "GET /v1/tunnels/prv_1":
 		w.Header().Set("ETag", permanentETag(generation))
 		answer(http.StatusOK, map[string]any{"data": a.lease()})
-	case "PATCH /v1/previews/prv_1":
+	case "PATCH /v1/tunnels/prv_1":
 		lease := a.lease()
 		var change map[string]string
 		_ = json.Unmarshal(body, &change)
 		lease["access_mode"] = change["access_mode"]
 		w.Header().Set("ETag", permanentETag(generation+1))
 		answer(http.StatusOK, map[string]any{"data": lease})
-	case "POST /v1/previews/prv_1/make-permanent":
+	case "POST /v1/tunnels/prv_1/make-permanent":
 		switch {
 		case r.Header.Get("If-Match") != permanentETag(generation):
 			refuse("wrong_if_match")
@@ -134,7 +134,7 @@ func TestMakePermanentKeepsTheLinkAndNamesTheTunnel(t *testing.T) {
 	if err != nil || !strings.Contains(output, "tunnel web") || !strings.Contains(output, validCommandTunnel().StableEndpoint) || !strings.Contains(output, "no time limit") {
 		t.Fatalf("output %q, %v", output, err)
 	}
-	want := "POST /v1/previews/prv_1/make-permanent {}" // no name: the server takes the address's first label
+	want := "POST /v1/tunnels/prv_1/make-permanent {}" // no name: the server takes the address's first label
 	if !slices.Equal(server.requests, []string{want, want}) || !slices.Equal(server.keys, []string{"idem_1", "idem_1"}) {
 		t.Fatalf("requests %q, keys %q", server.requests, server.keys)
 	}
@@ -144,7 +144,7 @@ func TestMakePermanentKeepsTheLinkAndNamesTheTunnel(t *testing.T) {
 	if err != nil || json.Unmarshal([]byte(output), &out) != nil || out.Tunnel.ID != "tun_1" || out.Tunnel.Name != "web" {
 		t.Fatalf("json output %q, %v", output, err)
 	}
-	if !slices.Equal(server.requests, []string{`POST /v1/previews/prv_1/make-permanent {"name":"web"}`}) {
+	if !slices.Equal(server.requests, []string{`POST /v1/tunnels/prv_1/make-permanent {"name":"web"}`}) {
 		t.Fatalf("requests %q", server.requests)
 	}
 }
@@ -154,7 +154,7 @@ func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 		"tunnel_name_conflict":  "A tunnel with this name already exists. Choose another name.",
 		"preview_ended":         "This tunnel has ended",
 		"preview_not_permanent": "a shared file always ends",
-		"preview_limit_reached": "plan limit for running tunnels is reached",
+		"tunnel_limit_reached":  "plan limit for running tunnels is reached",
 	} {
 		_, err := runMakePermanent(t, &permanentAPI{refusal: code}, "prv_1")
 		if message := commandFailureMessage(err, classifyCommandFailure(err)); err == nil || !strings.Contains(message, want) || strings.Contains(message, "server words") {
@@ -174,14 +174,14 @@ func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 
 // The link menu and the Change form both make the preview permanent in place, from any computer; nothing is stopped.
 func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
-	const call = `POST /v1/previews/prv_1/make-permanent {"name":"web"}`
+	const call = `POST /v1/tunnels/prv_1/make-permanent {"name":"web"}`
 	for name, test := range map[string]struct {
 		steps []menuStep
 		want  []string
 	}{
 		"menu action":              {[]menuStep{{pick: "permanent"}}, []string{call}},
 		"change form":              {[]menuStep{{pick: "change"}, {pick: "name"}, {pick: "submit"}}, []string{call}},
-		"change form, team too":    {[]menuStep{{pick: "change"}, {cycle: []string{"access"}, pick: "name"}, {pick: "submit"}}, []string{`PATCH /v1/previews/prv_1 {"access_mode":"team"}`, call}},
+		"change form, team too":    {[]menuStep{{pick: "change"}, {cycle: []string{"access"}, pick: "name"}, {pick: "submit"}}, []string{`PATCH /v1/tunnels/prv_1 {"access_mode":"team"}`, call}},
 		"change form, no lifetime": {[]menuStep{{pick: "change"}, {cycle: []string{"lifetime"}, pick: "name"}, {pick: "submit"}}, []string{call}},
 	} {
 		for _, here := range []bool{true, false} {
@@ -190,7 +190,7 @@ func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
 			}
 			server := &permanentAPI{}
 			script := &menuScript{t: t, steps: test.steps, answers: map[string]string{permanentNameTitle: "web"}}
-			link := shareLink{kind: "preview", id: "prv_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
+			link := shareLink{temporary: true, id: "prv_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
 			if err := linkMenu(script.command(server.context(t)), link); !errors.Is(err, selector.ErrCanceled) {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -209,7 +209,7 @@ func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
 }
 
 func TestSharedFileIsNotOfferedToBePermanent(t *testing.T) {
-	link := shareLink{kind: "preview", id: "prv_1", url: "https://quiet-river-7.preview.example.test", target: "file://item_1", access: "private", here: true}
+	link := shareLink{temporary: true, id: "prv_1", url: "https://quiet-river-7.preview.example.test", target: "file://item_1", access: "private", here: true}
 	if slices.Contains(itemIDs(linkItems(link)), "permanent") {
 		t.Fatal("the menu offers it")
 	}
@@ -299,13 +299,13 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			server := &permanentAPI{permanent: test.permanent}
 			owner := ""
 			created := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 					server.ServeHTTP(w, r)
 					return
 				}
 				var body map[string]any
 				_ = json.NewDecoder(r.Body).Decode(&body)
-				owner, _ = body["owner_session_id"].(string)
+				owner, _ = requestLease(body)["owner_session_id"].(string)
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("ETag", permanentETag(1))
 				w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_cli_1")
@@ -374,7 +374,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 
 func TestLiveViewEndsWhenItsPreviewBecameATunnel(t *testing.T) {
 	model := previewConsoleModel{ctx: t.Context(), lease: preview.Lease{State: "ready"}, input: textinput.New()}
-	next, command := model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready", TunnelID: "tun_1"}})
+	next, command := model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready", Permanent: true}})
 	if ended := next.(previewConsoleModel); command == nil || !ended.stopped || !errors.Is(ended.outcome.err, errPreviewMadePermanent) {
 		t.Fatalf("the view stayed open: %+v", ended.outcome)
 	}

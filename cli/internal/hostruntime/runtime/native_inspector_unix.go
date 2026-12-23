@@ -5,14 +5,15 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorauth"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
-	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/inspectorauth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
 type nativeInspectorTarget struct {
@@ -26,7 +27,7 @@ func parseNativeInspector(h streamauth.Header) (nativeInspectorTarget, error) {
 	var t nativeInspectorTarget
 	d := json.NewDecoder(strings.NewReader(h.Target))
 	d.DisallowUnknownFields()
-	if h.Consumer != "inspector" || h.MaximumBytes > (2<<20)+(64<<10) || d.Decode(&t) != nil || (t.Kind != "preview" && t.Kind != "tunnel") || t.Resource == "" || t.Route == "" || (t.Action != "inspect" && t.Action != "replay") {
+	if h.Consumer != "inspector" || h.MaximumBytes > (2<<20)+(64<<10) || d.Decode(&t) != nil || t.Kind != "tunnel" || t.Resource == "" || t.Route == "" || (t.Action != "inspect" && t.Action != "replay") {
 		return t, ErrProductionInvalid
 	}
 	return t, nil

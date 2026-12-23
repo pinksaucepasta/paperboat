@@ -29,7 +29,7 @@ func (machineAuthTestSource) Proof(_ context.Context, operationID, method, path 
 
 func TestClientMachineAuthBindsMutationAndUsesMachineIdentity(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
 		}
 		body, err := io.ReadAll(r.Body)
@@ -39,7 +39,7 @@ func TestClientMachineAuthBindsMutationAndUsesMachineIdentity(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer machine-token" || r.Header.Get("X-Paperboat-Machine-Identity") != "machine-token" {
 			t.Fatalf("machine auth headers = %#v", r.Header)
 		}
-		want := "create-op-01|POST|/v1/previews|" + string(body)
+		want := "create-op-01|POST|/v1/tunnels|" + string(body)
 		got, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || string(got) != want {
 			t.Fatalf("proof = %q, want %q, err=%v", got, want, err)
@@ -48,13 +48,13 @@ func TestClientMachineAuthBindsMutationAndUsesMachineIdentity(t *testing.T) {
 			t.Fatalf("idempotency key = %q", r.Header.Get("Idempotency-Key"))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.preview-tunnel/v1","kind":"operation","id":"op_01","resource_kind":"preview_lease","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}}`)
+		_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.tunnel/v1","kind":"operation","id":"op_01","resource_kind":"tunnel","resource_id":"prv_01","phase":"connecting","state":"running","progress":1,"retrying":false,"correlation_id":"correlation_01","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:00Z"}}`)
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "cli-session"}, server.Client())
 	client.SetMachineAuth(machineAuthTestSource{})
-	var out PreviewLeaseOperation
-	if err := client.doRequestMeta(context.Background(), http.MethodPost, "/v1/previews", map[string]string{"owner": "machine_01"}, &out, http.Header{"Idempotency-Key": []string{"create-op-01"}}, false, nil); err != nil {
+	var out TunnelOperation
+	if err := client.doRequestMeta(context.Background(), http.MethodPost, "/v1/tunnels", map[string]string{"owner": "machine_01"}, &out, http.Header{"Idempotency-Key": []string{"create-op-01"}}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if out.ID != "op_01" {
@@ -66,7 +66,7 @@ func TestClientMachineAuthRequiresMutationIdempotencyKey(t *testing.T) {
 	client := New("https://api.example.test", config.Credential{}, nil)
 	client.SetMachineAuth(machineAuthTestSource{})
 	var out map[string]any
-	if err := client.doRequestMeta(context.Background(), http.MethodPost, "/v1/previews", map[string]string{"owner": "machine_01"}, &out, nil, false, nil); err == nil || !strings.Contains(err.Error(), "Idempotency-Key") {
+	if err := client.doRequestMeta(context.Background(), http.MethodPost, "/v1/tunnels", map[string]string{"owner": "machine_01"}, &out, nil, false, nil); err == nil || !strings.Contains(err.Error(), "Idempotency-Key") {
 		t.Fatalf("error = %v, want idempotency-key rejection", err)
 	}
 }
@@ -74,8 +74,8 @@ func TestClientMachineAuthRequiresMutationIdempotencyKey(t *testing.T) {
 func TestCreatePreviewLeaseMachineMutationThenClientRead(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	lease := PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_01", AccountID: "acct_01", ActorID: "actor_01",
-		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		ID: "prv_01", AccountID: "acct_01", ActorID: "actor_01",
+		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "public", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour),
 		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
 	}
@@ -83,7 +83,7 @@ func TestCreatePreviewLeaseMachineMutationThenClientRead(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		methods = append(methods, r.Method+" "+r.URL.Path)
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/previews":
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels":
 			if r.Header.Get("Authorization") != "Bearer machine-token" || r.Header.Get("X-Paperboat-Machine-Identity") != "machine-token" {
 				t.Fatalf("mutation authorization = %q identity = %q", r.Header.Get("Authorization"), r.Header.Get("X-Paperboat-Machine-Identity"))
 			}
@@ -91,18 +91,18 @@ func TestCreatePreviewLeaseMachineMutationThenClientRead(t *testing.T) {
 				t.Fatalf("mutation headers = %#v", r.Header)
 			}
 			w.Header().Set("X-Paperboat-Operation-ID", "op_01")
-			writePreviewLeaseEnvelope(t, w, PreviewLeaseOperation{
-				Schema: PreviewTunnelSchemaV1, Kind: "operation", ID: "op_01", ResourceKind: "preview_lease", ResourceID: "prv_01",
+			writePreviewLeaseEnvelope(t, w, TunnelOperation{
+				Schema: TunnelV1Schema, Kind: "operation", ID: "op_01", ResourceKind: "tunnel", ResourceID: "prv_01",
 				Phase: "connecting", State: "running", Progress: 1, CorrelationID: "correlation_01", CreatedAt: now, UpdatedAt: now,
 			})
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/previews/prv_01":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_01":
 			if r.Header.Get("Authorization") != "Bearer cli-session" {
 				t.Fatalf("read authorization = %q", r.Header.Get("Authorization"))
 			}
 			if r.Header.Get("X-Paperboat-Machine-Identity") != "" || r.Header.Get("X-Paperboat-Machine-Proof") != "" {
 				t.Fatalf("machine auth leaked into read headers = %#v", r.Header)
 			}
-			w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzAx:1"`)
+			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzAx:1"`)
 			writePreviewLeaseEnvelope(t, w, lease)
 		default:
 			http.NotFound(w, r)
@@ -113,15 +113,15 @@ func TestCreatePreviewLeaseMachineMutationThenClientRead(t *testing.T) {
 	client := New(server.URL, config.Credential{AccessToken: "cli-session"}, server.Client())
 	client.SetMachineAuth(machineAuthTestSource{})
 	created, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
-		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground", Target: lease.Target,
+		Lease: LeaseOwner{OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground"}, Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"},
 	}, "create-op-01")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.CreateOperationID != "op_01" || created.ETag != `"ptv1:preview_lease:cHJ2XzAx:1"` {
+	if created.CreateOperationID != "op_01" || created.ETag != `"ptv1:tunnel:cHJ2XzAx:1"` {
 		t.Fatalf("created lease = %#v", created)
 	}
-	if got := strings.Join(methods, ","); got != "POST /v1/previews,GET /v1/previews/prv_01" {
+	if got := strings.Join(methods, ","); got != "POST /v1/tunnels,GET /v1/tunnels/prv_01" {
 		t.Fatalf("methods = %q", got)
 	}
 }
@@ -133,8 +133,8 @@ func TestCreatePreviewLeaseMachineMutationWithoutClientReadCredentialFailsClosed
 			reads++
 		}
 		w.Header().Set("X-Paperboat-Operation-ID", "op_01")
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": PreviewLeaseOperation{
-			Schema: PreviewTunnelSchemaV1, Kind: "operation", ID: "op_01", ResourceKind: "preview_lease", ResourceID: "prv_01",
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": TunnelOperation{
+			Schema: TunnelV1Schema, Kind: "operation", ID: "op_01", ResourceKind: "tunnel", ResourceID: "prv_01",
 			Phase: "connecting", State: "running", Progress: 1, CorrelationID: "correlation_01", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 		}})
 	}))
@@ -142,7 +142,7 @@ func TestCreatePreviewLeaseMachineMutationWithoutClientReadCredentialFailsClosed
 	client := New(server.URL, config.Credential{}, server.Client())
 	client.SetMachineAuth(machineAuthTestSource{})
 	_, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
-		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		Lease: LeaseOwner{OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "foreground"}, Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"},
 	}, "create-op-01")
 	if err != ErrMachineAuthReadRequiresClientSession {
 		t.Fatalf("error = %v, want %v", err, ErrMachineAuthReadRequiresClientSession)
@@ -173,7 +173,7 @@ func TestScopedMachineProofUsesCanonicalPathAndSignsWorkspaceBody(t *testing.T) 
 	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_1", EnvironmentID: "machine_1", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/v1/previews", "/v1/tunnels"} {
+	for _, path := range []string{"/v1/tunnels", "/v1/tunnel-lease-renewals"} {
 		t.Run(path, func(t *testing.T) {
 			var checked atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

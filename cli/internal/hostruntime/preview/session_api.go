@@ -25,34 +25,36 @@ func NewAPILeaseClient(client *api.Client) (*APILeaseClient, error) {
 }
 
 func (c *APILeaseClient) Create(ctx context.Context, request LeaseRequest) (Lease, error) {
+	return c.CreateWithDomains(ctx, request, nil)
+}
+
+// CreateWithDomains creates the tunnel with its custom domains.
+func (c *APILeaseClient) CreateWithDomains(ctx context.Context, request LeaseRequest, domains []string) (Lease, error) {
 	if c == nil || c.client == nil {
 		return Lease{}, fmt.Errorf("%w: API client is required", ErrSessionInvalid)
 	}
 	lease, err := c.client.CreatePreviewLease(ctx, api.PreviewLeaseCreateRequest{
-		OwnerMachineID: request.OwnerMachineID,
-		OwnerSessionID: request.OwnerSessionID, OwnerSessionKind: request.OwnerSessionKind,
-		Target: api.PreviewLeaseTarget{
-			Scheme: request.Target.Scheme, Address: request.Target.Address, HostHeader: request.Target.HostHeader,
-		},
+		Lease:      request.owner(),
+		Origin:     request.Target.origin(),
 		AccessMode: request.AccessMode,
 		ExpiresAt:  request.UserDeadline,
-		Domains:    []string{},
+		Domains:    domains,
 	}, request.IdempotencyKey)
 	if err != nil {
 		return Lease{}, err
 	}
-	return leaseFromAPI(lease), nil
+	return LeaseFromAPI(lease), nil
 }
 
-func (c *APILeaseClient) Renew(ctx context.Context, lease Lease, idempotencyKey string) (Lease, error) {
+func (c *APILeaseClient) Renew(ctx context.Context, lease Lease, _ string) (Lease, error) {
 	if c == nil || c.client == nil {
 		return Lease{}, fmt.Errorf("%w: API client is required", ErrSessionInvalid)
 	}
-	renewed, err := c.renewer.renew(ctx, api.PreviewLeaseRenewal{Lease: leaseToAPI(lease), OwnerSessionID: lease.OwnerSessionID, IdempotencyKey: idempotencyKey})
+	renewed, err := c.renewer.renew(ctx, api.PreviewLeaseRenewal{Lease: LeaseToAPI(lease), OwnerSessionID: lease.OwnerSessionID})
 	if err != nil {
 		return Lease{}, err
 	}
-	result := leaseFromAPI(renewed)
+	result := LeaseFromAPI(renewed)
 	// Renew responses are resource projections and therefore do not repeat
 	// the immutable create operation. Preserve it across the in-memory lease
 	// update so a later carrier attachment remains bound to that operation.
@@ -64,7 +66,7 @@ func (c *APILeaseClient) Stop(ctx context.Context, lease Lease, idempotencyKey s
 	if c == nil || c.client == nil {
 		return fmt.Errorf("%w: API client is required", ErrSessionInvalid)
 	}
-	_, err := c.client.StopPreviewLease(ctx, leaseToAPI(lease), idempotencyKey)
+	_, err := c.client.StopPreviewLease(ctx, LeaseToAPI(lease), idempotencyKey)
 	return err
 }
 
@@ -80,33 +82,48 @@ func (c *APILeaseClient) Get(ctx context.Context, previewID string) (Lease, erro
 	if err != nil {
 		return Lease{}, err
 	}
-	return leaseFromAPI(lease), nil
+	return LeaseFromAPI(lease), nil
 }
 
-func leaseFromAPI(value api.PreviewLease) Lease {
+// LeaseFromAPI is the daemon's view of a temporary tunnel.
+func LeaseFromAPI(value api.PreviewLease) Lease {
 	lease := Lease{
-		Schema: value.Schema, Kind: value.Kind, ID: value.ID, AccountID: value.AccountID, ActorID: value.ActorID,
+		ID: value.ID, AccountID: value.AccountID, ActorID: value.ActorID,
 		OwnerMachineID: value.OwnerMachineID, OwnerSessionID: value.OwnerSessionID, OwnerSessionKind: value.OwnerSessionKind,
 		Target: LeaseTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
-		Persistent: value.Persistent, Endpoint: value.Endpoint, EndpointState: value.EndpointState, DomainCount: len(value.Domains), LeaseDeadline: value.LeaseDeadline,
+		Endpoint: value.Endpoint, EndpointState: value.EndpointState, DomainCount: len(value.Domains), LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, AllocationState: value.AllocationState,
 		EdgeState: value.EdgeState, OriginState: value.OriginState, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, TunnelID: value.TunnelID,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, Permanent: value.Permanent,
 	}
 	lease.Generation = leaseGenerationForID(lease.ID, lease.ETag)
 	return lease
 }
 
-func leaseToAPI(value Lease) api.PreviewLease {
+// LeaseToAPI is the document LeaseFromAPI read.
+func LeaseToAPI(value Lease) api.PreviewLease {
 	return api.PreviewLease{
-		Schema: value.Schema, Kind: value.Kind, ID: value.ID, AccountID: value.AccountID, ActorID: value.ActorID,
+		ID: value.ID, AccountID: value.AccountID, ActorID: value.ActorID,
 		OwnerMachineID: value.OwnerMachineID, OwnerSessionID: value.OwnerSessionID, OwnerSessionKind: value.OwnerSessionKind,
-		Target: api.PreviewLeaseTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
-		Persistent: value.Persistent, Endpoint: value.Endpoint, EndpointState: value.EndpointState, LeaseDeadline: value.LeaseDeadline,
+		Target: api.TunnelTarget{Scheme: value.Target.Scheme, Address: value.Target.Address, HostHeader: value.Target.HostHeader}, AccessMode: value.AccessMode,
+		Endpoint: value.Endpoint, EndpointState: value.EndpointState, LeaseDeadline: value.LeaseDeadline,
 		UserDeadline: value.UserDeadline, State: value.State, AllocationState: value.AllocationState,
 		EdgeState: value.EdgeState, OriginState: value.OriginState, CreatedAt: value.CreatedAt,
-		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, TunnelID: value.TunnelID,
+		LastRenewedAt: value.LastRenewedAt, CreateOperationID: value.CreateOperationID, ETag: value.ETag, EffectiveAccess: value.EffectiveAccess, UpgradeURL: value.UpgradeURL, Permanent: value.Permanent,
+		Generation: value.Generation,
 	}
+}
+
+func (r LeaseRequest) owner() api.LeaseOwner {
+	return api.LeaseOwner{OwnerMachineID: r.OwnerMachineID, OwnerSessionID: r.OwnerSessionID, OwnerSessionKind: r.OwnerSessionKind}
+}
+
+func (t LeaseTarget) origin() api.TunnelOriginInput {
+	origin := api.TunnelOriginInput{Scheme: t.Scheme, Address: t.Address}
+	if t.HostHeader != "" {
+		origin.HostOverride = &t.HostHeader
+	}
+	return origin
 }
 
 var _ LeaseClient = (*APILeaseClient)(nil)

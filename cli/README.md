@@ -100,12 +100,12 @@ For example:
     "accent": "#7C9CFF",
     "density": "comfortable",
     "mouse": "on",
-    "home_order": ["previews", "machines", "sessions"],
+    "home_order": ["share", "machines", "sessions"],
     "home_hidden": ["team"],
     "favorites": ["mac", "upload"],
     "keys": {"up": "alt+k", "down": "alt+j"},
-    "columns": {"machines": ["status", "platform"], "previews": ["access", "state"]},
-    "preview_panels": ["access", "target", "expiry", "domains"]
+    "columns": {"machines": ["status", "platform"], "tunnels": ["access", "state"]},
+    "tunnel_panels": ["access", "target", "expiry", "domains"]
   }
 }
 ```

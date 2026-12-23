@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
 
@@ -187,23 +191,23 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		requestsMu.Unlock()
 		switch r.Method + " " + r.URL.Path {
-		case http.MethodPost + " /v1/previews":
-			target, ok := body["target"].(map[string]any)
+		case http.MethodPost + " /v1/tunnels":
+			target, ok := body["origin"].(map[string]any)
 			if !ok || target["scheme"] != "http" || target["address"] != "127.0.0.1:3000" {
-				t.Fatalf("create target = %#v", body["target"])
+				t.Fatalf("create origin = %#v", body["origin"])
 			}
 			if body["access_mode"] != nil { // the workspace's default applies
 				t.Fatalf("create access_mode = %#v", body["access_mode"])
 			}
-			ownerSessionID = body["owner_session_id"].(string)
-			return previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X2NsaV8x:1"`, http.StatusOK
-		case http.MethodGet + " /v1/previews/prv_cli_1": // was it made permanent?
+			ownerSessionID = requestLease(body)["owner_session_id"].(string)
+			return previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X2NsaV8x:1"`, http.StatusOK
+		case http.MethodGet + " /v1/tunnels/prv_cli_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
-		case http.MethodDelete + " /v1/previews/prv_cli_1":
+		case http.MethodDelete + " /v1/tunnels/prv_cli_1":
 			value := previewCommandLease("prv_cli_1", "machine_cli", ownerSessionID, "foreground", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"] = "released"
 			value["edge_state"] = "down"
-			return value, `"ptv1:preview_lease:cHJ2X2NsaV8x:2"`, http.StatusOK
+			return value, `"ptv1:tunnel:cHJ2X2NsaV8x:2"`, http.StatusOK
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -248,7 +252,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	if err := json.Unmarshal(outputBytes, &resource); err != nil {
 		t.Fatalf("JSON output = %q: %v", string(outputBytes), err)
 	}
-	if resource.Schema != api.PreviewTunnelSchemaV1 || resource.Kind != "preview_lease" || resource.State != "ready" || resource.Endpoint == "" || resource.Target.Address != "127.0.0.1:3000" {
+	if resource.State != "ready" || resource.Endpoint == "" || resource.Target.Address != "127.0.0.1:3000" {
 		t.Fatalf("resource = %#v", resource)
 	}
 	if strings.Contains(output.String(), "credential") || strings.Contains(output.String(), "token") {
@@ -266,7 +270,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	requestsMu.Lock()
 	gotRequests := append([]string(nil), requests...)
 	requestsMu.Unlock()
-	if strings.Join(gotRequests, ",") != "POST /v1/previews,DELETE /v1/previews/prv_cli_1,GET /v1/previews/prv_cli_1" {
+	if strings.Join(gotRequests, ",") != "POST /v1/tunnels,DELETE /v1/tunnels/prv_cli_1,GET /v1/tunnels/prv_cli_1" {
 		t.Fatalf("requests = %v", gotRequests)
 	}
 }
@@ -275,19 +279,19 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	var leaseOwner string
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		switch r.Method + " " + r.URL.Path {
-		case http.MethodPost + " /v1/previews":
-			owner, ok := body["owner_session_id"].(string)
-			if !ok || !strings.HasPrefix(owner, "session_") || body["owner_session_kind"] != "local_lease" {
-				t.Fatalf("create was not bound to a hostd-minted owner session: %#v", body["owner_session_id"])
+		case http.MethodPost + " /v1/tunnels":
+			owner, ok := requestLease(body)["owner_session_id"].(string)
+			if !ok || !strings.HasPrefix(owner, "session_") || requestLease(body)["owner_session_kind"] != "local_lease" {
+				t.Fatalf("create was not bound to a hostd-minted owner session: %#v", requestLease(body)["owner_session_id"])
 			}
 			leaseOwner = owner
-			return previewCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X293bmVyXzE:1"`, http.StatusOK
-		case http.MethodGet + " /v1/previews/prv_owner_1": // was it made permanent?
+			return previewCommandLease("prv_owner_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzE:1"`, http.StatusOK
+		case http.MethodGet + " /v1/tunnels/prv_owner_1": // was it made permanent?
 			return nil, "", http.StatusNotFound
-		case http.MethodDelete + " /v1/previews/prv_owner_1":
+		case http.MethodDelete + " /v1/tunnels/prv_owner_1":
 			value := previewCommandLease("prv_owner_1", "machine_cli", leaseOwner, "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
-			return value, `"ptv1:preview_lease:cHJ2X293bmVyXzE:2"`, http.StatusOK
+			return value, `"ptv1:tunnel:cHJ2X293bmVyXzE:2"`, http.StatusOK
 		default:
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -371,10 +375,10 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 
 func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testing.T) {
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 		}
-		owner, _ := body["owner_session_id"].(string)
+		owner, _ := requestLease(body)["owner_session_id"].(string)
 		expires, ok := body["expires_at"].(string)
 		if !ok || expires == "" {
 			t.Fatalf("missing background deadline: %#v", body)
@@ -385,7 +389,7 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 		}
 		value := previewCommandLease("prv_background_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
 		value["lease_deadline"], value["user_deadline"] = expires, expires
-		return value, `"ptv1:preview_lease:cHJ2X2JhY2tncm91bmRfMQ:1"`, http.StatusOK
+		return value, `"ptv1:tunnel:cHJ2X2JhY2tncm91bmRfMQ:1"`, http.StatusOK
 	})
 	defer apiServer.Close()
 	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
@@ -435,7 +439,7 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 
 func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *testing.T) {
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/previews" {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
 			return map[string]any{"error": map[string]string{"code": "preview_unavailable"}}, "", http.StatusServiceUnavailable
 		}
 		t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
@@ -484,14 +488,14 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 // preview: the CLI says so in one line and publishes, and the daemon keeps the preview.
 func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 		}
-		owner, _ := body["owner_session_id"].(string)
+		owner, _ := requestLease(body)["owner_session_id"].(string)
 		expires, _ := body["expires_at"].(string)
 		value := previewCommandLease("prv_no_app_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")
 		value["lease_deadline"], value["user_deadline"] = expires, expires
-		return value, `"ptv1:preview_lease:cHJ2X25vX2FwcF8x:1"`, http.StatusOK
+		return value, `"ptv1:tunnel:cHJ2X25vX2FwcF8x:1"`, http.StatusOK
 	})
 	defer apiServer.Close()
 	runtimeDone := make(chan struct{})
@@ -539,14 +543,14 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing.T) {
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		switch r.Method + " " + r.URL.Path {
-		case http.MethodPost + " /v1/previews":
-			owner := body["owner_session_id"].(string)
-			return previewCommandLease("prv_owner_2", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X293bmVyXzI:1"`, http.StatusOK
-		case http.MethodDelete + " /v1/previews/prv_owner_2":
+		case http.MethodPost + " /v1/tunnels":
+			owner := requestLease(body)["owner_session_id"].(string)
+			return previewCommandLease("prv_owner_2", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X293bmVyXzI:1"`, http.StatusOK
+		case http.MethodDelete + " /v1/tunnels/prv_owner_2":
 			value := previewCommandLease("prv_owner_2", "machine_cli", "session_unused", "local_lease", "http", "127.0.0.1:3000", "stopped")
 			value["allocation_state"], value["edge_state"] = "released", "down"
-			return value, `"ptv1:preview_lease:cHJ2X293bmVyXzI:2"`, http.StatusOK
-		case http.MethodGet + " /v1/previews/prv_owner_2": // was it made permanent?
+			return value, `"ptv1:tunnel:cHJ2X293bmVyXzI:2"`, http.StatusOK
+		case http.MethodGet + " /v1/tunnels/prv_owner_2": // was it made permanent?
 			return nil, "", http.StatusNotFound
 		default:
 			t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
@@ -612,18 +616,18 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 	server := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
 		lease := previewCommandLease("prv_cli_2", "machine_cli", "session_cli", "foreground", "https", "localhost:8443", "ready")
 		switch r.Method + " " + r.URL.Path {
-		case http.MethodGet + " /v1/previews":
+		case http.MethodGet + " /v1/tunnels":
 			if r.URL.Query().Get("limit") != "100" {
 				t.Fatalf("list limit = %q", r.URL.Query().Get("limit"))
 			}
 			return map[string]any{"items": []any{lease}, "next_cursor": ""}, "", http.StatusOK
-		case http.MethodGet + " /v1/previews/prv_cli_2":
-			return lease, `"ptv1:preview_lease:cHJ2X2NsaV8y:1"`, http.StatusOK
-		case http.MethodDelete + " /v1/previews/prv_cli_2":
+		case http.MethodGet + " /v1/tunnels/prv_cli_2":
+			return lease, `"ptv1:tunnel:cHJ2X2NsaV8y:1"`, http.StatusOK
+		case http.MethodDelete + " /v1/tunnels/prv_cli_2":
 			lease["state"] = "stopped"
 			lease["allocation_state"] = "released"
 			lease["edge_state"] = "down"
-			return lease, `"ptv1:preview_lease:cHJ2X2NsaV8y:2"`, http.StatusOK
+			return lease, `"ptv1:tunnel:cHJ2X2NsaV8y:2"`, http.StatusOK
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 			return nil, "", http.StatusNotFound
@@ -666,7 +670,7 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 func TestPreviewListShowsActiveUnlessAll(t *testing.T) {
 	var states []string
 	server := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
-		if r.Method+" "+r.URL.Path != http.MethodGet+" /v1/previews" {
+		if r.Method+" "+r.URL.Path != http.MethodGet+" /v1/tunnels" {
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
 		states = append(states, r.URL.Query().Get("state"))
@@ -835,7 +839,7 @@ func newPreviewCommandServer(t *testing.T, handler func(*http.Request, map[strin
 		if etag != "" {
 			w.Header().Set("ETag", etag)
 		}
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/previews" {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
 			w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_cli_1")
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -848,13 +852,41 @@ func newPreviewCommandServer(t *testing.T, handler func(*http.Request, map[strin
 	}))
 }
 
-func previewCommandLease(id, machine, session, ownerSessionKind, scheme, address, state string) map[string]any {
+// leaseDocument is a temporary tunnel in flat fields, as tests change them; on the wire it is the tunnel with its lease.
+type leaseDocument map[string]any
+
+func (d leaseDocument) MarshalJSON() ([]byte, error) {
+	pick := func(names ...string) map[string]any {
+		out := map[string]any{}
+		for _, name := range names {
+			if value, ok := d[name]; ok {
+				out[name] = value
+			}
+		}
+		return out
+	}
+	lease := pick("owner_session_id", "owner_session_kind", "last_renewed_at", "state", "allocation_state", "edge_state", "origin_state", "endpoint_state", "permanent")
+	lease["deadline"], lease["route_id"] = d["lease_deadline"], tunnelv1.DefaultRouteID(d["id"].(string))
+	out := pick("id", "account_id", "access_mode", "target", "created_at", "domains")
+	maps.Copy(out, map[string]any{"schema": tunnelv1.Schema, "kind": tunnelv1.Kind, "name": "quiet-river-7", "desired_state": "active", "generation": 1,
+		"stable_endpoint": d["endpoint"], "created_by_host_id": d["owner_machine_id"], "created_by_actor_id": d["actor_id"], "expires_at": d["user_deadline"],
+		"updated_at": d["created_at"], "lease": lease, "etag": fmt.Sprintf(`"ptv1:tunnel:%s:1"`, base64.RawURLEncoding.EncodeToString([]byte(d["id"].(string))))})
+	return json.Marshal(out)
+}
+
+// requestLease is the lease a create asks for.
+func requestLease(body map[string]any) map[string]any {
+	lease, _ := body["lease"].(map[string]any)
+	return lease
+}
+
+func previewCommandLease(id, machine, session, ownerSessionKind, scheme, address, state string) leaseDocument {
 	// Every response for a lease must preserve server-owned immutable timestamps.
 	now := time.Date(2099, time.January, 2, 3, 4, 5, 0, time.UTC)
-	return map[string]any{
-		"schema": api.PreviewTunnelSchemaV1, "kind": "preview_lease", "id": id, "account_id": "acct_cli", "actor_id": "actor_cli",
+	return leaseDocument{
+		"id": id, "account_id": "acct_cli", "actor_id": "actor_cli",
 		"owner_machine_id": machine, "owner_session_id": session, "owner_session_kind": ownerSessionKind, "target": map[string]string{"scheme": scheme, "address": address},
-		"access_mode": "public", "persistent": false, "endpoint": "https://quiet-river-7.preview.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour),
+		"access_mode": "public", "endpoint": "https://quiet-river-7.preview.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour),
 		"state": state, "allocation_state": map[bool]string{true: "ready", false: "pending"}[state == "ready"], "edge_state": map[bool]string{true: "ready", false: "pending"}[state == "ready"],
 		"origin_state": map[bool]string{true: "ready", false: "unknown"}[state == "ready"], "created_at": now, "last_renewed_at": now,
 	}
@@ -887,7 +919,7 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 			var mu sync.Mutex
 			requests := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || r.URL.Path != "/v1/previews/prv_domains" {
+				if r.Method != http.MethodGet || r.URL.Path != "/v1/tunnels/prv_domains" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
 					return
@@ -902,7 +934,7 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 					_, _ = io.WriteString(w, firstResponse.body)
 					return
 				}
-				w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2X2RvbWFpbnM:1"`)
+				w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": previewDomainCommandLease(time.Now().UTC().Truncate(time.Second), "ready", "session_cli")})
 			}))
 			defer server.Close()
@@ -915,7 +947,7 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 			restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) {
 				faults = append(faults, fault)
 			})
-			err := observePreviewDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.PreviewDomainSummary) error { return nil })
+			err := observePreviewDomainChanges(ctx, client, "prv_domains", []string{"app.example.com"}, func(api.TunnelDomain) error { return nil })
 			restore()
 			if err != nil {
 				t.Fatalf("poll did not recover: %v", err)
@@ -1062,8 +1094,8 @@ func TestPreviewStopCompletionReadsTheDaemonCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Completions = previewCompletionSource{
-		{Kind: "preview", Value: "prv_cli_3", Description: "ready"},
-		{Kind: "preview", Value: "prv_other", Description: "ready"},
+		{Kind: "tunnel", Value: "prv_cli_3", Description: "ready"},
+		{Kind: "tunnel", Value: "prv_other", Description: "ready"},
 		{Kind: "machine", Value: "prv_cli_machine", Description: "online"},
 	}
 	server, err := localapi.NewServer(config)

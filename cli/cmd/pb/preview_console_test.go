@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -65,16 +67,16 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 				if r.Method == http.MethodGet { // was it made permanent?
 					return nil, "", http.StatusNotFound
 				}
-				if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
 					t.Errorf("unexpected API request %s %s", r.Method, r.URL.Path)
 					return nil, "", 500
 				}
-				owner := body["owner_session_id"].(string)
+				owner := requestLease(body)["owner_session_id"].(string)
 				ownerDone, err = registry.OwnerSessionDoneForTarget("account_cli", "machine_cli", owner, preview.OwnerSessionLocalLease, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"})
 				if err != nil {
 					t.Error(err)
 				}
-				return previewCommandLease("prv_background_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:preview_lease:cHJ2X2JhY2tncm91bmRfMQ:1"`, http.StatusOK
+				return previewCommandLease("prv_background_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting"), `"ptv1:tunnel:cHJ2X2JhY2tncm91bmRfMQ:1"`, http.StatusOK
 			})
 			defer apiServer.Close()
 			client := api.New(apiServer.URL, config.Credential{AccessToken: "test-token"}, apiServer.Client())
@@ -274,7 +276,7 @@ func TestPreviewConsoleResizesSanitizesAndPreservesActionErrors(t *testing.T) {
 	model := previewConsoleModel{lease: preview.Lease{Endpoint: "https://preview.example/\x1b]52;c;payload\x07", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New(), status: "Try the connector again"}
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 28, Height: 12})
 	model = next.(previewConsoleModel)
-	next, _ = model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready", Domains: []api.PreviewDomainSummary{{Hostname: "app.example.com", State: "waiting_dns", Certificate: api.PreviewDomainCertificate{State: "pending"}}}}})
+	next, _ = model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready", Domains: []api.TunnelDomain{{Hostname: "app.example.com", State: "waiting_dns", Certificate: tunnelv1.DomainCertificate{State: "pending"}}}}})
 	model = next.(previewConsoleModel)
 	if model.status != "Try the connector again" || !strings.Contains(model.content(), "waiting_dns") {
 		t.Fatal("poll lost domain status or action error")
@@ -307,8 +309,8 @@ func TestPreviewConsoleResizesSanitizesAndPreservesActionErrors(t *testing.T) {
 
 func TestPreviewConsolePreferencesPanelsKeysAndSafetyControls(t *testing.T) {
 	doc := preferences.Default()
-	doc.TUI.Keys = map[string]string{"preview_open": "x", "preview_background": "y", "preview_tunnel": "z", "preview_stop": "w"}
-	doc.TUI.PreviewPanels = []string{"expiry", "target"}
+	doc.TUI.Keys = map[string]string{"tunnel_open": "x", "tunnel_background": "y", "tunnel_permanent": "z", "tunnel_stop": "w"}
+	doc.TUI.TunnelPanels = []string{"expiry", "target"}
 	model := previewConsoleModel{ctx: preferences.WithContext(context.Background(), doc), lease: preview.Lease{Endpoint: "https://preview.example", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", domains: []string{"app.example.com"}, input: textinput.New(), status: "Action needs retry", perform: func(action, value string) tea.Cmd {
 		return func() tea.Msg { return previewConsoleResult{action: action} }
 	}}
@@ -341,13 +343,13 @@ func TestPreviewConsolePreferencesPanelsKeysAndSafetyControls(t *testing.T) {
 			t.Fatal("busy action removed safety control")
 		}
 	}
-	doc.TUI.PreviewPanels = []string{}
+	doc.TUI.TunnelPanels = []string{}
 	model.ctx = preferences.WithContext(context.Background(), doc)
 	content = model.content()
 	if strings.Contains(content, "Target") || strings.Contains(content, "How long") || !strings.Contains(content, "Status") {
 		t.Fatal("explicit empty panels did not preserve only mandatory content")
 	}
-	doc.TUI.PreviewPanels = nil
+	doc.TUI.TunnelPanels = nil
 	doc.TUI.Density = "compact"
 	model.ctx = preferences.WithContext(context.Background(), doc)
 	compact := model.content()

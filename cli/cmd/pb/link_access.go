@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// addLinkFlags are the settings a preview and a tunnel share, in one order and with one wording: who can open it (without
+// addLinkFlags are the settings every link has, in one order and with one wording: who can open it (without
 // a choice the workspace's default applies), how long, custom domains and the Host the app sees.
 func addLinkFlags(command *cobra.Command) {
 	command.Flags().SortFlags = false
@@ -82,9 +82,9 @@ func whoCanOpenLine(kind, id, mode, effective string) string {
 	return "Who can open it: " + who
 }
 
-// linkAccess is who can open one preview or tunnel, as `pb preview access` and `pb tunnel access` print it.
+// linkAccess is who can open one tunnel, as `pb preview access` and `pb tunnel access` print it.
 type linkAccess struct {
-	Kind       string   `json:"kind"`
+	Kind       string   `json:"-"` // the command it was asked with, for the hints
 	ID         string   `json:"id"`
 	AccessMode string   `json:"access_mode"`
 	SignIn     bool     `json:"browser_sign_in_required"` // a public link on Free
@@ -198,30 +198,18 @@ func readLinkAccess(command *cobra.Command, kind, selector, routeSelector string
 	}
 	ctx := command.Context()
 	out := linkAccess{Kind: kind, People: []string{}}
-	if kind == "preview" {
-		lease, err := client.GetPreviewLease(ctx, selector)
-		if err != nil {
-			return out, err
-		}
-		out.ID, out.AccessMode, out.RouteID = lease.ID, lease.AccessMode, lease.RouteID
-		out.SignIn = lease.EffectiveAccess == tunnelv1.EffectiveAccessSignInFree
-		if lease.Target.Scheme == "tcp" {
-			out.RouteID = ""
-		}
-	} else {
-		id, err := tunnelDependenciesOf(ctx).resolve(ctx, client, selector)
-		if err != nil {
-			return out, err
-		}
-		tunnel, err := retryTunnelRead(ctx, func() (api.Tunnel, error) { return client.GetTunnelV1(ctx, id) })
-		if err != nil {
-			return out, err
-		}
-		out.ID, out.AccessMode = tunnel.ID, tunnel.AccessMode
-		out.SignIn = tunnel.EffectiveAccess == tunnelv1.EffectiveAccessSignInFree
-		if out.RouteID, err = browserRoute(ctx, client, id, routeSelector); err != nil {
-			return out, err
-		}
+	id, err := tunnelDependenciesOf(ctx).resolve(ctx, client, selector)
+	if err != nil {
+		return out, err
+	}
+	tunnel, err := retryTunnelRead(ctx, func() (api.Tunnel, error) { return client.GetTunnelV1(ctx, id) })
+	if err != nil {
+		return out, err
+	}
+	out.ID, out.AccessMode = tunnel.ID, tunnel.AccessMode
+	out.SignIn = tunnel.EffectiveAccess == tunnelv1.EffectiveAccessSignInFree
+	if out.RouteID, err = browserRoute(ctx, client, id, routeSelector); err != nil {
+		return out, err
 	}
 	return out, out.readPeople(ctx, client)
 }
@@ -259,7 +247,7 @@ func (a *linkAccess) readPeople(ctx context.Context, client *api.Client) error {
 	if a.RouteID == "" || a.AccessMode == "team" {
 		return nil
 	}
-	policy, err := client.GetViewerPolicy(ctx, a.Kind, a.ID, a.RouteID)
+	policy, err := client.GetViewerPolicy(ctx, a.ID, a.RouteID)
 	if err != nil {
 		return err
 	}
@@ -281,18 +269,8 @@ func (a *linkAccess) setPolicy(policy api.ViewerPolicy) {
 // changeLinkMode changes the access mode in place: the address stays, and people a stricter mode shuts out are signed
 // out at once.
 func changeLinkMode(command *cobra.Command, access linkAccess, mode string) (linkAccess, error) {
-	if access.Kind == "tunnel" {
-		if _, err := patchTunnel(command, access.ID, api.TunnelPatchInput{AccessMode: &mode}); err != nil {
-			return access, err
-		}
-	} else {
-		client, err := tunnelDependenciesOf(command.Context()).client(command)
-		if err != nil {
-			return access, err
-		}
-		if _, err := client.SetPreviewAccess(command.Context(), access.ID, mode); err != nil {
-			return access, err
-		}
+	if _, err := patchTunnel(command, access.ID, api.TunnelPatchInput{AccessMode: &mode}); err != nil {
+		return access, err
 	}
 	return readLinkAccess(command, access.Kind, access.ID, access.RouteID)
 }
@@ -303,7 +281,7 @@ func openToEveryone(command *cobra.Command, access linkAccess) (linkAccess, erro
 	if err != nil {
 		return access, err
 	}
-	saved, err := client.SetViewerPolicy(command.Context(), access.Kind, access.ID, access.RouteID, api.ViewerPolicyInput{Audience: api.ViewerAudiencePublic, ExpectedGeneration: access.policy.Generation})
+	saved, err := client.SetViewerPolicy(command.Context(), access.ID, access.RouteID, api.ViewerPolicyInput{Audience: api.ViewerAudiencePublic, ExpectedGeneration: access.policy.Generation})
 	if err == nil {
 		access.setPolicy(saved)
 	}
@@ -327,7 +305,7 @@ func changeLinkPeople(command *cobra.Command, access linkAccess, add, remove []s
 		if err != nil {
 			return access, err
 		}
-		saved, err := client.SetViewerPolicy(command.Context(), access.Kind, access.ID, access.RouteID, input)
+		saved, err := client.SetViewerPolicy(command.Context(), access.ID, access.RouteID, input)
 		if err == nil {
 			access.setPolicy(saved)
 			return access, nil

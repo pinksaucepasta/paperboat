@@ -346,11 +346,7 @@ func (s *mcpServer) createTunnel(ctx context.Context, in mcpcatalog.TunnelCreate
 	if this, _ := s.caller.About["this_computer"].(string); this == "" || machine["id"] != this {
 		return nil, errors.New("pb mcp makes tunnels for this computer only. For another machine, run `pb tunnel create` there with exec, or connect to Paperboat's hosted MCP server")
 	}
-	args := []string{"tunnel", "create", "--" + in.Access, "--json"}
-	if in.ExpiresIn != "" {
-		args = append(args, "--duration="+in.ExpiresIn)
-	}
-	answer, err := s.pbJSON(ctx, caller.Workspace, append(args, "--from="+in.Target, "--", in.Name)...)
+	answer, err := s.pbJSON(ctx, caller.Workspace, mcpTunnelCreateArgs(in)...)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +356,17 @@ func (s *mcpServer) createTunnel(ctx context.Context, in mcpcatalog.TunnelCreate
 		return nil, errors.New("pb created the tunnel but its answer could not be read; tunnel_list shows it")
 	}
 	return tunnel, nil
+}
+
+func mcpTunnelCreateArgs(in mcpcatalog.TunnelCreate) []string {
+	args := []string{"tunnel", "create", "--" + in.Access, "--json"}
+	if in.ExpiresIn != "" {
+		args = append(args, "--ttl="+in.ExpiresIn)
+	}
+	if in.Subdomain != "" {
+		args = append(args, "--subdomain="+in.Subdomain)
+	}
+	return append(args, "--from="+in.Target, "--", in.Name)
 }
 
 // mcpSubset keeps the named fields of a pb answer.

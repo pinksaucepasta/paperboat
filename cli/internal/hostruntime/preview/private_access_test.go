@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents/eventstest"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +16,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents/eventstest"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
@@ -297,7 +298,7 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 			a.WildcardSuffix = "*.example.test"
 		},
 		"protocol resource mismatch": func(a *accessorAdmission) {
-			a.ResourceKind = "preview"
+			a.ResourceKind = "other"
 			a.OperationID = "operation_01"
 			a.ConnectorID = ""
 			a.TunnelName = ""
@@ -357,7 +358,7 @@ func TestAccessorDiscoveryRejectsAmbiguousURLContentTypeAndDuplicates(t *testing
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(raw))}
 	}
 	for name, response := range map[string]*http.Response{
-		"content type":         {StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`))},
+		"content type":         {StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`))},
 		"duplicate":            jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{admission, admission}}),
 		"incomplete":           jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: false, Admissions: []accessorAdmission{admission}}),
 		"stale duplicate name": jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{admission, stale}}),
@@ -692,14 +693,14 @@ func TestRoutesSnapshotIsSharedByEverySessionForASecond(t *testing.T) {
 func privateTestLeaseAdmission(t *testing.T, now time.Time, identity connector.DataCarrierIdentity) (Lease, CarrierAdmission) {
 	t.Helper()
 	lease := Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_private", AccountID: identity.AccountID, ActorID: "actor_01",
+		ID: "preview_private", AccountID: identity.AccountID, ActorID: "actor_01",
 		OwnerMachineID: identity.HostID, OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "private", Endpoint: "https://preview.example.test", LeaseDeadline: now.Add(time.Hour),
 		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now,
 		CreateOperationID: "operation_private_01", Generation: 3, ETag: formatLeaseETag("preview_private", 3),
 	}
 	admission := CarrierAdmission{AccessMode: "private", EdgeEndpoints: []string{"h2://edge.example.test"}, ExpiresAt: now.Add(30 * time.Minute), Binding: Binding{
-		AccountID: identity.AccountID, PreviewID: lease.ID, OperationID: lease.CreateOperationID, OwnerMachineID: identity.HostID, OwnerSessionID: lease.OwnerSessionID,
+		AccountID: identity.AccountID, ResourceID: lease.ID, OperationID: lease.CreateOperationID,
 		HostID: identity.HostID, LeaseGeneration: 3, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID,
 		ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteID: "route_private_01", RouteGeneration: 1,
 		EdgeNodeID: "edge_node_01", EdgeProcessEpoch: "edge_epoch_01",

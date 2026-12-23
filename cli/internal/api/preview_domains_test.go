@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 func TestNormalizePreviewDomainsCanonicalizesIDNAAndOrdering(t *testing.T) {
@@ -62,25 +63,25 @@ func TestPreviewLeaseIdempotencyKeyIsStrictAndBounded(t *testing.T) {
 	}
 }
 
+func testDomain(id, tunnelID, hostname string) TunnelDomain {
+	return TunnelDomain{Schema: TunnelV1Schema, Kind: "domain_binding", ID: id, AccountID: "acct_1", TunnelID: tunnelID, RouteID: tunnelv1.DefaultRouteID(tunnelID),
+		Hostname: hostname, MatchType: "exact", CertificateStrategy: "managed", State: "waiting_dns", DNS: tunnelv1.DomainDNS{Target: "domains.example.test"},
+		Certificate: tunnelv1.DomainCertificate{State: "not_requested"}, Generation: 1, ETag: `"` + id + `:1"`}
+}
+
 func TestCreatePreviewLeaseSendsOrderedDomainsAndSafeSummaries(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	lease := PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_domains", AccountID: "acct_1", ActorID: "actor_1",
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		ID: "prv_domains", AccountID: "acct_1", ActorID: "actor_1",
+		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "connecting",
 		AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
-		Domains: []PreviewDomainSummary{{
-			ID: "dom_1", TargetKind: "preview_lease", PreviewID: "prv_domains", Hostname: "app.example.com", MatchType: "exact", State: "waiting_dns",
-			DNS: PreviewDomainDNS{Target: "domains.example.test"}, Certificate: PreviewDomainCertificate{State: "not_requested"}, Generation: 1, ETag: `"dom_1:1"`,
-		}, {
-			ID: "dom_2", TargetKind: "preview_lease", PreviewID: "prv_domains", Hostname: "example.com", MatchType: "exact", State: "waiting_dns",
-			DNS: PreviewDomainDNS{Target: "domains.example.test"}, Certificate: PreviewDomainCertificate{State: "not_requested"}, Generation: 1, ETag: `"dom_2:1"`,
-		}},
+		Domains: []TunnelDomain{testDomain("dom_1", "prv_domains", "app.example.com"), testDomain("dom_2", "prv_domains", "example.com")},
 	}
 	var request PreviewLeaseCreateRequest
 	posts := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/previews" || r.Header.Get("Idempotency-Key") != "create-domains" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" || r.Header.Get("Idempotency-Key") != "create-domains" {
 			t.Fatalf("request = %s %s key %q", r.Method, r.URL.Path, r.Header.Get("Idempotency-Key"))
 		}
 		// The first attempt meets a restarting server; the same key is sent again.
@@ -94,14 +95,14 @@ func TestCreatePreviewLeaseSendsOrderedDomainsAndSafeSummaries(t *testing.T) {
 			t.Fatal(err)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2X2RvbWFpbnM:1"`)
+		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
 		w.Header().Set("X-Paperboat-Operation-ID", "op_domains")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": lease})
 	}))
 	defer server.Close()
 	client := New(server.URL, config.Credential{AccessToken: "access-token"}, server.Client())
 	got, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, Domains: []string{"EXAMPLE.COM.", "app.example.com"},
+		Lease: LeaseOwner{OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground"}, Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"}, Domains: []string{"EXAMPLE.COM.", "app.example.com"},
 	}, "create-domains")
 	if err != nil || posts != 2 {
 		t.Fatalf("posts=%d err=%v", posts, err)
@@ -109,7 +110,7 @@ func TestCreatePreviewLeaseSendsOrderedDomainsAndSafeSummaries(t *testing.T) {
 	if !reflect.DeepEqual(request.Domains, []string{"app.example.com", "example.com"}) {
 		t.Fatalf("request domains = %#v", request.Domains)
 	}
-	if len(got.Domains) != 2 || got.Domains[0].TargetKind != "preview_lease" || got.Domains[0].PreviewID != got.ID {
+	if len(got.Domains) != 2 || got.Domains[0].TunnelID != got.ID {
 		t.Fatalf("lease domains = %#v", got.Domains)
 	}
 	encoded, _ := json.Marshal(got)
@@ -118,12 +119,12 @@ func TestCreatePreviewLeaseSendsOrderedDomainsAndSafeSummaries(t *testing.T) {
 	}
 }
 
-func TestPreviewLeaseRejectsMixedDomainTargetBinding(t *testing.T) {
+func TestPreviewLeaseRejectsTheDomainOfAnotherTunnel(t *testing.T) {
 	now := time.Now().UTC()
 	lease := PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
-		Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
-		Domains: []PreviewDomainSummary{{ID: "dom_1", TargetKind: "tunnel_route", PreviewID: "prv_1", Hostname: "app.example.com", MatchType: "exact", State: "ready", DNS: PreviewDomainDNS{Target: "dns.example.test"}, Certificate: PreviewDomainCertificate{State: "ready"}, Generation: 1, ETag: `"dom_1:1"`}},
+		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
+		Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
+		Domains: []TunnelDomain{testDomain("dom_1", "prv_other", "app.example.com")},
 	}
 	if err := validatePreviewLease(lease); !errors.Is(err, ErrPreviewLeaseInvalid) {
 		t.Fatalf("error = %v, want ErrPreviewLeaseInvalid", err)

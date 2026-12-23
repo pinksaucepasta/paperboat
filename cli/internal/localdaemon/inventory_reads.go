@@ -78,7 +78,7 @@ func (i *Inventory) renameCompletions(machines []api.UserMachine) {
 		return
 	}
 	for _, item := range i.completion.Items {
-		if (item.Kind == "preview" || item.Kind == "session") && (item.EnvironmentID == "" || listed[item.EnvironmentID]) {
+		if (item.Kind == "tunnel" || item.Kind == "session") && (item.EnvironmentID == "" || listed[item.EnvironmentID]) {
 			items = append(items, item)
 		}
 	}

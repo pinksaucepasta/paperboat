@@ -558,8 +558,8 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	}
 
 	if dependencies.PreviewOwnerSessions != nil && dependencies.LocalControlToken != "" {
-		mux.Handle("/v1/preview-owner-sessions", dependencies.PreviewOwnerSessions)
-		mux.Handle("/v1/preview-owner-sessions/", dependencies.PreviewOwnerSessions)
+		mux.Handle("/v1/tunnel-owner-sessions", dependencies.PreviewOwnerSessions)
+		mux.Handle("/v1/tunnel-owner-sessions/", dependencies.PreviewOwnerSessions)
 	}
 	if source, ok := dependencies.ManagedEnvironment.(ownerShellEnvironment); ok {
 		if handler := newShellEnvironmentHandler(source, dependencies.LocalControlToken); handler != nil {
@@ -597,7 +597,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		if dispatchErr != nil {
 			return nil, dispatchErr
 		}
-		mux.Handle("/v1/preview-launches", adoptSupportReference(previewDispatchHandler))
+		mux.Handle("/v1/tunnel-launches", adoptSupportReference(previewDispatchHandler))
 	}
 	if dependencies.CreateTunnel != nil {
 		tunnelCreateHandler, createErr := server.NewTunnelCreateHandler(server.TunnelCreateHandlerConfig{Authorizer: dependencies.Authorizer, MachineID: config.MachineID, Create: dependencies.CreateTunnel})

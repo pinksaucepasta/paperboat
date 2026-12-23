@@ -196,7 +196,8 @@ func (s *Session) mutateLease(update func(Lease) (Lease, error), publish bool) (
 	if err := validateSessionLease(observed, s.config, s.config.Now()); err != nil {
 		return Lease{}, readinessOwnerFailed("owner_validate", err)
 	}
-	if observed.Generation > previous.Generation {
+	// A renewal moves the deadline alone; every other change moves the generation.
+	if observed.Generation > previous.Generation || observed.LeaseDeadline.After(previous.LeaseDeadline) {
 		if err := s.acceptRenewal(observed, previous); err != nil {
 			return Lease{}, readinessOwnerFailed("owner_accept_renewal", err)
 		}
@@ -225,8 +226,8 @@ func (s *Session) acceptRenewal(renewed, previous Lease) error {
 		previousGeneration = leaseGenerationForID(previous.ID, previous.ETag)
 	}
 	newGeneration := leaseGenerationForID(renewed.ID, renewed.ETag)
-	if renewed.ETag == previous.ETag || newGeneration <= previousGeneration {
-		return fmt.Errorf("%w: renewal did not advance the lease generation", ErrSessionInvalid)
+	if newGeneration < previousGeneration {
+		return fmt.Errorf("%w: renewal went back to an older lease", ErrSessionInvalid)
 	}
 	if err := validateSessionLease(renewed, s.config, s.config.Now()); err != nil {
 		return err

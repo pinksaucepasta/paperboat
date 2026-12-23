@@ -38,19 +38,19 @@ func viewerAllowList(command *cobra.Command) ([]string, error) {
 
 // saveViewerAllowList makes the route's browser audience exactly this list. The resource is already private, so until
 // this succeeds nobody but its owner can open it.
-func saveViewerAllowList(ctx context.Context, client *api.Client, kind, resourceID, routeID string, list []string) error {
+func saveViewerAllowList(ctx context.Context, client *api.Client, tunnelID, routeID string, list []string) error {
 	ctx, cancel := context.WithTimeout(ctx, viewerAllowSaveBudget)
 	defer cancel()
 	for {
 		err := func() error {
-			current, err := client.GetViewerPolicy(ctx, kind, resourceID, routeID)
+			current, err := client.GetViewerPolicy(ctx, tunnelID, routeID)
 			if err != nil {
 				return err
 			}
 			if current.Configured && sameViewerAllowList(current, list) {
 				return nil // saved already: a resumed create, or an answer lost on the way back
 			}
-			saved, err := client.SetViewerPolicy(ctx, kind, resourceID, routeID, api.ViewerPolicyInput{Audience: api.ViewerAudienceSpecificEmails, AllowedEmails: list, ExpectedGeneration: current.Generation})
+			saved, err := client.SetViewerPolicy(ctx, tunnelID, routeID, api.ViewerPolicyInput{Audience: api.ViewerAudienceSpecificEmails, AllowedEmails: list, ExpectedGeneration: current.Generation})
 			if err != nil {
 				return err
 			}
@@ -99,7 +99,7 @@ func savePreviewViewerAllowList(ctx context.Context, client *api.Client, preview
 	if lease.ID != previewID || lease.RouteID == "" || lease.AccessMode != "private" {
 		return errors.New("the server did not return this private preview's route")
 	}
-	return saveViewerAllowList(ctx, client, "preview", previewID, lease.RouteID, list)
+	return saveViewerAllowList(ctx, client, previewID, lease.RouteID, list)
 }
 
 // viewerAllowFailureDetail is the short, safe reason a refusal message shows.

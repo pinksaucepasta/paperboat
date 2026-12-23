@@ -2,12 +2,12 @@ package preview
 
 import (
 	"bytes"
+
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,34 +47,6 @@ func edgeTunnelEndpoint(value string) (bool, error) {
 		return true, fmt.Errorf("%w: invalid edge carrier tunnel endpoint", ErrAttachmentBinding)
 	}
 	return true, nil
-}
-
-func validateAttachmentEndpoint(value string, edge bool) error {
-	if len(value) == 0 || len(value) > 2048 || hasAttachmentControl(value) {
-		return fmt.Errorf("%w: invalid attachment endpoint", ErrAttachmentBinding)
-	}
-	parsed, err := url.Parse(value)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return fmt.Errorf("%w: endpoint must be an absolute URL without credentials or query", ErrAttachmentBinding)
-	}
-	if edge {
-		switch strings.ToLower(parsed.Scheme) {
-		case "h2", "h3":
-		default:
-			return fmt.Errorf("%w: unsupported edge endpoint scheme", ErrAttachmentBinding)
-		}
-	} else if !strings.EqualFold(parsed.Scheme, "https") {
-		return fmt.Errorf("%w: endpoint must use https", ErrAttachmentBinding)
-	}
-	return nil
-}
-
-func validAttachmentContentHash(value string) bool {
-	if len(value) != len("sha256:")+sha256.Size*2 || !strings.HasPrefix(value, "sha256:") {
-		return false
-	}
-	_, err := hex.DecodeString(strings.TrimPrefix(value, "sha256:"))
-	return err == nil
 }
 
 // validMachineIdentityPublicKey and machineIdentityThumbprint mirror the

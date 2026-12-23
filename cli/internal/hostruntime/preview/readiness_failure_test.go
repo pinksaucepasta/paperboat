@@ -67,14 +67,14 @@ func testReadinessFailureDiagnostic(t *testing.T, method, stage string) {
 		if r.Method == method {
 			w.WriteHeader(status)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": leaseToAPI(observed)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": LeaseToAPI(observed)})
 	}))
 	defer server.Close()
 	endpoint, _ := url.Parse(server.URL)
 	observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{
 		ControlURL: server.URL, AllowedHosts: []string{endpoint.Hostname()},
 		Identities: readinessTokenSource("PRIVATE_AUTH_CANARY"),
-		Proofs:     &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"},
+		Proofs:     &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"},
 		Transport:  server.Client().Transport,
 	})
 	if err != nil {

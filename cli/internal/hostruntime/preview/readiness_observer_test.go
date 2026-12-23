@@ -43,7 +43,7 @@ func (s *readinessProofSource) Proof(_ context.Context, operation, method, path 
 func TestHTTPDispatchReadinessObserverBindsMachineProofAndReturnsCanonicalLease(t *testing.T) {
 	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
 	lease := testDispatchRequest(t, now).Lease()
-	proofs := &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"}
+	proofs := &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"}
 	transport := readinessRoundTripper(func(request *http.Request) (*http.Response, error) {
 		body, err := io.ReadAll(request.Body)
 		if err != nil {
@@ -103,7 +103,7 @@ func TestHTTPDispatchReadinessObserverRejectsRedirectOversizeDuplicateAndConflic
 		}(), Body: io.NopCloser(strings.NewReader(`{"data":{},"data":{}}`))}, want: ErrDispatchInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
-			observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"), Proofs: &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"}, Transport: readinessRoundTripper(func(*http.Request) (*http.Response, error) { return testCase.response, nil })})
+			observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"), Proofs: &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"}, Transport: readinessRoundTripper(func(*http.Request) (*http.Response, error) { return testCase.response, nil })})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ func TestHTTPDispatchReadinessObserverRejectsRedirectOversizeDuplicateAndConflic
 	redirecting := readinessRoundTripper(func(request *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": []string{"https://evil.example.test"}}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: request}, nil
 	})
-	observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"), Proofs: &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"}, Transport: redirecting})
+	observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"), Proofs: &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"}, Transport: redirecting})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestHTTPDispatchReadinessWaitsForSignedPublicationRead(t *testing.T) {
 			defer cancel()
 			lease := testDispatchRequest(t, time.Now().UTC()).Lease()
 			lease.Endpoint, lease.EndpointState = "", "custom_domain_not_ready"
-			proofs := &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"}
+			proofs := &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"}
 			calls := 0
 			transport := readinessRoundTripper(func(request *http.Request) (*http.Response, error) {
 				calls++
@@ -218,7 +218,7 @@ func TestHTTPDispatchReadinessPendingBacksOff(t *testing.T) {
 		headers.Set("ETag", formatLeaseETag(lease.ID, 2))
 		return &http.Response{StatusCode: http.StatusOK, Header: headers, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
 	})
-	proofs := &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"}
+	proofs := &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"}
 	observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"), Proofs: proofs, Transport: transport})
 	if err != nil {
 		t.Fatal(err)

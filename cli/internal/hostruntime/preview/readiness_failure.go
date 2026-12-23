@@ -56,7 +56,8 @@ func readinessProjectionFailure(method string, status int, expected, observed Le
 	if !sameLeaseIdentity(expected, observed) {
 		return readinessFailed(method, "identity_changed", status, ErrDispatchInvalid, nil)
 	}
-	if observed.Generation < generation || method == http.MethodPost && observed.Generation == generation {
+	// A report moves the generation, except on a tunnel made lasting: there it is the tunnel's configuration.
+	if observed.Generation < generation || method == http.MethodPost && observed.Generation == generation && !observed.Permanent {
 		return readinessFailed(method, "stale_generation", status, ErrDispatchInvalid, nil)
 	}
 	if !validActiveLeaseState(observed.State) {

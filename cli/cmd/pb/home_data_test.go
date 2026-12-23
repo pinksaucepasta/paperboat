@@ -51,7 +51,7 @@ func rowsWithPrefix(items []selector.Item, prefix string) []selector.Item {
 // Home starts with the way back to work: sessions that can be reached, then machines that are online.
 func TestHomeListsSessionsAndMachinesFirst(t *testing.T) {
 	rows := homeRows(t.Context(), testHomeView())
-	want := []string{"session:m_build:s1", "session:m_nas:s2", "machine:m_build", "machine:m_nas", "machine:m_here", "add-machine", "previews", "send"}
+	want := []string{"session:m_build:s1", "session:m_nas:s2", "machine:m_build", "machine:m_nas", "machine:m_here", "add-machine", "share", "send"}
 	if got := itemIDs(rows)[:len(want)]; !slices.Equal(got, want) {
 		t.Fatalf("home starts with %v, want %v", got, want)
 	}

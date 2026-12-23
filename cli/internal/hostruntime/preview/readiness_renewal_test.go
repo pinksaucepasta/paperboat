@@ -38,7 +38,7 @@ func TestPendingPublicationDoesNotLoseLeaseDuringRenewal(t *testing.T) {
 	authority := &publicationLeaseAuthority{sessionLeaseClient: &sessionLeaseClient{}, lease: admitted}
 	observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{
 		ControlURL: "https://api.example.test", AllowedHosts: []string{"api.example.test"}, Identities: readinessTokenSource("machine-identity"),
-		Proofs: &readinessProofSource{t: t, operation: "op_pending", path: "/v1/previews/prv_dispatch_1/readiness"},
+		Proofs: &readinessProofSource{t: t, operation: "op_pending", path: "/v1/tunnels/prv_dispatch_1/readiness"},
 		Transport: readinessRoundTripper(func(request *http.Request) (*http.Response, error) {
 			authority.mu.Lock()
 			defer authority.mu.Unlock()

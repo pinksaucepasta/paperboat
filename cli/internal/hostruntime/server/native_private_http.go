@@ -129,11 +129,7 @@ func nativePrivateHTTP3Handler(session nativePrivateHTTP3Session, authorize func
 		// authenticated connection binding; never retain ciphertext or pretend
 		// that an encrypted stream is a replayable HTTP request.
 		if captureStore != nil {
-			resourceID := binding.RouteID
-			if binding.ResourceKind == "preview" {
-				resourceID = binding.ResourceID
-			}
-			if pending, err := captureStore.TryBegin(resourceID); err == nil {
+			if pending, err := captureStore.TryBegin(binding.CaptureID()); err == nil {
 				defer func() {
 					_, _ = captureStore.Finish(pending, inspector.CompletedCapture{
 						Method: http.MethodConnect, RawURL: (&url.URL{Scheme: binding.TargetScheme, Host: binding.TargetAddress}).String(),

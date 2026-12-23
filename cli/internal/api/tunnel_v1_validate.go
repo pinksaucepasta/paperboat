@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"net"
 	"net/http"
 	"net/netip"
@@ -11,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	sharedprotocol "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -382,6 +383,13 @@ func requiredTunnelMutationHeaders(etag, key string) (http.Header, error) {
 }
 
 func validateTunnel(v Tunnel) error {
+	if v.Lease != nil {
+		leased, err := v.Leased()
+		if err != nil || validatePreviewLease(leased) != nil {
+			return ErrUnsafeTunnelResponse
+		}
+		return nil
+	}
 	if v.Schema != TunnelV1Schema || v.Kind != "tunnel" || !validTunnelID(v.ID) || !validTunnelID(v.AccountID) || !validTunnelID(v.CreatedByHostID) || !validTunnelID(v.CreatedByActorID) || !tunnelNamePatternV1.MatchString(v.Name) || (v.AccessMode != "public" && v.AccessMode != "private" && v.AccessMode != "team") || (v.DesiredState != "active" && v.DesiredState != "paused" && v.DesiredState != "deleted") || v.Generation < 1 || !validTunnelETag(v.ETag) || len(v.SummaryCode) > 128 || strings.ContainsAny(v.SummaryCode, "\x00\r\n") {
 		return ErrUnsafeTunnelResponse
 	}
@@ -513,7 +521,7 @@ func validateTunnelEvent(v *TunnelEvent, tunnel string) error {
 		return ErrUnsafeTunnelResponse
 	}
 	switch v.ResourceKind {
-	case "tunnel", "route", "domain_binding", "connector", "config_generation", "operation", "preview_lease":
+	case "tunnel", "route", "domain_binding", "connector", "config_generation", "operation":
 	default:
 		return ErrUnsafeTunnelResponse
 	}

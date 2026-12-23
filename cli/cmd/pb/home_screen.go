@@ -153,7 +153,7 @@ func runHomeAction(command *cobra.Command, home *homeData, action string) error 
 	case "settings":
 		defer home.reset()
 		return actionHomeSettings(command)
-	case "previews":
+	case "share":
 		return actionShare(command)
 	case "services":
 		return actionHomeServices(command)

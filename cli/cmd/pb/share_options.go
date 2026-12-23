@@ -82,15 +82,9 @@ type shareForm struct {
 	suggest  string               // the name offered when the link has none
 }
 
-// access is what the link gets: the person's choice, else the workspace's default for this kind of link.
+// access is what the link gets: the person's choice, else the workspace's default.
 func (f *shareForm) access() string {
-	if f.options.access != "" {
-		return f.options.access
-	}
-	if f.options.name != "" {
-		return f.defaults.Tunnels
-	}
-	return f.defaults.Previews
+	return firstNonEmpty(f.options.access, f.defaults.Tunnels)
 }
 
 func (f *shareForm) items() []selector.Item {
@@ -240,7 +234,7 @@ func linkItems(link shareLink) []selector.Item {
 	if link.url == "" {
 		items = nil // a tunnel on the workspace's own relay has no address until a domain is attached
 	}
-	if link.kind == "preview" {
+	if link.temporary {
 		change := selector.Item{ID: "change", Title: "Change", Description: "Who can open it"}
 		if link.here && !isSharedFile(link.target) { // a new lifetime is a new link, which only the computer with the app can make
 			change.Description += ", how long"
@@ -328,15 +322,9 @@ func makeLinkPermanent(command *cobra.Command, link shareLink) (shareLink, error
 func savePermanentLink(command *cobra.Command, link shareLink, access, name string) (shareLink, error) {
 	err := homeLoading(command, "Change "+link.url, "Saving", func(ctx context.Context) error {
 		if access != link.access {
-			client, err := tunnelDependenciesOf(ctx).client(command)
-			if err != nil {
+			if err := changeLinkAccess(ctx, command, &link, access); err != nil {
 				return err
 			}
-			lease, err := client.SetPreviewAccess(ctx, link.id, access)
-			if err != nil {
-				return err
-			}
-			link.access, link.effective = lease.AccessMode, lease.EffectiveAccess
 		}
 		out, err := makePreviewPermanent(ctx, command, link.id, name)
 		if err == nil {
@@ -350,10 +338,24 @@ func savePermanentLink(command *cobra.Command, link shareLink, access, name stri
 	return link, err
 }
 
+func changeLinkAccess(ctx context.Context, command *cobra.Command, link *shareLink, access string) error {
+	return patchLink(ctx, command, link, api.TunnelPatchInput{AccessMode: &access})
+}
+
+func patchLink(ctx context.Context, command *cobra.Command, link *shareLink, patch api.TunnelPatchInput) error {
+	background := *command
+	background.SetContext(ctx)
+	out, err := patchTunnel(&background, link.id, patch)
+	if err == nil {
+		link.access, link.effective = out.Tunnel.AccessMode, out.Tunnel.EffectiveAccess
+	}
+	return err
+}
+
 // changeLink edits a link on the options screen. Who can open it and a permanent address change it in place. A
 // preview's lifetime is fixed when it is made, so changing that replaces it: the new link first, then the old one stops.
 func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
-	form := &shareForm{tunnel: link.kind == "tunnel", change: link.kind == "preview", fixed: link.kind == "preview" && (!link.here || isSharedFile(link.target)), file: isSharedFile(link.target), suggest: permanentName(link.url), options: shareOptions{target: link.target, access: link.access, name: link.name}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
+	form := &shareForm{tunnel: !link.temporary, change: link.temporary, fixed: link.temporary && (!link.here || isSharedFile(link.target)), file: isSharedFile(link.target), suggest: permanentName(link.url), options: shareOptions{target: link.target, access: link.access, name: link.name}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
 	before := form.options
 	if err := form.ask(command, "Change "+firstNonEmpty(link.name, link.url)); err != nil {
 		return link, err
@@ -364,11 +366,9 @@ func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 	if form.tunnel {
 		patch := api.TunnelPatchInput{Name: &form.options.name, AccessMode: &form.options.access}
 		err := homeLoading(command, "Change "+link.name, "Saving", func(ctx context.Context) error {
-			background := *command
-			background.SetContext(ctx)
-			out, err := patchTunnel(&background, link.id, patch)
+			err := patchLink(ctx, command, &link, patch)
 			if err == nil {
-				link.name, link.access, link.effective = out.Tunnel.Name, out.Tunnel.AccessMode, out.Tunnel.EffectiveAccess
+				link.name = form.options.name
 			}
 			return err
 		})
@@ -379,15 +379,7 @@ func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 	}
 	if form.options.lifetime == before.lifetime {
 		err := homeLoading(command, "Change "+link.url, "Saving", func(ctx context.Context) error {
-			client, err := tunnelDependenciesOf(ctx).client(command)
-			if err != nil {
-				return err
-			}
-			lease, err := client.SetPreviewAccess(ctx, link.id, form.options.access)
-			if err == nil {
-				link.access, link.effective = lease.AccessMode, lease.EffectiveAccess
-			}
-			return err
+			return changeLinkAccess(ctx, command, &link, form.options.access)
 		})
 		return link, err
 	}

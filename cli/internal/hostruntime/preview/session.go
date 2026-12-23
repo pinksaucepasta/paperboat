@@ -25,11 +25,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 const (
-	PreviewTunnelSchemaV1            = "paperboat.preview-tunnel/v1"
-	PreviewLeaseKind                 = "preview_lease"
+	PreviewTunnelSchemaV1            = "paperboat.tunnel/v1"
 	PreviewLeaseDefaultRenewInterval = 10 * time.Second
 	// PreviewLeaseBackgroundRenewInterval: a background preview (host-owned local lease with a deadline) survives 5 minutes
 	// without a renewal on the server (previewv1.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts. At 10 s
@@ -70,8 +70,6 @@ type LeaseTarget struct {
 // endpoint is available to the carrier, but Session.URL only exposes it after
 // readiness has been reported by an authenticated carrier.
 type Lease struct {
-	Schema           string      `json:"schema"`
-	Kind             string      `json:"kind"`
 	ID               string      `json:"id"`
 	AccountID        string      `json:"account_id"`
 	ActorID          string      `json:"actor_id"`
@@ -80,7 +78,6 @@ type Lease struct {
 	OwnerSessionKind string      `json:"owner_session_kind"`
 	Target           LeaseTarget `json:"target"`
 	AccessMode       string      `json:"access_mode"`
-	Persistent       bool        `json:"persistent"`
 	Endpoint         string      `json:"endpoint"`
 	EndpointState    string      `json:"endpoint_state"`
 	LeaseDeadline    time.Time   `json:"lease_deadline"`
@@ -102,9 +99,9 @@ type Lease struct {
 	// plan), from the create response. Transport-only like the fields above: never on the hostd wire.
 	EffectiveAccess string `json:"-"`
 	UpgradeURL      string `json:"-"`
-	// TunnelID is set once the preview was made permanent: it lost its time limit and serves until the edges serve that
-	// tunnel; the server then ends the lease.
-	TunnelID string `json:"-"`
+	// Permanent: the tunnel was made lasting. It lost its end time, and this lease serves it until every edge serves the
+	// lasting route; the server then ends the lease.
+	Permanent bool `json:"-"`
 	// LazyLifecycle is daemon-local stream and idle accounting. It is never
 	// serialized or accepted from an untrusted lease response.
 	LazyLifecycle *LazyLifecycle `json:"-"`
@@ -492,7 +489,7 @@ func validateLeaseTarget(target LeaseTarget) error {
 }
 
 func validateSessionLease(lease Lease, config SessionConfig, now time.Time) error {
-	if lease.Schema != PreviewTunnelSchemaV1 || lease.Kind != PreviewLeaseKind || !validLeaseID(lease.ID) || !validLeaseID(lease.AccountID) || !validLeaseID(lease.ActorID) {
+	if !validLeaseID(lease.ID) || !validLeaseID(lease.AccountID) || !validLeaseID(lease.ActorID) {
 		return fmt.Errorf("%w: server returned an invalid lease identity", ErrSessionInvalid)
 	}
 	if !validLeaseID(lease.OwnerMachineID) || !validLeaseID(lease.OwnerSessionID) || lease.OwnerMachineID != config.OwnerMachineID || lease.OwnerSessionID != config.OwnerSessionID || lease.OwnerSessionKind != config.OwnerSessionKind {
@@ -501,8 +498,8 @@ func validateSessionLease(lease Lease, config SessionConfig, now time.Time) erro
 	if lease.Target != config.Target {
 		return fmt.Errorf("%w: server changed the lease target", ErrSessionInvalid)
 	}
-	if lease.AccessMode != "public" && lease.AccessMode != "private" && lease.AccessMode != "team" || lease.Persistent {
-		return fmt.Errorf("%w: lease mode or persistence is invalid", ErrSessionInvalid)
+	if lease.AccessMode != "public" && lease.AccessMode != "private" && lease.AccessMode != "team" {
+		return fmt.Errorf("%w: access mode is invalid", ErrSessionInvalid)
 	}
 	switch lease.EndpointState {
 	case "ready":
@@ -538,7 +535,7 @@ func validateSessionLease(lease Lease, config SessionConfig, now time.Time) erro
 	if lease.UserDeadline != nil && !lease.UserDeadline.After(now.UTC()) {
 		return fmt.Errorf("%w: %w: user deadline has already passed", ErrSessionInvalid, ErrLeaseExpired)
 	}
-	if config.UserDeadline != nil && lease.TunnelID == "" {
+	if config.UserDeadline != nil && !lease.Permanent {
 		if lease.UserDeadline == nil || lease.UserDeadline.After(config.UserDeadline.UTC()) || lease.LeaseDeadline.After(config.UserDeadline.UTC()) {
 			return fmt.Errorf("%w: lease exceeds the requested maximum duration", ErrSessionInvalid)
 		}
@@ -1011,7 +1008,7 @@ func leaseGenerationForID(id, etag string) int64 {
 		return 0
 	}
 	parts := strings.Split(strings.Trim(value, `"`), ":")
-	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != PreviewLeaseKind {
+	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != tunnelv1.Kind {
 		return 0
 	}
 	decoded, err := base64url.Decode(parts[2])

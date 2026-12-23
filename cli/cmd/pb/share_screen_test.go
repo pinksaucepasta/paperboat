@@ -35,7 +35,7 @@ func shareOutput(t *testing.T) func([]string) (string, error) {
 					access = mode
 				}
 			}
-			value.(map[string]any)["access_mode"] = access
+			value.(leaseDocument)["access_mode"] = access
 		case args[0] == "tunnel" && args[1] == "create":
 			value = tunnelCreateOutput{Tunnel: api.Tunnel{ID: "tun_1", Name: args[2], AccessMode: "private", DesiredState: "active", StableEndpoint: "https://" + args[2] + ".example.test"}}
 		default:
@@ -140,7 +140,7 @@ func TestShareFormRefusesBadValues(t *testing.T) {
 
 // A new lifetime or address is a new link: it is made first, then the old one stops.
 func TestChangingAPreviewsLifetimeReplacesItsLink(t *testing.T) {
-	link := shareLink{kind: "preview", id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: true}
+	link := shareLink{temporary: true, id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: true}
 	script := &menuScript{t: t, output: shareOutput(t), steps: []menuStep{{pick: "change"}, {cycle: []string{"lifetime"}, pick: "submit"}}}
 	if err := linkMenu(script.command(t.Context()), link); !errors.Is(err, selector.ErrCanceled) {
 		t.Fatal(err)
@@ -164,10 +164,10 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 			lease := previewCommandLease("preview_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			lease["access_mode"] = body.AccessMode
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("ETag", `"preview_lease:preview_old:2"`)
+			w.Header().Set("ETag", `"ptv1:tunnel:cHJldmlld19vbGQ:2"`)
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": lease})
 		}))
-		link := shareLink{kind: "preview", id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
+		link := shareLink{temporary: true, id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
 		script := &menuScript{t: t, steps: []menuStep{{pick: "change"}, {cycle: []string{"access"}, pick: "submit"}}}
 		ctx := withTunnelDependencies(t.Context(), func(d *tunnelDependencies) {
 			d.client = func(*cobra.Command) (*api.Client, error) {
@@ -178,7 +178,7 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		server.Close()
-		if asked != "PATCH /v1/previews/preview_old team" || len(script.runs) != 0 {
+		if asked != "PATCH /v1/tunnels/preview_old team" || len(script.runs) != 0 {
 			t.Fatalf("here=%v: asked %q, ran %q", here, asked, script.runs)
 		}
 		if last := script.titles[len(script.titles)-1]; last != link.url {
@@ -191,7 +191,7 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 }
 
 func TestStoppingALinkAsksFirst(t *testing.T) {
-	link := shareLink{kind: "preview", id: "preview_1", url: testShareURL}
+	link := shareLink{temporary: true, id: "preview_1", url: testShareURL}
 	for _, yes := range []bool{false, true} {
 		script := &menuScript{t: t, yes: yes, steps: []menuStep{{pick: "stop"}}}
 		err := linkMenu(script.command(t.Context()), link)
@@ -202,7 +202,7 @@ func TestStoppingALinkAsksFirst(t *testing.T) {
 }
 
 func TestTunnelLinkActions(t *testing.T) {
-	link := shareLink{kind: "tunnel", id: "tun_1", name: "demo", url: "https://demo.example.test", access: "private", state: "active"}
+	link := shareLink{id: "tun_1", name: "demo", url: "https://demo.example.test", access: "private", state: "active"}
 	script := &menuScript{t: t, yes: true, steps: []menuStep{{pick: "pause"}, {pick: "resume"}, {pick: "logs"}, {pick: "delete"}}}
 	command := script.command(t.Context())
 	if err := linkMenu(command, link); err != nil {
@@ -229,7 +229,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		data := map[string]any{"items": []any{}, "total": 0}
-		if r.URL.Path == "/v1/previews" {
+		if r.URL.Path == "/v1/tunnels" {
 			lease := previewCommandLease("preview_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			data = map[string]any{"items": []any{lease}, "next_cursor": "two", "total": 2}
 		}
@@ -265,7 +265,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 
 func TestShareLinkSaysWhatMatters(t *testing.T) {
 	soon := time.Now().Add(90 * time.Minute)
-	item := shareLink{kind: "preview", id: "p", url: testShareURL, target: "http://127.0.0.1:3000", access: "team", state: "origin_unavailable", deadline: &soon}.item()
+	item := shareLink{temporary: true, id: "p", url: testShareURL, target: "http://127.0.0.1:3000", access: "team", state: "origin_unavailable", deadline: &soon}.item()
 	if item.Title != "quiet-river-7.preview.example.test" || item.Description != "app not responding · port 3000 · Teammates you grant access · stops in 1h" {
 		t.Fatalf("row = %+v", item)
 	}

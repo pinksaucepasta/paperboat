@@ -2,12 +2,14 @@ package api
 
 import (
 	"fmt"
-	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
-	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+
+	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // ResponseDecodeError preserves the protocol cause without displaying response
@@ -73,7 +75,7 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 	}
 	billing := billingURL(details)
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 		return planLimitMessage(code, details, billing)
 	case "update_required":
 		// The server's own refusal names the floor like the CLI's cached-policy check does (cmd/pb/update_policy.go):
@@ -124,12 +126,12 @@ const (
 	BrowserPublicNeedsPro = "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
-// PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, preview_limit_reached,
+// PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, tunnel_limit_reached,
 // browser_terminal_limit_reached) as an APIError with its authored message, for clients outside this
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
 func PlanLimitRefusal(status int, code string, details map[string]any) *APIError {
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 		return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 	}
 	return nil
@@ -148,7 +150,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		switch code {
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
-		case "preview_limit_reached":
+		case "tunnel_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Stop one you no longer need, or upgrade.", int64(limit))
 		case "raw_tunnels_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
@@ -198,7 +200,7 @@ func httpURL(value any) string {
 // PublicMessage is the authored recovery advice for an audited protocol code, or "".
 // teamLimitNouns names what each team_limit kind counts (server teams.LimitError.Noun).
 var teamLimitNouns = map[string]string{
-	"machine": "machines", "preview": "tunnels", "tunnel": "tunnels", "lazy_policy": "tunnels",
+	"machine": "machines", "tunnel": "tunnels", "lazy_policy": "tunnels",
 	"terminal_session": "shared terminal sessions", "member": "members", "invitation": "pending invitations", "team": "teams for this account",
 }
 
@@ -230,9 +232,10 @@ var publicAPIMessages = map[string]string{
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"preview_limit_reached":           "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
-	"preview_ended":                   "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb preview` or `pb tunnel create`.",
-	"preview_not_permanent":           "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
+	"tunnel_limit_reached":            "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
+	"tunnel_ended":                    "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb preview` or `pb tunnel create`.",
+	"tunnel_not_permanent":            "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
+	"tunnel_temporary":                "This tunnel is temporary: its name, address and route go with it. Keep it with `pb preview make-permanent <tunnel>`, then change it.",
 	"tunnel_name_conflict":            "A tunnel with this name already exists. Choose another name.",
 	"conflict":                        "The resource state changed. Refresh it and try again.",
 	"send_mode_changed":               "The recipient's team changed how it receives files during this send. Retry the transfer.",
@@ -288,7 +291,7 @@ var publicAPIMessages = map[string]string{
 // Operation errors are read projections, not HTTP errors. Keep typed machine
 // fields but never treat arbitrary server prose as safe recovery guidance.
 // The v1 operation producer owns this single repair action.
-func projectOperationError(value *PreviewTunnelAPIError) {
+func projectOperationError(value *tunnelv1.APIError) {
 	if value == nil {
 		return
 	}

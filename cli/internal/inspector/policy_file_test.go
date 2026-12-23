@@ -8,21 +8,20 @@ import (
 	"testing"
 )
 
-func reloaded(t *testing.T, path string, keep func(string) bool) *Store {
+func reloaded(t *testing.T, path string) *Store {
 	t.Helper()
 	store := NewStore()
-	if err := store.RestorePolicies(path, keep); err != nil {
+	if err := store.RestorePolicies(path); err != nil {
 		t.Fatal(err)
 	}
 	return store
 }
 
 // Capture the owner enabled is still on after a runtime restart (a new Store), with its body modes, so the next
-// request is captured without anyone re-enabling it; a preview that cannot resume loses its policy.
+// request is captured without anyone re-enabling it, until it is forgotten.
 func TestCapturePolicySurvivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "preview", "inspector-policies.json")
-	keepAll := func(string) bool { return true }
-	first := reloaded(t, path, keepAll)
+	first := reloaded(t, path)
 	if err := first.SetPolicy("preview_a", ResourcePolicy{Enabled: true, CaptureRequestBody: true, CaptureResponseBody: true, CaptureRaw: true, ResourceGeneration: 7}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +37,7 @@ func TestCapturePolicySurvivesARestart(t *testing.T) {
 		}
 	}
 
-	second := reloaded(t, path, keepAll)
+	second := reloaded(t, path)
 	if !second.Enabled("preview_a") || !second.Enabled("preview_b") || second.Enabled("preview_off") {
 		t.Fatal("enabled previews were not restored exactly")
 	}
@@ -50,14 +49,12 @@ func TestCapturePolicySurvivesARestart(t *testing.T) {
 		t.Fatalf("capture after restart: %v", err)
 	}
 
-	third := reloaded(t, path, func(id string) bool { return id == "preview_b" })
-	if third.Enabled("preview_a") || !third.Enabled("preview_b") {
-		t.Fatal("a preview that cannot resume kept its policy")
+	for _, id := range []string{"preview_a", "preview_b"} {
+		if err := second.Forget(id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := third.Forget("preview_b"); err != nil {
-		t.Fatal(err)
-	}
-	if reloaded(t, path, keepAll).Enabled("preview_b") {
+	if reloaded(t, path).Enabled("preview_b") {
 		t.Fatal("a forgotten policy came back")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -68,8 +65,7 @@ func TestCapturePolicySurvivesARestart(t *testing.T) {
 // Stopping the runtime revokes every running preview; their capture is on again after the next start.
 func TestStoppingKeepsCapturePolicies(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "preview", "inspector-policies.json")
-	keepAll := func(string) bool { return true }
-	store, running := reloaded(t, path, keepAll), true
+	store, running := reloaded(t, path), true
 	store.SaveWhile(func() bool { return running })
 	for _, id := range []string{"preview_a", "preview_ended"} {
 		if err := store.SetPolicy(id, ResourcePolicy{Enabled: true, CaptureRequestBody: true}); err != nil {
@@ -86,7 +82,7 @@ func TestStoppingKeepsCapturePolicies(t *testing.T) {
 	if store.Enabled("preview_a") {
 		t.Fatal("a revoked preview still captures")
 	}
-	restarted := reloaded(t, path, keepAll)
+	restarted := reloaded(t, path)
 	if !restarted.Enabled("preview_a") || restarted.Enabled("preview_ended") {
 		t.Fatal("want capture back on for the running preview only")
 	}
@@ -96,8 +92,7 @@ func TestStoppingKeepsCapturePolicies(t *testing.T) {
 // id the file never held leaves the remaining policies intact.
 func TestRevokeRemovesPolicyFromDisk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "preview", "inspector-policies.json")
-	keepAll := func(string) bool { return true }
-	store := reloaded(t, path, keepAll)
+	store := reloaded(t, path)
 	if err := store.SetPolicy("preview_a", ResourcePolicy{Enabled: true, CaptureRequestBody: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +106,7 @@ func TestRevokeRemovesPolicyFromDisk(t *testing.T) {
 		t.Fatalf("revoke unknown id: %v", err)
 	}
 
-	restarted := reloaded(t, path, keepAll)
+	restarted := reloaded(t, path)
 	if restarted.Enabled("preview_a") {
 		t.Fatal("revoked preview came back after a restart")
 	}

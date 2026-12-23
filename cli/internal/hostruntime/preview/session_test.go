@@ -147,7 +147,7 @@ func sessionTestLease(request LeaseRequest) Lease {
 		userDeadline = &deadline
 	}
 	return Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "prv_session_1", AccountID: "acct_1", ActorID: "actor_1",
+		ID: "prv_session_1", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: request.OwnerMachineID, OwnerSessionID: request.OwnerSessionID, OwnerSessionKind: request.OwnerSessionKind, Target: request.Target,
 		AccessMode: cmp.Or(request.AccessMode, "public"), Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", ETag: formatLeaseETag("prv_session_1", 1),
 		LeaseDeadline: deadline, UserDeadline: userDeadline, State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
@@ -941,7 +941,7 @@ func TestSessionKeepsServingAPreviewMadePermanent(t *testing.T) {
 	if err := validateSessionLease(permanent, config, time.Now()); !errors.Is(err, ErrSessionInvalid) || sameLeaseIdentity(limited, permanent) {
 		t.Fatalf("a lease that lost its time limit for no reason: %v", err)
 	}
-	permanent.TunnelID = "tunnel_1"
+	permanent.Permanent = true
 	if err := validateSessionLease(permanent, config, time.Now()); err != nil || !sameLeaseIdentity(limited, permanent) {
 		t.Fatalf("a preview made permanent was refused: %v", err)
 	}

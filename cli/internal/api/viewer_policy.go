@@ -30,18 +30,18 @@ type ViewerPolicyInput struct {
 	ExpectedGeneration int64    `json:"expected_generation"`
 }
 
-func viewerPolicyPath(kind, resourceID, routeID string) string {
-	return "/v1/browser-access/policies/" + url.PathEscape(kind) + "/" + url.PathEscape(resourceID) + "/" + url.PathEscape(routeID)
+func viewerPolicyPath(tunnelID, routeID string) string {
+	return "/v1/browser-access/policies/tunnel/" + url.PathEscape(tunnelID) + "/" + url.PathEscape(routeID)
 }
 
-func (c *Client) GetViewerPolicy(ctx context.Context, kind, resourceID, routeID string) (ViewerPolicy, error) {
+func (c *Client) GetViewerPolicy(ctx context.Context, tunnelID, routeID string) (ViewerPolicy, error) {
 	var out ViewerPolicy
-	err := c.do(ctx, http.MethodGet, viewerPolicyPath(kind, resourceID, routeID), nil, &out)
+	err := c.do(ctx, http.MethodGet, viewerPolicyPath(tunnelID, routeID), nil, &out)
 	return out, err
 }
 
-func (c *Client) SetViewerPolicy(ctx context.Context, kind, resourceID, routeID string, input ViewerPolicyInput) (ViewerPolicy, error) {
+func (c *Client) SetViewerPolicy(ctx context.Context, tunnelID, routeID string, input ViewerPolicyInput) (ViewerPolicy, error) {
 	var out ViewerPolicy
-	err := c.do(ctx, http.MethodPut, viewerPolicyPath(kind, resourceID, routeID), input, &out)
+	err := c.do(ctx, http.MethodPut, viewerPolicyPath(tunnelID, routeID), input, &out)
 	return out, err
 }

@@ -51,7 +51,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/offlineaudit"
 	peeridentityenrollment "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/peeridentity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
@@ -363,7 +362,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		LocalControlToken: localControlToken, Transport: transport, RunContext: ctx,
 		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry, InspectorHTTP: inspectorService, InboxPath: inboxPath,
 		PrivateRoutesEvents: machineEvents.Subscribe(machineevents.TopicPrivateRoutes),
-		PreviewsChanged:     machineEvents.Subscribe(machineevents.TopicPreviews).Changed(),
+		PreviewsChanged:     machineEvents.Subscribe(machineevents.TopicTunnels).Changed(),
 	})
 	if err != nil {
 		return nil, err
@@ -397,7 +396,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	{
 		// Not private_routes: it moves for every preview and route of the whole account, and the attachment answer holds
 		// only this machine's edges, previews and tunnels.
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed()})
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed()})
 		if attachErr != nil {
 			return nil, attachErr
 		}
@@ -813,16 +812,8 @@ func newInspectorService(controlURL, stateRoot string, transport http.RoundTripp
 		return nil, nil, nil, err
 	}
 	store := inspector.NewStore()
-	// An unreadable background file resumes nothing (its own loader reports it), so no policy is kept either.
-	resumable, _ := preview.NewBackgroundStore(filepath.Join(stateRoot, "preview", "background-previews.json")).Load()
-	resumes := map[string]bool{}
-	for _, record := range resumable {
-		resumes[record.Request.PreviewID] = true
-	}
-	// A tunnel's setting is kept under its route id; which routes exist is known only once the server answers.
-	// shortcut: a deleted tunnel's setting stays in the file (2000 fit), upgrade when the server names deleted routes
-	keep := func(id string) bool { return resumes[id] || !strings.HasPrefix(id, "preview_") }
-	if err := store.RestorePolicies(filepath.Join(stateRoot, "preview", "inspector-policies.json"), keep); err != nil {
+	// shortcut: the setting of a tunnel deleted while the daemon was down stays in the file (2000 fit), upgrade when the server names deleted routes
+	if err := store.RestorePolicies(filepath.Join(stateRoot, "preview", "inspector-policies.json")); err != nil {
 		return nil, nil, nil, err
 	}
 	registry := inspector.NewRegistry()

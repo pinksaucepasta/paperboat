@@ -427,7 +427,7 @@ func TestTunnelV1AcceptsCanonicalServerResourceShapesAndRedactsFailure(t *testin
 
 func TestTunnelV1RejectsTrailingResponseJSON(t *testing.T) {
 	for _, body := range []string{
-		`{"data":{"schema":"paperboat.preview-tunnel/v1","kind":"tunnel","id":"tun_1"} {}}`,
+		`{"data":{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"tun_1"} {}}`,
 	} {
 		t.Run(body[:20], func(t *testing.T) {
 			client := tunnelTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -445,7 +445,7 @@ func TestTunnelOperationV1IsBoundAndRedactsFailureText(t *testing.T) {
 	operation := validTunnelOperationTestValue("tunnel", "tun_1")
 	operation.Phase = "failed"
 	operation.State = "failed"
-	operation.Error = &PreviewTunnelAPIError{Schema: TunnelV1Schema, Kind: "error", Code: "origin_failed", Component: "origin", Message: "PRIVATE_PAYLOAD", Outcome: "failed", RepairAction: "PRIVATE_ACTION", RequestID: "request_1", CorrelationID: "correlation_1"}
+	operation.Error = &tunnelv1.APIError{Schema: TunnelV1Schema, Kind: "error", Code: "origin_failed", Component: "origin", Message: "PRIVATE_PAYLOAD", Outcome: "failed", RepairAction: "PRIVATE_ACTION", RequestID: "request_1", CorrelationID: "correlation_1"}
 	client := tunnelTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/operations/operation_1" {
 			t.Fatalf("request=%s %s", r.Method, r.URL.Path)
@@ -462,7 +462,7 @@ func TestTunnelOperationV1IsBoundAndRedactsFailureText(t *testing.T) {
 }
 
 func TestTunnelOperationV1RejectsOtherResourceFamilies(t *testing.T) {
-	operation := validTunnelOperationTestValue("preview_lease", "preview_1")
+	operation := validTunnelOperationTestValue("workspace_domain", "domain_1")
 	client := tunnelTestClient(t, func(w http.ResponseWriter, _ *http.Request) { writeTunnelTestData(t, w, operation) })
 	if _, err := client.GetTunnelOperationV1(context.Background(), operation.ID); !errors.Is(err, ErrUnsafeTunnelResponse) {
 		t.Fatalf("error=%v", err)

@@ -212,7 +212,7 @@ func TestObservePreviewOriginPostsTheOriginStateAndReturnsTheCanonicalLease(t *t
 		wantState  string
 		wantServer string
 	}{{false, "down", "origin_unavailable", "unavailable"}, {true, "ready", "ready", "ready"}} {
-		proofs := &readinessProofSource{t: t, operation: "operation_origin_1", path: "/v1/previews/prv_dispatch_1/readiness"}
+		proofs := &readinessProofSource{t: t, operation: "operation_origin_1", path: "/v1/tunnels/prv_dispatch_1/readiness"}
 		transport := readinessRoundTripper(func(request *http.Request) (*http.Response, error) {
 			body, _ := io.ReadAll(request.Body)
 			if !strings.Contains(string(body), `"origin_state":"`+tc.wantOrigin+`"`) || !strings.Contains(string(body), `"allocation_state":"ready"`) || request.Header.Get("If-Match") != lease.ETag || request.Header.Get("Idempotency-Key") != "operation_origin_1" {

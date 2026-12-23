@@ -41,7 +41,7 @@ func (a *delayedPublicationAuthority) Renew(_ context.Context, _ preview.Lease, 
 	defer a.mu.Unlock()
 	a.renewals++
 	a.lease.Generation++
-	a.lease.ETag = fmt.Sprintf(`"ptv1:preview_lease:cHJ2X3B1Ymxpc2g:%d"`, a.lease.Generation)
+	a.lease.ETag = fmt.Sprintf(`"ptv1:tunnel:cHJ2X3B1Ymxpc2g:%d"`, a.lease.Generation)
 	a.lease.LastRenewedAt = time.Now().UTC()
 	a.lease.LeaseDeadline = a.lease.LastRenewedAt.Add(30 * time.Second)
 	return a.lease, nil
@@ -64,7 +64,7 @@ func (a *delayedPublicationAuthority) Run(ctx context.Context, _ preview.Lease, 
 	a.mu.Lock()
 	a.lease.State, a.lease.EdgeState = "ready", "ready"
 	a.lease.Generation++
-	a.lease.ETag = fmt.Sprintf(`"ptv1:preview_lease:cHJ2X3B1Ymxpc2g:%d"`, a.lease.Generation)
+	a.lease.ETag = fmt.Sprintf(`"ptv1:tunnel:cHJ2X3B1Ymxpc2g:%d"`, a.lease.Generation)
 	lease := a.lease
 	a.mu.Unlock()
 	if err := ready(lease); err != nil {
@@ -96,15 +96,15 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 	defer origin.Close()
 	authority := &delayedPublicationAuthority{publishAfter: 35 * time.Second}
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/previews" {
-			owner := body["owner_session_id"].(string)
-			target := body["target"].(map[string]any)
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
+			owner := requestLease(body)["owner_session_id"].(string)
+			target := body["origin"].(map[string]any)
 			deadline, err := time.Parse(time.RFC3339Nano, body["expires_at"].(string))
 			if err != nil {
 				t.Error(err)
 			}
 			now := time.Now().UTC()
-			authority.lease = preview.Lease{Schema: preview.PreviewTunnelSchemaV1, Kind: preview.PreviewLeaseKind, ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: preview.OwnerSessionLocalLease, Target: preview.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:preview_lease:cHJ2X3B1Ymxpc2g:1"`}
+			authority.lease = preview.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: preview.OwnerSessionLocalLease, Target: preview.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
 			ownerDone, err := registry.OwnerSessionDoneForTarget("acct_cli", "machine_cli", owner, preview.OwnerSessionLocalLease, authority.lease.Target)
 			if err != nil {
 				t.Error(err)
@@ -118,12 +118,12 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 			authority.mu.Lock()
 			authority.host = host
 			authority.mu.Unlock()
-			return apiLeaseFromPreview(lease), lease.ETag, http.StatusOK
+			return preview.LeaseToAPI(lease), lease.ETag, http.StatusOK
 		}
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/previews/prv_publish" {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_publish" {
 			authority.mu.Lock()
 			defer authority.mu.Unlock()
-			return apiLeaseFromPreview(authority.lease), authority.lease.ETag, http.StatusOK
+			return preview.LeaseToAPI(authority.lease), authority.lease.ETag, http.StatusOK
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/machines/machine_cli/events/wait" {
 			// A ready lease's observer long-polls its machine's topics (ff03f92a4); no topic moves here.

@@ -22,7 +22,7 @@ func TestLeaseObserverCarrierRetriesTransportFailure(t *testing.T) {
 func TestLeaseObserverCarrierWaitsForStableHostReadiness(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	base := Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_observer_01", AccountID: "account_01", ActorID: "actor_01",
+		ID: "preview_observer_01", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public",
 		Endpoint: "", EndpointState: "custom_domain_not_ready", DomainCount: 1, LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_01", ETag: formatLeaseETag("preview_observer_01", 1), Generation: 1,
@@ -78,7 +78,7 @@ func TestLeaseObserverCarrierWaitsForStableHostReadiness(t *testing.T) {
 func TestLeaseObserverCarrierRequiresCustomerDomainWhenProjectionHasNoURL(t *testing.T) {
 	now := time.Now().UTC()
 	lease := Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_observer_no_domain", AccountID: "account_01", ActorID: "actor_01",
+		ID: "preview_observer_no_domain", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public",
 		EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "ready", OriginState: "ready",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_no_domain", ETag: formatLeaseETag("preview_observer_no_domain", 1), Generation: 1,
@@ -95,7 +95,7 @@ func TestLeaseObserverCarrierRequiresCustomerDomainWhenProjectionHasNoURL(t *tes
 
 func TestLeaseObserverCarrierRejectsChangedLease(t *testing.T) {
 	now := time.Now().UTC()
-	base := Lease{Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_observer_02", AccountID: "account_01", ActorID: "actor_01", OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public", Endpoint: "https://preview.example.test", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_02", ETag: formatLeaseETag("preview_observer_02", 1), Generation: 1}
+	base := Lease{ID: "preview_observer_02", AccountID: "account_01", ActorID: "actor_01", OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public", Endpoint: "https://preview.example.test", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_02", ETag: formatLeaseETag("preview_observer_02", 1), Generation: 1}
 	changed := base
 	changed.ID = "preview_other_02"
 	carrier, err := NewLeaseObserverCarrier(LeaseObserverCarrierConfig{Reader: leaseReaderFunc(func(context.Context, string) (Lease, error) { return changed, nil })})
@@ -177,8 +177,8 @@ func (f *fakeLeaseChanges) WaitMachineEvents(ctx context.Context, machineID stri
 		f.mu.Lock()
 		generation, moved := f.generation, f.moved
 		f.mu.Unlock()
-		if generation > known["previews"] {
-			return map[string]int64{"previews": generation}, nil
+		if generation > known["tunnels"] {
+			return map[string]int64{"tunnels": generation}, nil
 		}
 		select {
 		case <-moved:
@@ -215,7 +215,7 @@ func (f *fakeLeaseChanges) readCount() int {
 func TestLeaseObserverCarrierReadsReadyLeaseOnlyOnChange(t *testing.T) {
 	now := time.Now().UTC()
 	ready := Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_observer_idle", AccountID: "account_01", ActorID: "actor_01",
+		ID: "preview_observer_idle", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public",
 		Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_idle", ETag: formatLeaseETag("preview_observer_idle", 1), Generation: 1,
@@ -281,7 +281,7 @@ func TestLeaseObserverPendingPollBacksOff(t *testing.T) {
 func TestLeaseObserverCarrierPollsPendingLeaseWithoutTopicMove(t *testing.T) {
 	now := time.Now().UTC()
 	pending := Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_observer_pending", AccountID: "account_01", ActorID: "actor_01",
+		ID: "preview_observer_pending", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "terminal", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
 		EndpointState: "pending", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_pending", ETag: formatLeaseETag("preview_observer_pending", 1), Generation: 1,

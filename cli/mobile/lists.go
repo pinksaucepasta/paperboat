@@ -173,7 +173,7 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	page, err := client.ListPublications(ctx, a.str("cursor"), limit, filters)
+	page, err := client.ListTunnelsV1Filtered(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
 	}
@@ -181,44 +181,37 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 		return nil, err
 	}
 	items := make([]map[string]any, 0, len(page.Items))
-	for _, p := range page.Items {
-		items = append(items, tunnelRow(p, ended))
+	for _, t := range page.Items {
+		items = append(items, tunnelRow(t, ended))
 	}
 	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }
 
-func tunnelRow(p api.Publication, ended bool) map[string]any {
-	var row map[string]any
-	var endsAt *time.Time
-	if t := p.Tunnel; t != nil {
-		address, target := t.StableEndpoint, "" // host:port when it serves only TCP or UDP ports, which no browser opens
-		if strings.Contains(address, "://") {
-			address = publicURL(address)
-		}
-		if t.Target != nil {
-			target = t.Target.Address
-		}
-		port := t.Target != nil && (t.Target.Scheme == "tcp" || t.Target.Scheme == "udp")
-		row = map[string]any{"id": t.ID, "name": t.Name, "url": address, "target": target, "state": t.DesiredState, "status": t.SummaryCode, "machineId": t.CreatedByHostID,
-			"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, port)}
-		endsAt = t.ExpiresAt
-	} else {
-		l := p.Preview
-		row = map[string]any{"id": l.ID, "name": "", "url": publicURL(l.Endpoint), "target": l.Target.Address, "state": "active", "status": previewStatus(l.State), "machineId": l.OwnerMachineID,
-			"access": whoOpens(l.AccessMode, l.EffectiveAccess, l.AllowedViewers, false)}
-		endsAt = l.UserDeadline
+func tunnelRow(t api.Tunnel, ended bool) map[string]any {
+	address, target, name, status := t.StableEndpoint, "", t.Name, t.SummaryCode // host:port when it serves only TCP or UDP ports, which no browser opens
+	if strings.Contains(address, "://") {
+		address = publicURL(address)
 	}
+	port := false
+	if t.Target != nil {
+		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
+	}
+	if t.Lease != nil {
+		name, status, port = "", leaseStatus(t.Lease.State), false
+	}
+	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
+		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, port)}
 	if ended {
 		row["state"], row["url"] = "ended", ""
 	}
-	if endsAt != nil {
-		row["endsAt"] = endsAt.UTC().Format(time.RFC3339)
+	if t.ExpiresAt != nil {
+		row["endsAt"] = t.ExpiresAt.UTC().Format(time.RFC3339)
 	}
 	return row
 }
 
-// previewStatus is a temporary tunnel's state in the summary codes tunnels have.
-func previewStatus(state string) string {
+// leaseStatus is a temporary tunnel's state in the summary codes tunnels have.
+func leaseStatus(state string) string {
 	switch state {
 	case "allocating", "connecting":
 		return "connecting"

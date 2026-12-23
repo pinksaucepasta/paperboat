@@ -28,10 +28,10 @@ func TestHTTPReadinessPreservesStrongETagAcrossCompressedProxy(t *testing.T) {
 			w.Header().Set("Content-Encoding", "gzip")
 			compressed := gzip.NewWriter(w)
 			defer compressed.Close()
-			_ = json.NewEncoder(compressed).Encode(map[string]any{"data": leaseToAPI(observed)})
+			_ = json.NewEncoder(compressed).Encode(map[string]any{"data": LeaseToAPI(observed)})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": leaseToAPI(observed)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": LeaseToAPI(observed)})
 	}))
 	defer server.Close()
 	base, err := url.Parse(server.URL)
@@ -41,7 +41,7 @@ func TestHTTPReadinessPreservesStrongETagAcrossCompressedProxy(t *testing.T) {
 	observer, err := NewHTTPDispatchReadinessObserver(HTTPDispatchReadinessObserverConfig{
 		ControlURL: server.URL, AllowedHosts: []string{base.Hostname()},
 		Identities: readinessTokenSource("machine-identity"),
-		Proofs:     &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/previews/prv_dispatch_1/readiness"},
+		Proofs:     &readinessProofSource{t: t, operation: "operation_dispatch_1", path: "/v1/tunnels/prv_dispatch_1/readiness"},
 		Transport:  server.Client().Transport,
 	})
 	if err != nil {

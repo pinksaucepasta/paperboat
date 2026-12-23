@@ -52,12 +52,12 @@ port).
   pb tunnel create minecraft --tcp 25565 --udp 25565
   pb tunnel create db --tcp 5432 --private`},
 	"pb tunnel list": {
-		Long: `List tunnels you can see: name, link, access and state (--json has the IDs). Filter with --q
+		Long: `List tunnels you can see, temporary ones too: name, link, access and state (--json has the IDs). Filter with --q
 (name or ID), --state and --owner (mine, shared or an authorized account ID); page with
---cursor and --limit (1-200, default 100). Previews are in pb preview list.`,
+--cursor and --limit (1-200, default 100). --state is live, paused or ended; ended ones are left out without it.`,
 		Example: `
   pb tunnel list
-  pb tunnel list --state active --limit 50
+  pb tunnel list --state paused --limit 50
   pb tunnel list --owner mine --json`},
 	"pb tunnel show": {
 		Long: `Show one tunnel's identity, address, access mode and desired state. Name it by ID or
@@ -367,25 +367,25 @@ status, inspect, replay, stop or delete.`,
 necessarily reachable: if nothing answers on the target yet, visitors see "App not responding"
 until your app starts.`,
 		Example: `
-  pb preview status preview_abc123
-  pb preview status preview_abc123 --json`},
+  pb preview status tunnel_abc123
+  pb preview status tunnel_abc123 --json`},
 	"pb preview make-permanent": {
 		Long: `Take the time limit off a running temporary tunnel. The link stays the same, and so do who can
 open it, the people you allowed, its IP rules, custom domains and team sharing; it keeps working after
 a restart. --name names the tunnel (1 to 63 letters, digits, ".",
 "_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent. Afterwards manage it with pb tunnel.`,
 		Example: `
-  pb preview make-permanent preview_abc123
-  pb preview make-permanent preview_abc123 --name web --json`},
+  pb preview make-permanent tunnel_abc123
+  pb preview make-permanent tunnel_abc123 --name web --json`},
 	"pb preview stop": {
 		Long: `Stop one temporary tunnel, selected by its ID or name: its address stops answering. Other
 tunnels are not affected. The command prints the stopped tunnel, or with
 --json the stopped resource. pb preview delete does the same.`,
 		Example: `
-  pb preview stop preview_abc123
-  pb preview stop preview_abc123 --json`},
+  pb preview stop tunnel_abc123
+  pb preview stop tunnel_abc123 --json`},
 	"pb preview delete": {Example: `
-  pb preview delete preview_abc123`},
+  pb preview delete tunnel_abc123`},
 	"pb preview inspect": {
 		Long: `Read or manage the HTTP requests this machine's daemon captured for a temporary tunnel. --id
 shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
@@ -397,11 +397,11 @@ pb tunnel inspect there is no --route.
 Captures are kept as sent, cookies and tokens included: whoever may inspect and replay can act as
 the captured visitor on your service.`,
 		Example: `
-  pb preview inspect preview_abc123 --limit 10
-  pb preview inspect preview_abc123 --min-size 1MB
-  pb preview inspect preview_abc123 --enable --body
-  pb preview inspect preview_abc123 --id cap_123 --curl
-  pb preview inspect preview_abc123 --id cap_123 --json`},
+  pb preview inspect tunnel_abc123 --limit 10
+  pb preview inspect tunnel_abc123 --min-size 1MB
+  pb preview inspect tunnel_abc123 --enable --body
+  pb preview inspect tunnel_abc123 --id cap_123 --curl
+  pb preview inspect tunnel_abc123 --id cap_123 --json`},
 	"pb preview replay": {
 		Long: `Send one captured HTTP request again to the tunnel's origin, by capture ID (from
 pb preview inspect). This repeats whatever the request did, including side effects. Pass
@@ -411,9 +411,9 @@ unlike pb tunnel replay there is no --route.
 --request, --path, --header and --data change the request first; the rest is sent as captured.
 It always goes to the same service.`,
 		Example: `
-  pb preview replay preview_abc123 cap_456
-  pb preview replay preview_abc123 cap_456 --path '/hooks?try=2'
-  pb preview replay preview_abc123 cap_456 --idempotency-key order-42`},
+  pb preview replay tunnel_abc123 cap_456
+  pb preview replay tunnel_abc123 cap_456 --path '/hooks?try=2'
+  pb preview replay tunnel_abc123 cap_456 --idempotency-key order-42`},
 	"pb preview access": {
 		Long: `Without anything else, show who can open this tunnel. Name public (anyone with the link), private
 (only you and the people you add) or team (teammates you grant access) to change it. The address stays
@@ -423,32 +423,32 @@ the same, and people a stricter choice shuts out are signed out at once.
 email. On a private tunnel they are the only ones who get in besides you. On a public one the list limits it
 to you and them.`,
 		Example: `
-  pb preview access preview_abc123
-  pb preview access preview_abc123 private --allow ana@example.com
-  pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
-  pb preview access preview_abc123 public`},
+  pb preview access tunnel_abc123
+  pb preview access tunnel_abc123 private --allow ana@example.com
+  pb preview access tunnel_abc123 --allow '*@example.com' --remove ana@example.com
+  pb preview access tunnel_abc123 public`},
 	"pb preview key": {
-		Long: `An access key lets a script, app or webhook sender use this preview without signing in, when it is
-not open to anyone. It lasts until you delete it, and a preview has at most 10.
+		Long: `An access key lets a script, app or webhook sender use this tunnel without signing in, when it is
+not open to anyone. It lasts until you delete it, and a tunnel has at most 10.
 
 Send it in the header Paperboat-Access-Token: that opens everything, pages too. A sender that cannot
 set headers takes the link with ?paperboat-access-token= and the key; that link never opens a page in
 a browser. Paperboat removes both before your app sees the request.`,
 		Example: `
-  pb preview key create preview_abc123 "deploy hook"
-  pb preview key list preview_abc123
-  pb preview key delete preview_abc123 "deploy hook"`},
-	"pb preview key list": {Long: `Lists the access keys of this preview: their name, ID, when they were made and when they were last
+  pb preview key create tunnel_abc123 "deploy hook"
+  pb preview key list tunnel_abc123
+  pb preview key delete tunnel_abc123 "deploy hook"`},
+	"pb preview key list": {Long: `Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
 used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
-  pb preview key list preview_abc123`},
-	"pb preview key create": {Long: `Creates an access key for this preview and prints it once, with a ready curl line and a webhook link that
+  pb preview key list tunnel_abc123`},
+	"pb preview key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
 carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
-  pb preview key create preview_abc123 "deploy hook"`},
-	"pb preview key delete": {Long: `Deletes an access key of this preview, by its name or ID, after asking. Within 10 seconds,
+  pb preview key create tunnel_abc123 "deploy hook"`},
+	"pb preview key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Within 10 seconds,
 requests and WebSockets that use the key end and new ones are refused.`, Example: `
-  pb preview key delete preview_abc123 "deploy hook"`},
+  pb preview key delete tunnel_abc123 "deploy hook"`},
 	"pb preview ip-rules": {Example: `
-  pb preview ip-rules preview_abc123
-  pb preview ip-rules preview_abc123 --allow 203.0.113.0/24
-  pb preview ip-rules preview_abc123 --clear`},
+  pb preview ip-rules tunnel_abc123
+  pb preview ip-rules tunnel_abc123 --allow 203.0.113.0/24
+  pb preview ip-rules tunnel_abc123 --clear`},
 }

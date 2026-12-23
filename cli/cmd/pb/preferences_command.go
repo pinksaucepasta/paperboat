@@ -30,7 +30,7 @@ func customizationCommand() *cobra.Command {
 	}}
 	root.Flags().Bool("json", false, "print local preferences instead of opening the editor")
 	root.Long = `Customize local shortcuts, command defaults, themes, accent colors, keybindings,
-list density, home order and visibility, favorite actions, columns and preview panels.
+list density, home order and visibility, favorite actions, columns and live tunnel panels.
 Changes stay in a draft until Save changes; leaving a changed draft offers discard.
 Preferences are stored alongside the selected CLI config in a .preferences.json file.
 They are local only and are not synchronized to the account.
@@ -346,7 +346,7 @@ func editPreferenceAppearance(c *cobra.Command, doc *preferences.Document) error
 
 func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 	baseCtx := c.Context()
-	names := []string{"up", "down", "select", "back", "preview_open", "preview_background", "preview_tunnel", "preview_stop"}
+	names := []string{"up", "down", "select", "back", "tunnel_open", "tunnel_background", "tunnel_permanent", "tunnel_stop"}
 	for {
 		items := []selector.Item{{ID: "done", Title: "Done", Action: true}}
 		for _, name := range names {
@@ -381,11 +381,11 @@ func editPreferenceKeys(c *cobra.Command, doc *preferences.Document) error {
 	}
 }
 
-var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions"), "previews": preferences.ColumnIDs("previews"), "tunnels": preferences.ColumnIDs("tunnels")}
+var preferenceColumnCatalog = map[string][]string{"machines": preferences.ColumnIDs("machines"), "sessions": preferences.ColumnIDs("sessions"), "tunnels": preferences.ColumnIDs("tunnels")}
 
 func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 	for {
-		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "previews", Title: "Temporary tunnel list details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
+		choice, err := chooseHomeAction(c, "Columns & panels", []selector.Item{{ID: "machines", Title: "Machine details"}, {ID: "sessions", Title: "Session details"}, {ID: "tunnels", Title: "Tunnel list details"}, {ID: "panels", Title: "Live tunnel panels", Description: "URL, status, errors, and controls always remain visible"}, {ID: "done", Title: "Done", Action: true}})
 		if err != nil {
 			return err
 		}
@@ -393,7 +393,7 @@ func editPreferenceFields(c *cobra.Command, doc *preferences.Document) error {
 			return nil
 		}
 		if choice.ID == "panels" {
-			doc.TUI.PreviewPanels, err = editPreferenceOrder(c, "Live tunnel panels", preferences.PreviewPanelIDs(), nil, doc.TUI.PreviewPanels, nil)
+			doc.TUI.TunnelPanels, err = editPreferenceOrder(c, "Live tunnel panels", preferences.TunnelPanelIDs(), nil, doc.TUI.TunnelPanels, nil)
 		} else {
 			if doc.TUI.Columns == nil {
 				doc.TUI.Columns = map[string][]string{}

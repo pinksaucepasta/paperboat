@@ -28,7 +28,7 @@ func homeItems() []selector.Item {
 	return []selector.Item{
 		{ID: "sessions", Title: "Running sessions"},
 		{ID: "machines", Title: "Machines"},
-		{ID: "previews", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "preview tunnel link url expose"},
+		{ID: "share", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "preview tunnel link url expose"},
 		{ID: "send", Group: group, Title: "Send files", Description: "To one of your machines", Search: "upload copy transfer"},
 		{ID: "services", Group: group, Title: "Services", Description: "Hosts and subnets on your machines' networks", Search: "nas printer lan network publish discover wake 127.100"},
 		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Use the internet through a machine", Search: "proxy socks internet"},

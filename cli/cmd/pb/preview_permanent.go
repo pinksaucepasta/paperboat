@@ -70,16 +70,16 @@ func permanentName(address string) string {
 // isSharedFile: a preview of one Inbox file, which has no app behind it and cannot become a tunnel.
 func isSharedFile(target string) bool { return strings.HasPrefix(target, "file://") }
 
-// becameTunnel is the tunnel the preview was made permanent as, "" when it was not. The watch may not have seen it yet when
-// something else ended the preview (Ctrl+C, too, so ctx may be canceled): the first call asks the server.
-func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID string) string {
-	if c.permanentTunnel() == "" && !c.askedPermanent {
+// becameTunnel reports whether the tunnel was made lasting. The watch may not have seen it yet when something else ended
+// the command (Ctrl+C, too, so ctx may be canceled): the first call asks the server.
+func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID string) bool {
+	if !c.permanent.Load() && !c.askedPermanent {
 		c.askedPermanent = true
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_, _ = c.Get(ctx, previewID)
 	}
-	return c.permanentTunnel()
+	return c.permanent.Load()
 }
 
 // endPermanentPreview is how `pb preview` ends once its preview became a tunnel: the watch of the lease, the owner
@@ -90,12 +90,11 @@ func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClien
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(command.Context()), 5*time.Second)
 	defer cancel()
-	tunnelID := leases.becameTunnel(command.Context(), previewID)
-	if tunnelID == "" {
+	if !leases.becameTunnel(command.Context(), previewID) {
 		return ended
 	}
-	name := tunnelID
-	if tunnel, err := leases.client.GetTunnelV1(ctx, tunnelID); err == nil {
+	name := previewID
+	if tunnel, err := leases.client.GetTunnelV1(ctx, previewID); err == nil {
 		name = tunnel.Name
 	}
 	writer := command.OutOrStdout()

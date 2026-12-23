@@ -23,7 +23,7 @@ func TestCompletionInventoryReadsCanonicalPreviewPages(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"sessions": []any{}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 0, "next_offset": nil}}})
 			return
 		}
-		if r.URL.Path != "/v1/previews" {
+		if r.URL.Path != "/v1/tunnels" {
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			http.NotFound(w, r)
 			return
@@ -36,7 +36,7 @@ func TestCompletionInventoryReadsCanonicalPreviewPages(t *testing.T) {
 		if r.URL.Query().Get("cursor") == "page-two" {
 			id, next = "preview_second", ""
 		}
-		lease := api.PreviewLease{Schema: api.PreviewTunnelSchemaV1, Kind: "preview_lease", ID: id, AccountID: "account_owner", ActorID: "account_owner", OwnerMachineID: "machine_owner", OwnerSessionID: "session_owner", OwnerSessionKind: "foreground", Target: api.PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now}
+		lease := api.PreviewLease{ID: id, AccountID: "account_owner", ActorID: "account_owner", OwnerMachineID: "machine_owner", OwnerSessionID: "session_owner", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, Generation: 1, ETag: `"` + id + `:1"`}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.PreviewLeasePage{Items: []api.PreviewLease{lease}, NextCursor: next}})
 	}))
@@ -46,7 +46,7 @@ func TestCompletionInventoryReadsCanonicalPreviewPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || len(items) != 3 || items[1].Kind != "preview" || items[1].Value != "preview_first" || items[2].Value != "preview_second" || items[1].EnvironmentID != "environment_owner" {
+	if calls != 2 || len(items) != 3 || items[1].Kind != "tunnel" || items[1].Value != "preview_first" || items[2].Value != "preview_second" || items[1].EnvironmentID != "environment_owner" {
 		t.Fatalf("preview completion did not consume canonical pages: calls=%d items=%v", calls, items)
 	}
 }
@@ -57,7 +57,7 @@ func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/v1/previews":
+		case "/v1/tunnels":
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.PreviewLeasePage{}})
 		case "/v1/terminal-sessions":
 			catalogRequests++
@@ -94,7 +94,7 @@ func TestCompletionInventoryListsSessionsInOneCatalogRequest(t *testing.T) {
 }
 
 // Machine names still complete when the preview or session lists cannot be read (the server answered
-// /v1/previews 503 under load and every new daemon completed nothing); the failure is still reported.
+// /v1/tunnels 503 under load and every new daemon completed nothing); the failure is still reported.
 func TestCompletionKeepsMachineNamesWhenPreviewsAndSessionsFail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

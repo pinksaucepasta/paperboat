@@ -15,11 +15,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // previewCaptureIdentity returns the product inspector identity for a lease:
-// owner-addressed by lease ID (the carrier route is an opaque server hash
-// owners never see) with the stable attachment route generation as the
+// addressed by the tunnel's own route, as a lasting tunnel is, so its records and
+// setting outlive being made permanent, with the stable attachment route generation as the
 // uniform triple. The attachment route generation — not the lease generation,
 // which advances on heartbeats — is what the server returns as current
 // authority, so records stay current across renewals and go stale exactly
@@ -37,7 +38,7 @@ func previewCaptureIdentity(lease Lease, routeGeneration uint64) *tunnelmanager.
 		generation = uint64(lease.Generation)
 	}
 	return &tunnelmanager.CaptureIdentity{
-		ResourceID:         lease.ID,
+		ResourceID:         tunnelv1.DefaultRouteID(lease.ID),
 		ResourceGeneration: generation,
 		RouteGeneration:    generation,
 		TargetGeneration:   generation,

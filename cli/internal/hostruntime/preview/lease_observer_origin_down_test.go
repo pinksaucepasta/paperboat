@@ -12,7 +12,7 @@ import (
 func TestLeaseObserverPublishesLeaseWhoseAppIsNotAnswering(t *testing.T) {
 	now := time.Now().UTC()
 	lease := Lease{
-		Schema: PreviewTunnelSchemaV1, Kind: PreviewLeaseKind, ID: "preview_observer_down", AccountID: "account_01", ActorID: "actor_01",
+		ID: "preview_observer_down", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:18732"}, AccessMode: "public",
 		Endpoint: "https://ready-otter.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour),
 		State: "origin_unavailable", AllocationState: "ready", EdgeState: "ready", OriginState: "unavailable",

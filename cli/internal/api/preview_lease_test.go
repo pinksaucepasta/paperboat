@@ -17,9 +17,9 @@ func TestPreviewLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 	now := time.Now().UTC()
 	runtimePrefix := "/v1/runtime/customer.example.test"
 	lease := PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
-		AccessMode: "public", Persistent: false, Endpoint: "", EndpointState: "custom_domain_not_ready",
+		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
+		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		AccessMode: "public", Endpoint: "", EndpointState: "custom_domain_not_ready",
 		LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
 		CreatedAt: now, LastRenewedAt: now,
 	}
@@ -33,7 +33,7 @@ func TestPreviewLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 			t.Errorf("Accept-Encoding = %q, want identity for strong ETag preservation", got)
 		}
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == runtimePrefix+"/v1/previews":
+		case r.Method == http.MethodPost && r.URL.Path == runtimePrefix+"/v1/tunnels":
 			if r.Header.Get("Idempotency-Key") != "create-key" {
 				t.Errorf("create idempotency key = %q", r.Header.Get("Idempotency-Key"))
 			}
@@ -45,37 +45,22 @@ func TestPreviewLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 				t.Errorf("create domains = %s, present=%v; want explicit []", domains, ok)
 			}
 			w.Header().Set("X-Paperboat-Operation-ID", "op_1")
-			writePreviewLeaseEnvelope(t, w, PreviewLeaseOperation{Schema: PreviewTunnelSchemaV1, Kind: "operation", ID: "op_1", ResourceKind: "preview_lease", ResourceID: "prv_1", Phase: "connecting", State: "running", Progress: 50, CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now})
-		case r.Method == http.MethodGet && r.URL.Path == runtimePrefix+"/v1/previews/prv_1":
-			w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzE:1"`)
+			writePreviewLeaseEnvelope(t, w, TunnelOperation{Schema: TunnelV1Schema, Kind: "operation", ID: "op_1", ResourceKind: "tunnel", ResourceID: "prv_1", Phase: "connecting", State: "running", Progress: 50, CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now})
+		case r.Method == http.MethodGet && r.URL.Path == runtimePrefix+"/v1/tunnels/prv_1":
+			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzE:1"`)
 			writePreviewLeaseEnvelope(t, w, lease)
-		case r.Method == http.MethodPost && r.URL.Path == runtimePrefix+"/v1/previews/prv_1/lease/renew":
-			if r.Header.Get("If-Match") != `"ptv1:preview_lease:cHJ2XzE:1"` || r.Header.Get("Idempotency-Key") == "" {
-				t.Errorf("renew headers = %#v", r.Header)
-			}
+		case r.Method == http.MethodPost && r.URL.Path == runtimePrefix+"/v1/tunnel-lease-renewals":
 			lease.Endpoint, lease.EndpointState = "https://preview.customer.example.test", "ready"
 			lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
 			lease.LastRenewedAt = time.Now().UTC()
-			w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzE:2"`)
-			// The server adds the safe carrier route projection after readiness.
-			// Use a wire fixture independent of the client model so omissions fail.
-			raw, err := json.Marshal(lease)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var projection map[string]any
-			if err := json.Unmarshal(raw, &projection); err != nil {
-				t.Fatal(err)
-			}
-			projection["route_id"] = "route_ready_1"
-			writePreviewLeaseEnvelope(t, w, projection)
-		case r.Method == http.MethodDelete && r.URL.Path == runtimePrefix+"/v1/previews/prv_1":
-			if r.Header.Get("If-Match") != `"ptv1:preview_lease:cHJ2XzE:2"` || r.Header.Get("Idempotency-Key") == "" {
+			writePreviewLeaseEnvelope(t, w, map[string]any{"results": []map[string]any{{"tunnel_id": "prv_1", "status": 200, "etag": `"ptv1:tunnel:cHJ2XzE:2"`, "tunnel": lease}}})
+		case r.Method == http.MethodDelete && r.URL.Path == runtimePrefix+"/v1/tunnels/prv_1":
+			if r.Header.Get("If-Match") != `"ptv1:tunnel:cHJ2XzE:2"` || r.Header.Get("Idempotency-Key") == "" {
 				t.Errorf("stop headers = %#v", r.Header)
 			}
 			lease.Endpoint, lease.EndpointState = "", "custom_domain_not_ready"
 			lease.State, lease.AllocationState, lease.EdgeState = "stopped", "released", "down"
-			w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzE:3"`)
+			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzE:3"`)
 			writePreviewLeaseEnvelope(t, w, lease)
 		default:
 			http.NotFound(w, r)
@@ -84,29 +69,30 @@ func TestPreviewLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL+runtimePrefix, config.Credential{AccessToken: "access-token"}, server.Client())
 	created, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		Lease: LeaseOwner{OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground"}, Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"},
 	}, "create-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.ETag != `"ptv1:preview_lease:cHJ2XzE:1"` || created.ID != "prv_1" || created.CreateOperationID != "op_1" || created.Endpoint != "" || created.EndpointState != "custom_domain_not_ready" {
+	if created.ETag != `"ptv1:tunnel:cHJ2XzE:1"` || created.ID != "prv_1" || created.CreateOperationID != "op_1" || created.Endpoint != "" || created.EndpointState != "custom_domain_not_ready" {
 		t.Fatalf("created lease = %#v", created)
 	}
-	renewed, err := client.RenewPreviewLease(context.Background(), created, "session_1", "renew-key")
-	if err != nil {
-		t.Fatal(err)
+	results, err := client.RenewPreviewLeases(context.Background(), []PreviewLeaseRenewal{{Lease: created, OwnerSessionID: "session_1"}}, "renew-key")
+	if err != nil || results[0].Err != nil {
+		t.Fatal(err, results)
 	}
-	if renewed.ETag != `"ptv1:preview_lease:cHJ2XzE:2"` || renewed.State != "ready" || renewed.Endpoint != "https://preview.customer.example.test" || renewed.EndpointState != "ready" || renewed.RouteID != "route_ready_1" {
+	renewed := results[0].Lease
+	if renewed.ETag != `"ptv1:tunnel:cHJ2XzE:2"` || renewed.State != "ready" || renewed.Endpoint != "https://preview.customer.example.test" || renewed.EndpointState != "ready" {
 		t.Fatalf("renewed lease = %#v", renewed)
 	}
 	stopped, err := client.StopPreviewLease(context.Background(), renewed, "stop-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stopped.State != "stopped" || stopped.Endpoint != "" || stopped.EndpointState != "custom_domain_not_ready" || stopped.ETag != `"ptv1:preview_lease:cHJ2XzE:3"` {
+	if stopped.State != "stopped" || stopped.Endpoint != "" || stopped.EndpointState != "custom_domain_not_ready" || stopped.ETag != `"ptv1:tunnel:cHJ2XzE:3"` {
 		t.Fatalf("stopped lease = %#v", stopped)
 	}
-	if strings.Join(methods, ",") != "POST "+runtimePrefix+"/v1/previews,GET "+runtimePrefix+"/v1/previews/prv_1,POST "+runtimePrefix+"/v1/previews/prv_1/lease/renew,DELETE "+runtimePrefix+"/v1/previews/prv_1" {
+	if strings.Join(methods, ",") != "POST "+runtimePrefix+"/v1/tunnels,GET "+runtimePrefix+"/v1/tunnels/prv_1,POST "+runtimePrefix+"/v1/tunnel-lease-renewals,DELETE "+runtimePrefix+"/v1/tunnels/prv_1" {
 		t.Fatalf("methods = %v", methods)
 	}
 }
@@ -114,12 +100,12 @@ func TestPreviewLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 func TestPreviewLeaseClientRejectsUnsafeResource(t *testing.T) {
 	client := New("https://api.example.test", config.Credential{}, nil)
 	if _, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, ExpiresAt: func() *time.Time { value := time.Now().Add(-time.Minute); return &value }(),
+		Lease: LeaseOwner{OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground"}, Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"}, ExpiresAt: func() *time.Time { value := time.Now().Add(-time.Minute); return &value }(),
 	}, "create-key"); !errors.Is(err, ErrPreviewLeaseInvalid) {
 		t.Fatalf("past deadline error = %v", err)
 	}
 	unsafe := PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
+		ID: "prv_1", AccountID: "acct_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground",
 		AccessMode: "public", Endpoint: "http://unsafe.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(time.Hour), ETag: `"etag"`,
 	}
 	if err := validatePreviewLease(unsafe); !errors.Is(err, ErrPreviewLeaseInvalid) {
@@ -137,7 +123,7 @@ func writePreviewLeaseEnvelope(t *testing.T, writer http.ResponseWriter, value a
 
 func TestPreviewStopRefreshesRenewalConflictWithSameKey(t *testing.T) {
 	now := time.Now().UTC()
-	lease := PreviewLease{Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, ETag: `"ptv1:preview_lease:cHJ2XzE:1"`}
+	lease := PreviewLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
 	deletes := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
@@ -150,14 +136,14 @@ func TestPreviewStopRefreshesRenewalConflictWithSameKey(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":{"code":"generation_conflict","message":"renewed"}}`))
 				return
 			}
-			if r.Header.Get("If-Match") != `"ptv1:preview_lease:cHJ2XzE:2"` {
+			if r.Header.Get("If-Match") != `"ptv1:tunnel:cHJ2XzE:2"` {
 				t.Error("stale generation reused")
 			}
 			lease.State = "stopped"
 			lease.AllocationState = "released"
 			lease.EdgeState = "down"
 		}
-		w.Header().Set("ETag", `"ptv1:preview_lease:cHJ2XzE:2"`)
+		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzE:2"`)
 		writePreviewLeaseEnvelope(t, w, lease)
 	}))
 	defer server.Close()
@@ -170,7 +156,7 @@ func TestPreviewStopRefreshesRenewalConflictWithSameKey(t *testing.T) {
 
 func TestPreviewStopConflictRetriesAreBounded(t *testing.T) {
 	now := time.Now().UTC()
-	lease := PreviewLease{Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, ETag: `"ptv1:preview_lease:cHJ2XzE:1"`}
+	lease := PreviewLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, ETag: `"ptv1:tunnel:cHJ2XzE:1"`}
 	for _, code := range []string{"generation_conflict", "forbidden"} {
 		t.Run(code, func(t *testing.T) {
 			deletes, reads := 0, 0
@@ -201,11 +187,11 @@ func TestPreviewStopConflictRetriesAreBounded(t *testing.T) {
 
 func TestPreviewResponseValidationDoesNotExposePayload(t *testing.T) {
 	now := time.Now().UTC()
-	lease := PreviewLease{Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now}
+	lease := PreviewLease{ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now}
 	for _, field := range []string{"etag", "access_mode", "endpoint_state"} {
 		t.Run(field, func(t *testing.T) {
 			response := lease
-			etag := `"ptv1:preview_lease:cHJ2XzE:1"`
+			etag := `"ptv1:tunnel:cHJ2XzE:1"`
 			if field == "etag" {
 				etag = "PRIVATE_TOKEN"
 			} else if field == "access_mode" {
@@ -261,8 +247,8 @@ func TestPreviewResponseValidationDoesNotExposePayload(t *testing.T) {
 func TestPreviewLeaseAcceptsEndedOnlyForTerminalLeases(t *testing.T) {
 	now := time.Now().UTC()
 	lease := PreviewLease{
-		Schema: PreviewTunnelSchemaV1, Kind: "preview_lease", ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
-		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: PreviewLeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
+		ID: "prv_1", AccountID: "acct_1", ActorID: "actor_1",
+		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "public", EndpointState: "ended",
 		LeaseDeadline: now.Add(time.Hour), AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
 		CreatedAt: now, LastRenewedAt: now,

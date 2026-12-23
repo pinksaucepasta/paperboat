@@ -17,11 +17,11 @@ func accessKeyCommand(kind string) *cobra.Command {
 	root := &cobra.Command{Use: "key", Short: "Manage access keys, for scripts and webhooks that can't sign in"}
 	list := &cobra.Command{Use: "list <" + kind + ">", Short: "List access keys", Args: commandArgs(cobra.ExactArgs(1)),
 		RunE: func(command *cobra.Command, args []string) error {
-			link, err := keyedLinkOf(command, kind, args[0])
+			link, err := keyedLinkOf(command, args[0])
 			if err != nil {
 				return err
 			}
-			keys, err := link.client.AccessKeys(command.Context(), kind+"s", link.id)
+			keys, err := link.client.AccessKeys(command.Context(), link.id)
 			if err != nil {
 				return err
 			}
@@ -32,11 +32,11 @@ func accessKeyCommand(kind string) *cobra.Command {
 		}}
 	create := &cobra.Command{Use: "create <" + kind + "> <name>", Short: "Create an access key and show it once", Args: commandArgs(cobra.ExactArgs(2)),
 		RunE: func(command *cobra.Command, args []string) error {
-			link, err := keyedLinkOf(command, kind, args[0])
+			link, err := keyedLinkOf(command, args[0])
 			if err != nil {
 				return err
 			}
-			key, err := link.client.CreateAccessKey(command.Context(), kind+"s", link.id, args[1])
+			key, err := link.client.CreateAccessKey(command.Context(), link.id, args[1])
 			if err != nil {
 				return err
 			}
@@ -48,11 +48,11 @@ func accessKeyCommand(kind string) *cobra.Command {
 		}}
 	remove := &cobra.Command{Use: "delete <" + kind + "> <key>", Short: "Delete an access key, by name or ID", Args: commandArgs(cobra.ExactArgs(2)),
 		RunE: func(command *cobra.Command, args []string) error {
-			link, err := keyedLinkOf(command, kind, args[0])
+			link, err := keyedLinkOf(command, args[0])
 			if err != nil {
 				return err
 			}
-			keys, err := link.client.AccessKeys(command.Context(), kind+"s", link.id)
+			keys, err := link.client.AccessKeys(command.Context(), link.id)
 			if err != nil {
 				return err
 			}
@@ -63,7 +63,7 @@ func accessKeyCommand(kind string) *cobra.Command {
 				if err := confirmMutation(command, "", "Delete the access key "+key.Name+"? Scripts and webhooks that use it stop working."); err != nil {
 					return err
 				}
-				if err := link.client.DeleteAccessKey(command.Context(), kind+"s", link.id, key.ID); err != nil {
+				if err := link.client.DeleteAccessKey(command.Context(), link.id, key.ID); err != nil {
 					return err
 				}
 				return tunnelOutput(command, map[string]string{"id": key.ID, "name": key.Name, "state": "deleted"}, "Deleted the access key "+key.Name)
@@ -84,15 +84,11 @@ type keyedLink struct {
 	id, url string
 }
 
-func keyedLinkOf(command *cobra.Command, kind, selector string) (keyedLink, error) {
+func keyedLinkOf(command *cobra.Command, selector string) (keyedLink, error) {
 	ctx := command.Context()
 	client, err := tunnelDependenciesOf(ctx).client(command)
 	if err != nil {
 		return keyedLink{}, err
-	}
-	if kind == "preview" {
-		lease, err := client.GetPreviewLease(ctx, selector)
-		return keyedLink{client, lease.ID, strings.TrimSuffix(lease.Endpoint, "/")}, err
 	}
 	id, err := tunnelDependenciesOf(ctx).resolve(ctx, client, selector)
 	if err != nil {
