@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -294,6 +295,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return updateCommand(ctx, args[1:], out)
 	case "uninstall":
 		return uninstall(ctx, args[1:], out)
+	case "database": // cron runs this (the backup schedule), so help does not list it
+		return database.RunScheduled(ctx, out, version, args[1:])
 	default:
 		if strings.HasPrefix(args[0], "-") {
 			return usage("unknown flag " + args[0] + "; run pbh help")

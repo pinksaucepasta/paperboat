@@ -419,7 +419,9 @@ apps_unavailable
 architecture
 archive
 archived
+archived_at
 archived_segments
+archiving
 are
 aren't
 arg
@@ -432,6 +434,7 @@ arm
 around
 arp
 array
+arrived
 artifact
 artifact_hash
 artifact_verification
@@ -613,6 +616,11 @@ backlog_full
 backoff
 backspace
 backup
+backup_archiver
+backup_fresh
+backup_passphrase
+backup_wal
+backups
 backwards
 bad
 bad_refresh_token
@@ -1114,6 +1122,7 @@ changed_names
 changes
 changing
 channel
+channel_binding
 character
 characters
 charge
@@ -1204,6 +1213,7 @@ client_configuration_unavailable
 client_credential_reference
 client_decode
 client_disconnected
+client_email
 client_gone
 client_helper_read
 client_id
@@ -1253,6 +1263,7 @@ closing
 cloud
 cloudflare
 cloudflare_api_url
+clusters
 cmd
 cname
 code
@@ -1420,6 +1431,7 @@ connect_ms_p99
 connect_on_apply
 connect_ready_timeout
 connect_status
+connect_timeout
 connect_timeout_ms
 connected
 connected_at
@@ -1650,6 +1662,7 @@ credentials_minted_total
 credits_exhausted
 critical
 crl
+cron
 crypto
 csrf
 csrf_failed
@@ -1700,6 +1713,7 @@ dashboard
 dashes
 data
 data-carrier
+data_dir
 database
 database_busy
 database_operation
@@ -2058,6 +2072,7 @@ draining
 drive
 driver
 drop
+drop_seen
 dropped
 dropped_bytes
 dropped_events
@@ -2516,6 +2531,8 @@ factory
 fail
 fail-closed
 failed
+failed_at
+failed_count
 failed_records
 failed_retryable
 failure
@@ -2832,6 +2849,7 @@ glitchtip
 global
 global_manifest
 gnome
+go
 go-w
 goaway
 goes
@@ -3050,7 +3068,9 @@ hosts
 hostservice
 hoststate
 hour
+hourly
 hours
+how
 html_url
 http
 http/1.0
@@ -3638,9 +3658,13 @@ larger
 last
 last_active_at
 last_applied_revision
+last_archived
 last_check
 last_delivered
+last_failed
 last_failure
+last_good
+last_good_at
 last_heartbeat_at
 last_name
 last_output_sequence
@@ -3844,6 +3868,7 @@ localtestroot
 localwait
 location
 lock
+lock_public
 lock_timeout
 lock_ttl
 lock_wait_ms
@@ -4362,6 +4387,7 @@ month_start
 monthly_traffic_bytes
 more
 most
+mount
 mounted
 mouse
 mouse_click
@@ -4435,6 +4461,7 @@ needed
 needed_bytes
 needs
 needs_action
+needs_full
 needs_login
 negative
 negotiate
@@ -4704,6 +4731,7 @@ old_read_join
 old_set_id
 older
 older_recordings_readable
+oldest
 oldest_version
 omitted
 omitted_after_reconnect
@@ -4720,6 +4748,7 @@ online
 online_machines
 online_window
 only
+onto
 opaque
 opaque_native_connection
 open
@@ -5019,6 +5048,7 @@ paperboat_certificates_enabled
 paperboat_checkout_operation
 paperboat_config
 paperboat_database_dsn
+paperboat_database_dsn_file
 paperboat_diagnostic_persistence_available
 paperboat_diagnostic_queue_dropped_total_snapshot
 paperboat_diagnostic_records_dropped_total_snapshot
@@ -5259,6 +5289,7 @@ pb_wss
 pbat
 pbh
 pbr
+pbrk
 pbt
 pcblist_n
 peer
@@ -5366,7 +5397,12 @@ pfctl
 pg_advisory_xact_lock
 pg_advisory_xact_lock_shared
 pg_constraint
+pg_createcluster
+pg_ctlcluster
+pg_dropcluster
+pg_lsclusters
 pg_table
+pgbackrest
 pgx
 phone
 phone_deliveries
@@ -5491,6 +5527,7 @@ postgres_query_canceled
 postgres_serialization
 postgres_unique_violation
 postgresql
+postgresql-common
 posthog
 posthog_capture_host
 posthog_capture_key
@@ -5740,6 +5777,7 @@ process_runtime
 processes
 processlaunch
 processlifetime
+processor
 produced
 product
 product_changed
@@ -6589,6 +6627,7 @@ restarting
 restarts
 restoration
 restore
+restore-test
 restore_failed
 restore_ok
 restore_relays_ok
@@ -7106,6 +7145,7 @@ serves
 serves_detached
 serves_foreground
 service
+service_account
 service_browser_policies
 service_build
 service_busy
@@ -7502,6 +7542,7 @@ states
 static
 statistics
 statm
+stats_reset
 status
 status_bar
 status_changed
@@ -7518,6 +7559,7 @@ status_transitions
 statusbar
 stay
 stayed
+stays
 stderr
 stdin
 stdin_to_socket
@@ -7692,6 +7734,7 @@ systemd
 systemenv
 tab
 table
+tables
 tag
 tag_rule
 tags
@@ -7722,6 +7765,7 @@ target_removed
 target_route_id
 target_rps
 target_scheme
+target_session_attrs
 target_unhealthy
 target_update
 target_version
@@ -8339,6 +8383,7 @@ unlock
 unlocked
 unmarshal
 unmount
+unpack
 unpadded
 unpaired
 unreachable
@@ -8539,6 +8584,7 @@ users
 uses
 uses_its_own_ssh
 using
+utc
 utf8
 uuidv
 valid
@@ -8645,6 +8691,7 @@ waits
 wake
 wake-on-lan
 wakes
+wal_bytes
 want
 warm
 warm-up
@@ -8668,6 +8715,7 @@ webhook_url
 websites
 websocket
 websocket_ticket
+weekly
 weekly_active
 welcome
 welcome_invalid
