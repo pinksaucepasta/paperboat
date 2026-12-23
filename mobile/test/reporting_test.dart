@@ -74,7 +74,7 @@ void main() {
 
   const ref = 'support_0b6f7c1e-3d2a-4c5b-9e8f-1a2b3c4d5e6f';
   const sentence =
-      'Paperboat could not list your previews. Support reference: $ref.';
+      'Paperboat could not list your tunnels. Support reference: $ref.';
 
   test('distinct failures from one place each keep their own reference', () {
     final filter = ReportFilter();

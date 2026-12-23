@@ -273,6 +273,11 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   local v; v=$(sed -n 's/.*"packageManager": "bun@\(.*\)".*/\1/p' status/package.json)
   [ -n "${CIRCLECI:-}" ] && curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null
   step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
+  [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  step "status: the problems page in a browser"
+  check npm install --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
 }
 
 policy_job() {
@@ -288,6 +293,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_ci_reuse.py # the job groups' inputs against go.mod, the paths the modules read and continue.yml's jobs
   check python3 -m unittest discover -s tools -p test_ci_shards.py # the e2e cell weights against the Go test's matrix
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
+  check python3 -m unittest discover -s tools -p test_status_alive.py
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep # the golden harness's group-lease tests and the sweep's tables against the console (8 s; the whole e2e/selftests discover is 743 s)
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
@@ -296,9 +302,10 @@ policy_job() {
   in_dir tools python3 -m unittest test_check_server_deployed test_check_fleet_deployed
   in_dir tools python3 -m unittest test_console_sourcemaps
   check python3 -m unittest discover -s deploy -p 'test_*.py'
-  apt_install shellcheck; check shellcheck deploy/pgbackrest/backup.sh deploy/test_pgbackrest.sh deploy/test_console_caddy.sh
+  apt_install shellcheck; check shellcheck deploy/pgbackrest/backup.sh deploy/test_pgbackrest.sh deploy/test_console_caddy.sh deploy/test_console_swap.sh deploy/console-host/swap.sh
   check sh deploy/test_pgbackrest.sh # backup.sh round trip: backups, restore tests, a point-in-time restore (postgres:17 container)
   check sh deploy/test_console_caddy.sh # the console host's Caddyfile in release.yml's Caddy: adapts, both logs keep no credential
+  check sh deploy/test_console_swap.sh # a console deploy answers every request, and a broken new slot changes nothing
   d=$(ls server/internal/db/migrations | sed -n 's/^\([0-9][0-9]*\)_.*/\1/p' | sort | uniq -d)
   [ -z "$d" ] || { echo "duplicate migration numbers: $d"; failed=1; }
   check python3 -m unittest discover -s tools/probe -p 'test_*.py'; check bash tools/probe/test_probe.sh

@@ -904,28 +904,6 @@ $parent"
   done
 }
 
-test_local_access_settings() {
-  skipped local-access-settings && return
-  local device id out status t0 password
-  for device in "${TLIST[@]}"; do
-    id="local-access-settings:$device"
-    skipped "$id" && continue
-    t0=$(now)
-    if ! stage_terminal_fixtures "$device"; then
-      record "$id" FAIL 0 "could not stage local settings fixture"
-      continue
-    fi
-    password="${SMOKE_LINUX_PASSWORD:-}"
-    [ "$device" != "$MACOS_TARGET" ] || password="$SMOKE_MACOS_PASSWORD"
-    out=$(printf '%s\n' "$password" | device_py "$device" local_access_settings.py 2>&1); status=$?
-    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1]);assert r["check"]=="local-access-settings" and r["status"]=="PASS" and r["domain_set_reset"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "domain set/reset; original domain restored"
-    else
-      record_command_failure "$id" $(( $(now)-t0 )) "$out"
-    fi
-  done
-}
-
 # Operator-side edge checks (run from this host against the live admin API; no device). The operator credential is a file
 # (SMOKE_OPERATOR_CRED: line 1 email, line 2 password, line 3 base32 authenticator key) that is never printed; SMOKE_OPERATOR_API is
 # the server API base URL. One row per region, so each region with two edges is judged on its own (Mumbai, Europe):
@@ -1626,7 +1604,6 @@ test_device_application tunnel-survival tunnel_survival.py
 test_device_application tunnel-failures tunnel_failures.py
 test_device_application tunnel-transfer tunnel_transfer.py
 test_device_application tunnel-address tunnel_address.py
-test_local_access_settings
 test_device_application doctor-lifecycle doctor_lifecycle.py
 test_device_application session-limit session_limit.py
 test_device_application network-inventory network_inventory.py

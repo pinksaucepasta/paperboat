@@ -141,6 +141,31 @@ func TestPrivateTCPProxyCarriesTheOwningUser(t *testing.T) {
 	}
 }
 
+// Another user's connection whose owner is slow to find does not hold up the owner's next one.
+func TestPrivateTCPProxyServesTheOwnerDuringASlowLookup(t *testing.T) {
+	var dials, lookups atomic.Int32
+	release := make(chan struct{})
+	defer close(release)
+	proxy := startTCPPeerProxy(t, func(net.Conn) (uint32, error) {
+		if lookups.Add(1) == 1 {
+			<-release
+			return 502, nil
+		}
+		return 501, nil
+	}, 501, &dials)
+	stuck, err := net.Dial("tcp4", strings.TrimPrefix(proxy.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stuck.Close()
+	for lookups.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if !echoes(t, proxy) {
+		t.Fatal("the owner's connection waited for another user's lookup")
+	}
+}
+
 // An IPv6 loopback listener serves its owner and refuses another uid (fake lookup), and the real kernel lookup
 // attributes this process's own ::1 connection.
 func TestPrivateTCPProxyOnIPv6LoopbackServesItsOwnerAndRefusesAnotherUser(t *testing.T) {
@@ -217,6 +242,36 @@ func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
 	defer mu.Unlock()
 	if len(codes) != 2 || codes[0] != "private_access_peer_other_user" || codes[1] != "private_access_peer_lookup_failed" {
 		t.Fatalf("fault codes = %v", codes)
+	}
+}
+
+// A local user who is refused again and again is refused and counted every time, but each reason is reported once a minute.
+func TestPeerGateReportsARepeatedRefusalOnce(t *testing.T) {
+	var reports atomic.Int32
+	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) {
+		if f.Code == "private_access_peer_other_user" {
+			reports.Add(1)
+		}
+	})()
+	peer, _ := net.Pipe()
+	defer peer.Close()
+	gate := &peerGate{uid: 501, owner: func(net.Conn) (uint32, error) { return 502, nil }}
+	refuse := func(times int) {
+		t.Helper()
+		for range times {
+			if gate.allow(peer) {
+				t.Fatal("another user was let in")
+			}
+		}
+	}
+	refuse(1000)
+	if got := gate.refusals()[refusalOtherUser]; got != 1000 || reports.Load() != 1 {
+		t.Fatalf("%d refusals counted, %d reported; want 1000 and 1", got, reports.Load())
+	}
+	gate.reported[refusalOtherUser] = time.Now().Add(-refusalReportEvery)
+	refuse(2)
+	if reports.Load() != 2 {
+		t.Fatalf("%d reports after a minute, want 2", reports.Load())
 	}
 }
 

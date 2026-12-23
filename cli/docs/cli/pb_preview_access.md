@@ -4,13 +4,13 @@ Show or change who can open this preview
 
 ### Synopsis
 
-Without anything else, show who can open this preview. Name public (anyone with the link), private
+Without anything else, show who can open this tunnel. Name public (anyone with the link), private
 (only you and the people you add) or team (teammates you grant access) to change it. The address stays
 the same, and people a stricter choice shuts out are signed out at once.
 
 --allow and --remove add and take off people by email address or *@domain; they sign in with that
-email. On a private preview they are the only ones who get in besides you. On a public one the list decides
-who can open it in a browser; APIs, webhooks and other programs keep passing without signing in.
+email. On a private tunnel they are the only ones who get in besides you. On a public one the list limits it
+to you and them.
 
 JSON output is supported with --json.
 
@@ -47,5 +47,5 @@ pb preview access <preview> [public|private|team] [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

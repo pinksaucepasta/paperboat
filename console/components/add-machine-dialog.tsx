@@ -1,6 +1,6 @@
 "use client"
 
-import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
+import { CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
@@ -35,6 +35,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { useTrack } from "@/lib/analytics"
+import { fieldBox, FieldValue } from "@/components/crumb-picker"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NewMachineAccess } from "@/components/team/new-machine-access"
@@ -171,13 +172,11 @@ function WorkspaceSelect({
   const selected = workspaces.find((workspace) => workspace.id === value)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="Workspace"
-        className="flex h-7 w-full items-center gap-2 rounded-md border border-input bg-input/20 px-2 text-left text-xs/relaxed outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 dark:bg-input/30"
-      >
-        <span className="min-w-0 flex-1 truncate">{selected?.name}</span>
-        {selected && note(selected) && <span className="shrink-0 text-xs text-muted-foreground">{note(selected)}</span>}
-        <CaretDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <DropdownMenuTrigger render={fieldBox} aria-label="Workspace">
+        <FieldValue>
+          <span className="truncate">{selected?.name}</span>
+          {selected && note(selected) && <span className="shrink-0 text-muted-foreground">{note(selected)}</span>}
+        </FieldValue>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-72">
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>

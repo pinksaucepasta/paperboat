@@ -1,7 +1,7 @@
 # Paperboat
 
 Access to your own machines from anywhere: terminals that survive disconnects, remote
-exec, SSH/SCP/rsync, file transfer, preview links and tunnels, and encrypted environment
+exec, SSH/SCP/rsync, file transfer, tunnels, and encrypted environment
 variables. Connections are end-to-end encrypted and peer-to-peer where the network allows.
 Paperboat runs in userspace, so it works alongside your existing VPN instead of replacing it.
 
@@ -16,12 +16,12 @@ pb login              # sign in and add this computer
 pb                    # your machines, running sessions, links and files
 pb ls                 # list your machines
 pb <machine>          # open a terminal on one
-pb preview 3000       # share a local port as a preview link
+pb preview 3000       # share a local port with a tunnel that ends by itself
 ```
 
 The [install guide](cli/docs/install.md), [CLI guide](cli/docs/cli.md) and
 [command reference](cli/docs/cli/README.md) cover the rest; [how Paperboat protects your machines](cli/docs/security.md)
-says what is encrypted and what is not. To host the relay or the preview edge yourself, see
+says what is encrypted and what is not. To host the relay or the edge yourself, see
 [`helper/`](helper/README.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository
@@ -31,7 +31,7 @@ says what is encrypted and what is not. To host the relay or the preview edge yo
 | `cli/` | `pb`, the CLI and the background service that runs on each machine |
 | `server/` | control plane: accounts, teams, authorization |
 | `relay/` | relay used when a direct connection is not possible |
-| `edge/` | edge for preview links and public tunnels |
+| `edge/` | edge for tunnels |
 | `helper/` | `pbh`, installs and manages a self-hosted relay and edge |
 | `shared/` | Go packages used by more than one of the above |
 | `console/` | web console (Next.js) |

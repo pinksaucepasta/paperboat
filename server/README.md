@@ -163,15 +163,17 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
+- `PAPERBOAT_LOG_LEVEL` (default `info`): `debug` also logs every answered request; by default only failed requests and
+  those over 1 s are logged
 
 Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe (`PAPERBOAT_STRIPE_API_KEY`,
 `PAPERBOAT_STRIPE_WEBHOOK_SECRET`, `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
-`PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), Resend mail
-(`PAPERBOAT_RESEND_API_KEY`, `PAPERBOAT_MAIL_RECORD_ONLY`, `PAPERBOAT_MAIL_ABUSE_MAILBOX`), Team
-Inbox receipts (below), the GitHub App (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
+`PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), mail
+(`PAPERBOAT_SMTP_*`, `PAPERBOAT_MAIL_*`, see "Transactional mail" below), the GitHub App
+(`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
-(`PAPERBOAT_STATUS_NODES_TOKEN`, `PAPERBOAT_HEALTH_REPORT_TOKEN`,
+(`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes
 (`PAPERBOAT_REGIONAL_*`), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
@@ -193,22 +195,18 @@ temporary provider failures deny protected requests until retry succeeds.
 
 Team Inbox receipts:
 
-- `PAPERBOAT_RECEIPT_EMAIL_ENDPOINT` — HTTPS endpoint for the existing email delivery service
-- `PAPERBOAT_RECEIPT_EMAIL_FROM` — fixed sender address for successful Team Inbox receipts
-- `PAPERBOAT_RECEIPT_EMAIL_TOKEN` or `PAPERBOAT_RECEIPT_EMAIL_TOKEN_FILE`
-
-Paperboat delivery is the default. A team owner or admin can instead configure that
-team's SMTP host, encrypted connection (STARTTLS on 587 or implicit TLS on 465), username,
+Receipts go through the server's own mail server and sender (see "Transactional mail"
+below). A team owner or admin can instead configure that team's SMTP host, encrypted connection (STARTTLS on 587 or implicit TLS on 465), username,
 password, and From address through the Team Inbox dashboard/API. SMTP passwords are
 encrypted with `PAPERBOAT_ENCRYPTION_KEY`, never returned by reads, and removing the team
 configuration immediately restores Paperboat delivery. Only public DNS SMTP endpoints are
 accepted at delivery time; private, loopback, link-local, and plaintext endpoints are denied.
 
-Receipt delivery posts only `from`, `to`, a fixed subject, and a file count; it never
+A receipt holds only the sender, the recipient, a fixed subject, and a file count; it never
 sends file names, paths, hashes, contents, machine labels, credentials, or download
-authority. The request ID is sent as `Idempotency-Key`, and the delivery service must
-return `{"message_id":"..."}`. Failed notification delivery is retried at most five
-times and does not roll back or duplicate the completed file transfer.
+authority. A failed receipt is tried at most five times over about 15 hours, once when the server
+does not know the recipient, and not at all without a mail server;
+either way the completed file transfer stays as it is.
 Mint signing keys (`PAPERBOAT_MINT_SIGNING_KEYS`, or the generated `mint_signing_keys`) are
 comma-separated `kid:base64url` Ed25519 seeds/private keys; `PAPERBOAT_MINT_ACTIVE_KEY_ID` names the
 active one. Publish the previous key alongside the active key for the one-hour trust-document max-age
@@ -266,28 +264,27 @@ an existing provider operation.
 ### Transactional mail and invitations
 
 Invitations expire after 30 days (`mail.invitation_lifetime_seconds`), the single policy
-used for initial invitations and resends. Configure Resend with `PAPERBOAT_RESEND_API_KEY` or
-`PAPERBOAT_RESEND_API_KEY_FILE`; the sender defaults to `Paperboat <noreply@mail.<site>>`
+used for initial invitations and resends. Every mail goes over SMTP to one mail server:
+
+- `PAPERBOAT_SMTP_HOST`: its host name. Unset, mail is off: nothing is queued, the server logs a warning at startup
+  and the operator status answers `mail_mode` `off`.
+- `PAPERBOAT_SMTP_PORT`: 587 (the default, STARTTLS) or 465 (TLS from the first byte). Mail never goes without TLS and a
+  trusted certificate.
+- `PAPERBOAT_SMTP_USERNAME`, and `PAPERBOAT_SMTP_PASSWORD` or `PAPERBOAT_SMTP_PASSWORD_FILE`
+- `PAPERBOAT_SMTP_IDEMPOTENCY_HEADER`: optional, the header by which the mail service drops a mail it already took
+
+For [Resend](https://resend.com/docs/send-with-smtp): host `smtp.resend.com`, user `resend`, the API key as password and
+`Resend-Idempotency-Key` as the header.
+
+The sender defaults to `Paperboat <noreply@mail.<site>>`
 (`PAPERBOAT_MAIL_FROM` overrides it with another verified sender) and the console origin is the
 primary browser login origin. The link is always
-that origin plus `/team`; signing in must preserve that destination. Endpoint and navigation URLs have no credentials,
-queries or fragments. The deployment mounts key files from its existing secrets
-volume; never put the key in source or a command line.
+that origin plus `/team`; signing in must preserve that destination.
+The deployment mounts the password file from its existing secrets volume; never put the password in source or a command line.
 
-`PAPERBOAT_MAIL_RECORD_ONLY=true` (config `mail.record_only`, default off) is for
-test deployments; never set it where people expect mail, and give every instance
-sharing a database the same value, or some mail is sent and some only recorded.
-Producers queue mail as
-usual, with or without a provider key, so the sender and console origin stay
-required (the endpoint does not). The worker calls no provider: it ends each due
-row in state `recorded`, sets `accepted_at`, and keeps the whole `payload`
-(recipient, subject, HTML, text) in `paperboat.transactional_mail_outbox` for test
-runs to read. It wins over a configured key and also takes mail that was already
-queued, which is then never sent, even after the flag is turned off. `recorded` is
-terminal: it is never retried or listed as failed, invitation `delivery_state`
-reads `sent`, and retention deletes the row on the same schedule as a sent one
-(payload included; sent rows only lose their payload earlier). The operator
-overview counts it as its own state. The server logs a warning at startup.
+A test server uses a mail catcher (a mail server that keeps every mail and delivers none, such as Mailpit) as its mail
+server: test runs invite and delete invented accounts, and mail to addresses that do not exist costs the sender its
+reputation. There is no switch that keeps mail back.
 
 `POST /v1/teams/{team_id}/invitations/{invitation_id}/resend` accepts
 `{"operation_id":"<unique operation>"}`. Retry uncertain HTTP outcomes with the
@@ -303,24 +300,24 @@ returns the caller's own created invitations with current administrative access.
 The team-scoped inventory preserves recipient and current owner/admin visibility.
 Summaries add nullable `last_sent_at` and `delivery_state`: `unconfigured` means no
 message queued (sender not configured or no verified recipient contact), `queued`
-includes retries, `sent` means provider acceptance, and `failed` means rejected,
-abandoned or suppressed. Provider acceptance does **not** prove delivery.
+includes retries, `sent` means the mail server took it, and `failed` means rejected,
+abandoned or suppressed. That does **not** prove delivery.
 `last_sent_at` remains the latest actual acceptance across resends, or null.
 
 Mail is enqueued atomically with product state. The worker sends outside database
-transactions with immutable payloads and stable Resend idempotency keys, leases,
-15-second HTTP timeouts, a 64 KiB response cap, eight attempts with exponential
-backoff, and a 23-hour retry horizon (Resend keys last 24 hours). A timed-out send
-may already have been accepted; the automatic retry preserves its key. Once the
-retry horizon is exhausted, operator investigation is required before explicitly
-requesting another send. Cancelled, accepted, expired, deleted/suspended teams and
-superseded invitation messages are suppressed. No email bodies, addresses, keys,
-or provider response bodies are logged. The generic outbox can serve other product
-mail; billing remains the authority for billing state.
-
-Provider contracts: [Send Email](https://resend.com/docs/api-reference/emails/send-email),
-[Idempotency Keys](https://resend.com/docs/dashboard/emails/idempotency-keys),
-[Errors](https://resend.com/docs/api-reference/errors).
+transactions, one mail per connection, with leases, a 30-second limit per send and twelve attempts over about 20 hours.
+A recipient the server does not know (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.1) fails at once.
+While the server is away, refuses the sign-in or refuses the
+sender, the queue waits, no mail loses an attempt, and the worker reports one problem. Any other refusal is
+tried again, a 5xx to the content too: mail services answer it to every mail until the sender's domain is
+verified. The sender is the current `PAPERBOAT_MAIL_FROM`, also for mail that was queued under another one.
+A send that timed out may already have been taken: the retry is the same mail byte for byte, with the same
+`Message-ID`, `Date` and idempotency header (mail services remember it for about a day, hence the horizon).
+Without such a header a server can deliver that mail twice. The operator sees failed mails and can queue one
+again. Cancelled, accepted, expired, deleted/suspended teams and superseded invitation messages are
+suppressed. Logs name the mail id, the step and the server's reply code; no email bodies, addresses,
+passwords or server texts. The generic outbox can serve other product mail; billing remains the authority
+for billing state.
 
 ## Hosted MCP
 

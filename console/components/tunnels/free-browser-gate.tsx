@@ -1,56 +1,74 @@
 "use client"
 
-import { CaretDownIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { useShellState } from "@/lib/use-shell-state"
+import type { Preview, Tunnel } from "@/lib/tunnels"
+import { Choice, ChoiceText } from "@/components/choice"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
 /*
- * Who can open a preview or tunnel. On the Free plan a public link on a Paperboat edge lets APIs, webhooks and
- * WebSockets through, but a browser page load signs in first and admits only the owner until people are added
- * (server browseraccess, applyNavigationGate). So the same `public` mode reads differently there, and the fully
- * open choice is listed as what Pro adds.
+ * Who can open a tunnel. The server keeps an access mode and, for a browser, a list of people; the console offers the
+ * four answers they add up to:
+ *   private, or public with its people limited  only me, or the people I choose where somebody is listed
+ *   public                                      anyone
+ *   team                                        set from pb or by the workspace's policy
+ * People are limited on the Free plan's public link on a Paperboat edge (server browseraccess, applyNavigationGate) and on a
+ * public one with a list.
  */
 
-export type Audience = "public" | "private"
-/** `team` is set from pb or by the workspace's policy; the console shows it and can change it to one of the other two. */
-export type Mode = Audience | "team"
+export type Mode = "public" | "private" | "team"
+export type Audience = "me" | "people" | "anyone" | "team"
 
-const anyone = { label: "Anyone with the link", detail: "Nobody signs in. Only the app’s own login protects it." }
+export const audiences: Record<Audience, { label: string; detail?: string }> = {
+  me: { label: "Only me" },
+  people: { label: "People I choose", detail: "They sign in." },
+  anyone: { label: "Anyone with the link", detail: "Nobody signs in." },
+  team: { label: "My team", detail: "Members sign in." },
+}
 
-/** Each choice's name and what it means, as the menu compares them. */
-export const audiences = (gated: boolean): Record<Mode, { label: string; detail: string }> => ({
-  public: gated
-    ? {
-        label: "You, plus webhooks and APIs",
-        detail: "You sign in to open it in a browser. Webhooks and APIs get through without signing in.",
-      }
-    : anyone,
-  private: {
-    label: "Only people you choose",
-    detail: "You and the people you add sign in. APIs and webhooks have to as well.",
-  },
-  team: { label: "Your team", detail: "Team members sign in to open it." },
-})
+/** Nobody signs in to a TCP or UDP address. A private TCP tunnel, made with pb, has none: only its owner's machines reach it. */
+const portAudiences = {
+  public: { label: "Anyone with the address", detail: "Nobody signs in." },
+  private: { label: "Only me", detail: "From my machines, with pb." },
+}
+
+/** The access mode each answer asks the server for. */
+export const modeFor: Record<Audience, Mode> = { me: "private", people: "private", anyone: "public", team: "team" }
+
+/** What a workspace's default access mode means for a new link. */
+export const audienceOf = (mode: Mode, gated: boolean): Audience =>
+  mode === "team" ? "team" : mode === "private" || gated ? "me" : "anyone"
+
+/** A resource the server marked signin_required_free (effective_access on read and list). */
+export const isGated = (resource: { effective_access?: string }) => resource.effective_access === "signin_required_free"
+
+/** Its first service is a TCP or UDP port. */
+export const isPort = (link: Preview | Tunnel) => link.target?.scheme === "tcp" || link.target?.scheme === "udp"
+
+/** Who can open a link now. `allowed_viewers` is how many people its lists let in; without a list it is absent. */
+export const linkAudience = (link: Preview | Tunnel): Audience => {
+  if (isPort(link)) return link.access_mode === "public" ? "anyone" : "me"
+  if (link.access_mode === "team") return "team"
+  if (link.access_mode === "public" && !isGated(link) && link.allowed_viewers === undefined) return "anyone"
+  return link.allowed_viewers ? "people" : "me"
+}
+
+/** The same in words, for the list and the link's page. */
+export function whoOpens(link: Preview | Tunnel): { label: string; detail?: string } {
+  if (isPort(link))
+    return portAudiences[link.access_mode === "public" ? "public" : "private"]
+  return audiences[linkAudience(link)]
+}
 
 /** Who can open a link that has just been made, said plainly. */
-export const whoCanOpen = (link: { access_mode: string; effective_access?: string }) =>
-  isGated(link)
-    ? "Only you can open it in a browser, until you add people on its page. APIs and webhooks pass."
-    : link.access_mode === "private"
-      ? "Only you can open it, until you add people on its page."
-      : link.access_mode === "team"
-        ? "Team members you give access can open it."
-        : "Anyone with the link can open it."
+export const whoCanOpen = (link: Preview | Tunnel) =>
+  ({
+    me: "Only you can open it, until you add people on its page.",
+    people: "Only you and the people you added can open it.",
+    anyone: "Anyone with the link can open it.",
+    team: "Team members you give access can open it.",
+  })[linkAudience(link)]
 
 /** True when the selected workspace's plan gates browser page loads (billing browser_sign_in_required). */
 export function useBrowserGated(): boolean {
@@ -59,10 +77,7 @@ export function useBrowserGated(): boolean {
   return billing.data?.browser_sign_in_required === true
 }
 
-/** A resource the server marked signin_required_free (effective_access on read and list). */
-export const isGated = (resource: { effective_access?: string }) => resource.effective_access === "signin_required_free"
-
-/** Who can open it, changed in place: the menu compares the choices, and names what Pro adds where the plan lacks it. */
+/** Who can open it, as a choice: the menu compares the options, and names what Pro adds where the plan lacks it. */
 export function AudienceChoice({
   name,
   value,
@@ -70,55 +85,46 @@ export function AudienceChoice({
   onChange,
   disabled,
   upgradeUrl,
-  team = value === "team",
+  team,
+  field,
 }: {
   /** Names this menu among those on a page: an open menu survives the static shell → server page swap. */
   name: string
-  value: Mode
+  value: Audience
+  /** A public link signs browsers in first (the Free plan on a Paperboat edge). */
   gated: boolean
-  onChange: (value: Mode) => void
+  onChange: (value: Audience) => void
   disabled?: boolean
   upgradeUrl?: string
-  /** Offers the team as well: a form that starts on it keeps it to go back to. */
+  /** Also offers "My team": for a team's own link. */
   team?: boolean
+  /** In a dialog: boxed like its other fields. */
+  field?: boolean
 }) {
-  const [open, setOpen] = useShellState(`free-browser-gate.tsx:open:${name}`, false)
-  const options = audiences(gated)
+  const offered: Audience[] = [
+    "me",
+    "people",
+    ...(gated ? [] : (["anyone"] as const)),
+    ...(team || value === "team" ? (["team"] as const) : []),
+  ]
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        disabled={disabled}
-        aria-label={`Who can open it: ${options[value].label}`}
-        className="inline-flex items-center gap-1 rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-      >
-        {options[value].label}
-        <CaretDownIcon className="size-3 shrink-0 text-muted-foreground" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
-        {gated && (
-          <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="items-start gap-3 pr-2">
-            <Option label={anyone.label} detail="Nobody signs in. Included in Pro, or free on your own edge." />
+    <Choice
+      name={`audience:${name}`}
+      title="Who can open it"
+      field={field}
+      value={value}
+      disabled={disabled}
+      onChange={(next) => onChange(next as Audience)}
+      options={offered.map((each) => ({ value: each, ...audiences[each] }))}
+      last={
+        gated && (
+          <DropdownMenuItem render={<Link href={upgradeHref(upgradeUrl)} />} className="gap-3 pr-2">
+            <ChoiceText label={audiences.anyone.label} detail="In Pro, or on your own edge." />
             <span className="shrink-0 font-medium text-foreground">Upgrade</span>
           </DropdownMenuItem>
-        )}
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as Mode)}>
-          {(["public", "private", ...(team ? ["team" as const] : [])] as const).map((entry) => (
-            <DropdownMenuRadioItem key={entry} value={entry} closeOnClick>
-              <Option {...options[entry]} />
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-function Option({ label, detail }: { label: string; detail: string }) {
-  return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="text-sm">{label}</span>
-      <span className="text-muted-foreground">{detail}</span>
-    </span>
+        )
+      }
+    />
   )
 }
 

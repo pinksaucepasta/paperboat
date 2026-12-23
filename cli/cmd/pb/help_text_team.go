@@ -100,7 +100,7 @@ Check pb team get first for machines and attached resources.
 	"pb team grant": {
 		Long: `Give one member a permission on one resource, or revoke it with --active=false. The
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
-preview or tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
+preview (a temporary tunnel) or tunnel. Each permission stands alone: manage does not imply inspect, and inspect does
 not imply replay. Team membership alone grants none of them.
 ` + teamGenerationNote,
 		Example: `
@@ -108,8 +108,8 @@ not imply replay. Team membership alone grants none of them.
   pb team grant acme ana@example.test preview blog manage
   pb team grant acme ana@example.test preview blog manage --active=false`},
 	"pb team attach": {
-		Long: `Attach one of your personal previews or tunnels to the team so team grants can refer to it,
-or detach it with --active=false. Only previews and tunnels can be attached.
+		Long: `Attach one of your personal tunnels to the team so team grants can refer to it,
+or detach it with --active=false. Only tunnels can be attached; a temporary one is a "preview".
 ` + teamGenerationNote,
 		Example: `
   pb team attach acme preview blog

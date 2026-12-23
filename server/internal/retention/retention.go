@@ -38,26 +38,6 @@ func batchOf(table, candidates string) string {
 		` LIMIT $1 FOR UPDATE SKIP LOCKED))`
 }
 
-// bandwidthRollup merges raw usage rows older than $2 seconds into one row per hour, resource, machine, path and member:
-// the keys and the hour of interval_end that every reader of resource_bandwidth_events groups or filters by, so a window
-// aligned to whole hours reads the same sums, series and updated_at. The raw rows go in the same statement; a hour merged
-// in several batches adds up through the rollup row's fixed operation id. The statement counts the raw rows it removed.
-const bandwidthRollup = `WITH old AS MATERIALIZED (
- SELECT * FROM paperboat.resource_bandwidth_events
- WHERE interval_end < now()-make_interval(secs=>$2) AND operation_id NOT LIKE 'rollup:%'
- ORDER BY interval_end,operation_id LIMIT $1 FOR UPDATE SKIP LOCKED
-), merged AS (
- INSERT INTO paperboat.resource_bandwidth_events AS x(operation_id,workspace_id,resource_kind,resource_id,resource_name,resource_route_id,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end,actor_account_id)
- SELECT 'rollup:'||md5(concat_ws('|',workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,coalesce(actor_account_id,'-'),date_trunc('hour',interval_end AT TIME ZONE 'UTC'))),
-  workspace_id,resource_kind,resource_id,max(resource_name),resource_route_id,machine_id,max(machine_name),mode,hosting,node_id,max(node_name),
-  sum(upload_bytes),sum(download_bytes),min(interval_start),max(interval_end),actor_account_id
- FROM old GROUP BY workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,date_trunc('hour',interval_end AT TIME ZONE 'UTC')
- ON CONFLICT(operation_id) DO UPDATE SET upload_bytes=x.upload_bytes+EXCLUDED.upload_bytes,download_bytes=x.download_bytes+EXCLUDED.download_bytes,
-  resource_name=greatest(x.resource_name,EXCLUDED.resource_name),machine_name=greatest(x.machine_name,EXCLUDED.machine_name),node_name=greatest(x.node_name,EXCLUDED.node_name),
-  interval_start=least(x.interval_start,EXCLUDED.interval_start),interval_end=greatest(x.interval_end,EXCLUDED.interval_end)
-)
-DELETE FROM paperboat.resource_bandwidth_events e USING old o WHERE e.operation_id=o.operation_id`
-
 // removedSelfhostNodes deletes up to $1 removed self-hosted nodes retired more than $2 seconds ago, with their rows that
 // do not cascade; the node's foreign keys are checked at the end of the statement, after its installations are gone.
 const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
@@ -87,6 +67,9 @@ var policies = []policy{
 	// A CLI recording replay's peer network admission, after its ticket expired.
 	{"recording_native_admissions", batchOf("recording_native_admissions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
+	// A released public port number past its hold: the allocator already treats it as free.
+	{"tunnel_public_ports", batchOf("tunnel_public_ports", `released_at < now()-paperboat.public_port_hold_v1()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A recording's index row (the bytes live, and are deleted, on its machine).
 	{"session_recordings", batchOf("session_recordings", `started_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.Recordings })},
@@ -110,8 +93,9 @@ var policies = []policy{
 	// A rotated refresh token stays until its own expiry: a replay of it is how a stolen token is detected.
 	{"cli_refresh_tokens", batchOf("cli_refresh_tokens", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
-	{"browser_machine_credentials", batchOf("browser_machine_credentials", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
+	// A revoked browser session admits nothing. An idle one stays until its sign-in ended a day ago: an open page's stream
+	// (AuthorizeGrant, which skips expiry) revalidates against the row and closes once it is gone.
+	{"browser_access_sessions", batchOf("browser_access_sessions", `revoked_at IS NOT NULL OR absolute_expires_at < now()-interval '1 day'`), none},
 	// Its native admissions cascade with it.
 	{"inspector_credentials", batchOf("inspector_credentials", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
@@ -143,6 +127,8 @@ var policies = []policy{
 	// An edge's admission past the time its late usage reports are still accepted. Each admission used to delete its own
 	// node's rows, so a retired edge's stayed forever and every admission walked past them (87,000 on prod, 100 ms).
 	{"usage_accounting_authorities", batchOf("usage_accounting_authorities", `retain_until <= now()`), none},
+	// The same for the authorities of computers' own reports, which every report used to clear.
+	{"native_usage_authorities", batchOf("native_usage_authorities", `retain_until < now()`), none},
 	// A removed self-hosted node, hard-deleted with its removed installations and their placements (its usage keys
 	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
 	// live against the active row, so revocation is immediate), retired past the window, its DNS name withdrawn and its
@@ -232,8 +218,9 @@ var policies = []policy{
 	// Its recoveries cascade; reconciliation attempts keep their row without it.
 	{"control_operations", batchOf("control_operations", `completed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
+	// Queued ones too: they are only this old when mail was turned off, and must not go out the day it is on again.
 	// An invitation's latest_mail_id is cleared with it.
-	{"transactional_mail_outbox", batchOf("transactional_mail_outbox", `state <> 'queued' AND created_at < now()-make_interval(secs=>$2)`),
+	{"transactional_mail_outbox", batchOf("transactional_mail_outbox", `created_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
 	// A certificate no longer served (its edge distributions cascade).
 	{"tunnel_certificate_records", batchOf("tunnel_certificate_records",
@@ -267,7 +254,7 @@ var policies = []policy{
   AND n.mesh_seq>peer_mesh_log.mesh_seq)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"user_machine_access_sessions", batchOf("user_machine_access_sessions", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
+		seconds(func(c config.Retention) time.Duration { return c.EndedAccessSessions })},
 	{"sessions", batchOf("sessions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"device_grants", batchOf("device_grants", `expires_at < now()-make_interval(secs=>$2)`),
@@ -286,12 +273,18 @@ var policies = []policy{
 	{"control_usage_counters", batchOf("control_usage_counters", `observed_at < now()-make_interval(secs=>$2)
  AND NOT EXISTS(SELECT 1 FROM paperboat.usage_accounting_authorities a WHERE a.authority_id=control_usage_counters.authority_id)`),
 		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
-	{"resource_bandwidth_rollup", bandwidthRollup,
+	// Reports of hours that ended over two hours ago, by when nearly all have arrived, become one row per path and hour.
+	{"bandwidth_pack", `SELECT * FROM paperboat.pack_bandwidth($1,now()-interval '2 hours')`, none},
+	// Usage reports, an hour longer than the usage page reads them; their sums are in bandwidth_hourly since they arrived.
+	{"bandwidth_events", batchOf("bandwidth_events", `interval_end < now()-make_interval(secs=>$2)-interval '1 hour'`),
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
-	{"resource_bandwidth_events", batchOf("resource_bandwidth_events", `interval_end < now()-make_interval(secs=>$2)`),
+	{"bandwidth_packed", batchOf("bandwidth_packed", `bucket_start < now()-make_interval(secs=>$2)-interval '1 hour'`),
+		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
+	// Usage buckets: an hour or day goes once its last report is past the window, so a window's edge hours still sum.
+	{"bandwidth_hourly", batchOf("bandwidth_hourly", `bucket_start < now()-make_interval(secs=>$2)-CASE WHEN is_day THEN interval '1 day' ELSE interval '1 hour' END`),
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthWindow })},
-	// Usage buckets: an hour or day goes once its last raw event could have gone, so a window's edge hours still sum.
-	{"resource_bandwidth_hourly", batchOf("resource_bandwidth_hourly", `bucket_start < now()-make_interval(secs=>$2)-CASE span WHEN 'day' THEN interval '1 day' ELSE interval '1 hour' END`),
+	// A path is touched on every day it is used, and no bucket starts later than its last use: two days more than the buckets.
+	{"bandwidth_paths", batchOf("bandwidth_paths", `last_seen < (now()-make_interval(secs=>$2)-interval '2 days')::date`),
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthWindow })},
 	{"tunnel_log_entries", batchOf("tunnel_log_entries", `occurred_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.TunnelLogs })},
@@ -349,9 +342,27 @@ var deletedTeamTables = []string{
 	"team_receipt_smtp", "team_machine_requests", "team_jit_requests", "team_sso_domains", "team_identity_state",
 	"team_directory_group_roles", "terminal_browser_access_policies", "browser_viewer_policies", "audit_stream_destinations",
 	"team_buckets", "workspace_policies",
+	"team_topic_bumps", "team_topic_base", // last: deleting members and bindings above publishes, and reads what the team's topics gave
 }
 
+// deletedUsageTables hold the usage history of a workspace. A deleted account's or team's goes here, in batches; its names
+// went with the deletion itself, and record_bandwidth takes no new report of it. Reports that were being recorded at that
+// moment are found by the next pass. The resource_bandwidth tables go with the tables in the next release.
+var deletedUsageTables = map[string]string{
+	"bandwidth_paths": "workspace_id = ANY(ARRAY(%s))", "resource_bandwidth_events": "workspace_id = ANY(ARRAY(%s))", "resource_bandwidth_hourly": "workspace_id = ANY(ARRAY(%s))",
+	"bandwidth_events": usageByHash, "bandwidth_packed": usageByHash, "bandwidth_hourly": usageByHash,
+}
+
+const usageByHash = "workspace_hash = ANY(ARRAY(SELECT hashtextextended(id,0) FROM (%s) ended(id)))"
+
+// Longer ago than usage is kept, there is nothing left to find.
+const deletedWorkspaces = `SELECT 'personal:'||id FROM paperboat.users WHERE status='deleted' AND updated_at>now()-interval '100 days'
+ UNION ALL SELECT 'team:'||team_id FROM paperboat.teams WHERE deleted_at>now()-interval '100 days'`
+
 func init() {
+	for table, where := range deletedUsageTables {
+		policies = append(policies, policy{"deleted_usage_" + table, batchOf(table, fmt.Sprintf(where, deletedWorkspaces)), none})
+	}
 	for _, table := range deletedTeamTables {
 		policies = append(policies, policy{"deleted_team_" + table,
 			batchOf(table, `team_id IN (SELECT team_id FROM paperboat.teams WHERE deleted_at < now()-make_interval(secs=>$2))`),

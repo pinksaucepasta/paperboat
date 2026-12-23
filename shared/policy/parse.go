@@ -33,6 +33,13 @@ func Parse(src []byte) (Document, Errors) {
 			}
 		case "default_access":
 			d.DefaultAccess = parseDefaultAccess(&c, p, m.value)
+		case "recording_sharing":
+			mode, ok := str(&c, p, m.value)
+			if ok && mode != RecordingSharingAnyone && mode != RecordingSharingEmails && mode != RecordingSharingOff {
+				c.add(p, "unknown_access", "%q is not a recording sharing; use anyone, emails or off", mode)
+			} else {
+				d.RecordingSharing = mode
+			}
 		case "groups":
 			d.Groups = stringListMap(&c, p, m.value)
 		case "tags":
@@ -44,7 +51,7 @@ func Parse(src []byte) (Document, Errors) {
 		case "config_sync":
 			d.ConfigSync = parseConfigSync(&c, p, m.value)
 		default:
-			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, default_access, groups, tags, rules, tests, config_sync", m.name)
+			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, default_access, recording_sharing, groups, tags, rules, tests, config_sync", m.name)
 		}
 	}
 	return d, c.errs.sorted()

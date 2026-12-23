@@ -577,13 +577,13 @@ func (h heldKeys) Held() []string { return h }
 // keepTCP accepts every injected connection and holds it open until the test ends.
 type keepTCP struct{}
 
-func (keepTCP) InjectTCP(net.Conn, uint16) error { return nil }
+func (keepTCP) InjectTCP(net.Conn, nodemesh.EntryPort) error { return nil }
 
 // TestForwardCapSharedAcrossLinksOfOnePeer drives serveForward end to end: with MaxStreamsPerPeer N, a peer that fills
 // N slots over one link is refused (busy) for the next visitor over its second link too. Counted per link (#133) the
 // second link started from zero and the N+1th visitor was accepted.
 func TestForwardCapSharedAcrossLinksOfOnePeer(t *testing.T) {
-	key := nodemesh.TCPKey(2222)
+	key := nodemesh.TCPKey(nodemesh.EntryPort{Entry: "r", Port: 2222})
 	m := internalMesh(t, &stubHolders{}, nil)
 	m.cfg.MaxStreamsPerPeer = 2
 	m.cfg.Held = heldKeys{key}

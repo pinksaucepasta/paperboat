@@ -31,8 +31,7 @@ function FormDialog({ title, submit, valid, run: send, onDone, children, trigger
   async function run() {
     setBusy(true); setError(null)
     try {
-      const result = (await send(key.current)) as { mail?: { failed: number; truncated?: boolean } } | undefined
-      if (result?.mail?.failed || result?.mail?.truncated) { setError(`Saved, but ${result.mail.failed} email(s) could not be sent${result.mail.truncated ? " and the subscriber list was cut off" : ""}.`); onDone(); return }
+      await send(key.current)
       setOpen(false); onDone()
     } catch (e) { setError(e instanceof ApiError ? e.message : "The request failed.") } finally { setBusy(false) }
   }

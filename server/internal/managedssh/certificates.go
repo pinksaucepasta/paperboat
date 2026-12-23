@@ -23,9 +23,9 @@ type CertificateConfig struct {
 	Validity      time.Duration
 }
 
-// CAPropagation is how long a pending CA is trusted by hosts before it signs. It is longer than the host's fallback
-// refresh of its trusted CAs (cli hostruntime managedSSHKeyFallback, 10 minutes), so every online host trusts the
-// new CA before any certificate it signs is presented.
+// CAPropagation is how long a pending CA is trusted by hosts before it signs. RotateUserCA announces the new CA to the
+// account's hosts, so every online one trusts it within seconds, long before any certificate it signs is presented; the
+// host's own refresh of its trusted CAs (cli hostruntime managedSSHKeyFallback, an hour) is longer than this.
 const CAPropagation = 15 * time.Minute
 
 var ErrRotationInvalid = errors.New("managed SSH CA rotation request is invalid")

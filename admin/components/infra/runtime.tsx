@@ -10,7 +10,7 @@ import { TextField } from "@/components/fields"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { operatorAction, useCanOperate, type Data } from "@/lib/api"
+import { operatorAction, useApiQuery, useCanOperate, type Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
 import { useUrlParam } from "@/lib/url-state"
 
@@ -79,16 +79,22 @@ type Blocks = Data<"/v1/admin/publications">
 type Block = Blocks["items"][number]
 // The server's publicationHostPattern (operatoractions/publication_block.go).
 const hostPattern = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/
-const blockDescription = (legal: boolean) => (legal ? "The edge refuses it with a legal notice, and the owner is told." : "The edge refuses it until it is unblocked.")
+/** What a legal takedown does about the owner: the server mails them, unless it has no mail server. */
+function useOwnerTold() {
+  const status = useApiQuery<Data<"/v1/admin/status">>(["status"], "/v1/admin/status", 60_000)
+  return status.data?.configuration?.mail_mode === "off" ? "mail is off, so tell the owner yourself" : "the owner is told by mail"
+}
+const blockDescription = (legal: boolean, ownerTold: string) => (legal ? `The edge refuses it with a legal notice; ${ownerTold}.` : "The edge refuses it until it is unblocked.")
 
 /** Block a hostname never blocked before: its revision is 1. */
 function BlockHostname() {
   const [host, setHost] = useState("")
   const [legal, setLegal] = useState(false)
+  const ownerTold = useOwnerTold()
   return (
     <ActionDialog
       title="Block a hostname"
-      description={`${blockDescription(legal)} For a name in the list, use its row menu.`}
+      description={`${blockDescription(legal, ownerTold)} For a name in the list, use its row menu.`}
       target={host || "-"}
       destructive
       confirmWord={host || undefined}
@@ -99,13 +105,14 @@ function BlockHostname() {
       onDone={() => { setHost(""); setLegal(false) }}
     >
       <TextField label="Hostname" value={host} onChange={(v) => setHost(v.trim().toLowerCase())} placeholder="demo.pub.example.test" />
-      <label className="flex items-center gap-2 text-sm"><Checkbox checked={legal} onCheckedChange={(v) => setLegal(v === true)} />Legal takedown (the owner is notified)</label>
+      <label className="flex items-center gap-2 text-sm"><Checkbox checked={legal} onCheckedChange={(v) => setLegal(v === true)} />Legal takedown ({ownerTold})</label>
     </ActionDialog>
   )
 }
 
 function BlockActions({ b }: { b: Block }) {
   const [legal, setLegal] = useState(b.legal)
+  const ownerTold = useOwnerTold()
   const path = (a: string) => `/v1/admin/publications/${encodeURIComponent(b.hostname)}/${a}`
   const actions: RowAction[] = b.blocked
     ? [{
@@ -118,8 +125,8 @@ function BlockActions({ b }: { b: Block }) {
         label: "Block again",
         destructive: true,
         dialog: (c) => (
-          <ActionDialog {...c} title={`Block ${b.hostname}`} description={blockDescription(legal)} target={b.hostname} destructive confirmWord={b.hostname} submitLabel="Block hostname" run={(h) => operatorAction("POST", path("block"), h, { revision: b.version, ...(legal ? { legal: true } : {}) })}>
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={legal} onCheckedChange={(v) => setLegal(v === true)} />Legal takedown (the owner is notified)</label>
+          <ActionDialog {...c} title={`Block ${b.hostname}`} description={blockDescription(legal, ownerTold)} target={b.hostname} destructive confirmWord={b.hostname} submitLabel="Block hostname" run={(h) => operatorAction("POST", path("block"), h, { revision: b.version, ...(legal ? { legal: true } : {}) })}>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={legal} onCheckedChange={(v) => setLegal(v === true)} />Legal takedown ({ownerTold})</label>
           </ActionDialog>
         ),
       }]

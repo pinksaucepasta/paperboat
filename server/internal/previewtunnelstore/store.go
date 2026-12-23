@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -37,6 +38,7 @@ type Store struct {
 	db             *db.DB
 	now            func() time.Time
 	previewDomains PreviewDomainBatchCreator
+	refreshHealth  func(ctx context.Context, accountID, tunnelID string) error
 }
 
 type PreviewDomainBatchCreator interface {
@@ -70,6 +72,11 @@ func (s *Store) ConfigurePreviewDomains(creator PreviewDomainBatchCreator) error
 	return nil
 }
 
+// ConfigureTunnelHealth sets what projects a tunnel's health and settles its operations (tunnelv1.RefreshHealth).
+func (s *Store) ConfigureTunnelHealth(refresh func(ctx context.Context, accountID, tunnelID string) error) {
+	s.refreshHealth = refresh
+}
+
 func (s *Store) GetOperation(ctx context.Context, accountID, operationID string) (dbsqlc.Operation, error) {
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(operationID) == "" {
 		return dbsqlc.Operation{}, ErrInvalidInput
@@ -82,6 +89,22 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
 	operation, err := s.db.Queries().GetPreviewTunnelOperation(ctx, dbsqlc.GetPreviewTunnelOperationParams{
 		ID: operationID, AccountID: accountID,
 	})
+	if err == nil && s.refreshHealth != nil && (operation.State == "pending" || operation.State == "running") && (operation.ResourceKind == "tunnel" || operation.OperationType == "route.delete") {
+		// An edge that never connects stops counting after a while (endpoint_route_ready), and nothing reports that:
+		// whoever waits for the operation projects its tunnel's health.
+		tunnelID := operation.ResourceID.String
+		if operation.ResourceKind == "route" {
+			if err := s.db.Pool().QueryRow(ctx, `SELECT coalesce((SELECT tunnel_id FROM tunnel_routes WHERE id=$1),'')`, tunnelID).Scan(&tunnelID); err != nil {
+				return dbsqlc.Operation{}, translate(err)
+			}
+		}
+		if tunnelID != "" {
+			if err := s.refreshHealth(ctx, accountID, tunnelID); err != nil {
+				return dbsqlc.Operation{}, translate(err)
+			}
+			operation, err = s.db.Queries().GetPreviewTunnelOperation(ctx, dbsqlc.GetPreviewTunnelOperationParams{ID: operationID, AccountID: accountID})
+		}
+	}
 	if err == nil && (operation.OperationType == "route.delete" || operation.OperationType == "route.create" || operation.OperationType == "route.patch") && (operation.State == "pending" || operation.State == "running") {
 		// Deletion completes only after the committed serving config excludes the
 		// route and every old assignment has acknowledged withdrawal. Polling also
@@ -97,7 +120,7 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
  AND (o.operation_type<>'route.delete' OR (
  NOT EXISTS (SELECT 1 FROM endpoint_routes er JOIN endpoint_edge_assignments x ON x.route_id=er.id WHERE er.tunnel_route_id=r.id AND x.desired='active')
  AND (t.desired_state='deleted' OR (
- (t.summary_code='ready' OR NOT EXISTS (SELECT 1 FROM tunnel_routes remaining WHERE remaining.tunnel_id=t.id AND remaining.desired_state='active' AND remaining.deleted_at IS NULL))
+ (t.summary_code IN ('ready','origin_unreachable') OR NOT EXISTS (SELECT 1 FROM tunnel_routes remaining WHERE remaining.tunnel_id=t.id AND remaining.desired_state='active' AND remaining.deleted_at IS NULL))
  AND EXISTS (
  SELECT 1 FROM tunnel_config_generations g WHERE g.tunnel_id=t.id AND g.activation_state='active'
  AND g.created_at>=r.deleted_at AND NOT EXISTS (
@@ -246,7 +269,7 @@ type ListEventsInput struct {
 	Limit                               int32
 }
 
-func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) ([]dbsqlc.AuditEvent, error) {
+func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) (events []audit.Row, err error) {
 	if input.AccountID == "" || input.ResourceType == "" || input.ResourceID == "" || input.AfterSequence < 0 || input.Limit < 1 || input.Limit > 201 {
 		return nil, ErrInvalidInput
 	}
@@ -254,10 +277,13 @@ func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) ([]dbsqlc
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
-	input.AccountID = owner
-	events, err := s.db.Queries().ListPreviewTunnelEvents(ctx, dbsqlc.ListPreviewTunnelEventsParams{
-		AccountID: sql.NullString{String: input.AccountID, Valid: true}, ResourceType: input.ResourceType,
-		ResourceID: input.ResourceID, AfterSequence: sql.NullInt64{Int64: input.AfterSequence, Valid: true}, RowLimit: input.Limit,
+	read := audit.Read{Above: input.AfterSequence, OldestFirst: true}
+	read.Filter(`account_id=?`, owner, func(e *audit.Head) bool { return e.AccountID == owner })
+	read.Filter(`resource_type=?`, input.ResourceType, func(e *audit.Head) bool { return e.ResourceType == input.ResourceType })
+	read.Filter(`resource_id=?`, input.ResourceID, func(e *audit.Head) bool { return e.ResourceID == input.ResourceID }, audit.Term(audit.TermResource, input.ResourceID))
+	err = s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		events, err = read.PageTx(ctx, tx, int(input.Limit))
+		return err
 	})
 	return events, translate(err)
 }

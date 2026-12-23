@@ -20,9 +20,12 @@ from pairing_lifecycle import command_result, invoke
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--team', default=os.environ.get('PAPERBOAT_SMOKE_TEAM', ''))
+    parser.add_argument('--mail-domain', default='', help='the domain of our own test inbox (the host of SMOKE_MAIL_URL)')
     args = parser.parse_args()
     if not args.team:
         raise RuntimeError('--team or PAPERBOAT_SMOKE_TEAM names the retained paid team')
+    if not args.mail_domain:
+        raise RuntimeError('--mail-domain names our test inbox: the invitation is really mailed, never to an invented address')
     pb = winhost.pb_path()
     before = registration()
 
@@ -45,7 +48,7 @@ def main():
     assert created['checkout_url'].startswith('https://'), 'team create printed no Checkout link'
     invitation = None
     try:
-        email = 'smoke-%s@example.test' % secrets.token_hex(6)
+        email = 'smoke-%s@%s' % (secrets.token_hex(6), args.mail_domain)
         item = call('team', 'invite', args.team, email, '--generation', str(team['generation']), '--json')
         invitation = item['invitation_id']
         assert item['email'] == email and item['team_id'] == args.team

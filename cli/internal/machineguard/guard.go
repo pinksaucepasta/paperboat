@@ -116,6 +116,8 @@ type request struct {
 	// Handoff asks for a gateway route instead of a listener: the daemon receives one end of a socket pair carrying
 	// each gateway connection attributed to its OS user (FeatureGatewayRouting).
 	Handoff bool `json:"handoff,omitempty"`
+	// Domains is the complete set of private domains of the daemon's workspace ("private_domains").
+	Domains []string `json:"domains,omitempty"`
 	// PAC is the private-preview PAC this daemon's browser gets from the guard's PAC endpoint ("preview_pac");
 	// empty withdraws it.
 	PAC string `json:"pac,omitempty"`
@@ -136,11 +138,12 @@ type response struct {
 // distinguish desired configuration from the firewall/resolver configuration
 // that is actually active.
 type RuntimeStatus struct {
-	BrowserDomain        string `json:"browser_domain"`
-	DefaultBrowserDomain string `json:"default_browser_domain"`
-	RootRenewalRequired  bool   `json:"root_renewal_required"`
-	TrustReady           bool   `json:"trust_ready"`
-	Version              string `json:"version"`
+	BrowserDomain string `json:"browser_domain"`
+	// PrivateDomains are this OS user's own domains and whether each is served (PrivateDomainReady and the states beside it).
+	PrivateDomains      map[string]string `json:"private_domains,omitempty"`
+	RootRenewalRequired bool              `json:"root_renewal_required"`
+	TrustReady          bool              `json:"trust_ready"`
+	Version             string            `json:"version"`
 	// Revision is the guard code's Revision; a guard without one (older) reports 0.
 	Revision     int    `json:"revision,omitempty"`
 	LoopbackCIDR string `json:"loopback_cidr"`

@@ -355,7 +355,8 @@ def run(t):
             smoke_g39.expect(t, done, f'machine_lifecycle.py {name}', check=f'machine-{name}')
 
     with t.step('team commands: get, list, invite, cancel, and the refusals of one account alone', independent=True):
-        done = smoke_g39.run(t, machine, 'team_commands.py', '--team', smoke_team if foreign else team.id, limit=900)
+        done = smoke_g39.run(t, machine, 'team_commands.py', '--team', smoke_team if foreign else team.id,
+                             '--mail-domain', config.mail_domain(), limit=900)
         smoke_g39.expect(t, done, 'team_commands.py', check='team-commands')
 
     profile = []

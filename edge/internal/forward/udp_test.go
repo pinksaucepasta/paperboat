@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
-const udpPort = 20123
+var udpPort = nodemesh.EntryPort{Entry: "eu", Port: 20123}
 
 var udpVisitor = netip.MustParseAddrPort("192.0.2.9:5000")
 
@@ -32,7 +32,7 @@ type echoUDP struct {
 	refuse    error
 }
 
-func (e *echoUDP) InjectUDP(stream io.ReadWriteCloser, mux *udpflow.Mux, id udpflow.ID, _ uint16, trusted []netip.AddrPort, accept func() error) error {
+func (e *echoUDP) InjectUDP(stream io.ReadWriteCloser, mux *udpflow.Mux, id udpflow.ID, _ nodemesh.EntryPort, trusted []netip.AddrPort, accept func() error) error {
 	if e.refuse != nil {
 		return e.refuse
 	}

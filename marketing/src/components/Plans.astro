@@ -3,21 +3,20 @@
  * The three plans as cards, monthly or yearly (a switch above; no script). Every card has the same
  * rows in the same order, then what the plan adds, then its action at the bottom. Team is the blue card.
  */
-import { auditRetention, consoleUrl, flowLogRetention, plans, publicTcp, publicUdp, topUp } from "../site"
+import { auditRetention, consoleUrl, flowLogRetention, plans, rawTunnels, topUp } from "../site"
 
 const forWhom = ["For personal use", "For heavy users", "For teams"]
 const rows: [string, (i: number) => string][] = [
   ["Hosted bandwidth", (i) => `${plans[i].bandwidth.replace(" a seat", "/seat")}/mo`],
   ["Machines", (i) => plans[i].machines],
-  ["Previews and tunnels", (i) => plans[i].publications],
+  ["Tunnels", (i) => plans[i].publications],
   ["Console terminals", (i) => plans[i].browserTerminals],
-  ["Public TCP addresses", (i) => publicTcp[i].replace(" per seat", "/seat")],
-  ["Public UDP addresses", (i) => publicUdp[i].replace(" per seat", "/seat")],
+  ["TCP and UDP tunnels", (i) => rawTunnels[i].replace(" per seat", "/seat")],
   ["Audit log", (i) => auditRetention[i]],
   ["Network flow logs", (i) => flowLogRetention[i]],
 ]
 const extras = [
-  ["Terminals, SSH and files", "Previews and tunnels", "ENV", "Self-hosted relays and edges"],
+  ["Terminals, SSH and files", "Tunnels", "ENV", "Self-hosted relays and edges"],
   ["Everything in Free", "Public links open to everyone", `+${topUp.size} for ${topUp.price}`, "Invoices"],
   ["Members and roles", "SSO and SCIM add-ons", "Recordings to S3", "Audit log export"],
 ]

@@ -170,6 +170,25 @@ class PrePushTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("Reverts:", result.stderr)
 
+    def test_a_merge_that_keeps_a_judged_deletion_is_not_judged_again(self):
+        base = git(self.repo, "rev-parse", "HEAD").strip()
+        self.write("new.txt", "new\n")
+        added = self.commit("add a file")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", added)
+        git(self.repo, "rm", "-q", "new.txt")
+        git(self.repo, "commit", "-qm", f"the file goes\n\nReverts: {added}")
+        gone = git(self.repo, "rev-parse", "HEAD").strip()
+        tree = git(self.repo, "rev-parse", "HEAD^{tree}").strip()
+
+        def merge(first):  # its other parent is a lane that still has the file
+            return git(self.repo, "commit-tree", tree, "-p", first, "-p", added, "-m", "merge").strip()
+
+        kept = self.push(merge(gone), added, PB_PREPUSH_SKIP="1")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        stale = self.push(merge(base), added, PB_PREPUSH_SKIP="1")  # a parent that never had the file drops it silently
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn(f"Reverts: {added}", stale.stderr)
+
     def test_the_pushed_commit_is_checked_not_head(self):
         self.write("cli/a/b.go", "package a\n\nfunc B() int { return Missing() }\n")
         broken = self.commit("broken")

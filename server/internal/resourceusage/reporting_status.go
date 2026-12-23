@@ -1,14 +1,13 @@
 package resourceusage
 
 import (
-	"context"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/jackc/pgx/v5"
 )
 
-func recordNativeReportingStatus(ctx context.Context, tx *db.Tx, machine string, generation int64, batch NativeBatch, rejected int, now time.Time) error {
-	_, err := tx.Exec(ctx, `INSERT INTO native_usage_reporting_status AS status
+func queueNativeReportingStatus(statements *pgx.Batch, machine string, generation int64, batch NativeBatch, rejected int, now time.Time) {
+	statements.Queue(`INSERT INTO native_usage_reporting_status AS status
  (machine_id,installation_generation,workspace_id,last_seen,unrecorded_bytes,
  expired_bytes,rejected_reports,recording_incomplete)
  SELECT id,$2,coalesce('team:'||owner_team_id,'personal:'||user_id),$3,$4,$5,$6,$7
@@ -34,5 +33,4 @@ func recordNativeReportingStatus(ctx context.Context, tx *db.Tx, machine string,
  OR EXCLUDED.unrecorded_bytes>status.unrecorded_bytes OR EXCLUDED.expired_bytes>status.expired_bytes
  OR EXCLUDED.rejected_reports>0 OR (EXCLUDED.recording_incomplete AND NOT status.recording_incomplete)`,
 		machine, generation, now, batch.UnrecordedBytes, batch.ExpiredBytes, int64(rejected), batch.RecordingIncomplete)
-	return err
 }
