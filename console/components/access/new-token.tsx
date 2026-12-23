@@ -184,7 +184,7 @@ export function NewToken() {
         <ModeChoice value={form.mode} onChange={(mode) => change({ mode })} />
         <p className="text-xs text-muted-foreground">
           A token never does more than you may do at that moment. No token can buy, change sign-in settings, make
-          tokens, or delete or give away a team.
+          tokens, make or change recipes, or delete or give away a team.
         </p>
       </Block>
       {limited && (
@@ -337,6 +337,7 @@ function MachinesBlock({
 }
 
 const areaNotes: Partial<Record<keyof AreaPermissions, string>> = {
+  recipes: "Revokes recipes. Making or changing one needs you to sign in.",
   access_policy: "Can widen what your other tokens and other people reach.",
   members: "Can change what other people may do, and with that what their tokens reach.",
 }
