@@ -39,7 +39,9 @@ ALLOWED = [
     (r"^console/components/github/github-connect\.tsx$", r"link preview", "a chat app's preview of a link"),
     (r"^console/lib/enrollment\.ts$|^server/internal/\w*machinealias/", r"(?<![\w-])preview(?![\w-])", "a machine cannot be named like the command"),
     (r"^(tools|e2e)/", r"(?<![\w-])preview(?=[\"']| +(\d|%|\{|\$|<|--|\\?[\"']|http|unix:|file:|list\b|stop\b|status\b|delete\b|inspect\b|replay\b|key\b|access\b|ip-rules\b|make-permanent\b))|(\bpb|\$\{?[Pp][Bb]\}?|\$\{?[PQ]\}?|pb\"|PB) +preview\b|\bg16_preview\b", "the command's name in a test or tool that runs it"),
-    (r"^tools/README\.md$", r"(test_)?check_preview_word\.py|\"preview\" only for", "the row that describes this check"),
+    (ANY, r"(test_)?check_preview_word(\.py)?", "this check's own name"),
+    (r"^tools/README\.md$", r"\"preview\" only for", "the row that describes this check"),
+    (r"^shared/redact/errorwords\.txt$", r"\w*preview\w*", "words of the program's own error strings, written by tools/error-words.py"),
     # A look before it happens.
     (r"^cli/(README\.md|docs/|cmd/pb/preferences_command\.go)", r"`apply` previews|previews a bounded|the previewed file|\bpreview the (bounded )?support-bundle", "dry runs and the support bundle: a look before it happens"),
     (r"^cli/(cmd/pb/(tunnel_(doctor\w*|command|host_diagnostics)(_test)?|help_text_tunnel)\.go|internal/hostruntime/supportbundle/)", r"\w*preview\w*", "the support bundle shown before it is written"),
