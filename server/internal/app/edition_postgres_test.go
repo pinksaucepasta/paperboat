@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,9 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 	}
 	store := core.db
 	defer store.Close()
+	if !reflect.DeepEqual(core.serverNodes.Config, cfg) {
+		t.Error("a new server node gets the configuration without plans, which it refuses to load")
+	}
 	ctx := t.Context()
 	x := fmt.Sprint(time.Now().UnixNano())
 	owner, member, team := "ed_o_"+x, "ed_m_"+x, "ed-t-"+x

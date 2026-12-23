@@ -21,6 +21,10 @@ func TestTeamInviteUsesEmailBeforeSignup(t *testing.T) {
 				if teamFixtureUpdatePolicy(w, r) {
 					return
 				}
+				if r.URL.Path == "/v1/client-configuration" {
+					http.NotFound(w, r) // the look-up only adds a hint: the invitation still counts
+					return
+				}
 				calls++
 				var input map[string]any
 				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -661,6 +665,30 @@ func TestTeamInviteOfACurrentMemberSaysSo(t *testing.T) {
 	var output bytes.Buffer
 	args := []string{"team", "invite", "team_1", "member@example.test", "--generation", "3", "--server", server.URL, "--config", configPath}
 	if code := run(t.Context(), args, &output, &output); code == 0 || !strings.Contains(output.String(), "Invite step: this person is already a member") || !strings.Contains(output.String(), "pb team get") || strings.Contains(output.String(), "state changed") {
+		t.Fatalf("exit=%d output=%s", code, output.String())
+	}
+}
+
+// A server without a mail server sends no invitation: the inviter gets the link to pass on.
+func TestTeamInviteWithoutMailGivesTheLink(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if teamFixtureUpdatePolicy(w, r) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/client-configuration" {
+			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","console_url":"https://console.example.test","features":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"invitation_id":"invitation_1","team_id":"team_1","email":"new.member@example.test","role":"member","expires_at":"2026-12-04T00:00:00Z","generation":4,"resent":true}}`))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	writeTestProfile(t, dir, configPath, server.URL)
+	var output bytes.Buffer
+	args := []string{"team", "invite", "team_1", "new.member@example.test", "--generation", "3", "--server", server.URL, "--config", configPath}
+	if code := run(t.Context(), args, &output, &output); code != 0 || !strings.Contains(output.String(), "sends no email") || !strings.Contains(output.String(), "https://console.example.test/team\n") || strings.Contains(output.String(), "re-sent") {
 		t.Fatalf("exit=%d output=%s", code, output.String())
 	}
 }

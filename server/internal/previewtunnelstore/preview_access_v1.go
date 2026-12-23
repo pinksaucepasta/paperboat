@@ -83,7 +83,7 @@ AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_managemen
 			}
 			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.access_changed", ChangeType: "update", Outcome: "changed", ResourceID: input.PreviewID,
+				EventType: "tunnel.access_changed", ChangeType: "update", Outcome: "changed", ResourceID: input.PreviewID,
 				IdempotencyKey: "preview.access:" + input.AuditEventID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"from": previous, "access_mode": input.AccessMode}, CreatedAt: now,
 			}); err != nil {

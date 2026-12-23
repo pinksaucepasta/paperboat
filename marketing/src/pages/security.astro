@@ -47,7 +47,7 @@ const readers = [
   [
     "Recordings (terminals and exec)",
     "Yes",
-    "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext sits in your team's own S3-compatible bucket. Our server never reads it.",
+    "The machine that recorded, and the browser of a viewer allowed to play them. The ciphertext stays on the machine, and for a team also in its own S3-compatible bucket. Our server never reads it. The key of a recording you share is in the link itself, so whoever may open the link can read that recording.",
   ],
   ["Request inspector captures in the console", "Yes", "Your machine, and your browser while you look. Captures stay on the machine."],
   ["ENV values", "Yes", "The machine you set them on and the machines you send them to. Our servers store ciphertext only."],
@@ -55,6 +55,16 @@ const readers = [
     "Public tunnels and custom domains",
     "No",
     "The visitor, our edge and your machine. HTTPS ends at the edge, which reads each request, then forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are the exception: the edge forwards the encrypted bytes without ending TLS.",
+  ],
+  [
+    "TCP and UDP tunnels",
+    "No",
+    "Our edge passes the bytes on as they are. It can read whatever your app does not encrypt itself.",
+  ],
+  [
+    "An AI agent you connect with pb mcp",
+    "Yes, to your computer",
+    "The two machines, then your agent and the AI service it uses. An agent connected to our server instead has no tools to run commands or read files, and our server sees its calls.",
   ],
   [
     "Tunnels with --private or --team",
@@ -87,8 +97,8 @@ const crypto = [
   ],
   [
     "Recordings (terminals and exec)",
-    "One data key per recording. Segments are compressed and encrypted with AES-256-GCM. The data key is sealed with HPKE (X25519) to the team key.",
-    "The data key never reaches our server. The recording is stored in your team's own S3-compatible bucket.",
+    "One data key per recording. Segments are compressed and encrypted with AES-256-GCM. The data key is sealed with HPKE (X25519) to your recording key or your team's.",
+    "The data key never reaches our server. The recording stays on the machine, and for a team also in its own S3-compatible bucket.",
   ],
   [
     "Public tunnels, custom domains",
@@ -113,7 +123,9 @@ const seen = [
   "A machine's Inbox, when the console opens it: file names, sizes and times. When you download a file there, the file itself passes through our servers. We store neither",
   "Ports, hosts and subnets you publish, and their names. After a LAN scan: the addresses, MAC addresses, names and service types it found",
   "Config sync: which repository, and the paths of files that were skipped or are in conflict. Never their contents",
-  "Recordings: who, which machine, when and how large. The command line of a recorded pb exec only in a form we cannot open",
+  "Recordings: who, which machine, when and how large, and for a shared one, who may open it. The command line of a recorded pb exec only in a form we cannot open",
+  "Your own domains, and the names and hashes of access keys",
+  "AI agents connected to our server: which agent, what it may change, and the calls that wait for your approval",
   "Access you give us to GitHub or to your team's storage bucket, encrypted with a key we hold",
 ]
 
@@ -149,13 +161,13 @@ const threats = [
     who: "A relay operator (us, or you if you self-host)",
     can: "See which machine keys talk, when, byte and packet counts, and source IP addresses.",
     cannot: "Read content. The relay forwards WireGuard ciphertext and never decrypts it. It cannot stand in the middle of an app stream.",
-    reduce: "Run your own relay with pbh. Then Paperboat's relay is not in your traffic or metadata path.",
+    reduce: "Run your own region and turn on Use only my relays. Then Paperboat's relays are not in your traffic or metadata path.",
   },
   {
     who: "An edge operator (us, or you if you self-host)",
     can: "Read every request and response of public tunnels and custom domains served through the edge, except tunnels in TLS-passthrough mode. Read an Inbox file while the web console downloads it, and the details of a terminal list.",
     cannot: "Read terminals, files sent between machines, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
-    reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own edge with pbh.",
+    reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own region.",
   },
   {
     who: "A network attacker (café Wi-Fi, your ISP)",
@@ -200,7 +212,7 @@ const faq = [
   },
   {
     q: "Can Paperboat read my tunnels?",
-    a: "Yes, for public tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own machines is end to end. You can also run your own edge.",
+    a: "Yes, for public tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own machines is end to end. You can also run your own region.",
   },
   {
     q: "What if your servers are hacked?",
@@ -277,8 +289,8 @@ const faq = [
             encryption. If authentication, a certificate or an access check fails, the connection ends. It does not try a different route.
           </p>
           <p>
-            You can run the relay and the edge yourself with <code>pbh</code>. Then Paperboat's relay and edge are not in your traffic or
-            metadata path. See <a href="/features/self-hosting/">self-hosting</a>.
+            You can run a region of your own. Your tunnels then never touch our edge, and with Use only my relays turned on, your machines never
+            use our relays. Browser terminals still pass our edge, encrypted. See <a href="/features/self-hosting/">self-hosting</a>.
           </p>
         </div>
       </section>
@@ -375,7 +387,7 @@ const faq = [
             (SCIM) is available. Paperboat does not enforce multi-factor authentication itself. Turn it on at your identity provider.
           </p>
           <p>
-            <code>pb login</code> shows a short code in your browser and asks you to approve that computer. No token is ever put in a URL.
+            <code>pb login</code> shows a short code in your browser and asks you to approve that computer. That sign-in never puts a token in a URL.
           </p>
           <ul>
             <li>
@@ -389,6 +401,10 @@ const faq = [
             <li>
               <strong>API tokens</strong> (<code>pbat_</code>) expire after 90 days by default, 365 at most. They can be narrowed to single
               actions and machines, and they lose access when their creator does.
+            </li>
+            <li>
+              <strong>Access keys</strong> let a script or webhook through one tunnel. A key is shown once, stored as a hash and refused
+              within 10 seconds of being deleted. A sender that can't set a header may carry it in the link; such a key never opens a page.
             </li>
             <li>
               <strong>Recipe tokens</strong> (<code>pbr_</code>) expire after 90 days by default and can be capped with
@@ -508,8 +524,8 @@ const faq = [
               them, and an access key lets a script in. Use private access for what must stay end to end.
             </li>
             <li>
-              <strong>Metadata.</strong> To remove Paperboat's relay and edge from your traffic and metadata path, run your own with
-              <code>pbh</code>.
+              <strong>Metadata.</strong> To keep your tunnels and relayed traffic off our servers, run
+              <a href="/features/self-hosting/">your own region</a>.
             </li>
             <li>
               <strong>Your S3 bucket.</strong> Recordings and stored file parts live in your team's bucket. Keep it private.
@@ -534,6 +550,10 @@ const faq = [
             <li>
               AGPL-3.0: <a href={`${sourceUrl}/tree/main/server`} target="_blank" rel="noopener">server</a> and
               <a href={`${sourceUrl}/tree/main/console`} target="_blank" rel="noopener">console</a>.
+            </li>
+            <li>
+              Commercial licence: <a href={`${sourceUrl}/tree/main/server/ee`} target="_blank" rel="noopener">server/ee</a>, the folder with single
+              sign-on, directory sync, our billing, audit log sending and running several server machines. Its code is public to read.
             </li>
           </ul>
           <p>

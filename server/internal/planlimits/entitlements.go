@@ -97,7 +97,11 @@ func ViewersPerSharedTerminalFor(ctx context.Context, q queryer, scope Scope) (i
 	if err != nil {
 		return 0, err
 	}
-	limit, _ := effective(value, ok, ViewersPerSharedTerminal())
+	plan, err := planTx(ctx, q, scope)
+	if err != nil {
+		return 0, err
+	}
+	limit, _ := effective(value, ok, included(plan).ViewersPerSharedTerminal)
 	return limit, nil
 }
 
@@ -216,7 +220,7 @@ func RevokeTx(ctx context.Context, tx *db.Tx, actor, workspaceID, grantID string
 
 // GrantsTx lists the workspace's grants, running ones first and then the latest that ended, at most 200.
 func GrantsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]Grant, error) {
-	rows, err := tx.Query(ctx, `SELECT id,workspace_id,kind,amount,ends_at,reason,created_by,created_at,revoked_at,(`+runningGrant+`) FROM billing_workspace_grants WHERE workspace_id=$1 ORDER BY (`+runningGrant+`) DESC,created_at DESC LIMIT 200`, workspaceID)
+	rows, err := tx.Query(ctx, `SELECT id,workspace_id,kind,amount,ends_at,reason,coalesce((SELECT coalesce(nullif(a.display_name,''),a.email) FROM operator_accounts a WHERE a.id=created_by),created_by),created_at,revoked_at,(`+runningGrant+`) FROM billing_workspace_grants WHERE workspace_id=$1 ORDER BY (`+runningGrant+`) DESC,created_at DESC LIMIT 200`, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -272,16 +276,15 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	if err != nil {
 		return nil, err
 	}
-	set := current.Load()
 	out := []LimitRow{}
 	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, RawTunnels} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
 		if kind == RawTunnels {
 			if !usage[kind].SelfHosted {
-				row.Plan = rawTunnelLimit(set.limits, plan, seats)
+				row.Plan = rawTunnelLimit(plan, seats)
 			}
 		} else {
-			row.Plan = limitFor(set.limits, kind, plan)
+			row.Plan = limitFor(kind, plan)
 		}
 		if usage[kind].Granted && usage[kind].Limit != nil {
 			v := *usage[kind].Limit

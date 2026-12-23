@@ -4,15 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// A custom Git repository can be a team default, and the status and repository list say who chose each
-// machine's repository (team_default > tag_rule > recipe > machine) and how many machines use it.
-func TestConfigRepositoryUsageSourceAndGitTeamDefault(t *testing.T) {
+// The status and repository list say who chose each machine's repository (team > tag_rule > recipe > machine) and how
+// many machines use it.
+func TestConfigRepositoryUsageAndSource(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := uniqueScope(t)
@@ -46,34 +47,21 @@ func TestConfigRepositoryUsageSourceAndGitTeamDefault(t *testing.T) {
 	statuses := NewConfigStatusService(store, nil, 10)
 	teamContext := workspace.WithContext(ctx, workspace.Scope{ID: teamID, TeamID: teamID})
 	const url = "https://git.example.test/team/config.git"
-	ownerRepo, err := service.ConnectRepository(ctx, owner, "git", url, "config")
-	if err != nil {
-		t.Fatal(err)
-	}
 	memberRepo, err := service.ConnectRepository(ctx, member, "git", url, "config")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SetTeamDefault(teamContext, owner, teamID, ownerRepo.ID, 0); err != nil {
-		t.Fatalf("a custom Git repository was refused as the team default: %v", err)
-	}
-	listed := func(ctx context.Context, user string) ConfigRepositoryItem {
+	listed := func(ctx context.Context, user, id string) ConfigRepositoryItem {
 		t.Helper()
 		items, _, err := service.RepositoryInventory(ctx, user, "", "", "", 100, 0)
-		if err != nil || len(items) != 1 {
+		at := slices.IndexFunc(items, func(item ConfigRepositoryItem) bool { return item.ID == id })
+		if err != nil || at < 0 {
 			t.Fatalf("repositories=%+v err=%v", items, err)
 		}
-		return items[0]
+		return items[at]
 	}
-	if item := listed(teamContext, owner); !item.TeamDefault || item.MachineCount != 0 {
-		t.Fatalf("team workspace list: %+v", item)
-	}
-	if listed(ctx, owner).TeamDefault {
-		t.Fatal("the personal workspace marked a repository as a team default")
-	}
-	if adoption, err := service.AdoptTeamDefault(ctx, member, teamID, 1); err != nil || adoption.RepositoryID != memberRepo.ID {
-		t.Fatalf("adoption of the Git team default=%+v err=%v", adoption, err)
-	}
+	giveTeamConfigRepository(t, store, teamID, owner, member, "https://git.example.test/team/shared.git", "", machineID)
+	applied := applyConfigRule(t, service, member, machineID)
 
 	source := func() string {
 		t.Helper()
@@ -87,31 +75,31 @@ func TestConfigRepositoryUsageSourceAndGitTeamDefault(t *testing.T) {
 		}
 		return full.Environments[0].Source
 	}
-	if got := source(); got != "team_default" {
-		t.Fatalf("adopted source=%q", got)
+	if got := source(); got != "team" {
+		t.Fatalf("team source=%q", got)
 	}
-	if item := listed(ctx, member); item.MachineCount != 1 {
+	if item := listed(ctx, member, applied.RepositoryID.String); item.MachineCount != 1 {
 		t.Fatalf("member repository machine count=%d", item.MachineCount)
 	}
-	if err := service.UnadoptTeamDefault(ctx, member); err != nil {
+	if err := service.Clear(ctx, member, machineID, applied.Version); err != nil {
 		t.Fatal(err)
 	}
-	// Unadopting revokes the machine's assignment: it is Off (not "needs consent") and back in the personal
-	// workspace, on both status paths (11-17: 18 unadopted machines still showed consent_required in the team).
+	// Clearing revokes the assignment: the machine is Off (not "needs consent") and back in the personal workspace, on
+	// both status paths.
 	for _, scope := range []struct {
 		ctx  context.Context
 		rows int
 	}{{teamContext, 0}, {workspace.WithContext(ctx, workspace.Scope{ID: "personal"}), 1}} {
 		full, err := statuses.account(scope.ctx, member, nil)
 		if err != nil || len(full.Environments) != scope.rows {
-			t.Fatalf("unadopted full status=%+v err=%v want %d rows", full.Environments, err, scope.rows)
+			t.Fatalf("cleared full status=%+v err=%v want %d rows", full.Environments, err, scope.rows)
 		}
 		page, err := statuses.AccountInventory(scope.ctx, member, ConfigStatusInventoryOptions{Limit: 50})
 		if err != nil || len(page.Environments) != scope.rows {
-			t.Fatalf("unadopted inventory=%+v err=%v want %d rows", page.Environments, err, scope.rows)
+			t.Fatalf("cleared inventory=%+v err=%v want %d rows", page.Environments, err, scope.rows)
 		}
 		if scope.rows == 1 && (full.Environments[0].State != "disabled" || page.Environments[0].State != "disabled") {
-			t.Fatalf("unadopted machine state full=%q inventory=%q, want disabled", full.Environments[0].State, page.Environments[0].State)
+			t.Fatalf("cleared machine state full=%q inventory=%q, want disabled", full.Environments[0].State, page.Environments[0].State)
 		}
 	}
 	current, err := service.Assignment(ctx, member, machineID)
@@ -145,7 +133,7 @@ VALUES ($1,$1,$2,'cfgsrc','','{"config":{"repository":"config"}}',$3,now()+inter
 	if got := source(); got != "" {
 		t.Fatalf("unassigned source=%q", got)
 	}
-	if item := listed(ctx, member); item.MachineCount != 0 {
+	if item := listed(ctx, member, memberRepo.ID); item.MachineCount != 0 {
 		t.Fatalf("cleared repository machine count=%d", item.MachineCount)
 	}
 }

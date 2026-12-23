@@ -20,6 +20,7 @@ func TestBreakGlassErrorsMapToTheirStatus(t *testing.T) {
 	}{
 		{breakglass.ErrPhrase, http.StatusBadRequest, "validation_failed"},
 		{operatorauth.ErrMFAInvalid, http.StatusForbidden, "mfa_invalid"},
+		{operatorauth.ErrLocked, http.StatusTooManyRequests, "operator_locked"},
 		{&breakglass.NotReadyError{Checks: []breakglass.Check{{Name: "mint signing keys"}}}, http.StatusConflict, "breakglass_not_ready"},
 		{breakglass.ErrRunning, http.StatusConflict, "breakglass_conflict"},
 		{breakglass.ErrNotFound, http.StatusNotFound, "not_found"},

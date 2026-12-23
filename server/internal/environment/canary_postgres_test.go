@@ -89,7 +89,7 @@ func TestPostgresOpaqueCanaryNeverAppearsInServerSurfaces(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.environment_observations(machine_id,account_id,host_recipient_key_id,observation_seq,state,observed_at,received_at) VALUES($1,$2,$3,1,'pending',now(),now())`, machineID, accountID, vector.HostRecipientKeyID); err != nil {
 		t.Fatal(err)
 	}
-	if err := audit.NewWriter(store).Write(ctx, audit.Event{ActorUserID: accountID, ActorType: audit.ActorUser, EventType: "environment_manifest.set", ResourceType: "environment_manifest", ResourceID: scopeID, IdempotencyKey: "environment-canary:" + suffix, Metadata: map[string]any{"scope": "global", "changed_names": manifest.ChangedNames, "manifest_id": manifest.ID}}); err != nil {
+	if err := audit.NewWriter(store).Write(ctx, audit.Event{ActorUserID: accountID, ActorType: audit.ActorUser, EventType: "environment.changed", ResourceType: "environment_manifest", ResourceID: scopeID, IdempotencyKey: "environment-canary:" + suffix, Metadata: map[string]any{"scope": "global", "changed_names": manifest.ChangedNames, "manifest_id": manifest.ID}}); err != nil {
 		t.Fatal(err)
 	}
 

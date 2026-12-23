@@ -45,7 +45,8 @@ func (l Log) Seed(t testing.TB, store *db.DB) {
 	start, step := time.Now().Add(-time.Duration(l.Days)*24*time.Hour), time.Duration(l.Days)*24*time.Hour/time.Duration(total)
 	columns := []string{"id", "actor_user_id", "actor_type", "event_type", "resource_type", "resource_id", "idempotency_key", "metadata", "created_at", "account_id",
 		"actor_id", "change_type", "outcome", "request_id", "correlation_id", "source_machine_id", "cursor_sequence", "activity_workspace_id", "activity_machine_id",
-		"activity_machine_name", "activity_target_name", "actor_email", "actor_token_id", "result", "reason", "client_ip", "user_agent"}
+		"activity_machine_name", "activity_target_name", "actor_email", "actor_token_id", "result", "reason", "client_ip", "user_agent",
+		"note", "targets", "changes"}
 	null := func(s string) any {
 		if s == "" {
 			return nil
@@ -73,7 +74,7 @@ func (l Log) Seed(t testing.TB, store *db.DB) {
 			metadata = map[string]any{"capability": "exec", "scope_set": false, "origin": "online", "peer_endpoint_id": "pep_" + id("p", who), "peer_account_id": account,
 				"occurred_at": e["created_at"], "installation_generation": 1, "operation_id": operation, "outcome": "completed", "duration_ms": r.Intn(90000), "exit_code": 0}
 		case kind < 88:
-			e["event_type"], e["idempotency_key"] = []string{"preview.created", "preview.ready", "preview.stopped"}[r.Intn(3)], random()
+			e["event_type"], e["idempotency_key"] = []string{"tunnel.started", "tunnel.published", "tunnel.stopped"}[r.Intn(3)], random()
 			e["resource_type"], e["resource_id"], target = "preview_lease", "preview_"+random(), "https://p-"+random()[:8]+".example.test"
 			e["account_id"], e["actor_id"], e["request_id"], e["correlation_id"], e["source_machine_id"] = account, account, request, "corr_"+random(), Machine(machine)
 			metadata = map[string]any{"generation": 1, "state": "ready"}
@@ -87,6 +88,11 @@ func (l Log) Seed(t testing.TB, store *db.DB) {
 			case 1:
 				e["event_type"], e["outcome"] = "test.unlisted", "unchanged"
 			case 2:
+				// What staff did to something of this workspace.
+				e["event_type"], e["actor_type"], e["actor_user_id"], e["actor_email"], e["note"] = "tunnel.paused", "admin", "operator_"+id("o", r.Intn(3)), "staff@example.test", "ticket 12"
+				e["targets"] = `[{"type":"machine","id":"` + Machine(r.Intn(7)) + `","name":"db"}]`
+				e["changes"] = `[{"field":"state","before":"active","after":"paused"}]`
+			case 3:
 				e["actor_type"], e["actor_user_id"], e["actor_email"], e["activity_machine_id"], e["activity_machine_name"], target = "system", nil, nil, nil, nil, ""
 			}
 		}

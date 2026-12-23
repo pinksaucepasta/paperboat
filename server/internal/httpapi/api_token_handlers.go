@@ -57,14 +57,14 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			writeWorkspaceError(w, r, workspace.ErrForbidden)
 			return
 		}
-		if len(token.Scope) > 0 && !scopedTokenRoute(r) {
-			writeOutsideTokenScope(w, r)
+		grant, ok := tokenMayCall(w, r, token.Limited, token.Permissions)
+		if !ok {
 			return
 		}
 		ctx = workspace.WithPin(workspace.WithContext(ctx, token.Workspace), token.Workspace)
 		ctx = audit.WithAPIToken(ctx, token.TokenID)
-		ctx = auth.WithAPIToken(ctx, token.TokenID)
-		if len(token.Scope) > 0 {
+		ctx = context.WithValue(auth.WithAPIToken(ctx, token.TokenID), tokenGrantKey{}, grant)
+		if grant.narrowed {
 			ctx = auth.WithScopedToken(ctx, token.TokenID)
 		}
 		ctx = context.WithValue(ctx, authContextKey{}, principal{User: token.User, APIToken: &token})
@@ -84,20 +84,23 @@ func apiTokenPrincipal(r *http.Request) (principal, bool) {
 }
 
 type apiTokenJSON struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	Workspace  string              `json:"workspace"`
-	CreatedBy  string              `json:"created_by"`
-	CreatedAt  time.Time           `json:"created_at"`
-	ExpiresAt  time.Time           `json:"expires_at"`
-	LastUsedAt *time.Time          `json:"last_used_at,omitempty"`
-	RevokedAt  *time.Time          `json:"revoked_at,omitempty"`
-	Scope      []policy.ScopeEntry `json:"scope,omitempty"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Workspace     string     `json:"workspace"`
+	CreatedBy     string     `json:"created_by"`
+	CreatedByName string     `json:"created_by_name"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
+	RevokedAt     *time.Time `json:"revoked_at,omitempty"`
+	// Scope and Permissions are what a limited token may do; a token with neither may do what its person may.
+	Scope       []policy.ScopeEntry   `json:"scope,omitempty"`
+	Permissions auth.TokenPermissions `json:"permissions,omitempty"`
 }
 
 func apiTokenView(t apitokens.Token) apiTokenJSON {
-	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedAt: t.CreatedAt,
-		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope}
+	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedByName: t.CreatedByName, CreatedAt: t.CreatedAt,
+		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope, Permissions: t.Permissions}
 }
 
 // withAPIToken reports whether the request is made with an API token or a session made from one.
@@ -139,6 +142,7 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 			Name          string          `json:"name"`
 			ExpiresInDays *int            `json:"expires_in_days"`
 			Scope         json.RawMessage `json:"scope"`
+			Permissions   json.RawMessage `json:"permissions"`
 		}
 		if !decodeStrictJSON(w, r, &in) {
 			return
@@ -150,7 +154,7 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 			}
 		}
 		// A retry with the same Idempotency-Key returns the same token and secret (F21-12).
-		token, secret, err := tokens.Create(r.Context(), account, ws, apitokens.CreateInput{Name: in.Name, ExpiresInDays: days, Scope: in.Scope}, r.Header.Get("Idempotency-Key"))
+		token, secret, err := tokens.Create(r.Context(), account, ws, apitokens.CreateInput{Name: in.Name, ExpiresInDays: days, Scope: in.Scope, Permissions: in.Permissions}, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			writeAPITokenError(w, r, tokens, err)
 			return
@@ -214,7 +218,10 @@ func apiTokenRevoke(tokens *apitokens.Service) http.HandlerFunc {
 
 func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitokens.Service, err error) {
 	var scopeErr *apitokens.ScopeError
+	var permissionErr *apitokens.PermissionError
 	switch {
+	case errors.As(err, &permissionErr):
+		writeError(w, r, http.StatusUnprocessableEntity, "invalid_api_token_permissions", permissionErr.Error())
 	case errors.As(err, &scopeErr):
 		writeErrorDetails(w, r, http.StatusUnprocessableEntity, "invalid_api_token_scope", "The token scope is not valid.", map[string]any{"errors": scopeErr.Errors})
 	case expectedHTTPErrorOnly(err, apitokens.ErrInvalidName):
@@ -355,6 +362,20 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		return sees, err == nil
 	}
 	path := r.URL.Path
+	// A team's token never writes its person's own ENV, nor a token reaches that of a machine outside its workspace.
+	if kind := r.PathValue("owner_kind") + r.PathValue("kind"); pin.TeamID != "" && unsafeMethod(r.Method) && strings.HasPrefix(path, "/v1/environment/scopes/") && kind != "team" {
+		writeOtherWorkspace(w, r, pin)
+		return false
+	}
+	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") && !slices.Contains(own, id) {
+		covered, ok := sees("machine", id)
+		if ok && !covered {
+			writeOtherWorkspace(w, r, pin)
+		}
+		if !covered || !ok {
+			return false
+		}
+	}
 	if strings.HasPrefix(path, "/v1/environment") {
 		if !auth.ScopedToken(r.Context()).Valid {
 			return true

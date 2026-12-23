@@ -345,7 +345,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 		t.Fatalf("ticket claims = %+v, %v", claims, err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'recording_id'=$3 AND idempotency_key=$2||':'||$4`, f.team, f.member, recID, claims.JTI).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'recording_id'=$3 AND idempotency_key=$2||':'||$4`, f.team, f.member, recID, claims.JTI).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("replay audit events = %d, %v", audited, err)
 	}
 
@@ -370,7 +370,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 	if team, machine, owner, err := f.s.ResolveReplay(f.ctx, f.member, recID); err != nil || team != f.team || machine != f.prod || owner != f.owner {
 		t.Fatalf("ResolveReplay = %q %q %q %v", team, machine, owner, err)
 	}
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2`, f.team, f.member).Scan(&audited); err != nil || audited != 2 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2`, f.team, f.member).Scan(&audited); err != nil || audited != 2 {
 		t.Fatalf("replay audit events = %d, %v", audited, err)
 	}
 	// Losing recording_view removes the copy (history is not re-encrypted); deletion on the machine ends replay.
@@ -391,7 +391,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 
 	// Admins-only manual start, and a role change, move the topic.
 	before = f.topic(f.prod)
-	if err := f.s.PutSettings(f.ctx, f.admin, f.team, recording.Settings{ManualStart: recording.ManualStartAdmins}); err != nil {
+	if err := f.policy(`{"recording_start": "admins"}`); err != nil {
 		t.Fatal(err)
 	}
 	if p := f.machinePolicy(f.prod); p.ManualStart != recording.ManualStartAdmins || f.topic(f.prod) <= before {
@@ -495,7 +495,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.user_machines WHERE id=$1`, mine)
 	})
 	scope := personalScope(f.member)
-	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.Key != nil || !ks.CanCreate || ks.ManualStart != recording.ManualStartAdmins || len(ks.Viewers) != 1 || ks.Viewers[0].AccountID != f.member {
+	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.Key != nil || !ks.CanCreate || len(ks.Viewers) != 1 || ks.Viewers[0].AccountID != f.member {
 		t.Fatalf("personal KeyState before a key = %+v, %v", ks, err)
 	}
 	before := f.topic(mine)
@@ -515,9 +515,6 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 	}
 	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.MyKey == nil || !ks.Viewers[0].HasGrant {
 		t.Fatalf("personal KeyState = %+v, %v", ks, err)
-	}
-	if err := f.s.PutSettings(f.ctx, f.member, personalWorkspace, recording.Settings{ManualStart: recording.ManualStartAnyone}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("personal settings = %v, want ErrInvalid", err)
 	}
 
 	now := time.Now().UTC()
@@ -548,7 +545,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 		t.Fatalf("personal replay = %+v, claims %+v, %v", out, claims, err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='personal.recording_replayed' AND resource_id=$1 AND actor_user_id=$1 AND metadata->>'recording_id'=$2`, f.member, recID).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$1 AND metadata->>'recording_id'=$2`, f.member, recID).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("personal replay audit events = %d, %v", audited, err)
 	}
 	if _, err := f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Source: recording.SourceBucket}); !errors.Is(err, ErrNoBucket) && !errors.Is(err, ErrNotArchived) {
@@ -635,7 +632,7 @@ func TestPostgresRecordingKeyResetIsTheOwnersAndLeavesOldRecordingsUnreadable(t 
 		t.Fatalf("replay of a recording made before the reset = %v, want ErrKeyUnavailable", err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type LIKE '%recording_key_reset%'`).Scan(&audited); err != nil || audited < 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.key_reset'`).Scan(&audited); err != nil || audited < 1 {
 		t.Fatalf("the reset must be audited: %d %v", audited, err)
 	}
 }

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // An operator override replaces the plan's limit in the one place the limit is computed: admission (CheckTx) and the usage
@@ -17,10 +17,9 @@ import (
 func TestOperatorOverridesReplaceThePlanLimitPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
-	limits := config.Default().Billing.Limits
-	limits.Machines = config.PlanLimit{Free: 2, Pro: 5, TeamCeiling: 10}
-	Configure(limits, "")
-	t.Cleanup(func() { Configure(config.Default().Billing.Limits, "") })
+	for plan, machines := range map[limits.Plan]int{limits.Free: 2, limits.Pro: 5, limits.Team: 10} {
+		limits.SetForTest(t, plan, func(l *limits.Limits) { l.Machines = machines })
+	}
 	x := fmt.Sprint(time.Now().UnixNano())
 	user, team, operator := "ov_u_"+x, "ov-t-"+x, "operator_ov_"+x
 	exec := func(q string, args ...any) {
@@ -145,7 +144,7 @@ func TestOperatorOverridesReplaceThePlanLimitPostgres(t *testing.T) {
 	}
 
 	// Other limits and the viewer cap follow their overrides; refusals of bad grants.
-	if got, err := ViewersPerSharedTerminalFor(ctx, store.Pool(), personal); err != nil || got != limits.ViewersPerSharedTerminal {
+	if got, err := ViewersPerSharedTerminalFor(ctx, store.Pool(), personal); err != nil || got != limits.ForPlan(limits.Free).ViewersPerSharedTerminal {
 		t.Fatalf("viewers without an override: %d %v", got, err)
 	}
 	grant(personalID, ViewersPerTerminal, 7, nil)

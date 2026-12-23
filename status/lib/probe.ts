@@ -1,6 +1,6 @@
 import type { Catalog, Env, StatusNode } from "./types.ts"
 import { refused } from "./hub.ts"
-import { loadCatalog, unitIds, type Reported } from "./store.ts"
+import { loadCatalog, unitIds, type Notice, type Reported } from "./store.ts"
 import { nodeUnitId } from "./nodes.ts"
 
 const SKEW_MS = 120_000
@@ -12,7 +12,8 @@ export async function sign(key: string, message: string): Promise<string> {
   return [...mac].map((b) => b.toString(16).padStart(2, "0")).join("")
 }
 
-export interface Parsed { vantage: string; probeTs: number; netOk: boolean; build: string; results: Reported }
+/** `maintenance`, from the Worker's own "Public read" check only: the server's notice, null when the check passed, absent when it says neither. */
+export interface Parsed { vantage: string; probeTs: number; netOk: boolean; build: string; results: Reported; maintenance?: Notice | null }
 
 type Signed = { vantage: string; ts: number; data: Record<string, unknown>; cat: Catalog }
 
@@ -80,6 +81,18 @@ async function bodyHead(res: Response): Promise<string> {
   }
   await reader.cancel().catch(() => undefined)
   return new TextDecoder().decode(await new Blob(chunks as BlobPart[]).arrayBuffer()).slice(0, MAX_BODY)
+}
+
+/** The notice of a server in maintenance (503, code `maintenance`); undefined for any other answer. */
+function notice(body: string): Notice | undefined {
+  try {
+    const { error } = JSON.parse(body) as { error?: { code?: unknown; details?: { text?: unknown; expected_end?: unknown } } }
+    if (error?.code !== "maintenance") return undefined
+    const end = Date.parse(String(error.details?.expected_end))
+    return { text: typeof error.details?.text === "string" ? error.details.text.slice(0, 2000) : "", ...(Number.isFinite(end) && { end }) }
+  } catch {
+    return undefined
+  }
 }
 
 /** Something accepts TCP connections at host:port, or this rejects. */
@@ -177,6 +190,7 @@ export async function cloudflareReport(env: Env, { cat, nodes, quiet = new Set()
   const internet = () => fetch(env.NET_CHECK_URL ?? "", { signal: AbortSignal.timeout(5000) }).then((r) => { void r.body?.cancel(); return r.ok }, () => false)
   let netOk = await internet()
   const results: Reported = {}
+  let maintenance: Parsed["maintenance"]
   if (netOk) {
     let checks: { unit: string; url: string; expect?: string; redirect?: boolean }[] = []
     try { checks = JSON.parse(env.CHECKS ?? "[]") } catch { /* a malformed CHECKS secret means this vantage reports nothing; the other vantage points still decide */ }
@@ -185,9 +199,11 @@ export async function cloudflareReport(env: Env, { cat, nodes, quiet = new Set()
       const start = Date.now()
       try {
         const res = await fetch(c.url, { signal: AbortSignal.timeout(10_000), redirect: "manual" })
-        const text = c.expect ? await bodyHead(res) : ""
+        const read = c.unit === "api_read", refused = read && res.status === 503
+        const text = c.expect || refused ? await bodyHead(res) : ""
         const ok = (res.status >= 200 && res.status < (c.redirect ? 400 : 300)) && (!c.expect || text.includes(c.expect))
         results[c.unit] = [ok ? 1 : 0, Date.now() - start, ok ? undefined : `status ${res.status}`]
+        if (read) maintenance = ok ? null : refused ? notice(text) : undefined
       } catch (e) {
         results[c.unit] = [0, Date.now() - start, e instanceof Error ? e.name : "error"]
       }
@@ -218,5 +234,5 @@ export async function cloudflareReport(env: Env, { cat, nodes, quiet = new Set()
     for (const n of nodes) if (!asked(n)) { const seen = alike(n).map(asked).filter(Boolean); if (seen.length) results[nodeUnitId(n)] = seen.find((x) => x[0] === 1) ?? seen[0] }
     if (Object.values(results).some((r) => r[0] === 0) && !(netOk = await internet())) for (const unit of Object.keys(results)) delete results[unit] // a drop during the run must not read as an outage (rule 2)
   }
-  return { vantage: "cloudflare", probeTs: Date.now(), netOk, build: "worker", results }
+  return { vantage: "cloudflare", probeTs: Date.now(), netOk, build: "worker", results, maintenance: netOk ? maintenance : undefined }
 }

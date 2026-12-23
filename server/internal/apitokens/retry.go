@@ -28,11 +28,12 @@ var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
 // createRequestHash binds a key to the request it was first used with.
 func createRequestHash(ws workspace.Scope, in CreateInput) []byte {
 	raw, _ := json.Marshal(struct {
-		Workspace string          `json:"workspace"`
-		Name      string          `json:"name"`
-		Days      int             `json:"days"`
-		Scope     json.RawMessage `json:"scope"`
-	}{ws.ID, in.Name, in.ExpiresInDays, in.Scope})
+		Workspace   string          `json:"workspace"`
+		Name        string          `json:"name"`
+		Days        int             `json:"days"`
+		Scope       json.RawMessage `json:"scope"`
+		Permissions json.RawMessage `json:"permissions"`
+	}{ws.ID, in.Name, in.ExpiresInDays, in.Scope, in.Permissions})
 	sum := sha256.Sum256(raw)
 	return sum[:]
 }

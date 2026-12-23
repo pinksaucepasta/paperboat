@@ -146,7 +146,7 @@ func (s *Service) auditCommandsTx(ctx context.Context, tx *db.Tx, account, team 
 	operation := "recording-commands:" + s.now().UTC().Truncate(time.Minute).Format(time.RFC3339)
 	_, err := tx.Exec(ctx, `SAVEPOINT recording_commands_audit`)
 	if err == nil {
-		if err = auditTx(ctx, tx, account, team, "recording_commands_listed", operation, map[string]any{"count": count, "recording_ids": ids}); err != nil {
+		if err = auditTx(ctx, tx, account, team, "recording.commands_listed", operation, map[string]any{"count": count, "recording_ids": ids}); err != nil {
 			_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT recording_commands_audit`)
 		}
 	}
@@ -277,7 +277,7 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 			return err
 		}
 		jti := "token_" + uuid.NewString()
-		if err := auditTx(ctx, tx, account, t.team, "recording_replayed", jti, map[string]any{"recording_id": id, "machine_id": t.machine, "session_id": t.session, "generation": t.keyGeneration, "source": sourceName(archive)}); err != nil {
+		if err := auditTx(ctx, tx, account, t.team, "recording.replayed", jti, map[string]any{"recording_id": id, "machine_id": t.machine, "session_id": t.session, "generation": t.keyGeneration, "source": sourceName(archive)}); err != nil {
 			return err
 		}
 		if archive {
@@ -328,7 +328,7 @@ func (s *Service) Rename(ctx context.Context, account, id string, in recording.N
 				return err
 			}
 		}
-		return auditTx(ctx, tx, account, t.team, "recording_renamed", "recording-name:"+uuid.NewString(), map[string]any{"recording_id": id, "machine_id": t.machine})
+		return auditTx(ctx, tx, account, t.team, "recording.renamed", "recording-name:"+uuid.NewString(), map[string]any{"recording_id": id, "machine_id": t.machine})
 	})
 }
 

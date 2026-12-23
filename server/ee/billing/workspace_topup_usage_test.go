@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func TestPaidWorkspaceSpendsPlanBeforeTopupsPostgres(t *testing.T) {
@@ -39,7 +40,8 @@ func TestPaidWorkspaceSpendsPlanBeforeTopupsPostgres(t *testing.T) {
 	})
 	at := time.Now().UTC().Truncate(time.Second)
 	start, end := at.Add(-time.Hour), at.AddDate(0, 1, 0)
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":100}')`, code)
+	includes(t, limits.Pro, 100)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}')`, code)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,period_start,period_end,bandwidth_anchor) VALUES($1,$2,'active',$3,$4,$5,$4)`, workspace, user, code, start, end)
 	exec(`INSERT INTO paperboat.billing_workspace_operations(idempotency_key,workspace_id,actor_user_id,kind,request_hash,state) VALUES($1,$2,$3,'topup','fixture','succeeded')`, x, workspace, user)
 	exec(`INSERT INTO paperboat.billing_workspace_topups(provider_session_id,operation_key,workspace_id,purchased_bytes,remaining_bytes,purchased_at,expires_at) VALUES($1,$1,$2,50,50,$3,$4)`, x, workspace, at.Add(-time.Minute), end)

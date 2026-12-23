@@ -188,7 +188,7 @@ func RevokeSessionsTx(ctx context.Context, tx *db.Tx, actor, target, sessionID s
 // setupInvited finishes an invitation: the operator proves the token, chooses a password and gets a pending
 // session that must enrol an authenticator. The token is consumed in the same transaction (single use), and every
 // failure is the same ErrInvalid.
-func (s *Service) setupInvited(ctx context.Context, email, token, password string) (session Session, resultErr error) {
+func (s *Service) setupInvited(ctx context.Context, email, token, password, name string) (session Session, resultErr error) {
 	email = canonicalEmail(email)
 	// A wrong or expired token is refused before the password hash is computed, so garbage requests stay cheap.
 	var valid bool
@@ -216,7 +216,7 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password strin
 		return Session{}, err
 	}
 	defer captureOperatorAuthRollback(tx, &resultErr)
-	account := Account{Email: email}
+	account := Account{Email: email, Name: name}
 	err = tx.QueryRowContext(ctx, `SELECT a.id,a.role FROM paperboat.operator_accounts a JOIN paperboat.operator_invitations i ON i.operator_id=a.id
  WHERE a.email=$1 AND a.status='active' AND a.password_hash=$2 AND i.token_hash=$3 AND i.expires_at>now() FOR UPDATE OF a,i`, email, unsetPassword, hash(token)).Scan(&account.ID, &account.Role)
 	if operatorAuthNoRowsOnly(err) {
@@ -231,7 +231,7 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password strin
 		query string
 		args  []any
 	}{
-		{`UPDATE paperboat.operator_accounts SET password_hash=$2,failed_attempts=0,locked_until=NULL WHERE id=$1`, []any{account.ID, encoded}},
+		{`UPDATE paperboat.operator_accounts SET password_hash=$2,display_name=$3,failed_attempts=0,locked_until=NULL WHERE id=$1`, []any{account.ID, encoded, name}},
 		{`DELETE FROM paperboat.operator_invitations WHERE operator_id=$1`, []any{account.ID}},
 		{`INSERT INTO paperboat.operator_sessions(token_hash,operator_id,csrf_hash,expires_at,mfa_pending) VALUES($1,$2,$3,$4,true)`, []any{hash(sessionToken), account.ID, hash(csrf), expires}},
 	} {

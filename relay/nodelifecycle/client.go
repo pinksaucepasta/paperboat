@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
@@ -43,6 +44,10 @@ var ErrUndrained = fmt.Errorf("%w: operator drain lifted, restarting to serve", 
 // ErrUpdateRequired means the server answered 426, this release is below the minimum supported version. The relay
 // keeps serving and asks again every updateRequiredRetry; the server's answer says why.
 var ErrUpdateRequired = errors.New("this Paperboat relay release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
+
+// ErrMaintenance means the server is in maintenance mode. The relay closes its connections, keeps asking, and serves again
+// with the first lease.
+var ErrMaintenance = errors.New("the server is under maintenance")
 
 const updateRequiredRetry = time.Minute
 
@@ -198,6 +203,9 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 			outcome, code = "failed", "unavailable"
 			if errors.Is(resultErr, context.Canceled) {
 				outcome, code = "canceled", "shutdown"
+			} else if errors.Is(resultErr, ErrMaintenance) {
+				finish("rejected", "unavailable") // announced: nothing is broken
+				return
 			} else if errors.Is(resultErr, ErrFenced) {
 				outcome, code = "rejected", "unauthorized"
 			}
@@ -244,6 +252,10 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 		return out, failure(ErrUpdateRequired, resp.StatusCode, false)
 	}
 	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if _, ok := maintenance.FromResponse(resp.StatusCode, raw); ok {
+			return out, failure(ErrMaintenance, resp.StatusCode, false)
+		}
 		return out, failure(nil, resp.StatusCode, false)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, connectorprotocol.MaximumSnapshotBytes+1))
@@ -376,6 +388,26 @@ func (c *Client) Start(ctx context.Context) (Lease, error) {
 	return out, nil
 }
 
+// StartWhenServing is Start for a server that may be in maintenance: it asks every Interval until the server answers.
+func (c *Client) StartWhenServing(ctx context.Context) (Lease, error) {
+	for told := false; ; told = true {
+		attempt, stop := context.WithTimeout(ctx, 5*time.Second)
+		lease, err := c.Start(attempt)
+		stop()
+		if !errors.Is(err, ErrMaintenance) {
+			return lease, err
+		}
+		if !told {
+			slog.Warn("relay waits: Paperboat is under maintenance")
+		}
+		select {
+		case <-ctx.Done():
+			return Lease{}, ctx.Err()
+		case <-time.After(Interval):
+		}
+	}
+}
+
 // StartKeys are the grant keys the start answer's trust document left, or nil when it carried none: the
 // relay serves with them instead of a possibly stale startup file.
 func (c *Client) StartKeys() map[string]ed25519.PublicKey { return c.startKeys }
@@ -423,6 +455,12 @@ func (c *Client) Observe(ctx context.Context, server *derpquic.Server, draining 
 	out, err := c.post(ctx, "/v1/relay/nodes/observe", body)
 	if err != nil {
 		c.expireMeshPeers(server)
+		if errors.Is(err, ErrMaintenance) {
+			if !server.InMaintenance() {
+				slog.Warn("relay closed its connections: Paperboat is under maintenance; it serves again by itself afterwards")
+			}
+			server.SetMaintenance(true)
+		}
 		return err
 	}
 	if out.Generation != c.lease.Generation || out.ProcessEpoch != c.lease.ProcessEpoch {
@@ -495,6 +533,10 @@ func (c *Client) Observe(ctx context.Context, server *derpquic.Server, draining 
 		return ErrControl
 	}
 	c.lease = out
+	if server.InMaintenance() {
+		server.SetMaintenance(false)
+		slog.Info("relay serves again: maintenance ended")
+	}
 	return nil
 }
 

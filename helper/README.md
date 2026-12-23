@@ -2,8 +2,8 @@
 
 `pbh` installs and manages a self-hosted Paperboat relay and/or tunnel edge on one Linux host. The
 relay carries your machines' connections when they cannot reach each other directly; the edge serves
-your tunnels. Installing a node assigns it to no account: you claim it afterwards in the
-dashboard (Network > Add self-hosted node).
+your tunnels. Add a server in the console (Network, your region, Add server): it gives you one line to run on the server,
+which installs pbh and adds the server to that region. Then you choose there what it runs.
 
 Requirements: Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64 or arm64, systemd, Docker (the installer adds it
 from Docker's official apt repository when missing), and public inbound connectivity.
@@ -11,12 +11,12 @@ from Docker's official apt repository when missing), and public inbound connecti
 ## Install
 
 ```sh
-curl -fsSL https://get.pprbt.dev/selfhost | sh                              # asks what to run
-curl -fsSL https://get.pprbt.dev/selfhost | sh -s -- --relay                  # or --edge, or --both: no questions
+curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
+curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # upgrades it later, and keeps your data
 ```
 
-It prints a claim address and a single-use code that lasts fifteen minutes. Paste both into the dashboard.
-`pbh selfhost code` prints a fresh one. Running the same command again upgrades in place and keeps your data.
+The token is for one server and lasts one hour. The console shows which ports the server's firewall must let in, and checks
+them from outside once it is added.
 Ports, certificates, DNS and flood protection are described in [deploy/README.md](deploy/README.md).
 
 ## Install the server

@@ -1,7 +1,7 @@
 ---
 import Icon from "./Icon.astro"
 /** Product moments on a three-column grid: terminals, private access, tunnels, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
-import { installerBase, localDomain, previewDomain } from "../site"
+import { installerBase, localDomain, tunnelDomain } from "../site"
 const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
 const requests = [
   ["GET", "/", "200"],
@@ -68,12 +68,12 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <div>
         <h3>Share what you're building.</h3>
         <p>Localhost on a public link in one command. Turn on capture and every request is kept, so you can replay it.</p>
-        <a class="d-link" href="/features/previews/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
+        <a class="d-link" href="/features/tunnels/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
     </div>
     <div class="art g-tide prev-art">
       <div class="browser">
-        <div class="url"><i></i><code>quiet-river-4821.{previewDomain}</code></div>
+        <div class="url"><i></i><code>quiet-river-4821.{tunnelDomain}</code></div>
         <ul class="d-mono">
           {requests.map(([method, path, status]) => <li><span class="get">{method}</span><span class="path">{path}</span><span class="status">{status}</span></li>)}
           <li class="replay"><span class="post">POST</span><span class="path">/api/signup</span><span class="re">Replay</span></li>

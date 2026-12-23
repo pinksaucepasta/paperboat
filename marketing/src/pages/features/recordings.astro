@@ -10,11 +10,15 @@ const faq = [
   },
   {
     q: "Where are recordings kept?",
-    a: "On the machine that was recorded, encrypted. A team can also keep an archived copy in its own S3-compatible bucket, which holds only the encrypted form.",
+    a: "On the machine that was recorded, encrypted, for 30 days. A team can also keep a copy in its own S3-compatible bucket for 60 days, which holds only the encrypted form.",
   },
   {
     q: "Who can watch a recording?",
-    a: "On a personal machine, its owner. In a team, the people the team allows. Every replay and export is written to the audit log.",
+    a: "You, and the people you share it with. In a team, the people the team allows. Every replay and export is written to the audit log.",
+  },
+  {
+    q: "Can I share a recording?",
+    a: "Yes, by link. Name the people who may open it, and they sign in with that email address. On Pro and Team a link can also be open to everyone who has it. It works for 7 days unless you say otherwise, and you can stop it at any time. A team can limit or turn off sharing.",
   },
   {
     q: "Can a session be recorded without people knowing?",
@@ -30,13 +34,14 @@ const uses = [
   { title: "The 2 a.m. fix", text: "Play back the steps that brought the server back, instead of piecing them together from memory." },
   { title: "Teaching by showing", text: "Record a setup once. A new teammate watches it at their own pace, as often as they need." },
   { title: "Production on record", text: "One team rule records every session on the machines you tag, without anyone remembering to." },
-  { title: "Sharing a session", text: "Export an asciicast file and play it anywhere asciinema runs." },
+  { title: "Showing it to someone", text: "Send a link to one recording. It opens that one, and nothing else of yours." },
 ]
 
 const commands: [string, string][] = [
   ["pb recordings start", "Record the session you're in"],
   ["pb recordings list", "See what's been recorded"],
   ["pb recordings play rec_7k2 --speed 2", "Play one back at twice the speed"],
+  ["pb recordings share rec_7k2 --allow raj@acme.com", "Share one by link"],
   ["pb recordings export rec_7k2 -o fix.cast", "Save it as an asciicast file"],
 ]
 ---
@@ -133,7 +138,23 @@ ana@studio:~$ sudo systemctl restart api
     </Fragment>
   </Row>
 
-  <Row id="log-title" title="Every replay in the audit log" flip points={["Who watched which recording, and when", "Exports logged the same way", "Decrypted only on the computer that plays it"]}>
+  <Row id="share-title" title="Share one by link" flip points={["Opens in a browser, with nothing to install", "For the people you name, for 7 days", "The key is in the link, and never reaches us"]}>
+    <p>Send the recording that explains it best. Whoever you name signs in and watches it, and you can end the link at any time.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>rec_7k2</b><span>shared</span></div>
+          <ul class="kv">
+            <li><span>Who can open it</span><code>raj@acme.com</code></li>
+            <li><span>Until</span><code>in 7 days</code></li>
+            <li><span>Encrypted</span><code>end to end</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="log-title" title="Every replay in the audit log" points={["Who watched which recording, and when", "Exports logged the same way", "Decrypted only on the computer that plays it"]}>
     <p>Recordings are as private as the sessions they come from. Watching one leaves a trace.</p>
     <Fragment slot="stage">
       <div class="solo">

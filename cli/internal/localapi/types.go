@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -401,10 +402,10 @@ type TransportConsumer struct {
 	RelayRegion     string `json:"relay_region,omitempty"`
 }
 
-// OfflineOnly reports a daemon whose only health item is that it cannot reach the Paperboat server, or that this
+// OfflineOnly reports a daemon whose only health item is that the Paperboat server is down or in maintenance, or that this
 // computer's network is down: an update commits on it and the machine reconnects later (update matrix S11).
 func (s Snapshot) OfflineOnly() bool {
-	return len(s.Health) == 1 && (s.Health[0].Code == "control_plane_unavailable" || s.Health[0].Code == "network_down")
+	return len(s.Health) == 1 && oneOf(s.Health[0].Code, "control_plane_unavailable", maintenance.Code, "network_down")
 }
 
 type Snapshot struct {
@@ -701,7 +702,7 @@ func safeValue(value string) bool {
 }
 
 func safeText(value string) bool {
-	return value != "" && len(value) <= 512 && !strings.ContainsAny(value, "\x00\r\n")
+	return value != "" && len(value) <= maximumText && !strings.ContainsAny(value, "\x00\r\n")
 }
 
 // LocalBusy is the answer to GET /v1/local/busy on the work socket: paperboatd's updater waits while it is busy.

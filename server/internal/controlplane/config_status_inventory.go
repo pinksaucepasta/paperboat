@@ -19,11 +19,10 @@ SELECT
 	assignment.push_repository_id,
 	assignment.automatic_updates,
 	assignment.approved_pull_revision,
-	-- Only a live adoption puts the machine in the team's workspace (unadopt revokes the row, keeps the team).
+	-- The team whose repository the machine uses; only a live assignment puts the machine in its workspace.
 	live_assignment.adopted_team_id,
-	-- The team default was dropped: the assignment is revoked but still names the team it came from.
+	-- The team's repository was taken away: the assignment is revoked but still names the team it came from.
 	assignment.adopted_team_id IS NOT NULL AND assignment.revoked_at IS NOT NULL AS adoption_dropped,
-	assignment.adopted_default_version,
 	assignment.mode,
   assignment.consent_state,
   assignment.warning_revision,
@@ -54,10 +53,10 @@ SELECT
   status.last_successful_at,
   status.machine_updated_at,
   status.observed_at,
-  -- Who chose the repository (team default adoption, then the stored source, then a recipe whose
+  -- Who chose the repository (the team, then the stored source, then a recipe whose
   -- [config] names it, as recipes.Service.ReadsRepository matches); empty without a live assignment.
   CASE WHEN assignment.id IS NULL OR assignment.revoked_at IS NOT NULL OR assignment.repository_id IS NULL THEN ''
-       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team_default'
+       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team'
        WHEN assignment.source = 'tag_rule' THEN 'tag_rule'
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
@@ -207,7 +206,6 @@ func (s *ConfigStatusService) inventoryStatusRows(ctx context.Context, account s
 			&item.ApprovedPullRevision,
 			&item.AdoptedTeamID,
 			&item.AdoptionDropped,
-			&item.AdoptedDefaultVersion,
 			&item.Mode,
 			&item.ConsentState,
 			&item.WarningRevision,

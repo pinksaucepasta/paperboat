@@ -1,6 +1,6 @@
 // PQ-04 live console check: each list page shows the server's total and offers more only when the server has more.
 // Read-only except the relay pool switch, which is turned on and back off. Env: PW_MODULE, PW_CHROMIUM, ORIGIN, STATE.
-// Needs an account with more than 50 api tokens, policy versions, servers and enrolled relays. Prints one JSON line per page.
+// Needs an account with more than 50 api tokens, policy versions and enrolled relays. Prints one JSON line per page.
 const { chromium } = await import(process.env.PW_MODULE)
 const origin = process.env.ORIGIN
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
@@ -10,7 +10,7 @@ const seen = {}
 const ids = {}
 page.on("response", async (r) => {
   const u = r.url()
-  for (const [key, re] of [["tokens", /\/api-tokens\?.*state=active/], ["versions", /\/policy\/versions\?/], ["installations", /\/selfhost\/installations\?(?!.*enrollment_state)/], ["pool", /\/selfhost\/installations\?.*capability=relay.*enrollment_state=enrolled/]]) {
+  for (const [key, re] of [["tokens", /\/api-tokens\?.*state=active/], ["versions", /\/policy\/versions\?/], ["pool", /\/selfhost\/installations\?.*capability=relay.*enrollment_state=enrolled/]]) {
     if (re.test(u)) {
       try {
         const b = await r.json(); const d = b.data ?? b
@@ -65,27 +65,6 @@ await report("policy history", "versions", /(\d+) of (\d+) versions/)
 await walk("policy history load more", "versions", /(\d+) of (\d+) versions/)
 await page.goto(origin + "/network/regions", { waitUntil: "domcontentloaded", timeout: 60000 })
 await page.waitForTimeout(6000)
-const range = async () => (await page.locator("[data-list-range]").first().innerText().catch(() => "")).replace(/\s+/g, " ")
-const next = page.getByRole("button", { name: "Next", exact: true })
-const previous = page.getByRole("button", { name: "Previous", exact: true })
-// Page controls under the servers table: 1-50 -> Next -> 51-N (Next off) -> Previous -> 1-50; the server's total is the count.
-const total = seen.installations?.total
-const first = await range()
-await next.click()
-await page.waitForTimeout(2500)
-const second = await range()
-const nextOff = await next.isDisabled()
-await previous.click()
-await page.waitForTimeout(2500)
-const back = await range()
-const lastFrom = Math.floor((total - 1) / 50) * 50 + 1
-console.log(JSON.stringify({ page: "network", serverTotal: total, first, second, nextOffOnLast: nextOff, back,
-  ok: Boolean(total > 50 && first === `1–50 of ${total}` && second === `${lastFrom}–${total} of ${total}` && nextOff && back === first) }))
-// Search is the server's: the pager resets to page 1 of the matches.
-await page.getByPlaceholder("Search servers").fill("pq04s-0")
-await page.waitForTimeout(3000)
-const hits = seen.installations
-console.log(JSON.stringify({ page: "network search", server: hits, shown: await range(), ok: Boolean(hits?.url.includes("q=pq04s-0") && hits.total > 0 && hits.total < total) }))
 // Pool picker: the relay pool reads enrolled relays from the server (limit 50, cursor); the switch saves at most the pool's 32.
 const s = seen.pool
 const switchEl = page.getByRole("switch").first()

@@ -13,7 +13,3 @@ const (
 // installationDrainSQL is two columns of node n: whether it is drained (draining, or offline past the drain's deadline
 // until resume), and when it leaves service (NULL otherwise).
 const installationDrainSQL = `(n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)),CASE WHEN (n.state='draining' OR (n.state='offline' AND n.drain_deadline IS NOT NULL)) THEN n.drain_deadline END`
-
-// InstallationReadySQL is the readiness definition for other packages (the operator Fleet counts): installation i
-// joined to its node n.
-const InstallationReadySQL = installationReadySQL
