@@ -122,10 +122,7 @@ func nodeFeed(node *containers.UpdateNode) releaseFeed {
 // installationFeed is the feed of the installation in dir.
 func installationFeed(dir string) (releaseFeed, error) {
 	if containers.ServerInstalled(dir) {
-		url := os.Getenv("PAPERBOAT_SELFHOST_RELEASE_URL")
-		if url == "" {
-			url = defaultReleaseURL
-		}
+		url := defaultReleaseURL
 		if !strings.HasPrefix(url, "https://") || !strings.HasSuffix(url, "/tuf") {
 			return releaseFeed{}, commandError("this pbh has no release feed configured; install pbh with the release installer")
 		}
@@ -170,7 +167,7 @@ func updateStepsFor(ctx context.Context, feed releaseFeed, dir, target string, r
 		extract: func(bundle string) (string, error) { return extractPBH(bundle, filepath.Join(work, "release")) },
 		backup:  func() (func() error, error) { return backupInstallation(ctx, dir) },
 		install: func(ctx context.Context, binary string) error {
-			return installRelease(ctx, binary, nil, installReleaseTimeout)
+			return installRelease(ctx, binary, installArgs(dir), installReleaseTimeout)
 		},
 	}, nil
 }
@@ -304,7 +301,15 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return os.Rename(temporary, path)
 }
 
-// installRelease swaps in the new pbh and runs its install over the existing installation (with args), which upgrades
+// installArgs is the command by which a new pbh takes an existing installation over.
+func installArgs(dir string) []string {
+	if containers.ServerInstalled(dir) {
+		return []string{"apply"}
+	}
+	return []string{"install"}
+}
+
+// installRelease swaps in the new pbh and runs args (installArgs) with it over the existing installation, which upgrades
 // the images and waits until every component is ready again (its own failure restores the previous images).
 func installRelease(ctx context.Context, binary string, args []string, timeout time.Duration) error {
 	data, err := os.ReadFile(binary)
@@ -320,7 +325,7 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 	defer cancel()
 	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
 	var output bytes.Buffer
-	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), append([]string{"install"}, args...)...)
+	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), args...)
 	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Run(); err != nil {
@@ -328,7 +333,7 @@ func installRelease(ctx context.Context, binary string, args []string, timeout t
 		if errors.As(err, &exit) && exit.ExitCode() == servedExitCode {
 			err = errServed
 		}
-		return fmt.Errorf("pbh install: %w: %s", err, lastLine(output.String()))
+		return fmt.Errorf("pbh %s: %w: %s", args[0], err, lastLine(output.String()))
 	}
 	if err := exec.CommandContext(install, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service").Run(); err != nil {
 		return errors.New("the service is not running after the update")

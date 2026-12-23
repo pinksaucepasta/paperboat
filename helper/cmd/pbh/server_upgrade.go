@@ -4,43 +4,35 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // The rollout of a new server beside the serving one (containers.UpgradeRequest) is tuned by these flags; each
-// defaults to its PAPERBOAT_UPGRADE_* variable, then to containers.DefaultUpgrade.
-const (
-	upgradeHoldEnv  = "PAPERBOAT_UPGRADE_HOLD"
-	upgradeStepsEnv = "PAPERBOAT_UPGRADE_STEPS"
-)
-
-// upgradeEnv are passed through sudo with the rest of pbh's settings (elevated).
-var upgradeEnv = []string{upgradeHoldEnv, upgradeStepsEnv}
-
+// defaults to its line in the settings file, then to containers.DefaultUpgrade.
 func addUpgradeFlags(fs *flag.FlagSet) {
-	fs.String("hold", "", "how long each traffic step of an upgrade lasts before the next (default "+containers.DefaultUpgrade.Hold.String()+"; "+upgradeHoldEnv+")")
-	fs.String("steps", "", "the traffic steps of an upgrade, percent of new clients, such as 5,25,50; 100% always follows (default 5,25,50; "+upgradeStepsEnv+")")
+	fs.String("hold", "", "how long each traffic step of an upgrade lasts before the next (default "+containers.DefaultUpgrade.Hold.String()+"; "+installation.UpgradeHold+")")
+	fs.String("steps", "", "the traffic steps of an upgrade, percent of new clients, such as 5,25,50; 100% always follows (default 5,25,50; "+installation.UpgradeSteps+")")
 	fs.Bool("force", false, "upgrade without traffic steps: the new server takes every request as soon as it is ready")
 	fs.Bool("schema-skew-ok", false, "a schema-skew check passed for going back to this older server on the database's newer schema")
 }
 
 // upgradeFromFlags is the rollout install asks for.
-func upgradeFromFlags(fs *flag.FlagSet) (containers.UpgradeRequest, error) {
+func upgradeFromFlags(fs *flag.FlagSet, setting func(string) string) (containers.UpgradeRequest, error) {
 	r := containers.DefaultUpgrade
 	r.Force = fs.Lookup("force").Value.String() == "true"
-	if hold := flagOrEnv(fs, "hold", upgradeHoldEnv); hold != "" {
+	if hold := flagOr(fs, "hold", setting(installation.UpgradeHold)); hold != "" {
 		d, err := time.ParseDuration(hold)
 		if err != nil {
 			return r, usage("--hold takes a duration such as 2m or 30m")
 		}
 		r.Hold = d
 	}
-	if steps := flagOrEnv(fs, "steps", upgradeStepsEnv); steps != "" {
+	if steps := flagOr(fs, "steps", setting(installation.UpgradeSteps)); steps != "" {
 		r.Steps = nil
 		for _, part := range strings.Split(steps, ",") {
 			share, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(part), "%")))
@@ -56,11 +48,11 @@ func upgradeFromFlags(fs *flag.FlagSet) (containers.UpgradeRequest, error) {
 	return r, nil
 }
 
-func flagOrEnv(fs *flag.FlagSet, name, env string) string {
+func flagOr(fs *flag.FlagSet, name, otherwise string) string {
 	if value := strings.TrimSpace(fs.Lookup(name).Value.String()); value != "" {
 		return value
 	}
-	return strings.TrimSpace(os.Getenv(env))
+	return strings.TrimSpace(otherwise)
 }
 
 // rollbackAllowed tells whether a server that knows the schema up to next.Image may serve a database at next.Database:

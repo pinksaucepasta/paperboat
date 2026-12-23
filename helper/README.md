@@ -21,20 +21,21 @@ Ports, certificates, DNS and flood protection are described in [deploy/README.md
 
 ## Install the server
 
-`pbh install --server` installs the control plane (the Paperboat server, a migration step and a Caddy HTTPS proxy)
-on its own host, against a PostgreSQL you run. The server, edges and relays are separate hosts: the server host
-needs ports 80 and 443 for itself, so it cannot also run `pbh install --relay/--edge/--both`.
+`pbh apply` makes a machine what its settings file says: the control plane (the Paperboat server, a migration step and
+a Caddy HTTPS proxy), against the PostgreSQL the file names.
 
 ```sh
-pbh install --server --env-file /root/paperboat-server.env
+sudo pbh apply --check   # says whether the settings are good, changes nothing
+sudo pbh apply
 ```
 
-The server's settings are one file (prior art: Headscale's one config file whose secrets are a value or a file path,
+All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (prior art: Headscale's one config file whose secrets are a value or a file path,
 `docs/ref/configuration-options.md`; NetBird's `setup.env`; the format is Docker's `--env-file` and systemd's
 `EnvironmentFile=`): `KEY=VALUE` lines with `#` comments, the names the server itself reads
 ([server/deploy/.env.example](../server/deploy/.env.example)). For example:
 
 ```sh
+PAPERBOAT_PARTS=server
 PAPERBOAT_DOMAIN=example.com
 PAPERBOAT_OPERATOR_EMAIL=ops@example.com
 PAPERBOAT_DATABASE_DSN_FILE=/root/secrets/database-url
@@ -59,11 +60,11 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
   your own Sentry or GlitchTip). A name the server does not read is refused too, so a typo stops the install.
 - **Checked before anything changes:** the new server image checks the whole file with the database
   (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
-- `PAPERBOAT_DOMAIN` and `PAPERBOAT_OPERATOR_EMAIL` are kept for good: the API answers on `api.<domain>`, release
+- `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, release
   downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
-- A rerun without `--env-file` keeps the stored file; a new `--env-file` replaces the whole file, and the secret
-  files it no longer names are deleted before the new server starts (a failed upgrade puts them back).
+- To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
+  server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.
 - **The first operator** (`PAPERBOAT_OPERATOR_EMAIL`) signs in to the admin panel with a setup token only this host can
   print: `docker exec "$(docker ps -qf name=server- | head -1)" paperboat-server admin operator-setup-token`.
 - The database is external: pbh does not run, back up or restore it (back it up where it runs, with point-in-time
@@ -73,7 +74,7 @@ Flags are pbh's own behaviour only:
 
 | Flag | Meaning |
 |---|---|
-| `--env-file` | The settings file above. Required at the first install. |
+| `--check` | Check the settings and say what would change. |
 | `--tls acme` (default) / `--tls internal` | `acme`: Let's Encrypt. `internal`: the proxy's own CA, for private or LAN installs Let's Encrypt cannot reach for the API and download names (the server's own certificates still need the Cloudflare zone). Install copies the CA to `/var/lib/paperboat-selfhost/server/internal-ca.crt`: trust it on every client, and pass it to edges and relays as `pbh install --control-ca`. |
 | `--server-image`, `--proxy-image` | Container images; the defaults are this release's own. |
 | `--hold`, `--steps`, `--force`, `--schema-skew-ok` | How an upgrade rolls out (below). |
@@ -85,11 +86,11 @@ certificates of the API and download names; it does not make a private network c
 ### Upgrades
 
 One command upgrades a server, ours and yours alike: `pbh update` (the newest signed release, or `--to VERSION`,
-which may also go back), `pbh update --server-image REF` for a build that is not a signed release, or `pbh install`
-again with new settings. The new server never replaces the serving one in place:
+which may also go back), `pbh update --server-image REF` for a build that is not a signed release, or `pbh apply`
+after a change of the settings file. The new server never replaces the serving one in place:
 
-1. **Check, before anything changes.** The new server image checks its whole configuration with the new settings
-   (`--env-file`) exactly as it would at start (`paperboat-server schema`); a missing or invalid setting stops here
+1. **Check, before anything changes.** The new server image checks its whole configuration with the settings
+   file exactly as it would at start (`paperboat-server schema`); a missing or invalid setting stops here
    with the server's own message. Going back to an older server is refused when the database holds a
    post-deployment migration that server predates, unless a schema-skew check passed for that pair
    (`--schema-skew-ok`).
@@ -102,7 +103,7 @@ again with new settings. The new server never replaces the serving one in place:
    requests carrying `Paperboat-Route: next` go to the new server while it passes its health checks (else to the
    serving one): a probe device sends it to reach the new version before any user. Everyone else: 5%, 25%, 50% of
    new clients (`--steps`), sticky per client by cookie, then 100%. Each step holds 2 minutes (`--hold`;
-   `PAPERBOAT_UPGRADE_HOLD`, `PAPERBOAT_UPGRADE_STEPS`) and moves on only if, at every check (every 5 s), the new
+   `PAPERBOAT_UPGRADE_HOLD`, `PAPERBOAT_UPGRADE_STEPS` in the file) and moves on only if, at every check (every 5 s), the new
    server ran and answered `/readyz`, the serving one ran, and the new server answered **no** request with a 5xx
    since the step began.
 6. **Promote at 100% and green**: the previous server hands over its background workers, drains its open connections

@@ -43,6 +43,9 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/selfhost/enrollments":                             {"admin", "body:address", "selfhost", "server.enrolled", false},
 	"POST /v1/admin/selfhost/port-checks":                             {"admin", "body:address", "selfhost", "", false},
 	"POST /v1/admin/server-nodes/enrollments":                         {"admin", "body:address", "server-nodes", "node.enrolled", false},
+	"POST /v1/admin/main-servers/join-codes":                          {"admin", "", "main-servers", "main_server.line_created", false},
+	"DELETE /v1/admin/main-servers/{machine_id}":                      {"admin", "machine_id", "", "main_server.removed", true},
+	"GET /v1/admin/settings/file":                                     {"admin", "", "settings-file", "", false},
 	"GET /v1/admin/server-nodes":                                      {"operations", "", "server-nodes", "", false},
 	"POST /v1/admin/server-nodes/{node_id}/drain":                     {"admin", "node_id", "", "node.draining", true},
 	"POST /v1/admin/server-nodes/{node_id}/resume":                    {"admin", "node_id", "", "node.resumed", false},
@@ -313,7 +316,7 @@ var operatorTargetKinds = map[string]string{
 	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "selfhost/installations": "selfhost_installation", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/enrollments": "node", "server-nodes/enrollments": "node",
-	"control-operations": "job", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
+	"main-servers": "main_server", "main-servers/join-codes": "main_server", "control-operations": "job", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version", "maintenance": "maintenance",
 }
 
 type operatorResponse struct {

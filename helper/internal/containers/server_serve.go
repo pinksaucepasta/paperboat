@@ -59,15 +59,15 @@ func ServingSlot(dir string) string {
 	return "a"
 }
 
-// lockOwner takes the installation's exclusive runtime ownership, as Serve does for a relay or edge.
+// lockOwner takes exclusive ownership of the server's containers. The node on the same machine has its own (Serve).
 func lockOwner(dir string) (func(), error) {
-	lock, err := os.OpenFile(filepath.Join(dir, "container-owner.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(filepath.Join(dir, "server-owner.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		lock.Close()
-		return nil, errors.New("this installation already has a runtime owner")
+		return nil, errors.New("this server already has a runtime owner")
 	}
 	return func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); lock.Close() }, nil
 }

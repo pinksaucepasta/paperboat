@@ -189,6 +189,10 @@ func (a *Assembly) Drain(ctx context.Context, deadline time.Time) {
 		done.Add(1)
 		go func() { defer done.Done(); carrier.Drain(ctx, deadline) }()
 	}
+	if public, ok := a.dataPlane.spec.PublicTCP.(interface{ Drain(context.Context) }); ok {
+		done.Add(1)
+		go func() { defer done.Done(); public.Drain(ctx) }()
+	}
 	done.Wait()
 }
 

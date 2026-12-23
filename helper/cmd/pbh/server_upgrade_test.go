@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // Going back to an older server is allowed only when every migration it predates is a pre-deployment one (the old
@@ -104,7 +105,7 @@ func TestServerUpgradeAsksTheServiceForTheRollout(t *testing.T) {
 		}
 		return systemctl(ctx, name, args...)
 	}
-	if err := h.install(t.Context(), "example.test/server:2", true, previous, nil); err != nil {
+	if err := h.install(t.Context(), "example.test/server:2", true, previous, installSecrets("sk_1")); err != nil {
 		t.Fatal(err)
 	}
 	if !requested {
@@ -115,7 +116,8 @@ func TestServerUpgradeAsksTheServiceForTheRollout(t *testing.T) {
 	}
 }
 
-func TestUpgradeFlagsTakeDefaultsFromTheEnvironmentAndFlagsWin(t *testing.T) {
+func TestUpgradeFlagsTakeDefaultsFromTheSettingsFileAndFlagsWin(t *testing.T) {
+	file := map[string]string{}
 	parse := func(args ...string) (containers.UpgradeRequest, error) {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -123,15 +125,14 @@ func TestUpgradeFlagsTakeDefaultsFromTheEnvironmentAndFlagsWin(t *testing.T) {
 		if err := fs.Parse(args); err != nil {
 			t.Fatal(err)
 		}
-		return upgradeFromFlags(fs)
+		return upgradeFromFlags(fs, func(name string) string { return file[name] })
 	}
 	if r, err := parse(); err != nil || r.Hold != containers.DefaultUpgrade.Hold || len(r.Steps) != 3 || r.Force {
 		t.Fatalf("defaults: %+v %v", r, err)
 	}
-	t.Setenv(upgradeHoldEnv, "10m")
-	t.Setenv(upgradeStepsEnv, "10,50")
+	file[installation.UpgradeHold], file[installation.UpgradeSteps] = "10m", "10,50"
 	if r, err := parse(); err != nil || r.Hold != 10*time.Minute || len(r.Steps) != 2 || r.Steps[1] != 50 {
-		t.Fatalf("environment: %+v %v", r, err)
+		t.Fatalf("settings file: %+v %v", r, err)
 	}
 	if r, err := parse("--hold", "30s", "--steps", "1,2,3", "--force"); err != nil || r.Hold != 30*time.Second || len(r.Steps) != 3 || !r.Force {
 		t.Fatalf("flags: %+v %v", r, err)

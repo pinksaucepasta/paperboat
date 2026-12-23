@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -55,6 +57,23 @@ type ServerConfig struct {
 	Email  string       `json:"email"`
 	TLS    string       `json:"tls,omitempty"` // TLSACME (default) or TLSInternal
 	Images ServerImages `json:"images"`
+	// BehindEdge: a node runs on this machine too, so its edge has ports 80 and 443 and hands the names of this
+	// installation to the proxy, which listens on loopback only (edgeports.LocalHTTPS).
+	BehindEdge bool `json:"behind_edge,omitempty"`
+}
+
+// Hosts are the names the proxy serves.
+func (c ServerConfig) Hosts() []string { return []string{c.APIHost(), c.DownloadHost()} }
+
+// localHTTPS is where the proxy listens behind the edge.
+var localHTTPS = net.JoinHostPort("127.0.0.1", strconv.Itoa(edgeports.LocalHTTPS))
+
+// HTTPSAddress is where this machine's proxy answers HTTPS.
+func (c ServerConfig) HTTPSAddress() string {
+	if c.BehindEdge {
+		return localHTTPS
+	}
+	return "127.0.0.1:443"
 }
 
 const (
@@ -80,7 +99,7 @@ func otherSlot(slot string) string {
 	return "a"
 }
 
-// ServerEnvFile holds the server's settings (pbh install --env-file, normalized: every secret as NAME_FILE naming a
+// ServerEnvFile holds what pbh apply made of the settings file for the server's containers (every secret as NAME_FILE naming a
 // file in ServerSecretsDir), owner-only.
 func ServerEnvFile(dir string) string { return filepath.Join(dir, "server", "env") }
 
@@ -89,6 +108,15 @@ func ServerSecretsDir(dir string) string { return filepath.Join(dir, "server", "
 
 // serverDataDir is the server's own writable state (the keys it generates on first start).
 func serverDataDir(dir string) string { return filepath.Join(dir, "server", "data") }
+
+// WriteShownSettings leaves the settings where the server reads them for the admin panel.
+func WriteShownSettings(dir string, shown []installation.ShownSetting) error {
+	data, err := json.Marshal(shown)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(filepath.Join(serverDataDir(dir), installation.ShownSettingsFile), data)
+}
 
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 
@@ -367,6 +395,23 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 	if c.TLS == TLSInternal {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
 		global += "\n\tlocal_certs\n\tskip_install_trust"
+	}
+	if c.BehindEdge {
+		// Port 80 is the edge's, so no redirects and no HTTP/3. The edge says who the visitor is in a PROXY protocol
+		// header; a caller on this machine may leave it out.
+		global += fmt.Sprintf(`
+	default_bind 127.0.0.1
+	https_port %d
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+		listener_wrappers {
+			proxy_protocol {
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+	}`, edgeports.LocalHTTPS)
 	}
 	return fmt.Sprintf(`{
 	%s
