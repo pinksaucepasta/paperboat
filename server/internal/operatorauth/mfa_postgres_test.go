@@ -145,6 +145,73 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 		t.Fatalf("a new recovery code works: %v", err)
 	}
 
+	// Changing the password needs the present one and a fresh code together, and ends the other sessions.
+	changed := "another sufficiently long password"
+	clock = clock.Add(totpPeriod * time.Second)
+	fresh, _ = TOTPCode(enrollment.Secret, clock)
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, "not the password", changed, fresh); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a wrong present password: %v", err)
+	}
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, changed, "000000"); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a wrong code: %v", err)
+	}
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, "too short", fresh); !errors.Is(err, ErrPassword) {
+		t.Fatalf("a short new password: %v", err)
+	}
+	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, changed, fresh); err != nil {
+		t.Fatalf("change the password: %v", err)
+	}
+	if _, err = s.Authenticate(ctx, third.Token, "", false); err != nil {
+		t.Fatalf("the session that changed it stays: %v", err)
+	}
+	if _, err = s.Authenticate(ctx, sixth.Token, "", false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the other sessions end: %v", err)
+	}
+	if _, err = s.Login(ctx, email, password); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the old password is dead: %v", err)
+	}
+	password = changed
+
+	// A new authenticator counts only once a code of it was entered; until then the present one works on.
+	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, "000000"); !errors.Is(err, ErrMFAState) {
+		t.Fatalf("confirm before start: %v", err)
+	}
+	if _, err = s.ReplaceStart(ctx, third.Token, third.CSRF, fresh); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a used code must not start it: %v", err)
+	}
+	clock = clock.Add(totpPeriod * time.Second)
+	fresh, _ = TOTPCode(enrollment.Secret, clock)
+	nextApp, err := s.ReplaceStart(ctx, third.Token, third.CSRF, fresh)
+	if err != nil || nextApp.Secret == "" || nextApp.Secret == enrollment.Secret {
+		t.Fatalf("start replacing: %v", err)
+	}
+	clock = clock.Add(totpPeriod * time.Second)
+	old, _ := TOTPCode(enrollment.Secret, clock)
+	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, old); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("a code of the present app must not confirm the next: %v", err)
+	}
+	seventh, _ := s.Login(ctx, email, password)
+	if _, err = s.Verify(ctx, seventh.Token, seventh.CSRF, old); err != nil {
+		t.Fatalf("the present app works until the next is proven: %v", err)
+	}
+	proof, _ := TOTPCode(nextApp.Secret, clock)
+	if codes, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, proof); err != nil || len(codes) != recoveryCodeCount {
+		t.Fatalf("finish replacing: %d codes %v", len(codes), err)
+	}
+	if _, err = s.Authenticate(ctx, seventh.Token, "", false); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the other sessions end with the old app: %v", err)
+	}
+	clock = clock.Add(totpPeriod * time.Second)
+	eighth, _ := s.Login(ctx, email, password)
+	stale, _ := TOTPCode(enrollment.Secret, clock)
+	if _, err = s.Verify(ctx, eighth.Token, eighth.CSRF, stale); !errors.Is(err, ErrMFAInvalid) {
+		t.Fatalf("the replaced app is dead: %v", err)
+	}
+	current, _ := TOTPCode(nextApp.Secret, clock)
+	if _, err = s.Verify(ctx, eighth.Token, eighth.CSRF, current); err != nil {
+		t.Fatalf("the new app signs in: %v", err)
+	}
+
 	// Five wrong codes in a row lock the operator and end the pending sessions. The correct password in between
 	// does not start the count again.
 	fifth, _ := s.Login(ctx, email, password)
@@ -167,7 +234,7 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	var failed, locked int
 	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.sign_in_failed'`, id).Scan(&failed)
 	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type IN ('operator.authenticator_added','operator.signed_in','operator.recovery_code_used')`, id).Scan(&locked)
-	if failed < maxFailures || locked != 4 {
+	if failed < maxFailures || locked != 6 {
 		t.Fatalf("audit: %d failed, %d successes", failed, locked)
 	}
 }

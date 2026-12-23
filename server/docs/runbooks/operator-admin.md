@@ -50,6 +50,10 @@ prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
   recovery code. A code works once (a replayed step is refused).
 - `POST /v1/operator/mfa/recovery-codes` with a fresh TOTP code (from a complete
   session) replaces the recovery codes; the old ones stop working.
+- `POST /v1/operator/password` changes your own password (present password and a fresh
+  code). `POST /v1/operator/mfa/replace` and `.../replace/confirm` move you to another
+  authenticator: the present one works until a code of the next was entered. Both end
+  your other sessions. In the panel: Settings, My sign-in.
 - The TOTP secret is encrypted with `PAPERBOAT_ENCRYPTION_KEY`; without a key the
   MFA routes answer `mfa_unavailable` and nobody can finish signing in.
 - Every enrolment, sign-in, failure, recovery-code use and replacement is in the audit

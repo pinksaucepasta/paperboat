@@ -20767,11 +20767,16 @@
           "visitors": {
             "type": "integer",
             "format": "int64"
+          },
+          "signups": {
+            "type": "integer",
+            "format": "int64"
           }
         },
         "required": [
           "day",
-          "visitors"
+          "visitors",
+          "signups"
         ]
       },
       "OperatorAnalyticsSource": {
@@ -20966,6 +20971,19 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperatorAnalyticsActiveDay"
+            }
+          },
+          "weekly": {
+            "type": "array",
+            "description": "People active per week, named by its Monday.",
+            "items": {
+              "$ref": "#/components/schemas/OperatorAnalyticsCount"
+            }
           }
         },
         "required": [
@@ -20978,7 +20996,9 @@
           "active_accounts",
           "funnel",
           "retention",
-          "adoption"
+          "adoption",
+          "daily",
+          "weekly"
         ]
       },
       "OperatorIPBlockInput": {
@@ -23830,6 +23850,28 @@
             }
           }
         }
+      },
+      "OperatorAnalyticsActiveDay": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "day",
+          "active",
+          "paid"
+        ]
       }
     },
     "responses": {
@@ -72052,6 +72094,229 @@
         ],
         "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/operator/mfa/replace": {
+      "post": {
+        "operationId": "operator_mfa_replace",
+        "summary": "Start replacing your authenticator (needs a code of the present one)",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "secret",
+                        "otpauth_uri"
+                      ],
+                      "properties": {
+                        "secret": {
+                          "type": "string"
+                        },
+                        "otpauth_uri": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Code not accepted (invalid_code)"
+          },
+          "403": {
+            "description": "Invalid session, CSRF token or origin"
+          },
+          "409": {
+            "description": "Step does not apply to this session (mfa_state)"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "A six-digit authenticator code or a recovery code."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/operator/mfa/replace/confirm": {
+      "post": {
+        "operationId": "operator_mfa_replace_confirm",
+        "summary": "Finish replacing your authenticator (needs a code of the new one)",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "recovery_codes"
+                      ],
+                      "properties": {
+                        "recovery_codes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Code not accepted (invalid_code)"
+          },
+          "403": {
+            "description": "Invalid session, CSRF token or origin"
+          },
+          "409": {
+            "description": "Step does not apply to this session (mfa_state)"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "A six-digit authenticator code or a recovery code."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/operator/password": {
+      "post": {
+        "operationId": "operator_password",
+        "summary": "Change your own password (needs the present one and an authenticator code)",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Changed; your other sessions ended"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Code not accepted (invalid_code)"
+          },
+          "403": {
+            "description": "Invalid session, CSRF token or origin"
+          },
+          "409": {
+            "description": "Step does not apply to this session (mfa_state)"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "password",
+                  "new_password",
+                  "code"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "new_password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 1024
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "A six-digit authenticator code."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

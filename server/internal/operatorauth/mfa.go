@@ -148,18 +148,29 @@ func (s *Service) loadSession(ctx context.Context, tx *db.Tx, token, csrf string
 	return p, nil
 }
 
-// EnrollStart creates (or replaces) the operator's unconfirmed authenticator secret. Only a pending session of an
-// operator with no confirmed authenticator may do this: a signed-in operator cannot swap the factor.
-func (s *Service) EnrollStart(ctx context.Context, token, csrf string) (Enrollment, error) {
+// newSecret makes an authenticator secret: the base32 key the app takes and its encrypted form.
+func (s *Service) newSecret() (encoded string, cipher []byte, err error) {
 	key, err := s.key()
 	if err != nil {
-		return Enrollment{}, err
+		return "", nil, err
 	}
 	secret := make([]byte, 20)
 	if _, err := rand.Read(secret); err != nil {
-		return Enrollment{}, err
+		return "", nil, err
 	}
-	cipher, err := secrets.EncryptBytes(key, []byte(base32NoPad.EncodeToString(secret)))
+	encoded = base32NoPad.EncodeToString(secret)
+	cipher, err = secrets.EncryptBytes(key, []byte(encoded))
+	return encoded, cipher, err
+}
+
+func enrollment(email, encoded string) Enrollment {
+	return Enrollment{Secret: encoded, URI: "otpauth://totp/" + url.PathEscape(totpIssuer+":"+email) + "?secret=" + encoded + "&issuer=" + url.QueryEscape(totpIssuer) + "&algorithm=SHA1&digits=6&period=30"}
+}
+
+// EnrollStart creates (or replaces) the operator's unconfirmed authenticator secret. Only a pending session of an
+// operator with no confirmed authenticator may do this; ReplaceStart swaps a confirmed one.
+func (s *Service) EnrollStart(ctx context.Context, token, csrf string) (Enrollment, error) {
+	encoded, cipher, err := s.newSecret()
 	if err != nil {
 		return Enrollment{}, err
 	}
@@ -176,8 +187,7 @@ func (s *Service) EnrollStart(ctx context.Context, token, csrf string) (Enrollme
  ON CONFLICT (operator_id) DO UPDATE SET secret_cipher=EXCLUDED.secret_cipher,last_used_step=0,created_at=now() WHERE paperboat.operator_totp.confirmed_at IS NULL`, p.operatorID, cipher); err != nil {
 			return err
 		}
-		encoded := base32NoPad.EncodeToString(secret)
-		out = Enrollment{Secret: encoded, URI: "otpauth://totp/" + url.PathEscape(totpIssuer+":"+p.email) + "?secret=" + encoded + "&issuer=" + url.QueryEscape(totpIssuer) + "&algorithm=SHA1&digits=6&period=30"}
+		out = enrollment(p.email, encoded)
 		return nil
 	})
 	return out, err
@@ -197,12 +207,16 @@ func (s *Service) lockedSecret(ctx context.Context, tx *db.Tx, operatorID string
 		}
 		return nil, 0, err
 	}
+	secret, err = openSecret(key, cipher)
+	return secret, lastUsed, err
+}
+
+func openSecret(key, cipher []byte) ([]byte, error) {
 	plain, err := secrets.DecryptBytes(key, cipher)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	secret, err = base32NoPad.DecodeString(string(plain))
-	return secret, lastUsed, err
+	return base32NoPad.DecodeString(string(plain))
 }
 
 // fail counts a wrong second factor against the same lockout as a wrong password: five in a row lock the operator
@@ -355,44 +369,6 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 		return time.Time{}, err
 	}
 	return expires, nil
-}
-
-// RegenerateRecoveryCodes replaces the operator's recovery codes. It needs a complete session and a fresh TOTP code
-// (not a recovery code), so a stolen session cannot mint codes without the authenticator.
-func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code string) (codes []string, err error) {
-	code = normalizeCode(code)
-	var invalid bool
-	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		// A replayed transaction (40001) starts from the state before the first attempt.
-		invalid = false
-		p, err := s.loadSession(ctx, tx, token, csrf)
-		if err != nil {
-			return err
-		}
-		if p.pending || !p.enrolled {
-			return ErrMFAState
-		}
-		secret, lastUsed, err := s.lockedSecret(ctx, tx, p.operatorID, true)
-		if err != nil {
-			return err
-		}
-		step := matchTOTP(secret, code, s.clock(), lastUsed)
-		if step == 0 {
-			invalid = true
-			return fail(ctx, tx, p.operatorID, s.audit(), "operator.recovery_codes_failed")
-		}
-		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET last_used_step=$2 WHERE operator_id=$1`, p.operatorID, step); err != nil {
-			return err
-		}
-		if codes, err = newRecoveryCodes(ctx, tx, p.operatorID); err != nil {
-			return err
-		}
-		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: "operator.recovery_codes_replaced", ResourceType: "operator_mfa", ResourceID: p.operatorID})
-	})
-	if err == nil && invalid {
-		err = ErrMFAInvalid
-	}
-	return codes, err
 }
 
 func (s *Service) audit() *audit.Writer { return audit.NewWriter(s.Store) }
