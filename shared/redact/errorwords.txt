@@ -4043,6 +4043,7 @@ machineservices
 macos
 made
 mail
+mail_enabled
 mail_failures
 mail_id
 mail_mode
@@ -5051,7 +5052,6 @@ paperboat_github_client_secret
 paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
-paperboat_mail_record_only
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
@@ -5610,6 +5610,7 @@ primary_process_epoch
 primary_region
 principal_id
 principal_valid
+printable
 printed
 prior
 priority
@@ -6053,7 +6054,6 @@ record_accounts
 record_capacity_exceeded
 record_id
 record_not_found
-record_only
 record_sequence
 record_snapshot_required
 record_status
@@ -7264,6 +7264,7 @@ smtp_idempotency_header
 smtp_password
 smtp_port
 smtp_username
+smtpmail
 snapshot
 snapshot_apply
 snapshot_batch_limit

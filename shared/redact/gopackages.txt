@@ -337,6 +337,7 @@ github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment
 github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost
 github.com/pinksaucepasta/paperboat/server/internal/servernodes
+github.com/pinksaucepasta/paperboat/server/internal/smtpmail
 github.com/pinksaucepasta/paperboat/server/internal/supportreport
 github.com/pinksaucepasta/paperboat/server/internal/teambucket
 github.com/pinksaucepasta/paperboat/server/internal/teamidentity
