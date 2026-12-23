@@ -99,15 +99,16 @@ export async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, b
 
 export const post = <T>(path: string, body?: unknown) => send<T>("POST", path, body)
 
-/** What an operator write names: the target it acts on, the opaque reference for the audit log, and the retry key. */
-export type ActionHeaders = { target: string; reason: string; key: string }
+/** What an operator write names: the target it acts on, why in plain words, an own note where the reason goes to the customer, and the retry key. */
+export type ActionHeaders = { target: string; reason?: string; note?: string; key: string }
 
-/** An operator write: the server requires the target, a reason reference and an idempotency key on every one. */
-export const operatorAction = <T>(method: "POST" | "PUT" | "DELETE", path: string, h: ActionHeaders, body?: unknown) =>
-  send<T>(method, path, body, { "operator-target": h.target, "operator-reason": h.reason, "idempotency-key": h.key })
-
-/** The reference charset the server accepts for Operator-Reason and keys. */
-export const referencePattern = /^[A-Za-z0-9_.:-]{1,128}$/
+/** An operator write. The reason is percent-encoded, because a header holds only ASCII; the note travels in the body. */
+export const operatorAction = <T>(method: "POST" | "PUT" | "DELETE", path: string, h: ActionHeaders, body?: object) =>
+  send<T>(method, path, h.note ? { ...body, note: h.note } : body, {
+    "operator-target": h.target,
+    "idempotency-key": h.key,
+    ...(h.reason && { "operator-reason": encodeURIComponent(h.reason) }),
+  })
 
 export const operatorQuery = { key: ["operator"] as const, path: "/v1/operator/me" }
 
@@ -116,8 +117,18 @@ export function useOperator(): Operator | undefined {
   return useApiQuery<Operator>(operatorQuery.key, operatorQuery.path, undefined, Infinity).data
 }
 
-/** Relay, tunnel, hostname and control-operation writes need the operations role (or admin): the server refuses others. */
-export function useCanOperate(): boolean {
+export type Role = Operator["role"]
+
+/** The roles that may do what, as the server decides it; here they only hide what would be refused. */
+export const can = {
+  admin: ["admin"],
+  people: ["admin", "support", "billing"],
+  billing: ["admin", "billing"],
+  operate: ["admin", "operations"],
+} satisfies Record<string, Role[]>
+
+/** Whether the signed-in operator's role may do it. */
+export function useCan(what: keyof typeof can): boolean {
   const role = useOperator()?.role
-  return role === "admin" || role === "operations"
+  return role !== undefined && (can[what] as Role[]).includes(role)
 }

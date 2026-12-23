@@ -1,23 +1,26 @@
 "use client"
 
-import { AbuseReports } from "@/components/abuse-reports"
-import { Publications } from "@/components/infra/runtime"
-import { IPBlockList } from "@/components/ip-blocks"
+import { Blocked } from "@/components/abuse/blocked"
+import { Reports } from "@/components/abuse/reports"
 import { Page, Tabbed } from "@/components/page"
-import { useOperator } from "@/lib/api"
-import { abuseTabs } from "@/lib/sections"
+import { useApiQuery, type Data } from "@/lib/api"
 import { useTab } from "@/lib/url-state"
 
-/** Everything that stops abuse: the reports queue, hostname takedowns and network blocks. */
 export default function AbusePage() {
-  const tabs = abuseTabs(useOperator()?.role)
-  const [view, setView] = useTab(tabs.map(([v]) => v))
+  const [tab, setTab] = useTab(["reports", "blocked"])
+  const open = useApiQuery<Data<"/v1/admin/abuse-reports">>(["open-reports"], "/v1/admin/abuse-reports?status=open&limit=1", 60_000)
   return (
     <Page title="Abuse">
-      <Tabbed label="Abuse" value={view} onChange={setView} tabs={tabs}>
-        {view === "reports" && <AbuseReports />}
-        {view === "hostnames" && <Publications />}
-        {view === "networks" && <IPBlockList />}
+      <Tabbed
+        label="Abuse"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "reports", title: "Reports", count: open.data?.total ?? (open.isError ? null : undefined) },
+          { id: "blocked", title: "Blocked" },
+        ]}
+      >
+        {tab === "reports" ? <Reports /> : <Blocked />}
       </Tabbed>
     </Page>
   )

@@ -1,0 +1,126 @@
+"use client"
+
+import { useState } from "react"
+import { ActionDialog } from "@/components/action-dialog"
+import { TextField } from "@/components/fields"
+import { Panel } from "@/components/page"
+import { AuthenticatorCode } from "@/components/authenticator-code"
+import type { DialogControl } from "@/components/row-menu"
+import { SettingRow } from "@/components/section"
+import { Button } from "@/components/ui/button"
+import { post, useOperator } from "@/lib/api"
+
+const isCode = (text: string) => /^\d{6}$/.test(text.replaceAll(/\s/g, ""))
+
+export function CodeField({ label = "Authenticator code", value, onChange }: { label?: string; value: string; onChange: (v: string) => void }) {
+  return <TextField label={label} value={value} onChange={onChange} inputMode="numeric" autoComplete="one-time-code" maxLength={8} hint="The 6 digits your app shows now." />
+}
+
+const codesOf = (result: { recovery_codes: string[] }) => [{ label: "Recovery codes", value: result.recovery_codes.join("\n") }]
+
+function PasswordDialog(control: DialogControl) {
+  const [present, setPresent] = useState("")
+  const [next, setNext] = useState("")
+  const [code, setCode] = useState("")
+  return (
+    <ActionDialog
+      {...control}
+      title="Change your password"
+      description="You are signed out everywhere else."
+      target="me"
+      submitLabel="Change password"
+      valid={present !== "" && next.length >= 12 && isCode(code)}
+      run={() => post("/v1/operator/password", { password: present, new_password: next, code })}
+    >
+      <TextField label="Present password" type="password" autoComplete="current-password" value={present} onChange={setPresent} />
+      <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} hint="12 or more characters." />
+      <CodeField value={code} onChange={setCode} />
+    </ActionDialog>
+  )
+}
+
+function CodesDialog(control: DialogControl) {
+  const [code, setCode] = useState("")
+  return (
+    <ActionDialog<{ recovery_codes: string[] }> {...control} title="Make new recovery codes" description="Your present codes stop working." target="me" submitLabel="Make new codes" valid={isCode(code)} run={() => post("/v1/operator/mfa/recovery-codes", { code })} secrets={codesOf}>
+      <CodeField value={code} onChange={setCode} />
+    </ActionDialog>
+  )
+}
+
+/** Two steps: prove the present app, then the new one. The present app works until the second is done. */
+function AuthenticatorDialog(control: DialogControl) {
+  const [enrollment, setEnrollment] = useState<{ secret: string; otpauth_uri: string }>()
+  const [code, setCode] = useState("")
+  if (!enrollment)
+    return (
+      <ActionDialog
+        {...control}
+        key="present"
+        title="Replace your authenticator"
+        description="The present one keeps working until the new one is set up."
+        target="me"
+        submitLabel="Continue"
+        keepOpen
+        valid={isCode(code)}
+        run={async () => {
+          setEnrollment(await post("/v1/operator/mfa/replace", { code }))
+          setCode("")
+        }}
+      >
+        <CodeField label="Code of the present one" value={code} onChange={setCode} />
+      </ActionDialog>
+    )
+  return (
+    <ActionDialog<{ recovery_codes: string[] }>
+      {...control}
+      key="new"
+      title="Set up the new authenticator"
+      description="Scan this with the app, or type the key. You are signed out everywhere else and get new recovery codes."
+      target="me"
+      submitLabel="Replace"
+      valid={isCode(code)}
+      run={() => post("/v1/operator/mfa/replace/confirm", { code })}
+      secrets={codesOf}
+    >
+      <AuthenticatorCode enrollment={enrollment} />
+      <CodeField label="Code of the new one" value={code} onChange={setCode} />
+    </ActionDialog>
+  )
+}
+
+const roles = { admin: "Admin", support: "Support", billing: "Billing", operations: "Operations" }
+
+/** How the signed-in operator signs in; everyone has this tab. */
+export function MySignIn() {
+  const me = useOperator()
+  const [open, setOpen] = useState<"password" | "authenticator" | "codes">()
+  const control = { open: true, onOpenChange: () => setOpen(undefined) }
+  return (
+    <Panel title="My sign-in">
+      <div className="border-t border-divider">
+        <SettingRow label="Email" description={me && `${me.email}, ${roles[me.role]}`}>
+          {null}
+        </SettingRow>
+        <SettingRow label="Password" description="12 or more characters.">
+          <Button variant="outline" size="lg" onClick={() => setOpen("password")}>
+            Change
+          </Button>
+        </SettingRow>
+        <SettingRow label="Authenticator" description="Asked for at every sign-in.">
+          <Button variant="outline" size="lg" onClick={() => setOpen("authenticator")}>
+            Replace
+          </Button>
+        </SettingRow>
+        <SettingRow label="Recovery codes" description="Each opens the panel once when the authenticator is lost.">
+          <Button variant="outline" size="lg" onClick={() => setOpen("codes")}>
+            Make new codes
+          </Button>
+        </SettingRow>
+      </div>
+      {open === "password" && <PasswordDialog {...control} />}
+      {open === "authenticator" && <AuthenticatorDialog {...control} />}
+      {open === "codes" && <CodesDialog {...control} />}
+    </Panel>
+  )
+}

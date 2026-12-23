@@ -1,36 +1,40 @@
 "use client"
 
 import Link from "next/link"
-import { useOperator } from "@/lib/api"
-import { cn } from "@/lib/utils"
-
-const linkClass = "rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+import { useCan, type Schemas } from "@/lib/api"
 
 export const userHref = (id: string) => `/users/${encodeURIComponent(id)}`
 export const teamHref = (id: string) => `/teams/${encodeURIComponent(id)}`
 export const machineHref = (id: string) => `/machines/${encodeURIComponent(id)}`
+export const errorHref = (reference: string) => `/errors/${encodeURIComponent(reference)}`
+export const regionHref = (id: string) => `/regions/${encodeURIComponent(id)}`
 
-/** A billing workspace's owner: `personal:<account>` or `team:<team>`; anything else is found on the billing page. */
+/** Whose plan it is: `personal:<account>` or `team:<team>`. */
 export function workspaceHref(id: string): string {
-  const [, scope, owner] = /^(personal|team):(.+)$/.exec(id) ?? []
-  return scope === "personal" ? userHref(owner) : scope === "team" ? teamHref(owner) : `/billing?workspace=${encodeURIComponent(id)}`
+  const [scope, owner = ""] = id.split(/:(.*)/s)
+  return scope === "team" ? teamHref(owner) : userHref(owner)
 }
 
-/** The audit log narrowed to one record; only admins may read it. */
-export function AuditLink({ id }: { id: string }) {
-  if (useOperator()?.role !== "admin") return null
+/** A link inside a list's row or a line of facts; it stays above the row's own link. */
+export function RecordLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={`/audit?resource_id=${encodeURIComponent(id)}`} className={cn(linkClass, "underline")}>
-      Audit log
-    </Link>
-  )
-}
-
-/** A link to a record from its id (shown) or from a label. */
-export function RecordLink({ href, mono, children }: { href: string; mono?: boolean; children: React.ReactNode }) {
-  return (
-    <Link href={href} className={cn(linkClass, mono ? "font-mono text-xs" : "font-medium")}>
+    <Link href={href} className="relative z-10 rounded-sm underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/30">
       {children}
     </Link>
   )
 }
+
+type Person = Schemas["OperatorPerson"]
+
+export const personName = (person: Person) => person.name || person.email || "Deleted user"
+
+/** Whose something is: the team when it belongs to one, else the person. Plain text for a role that may not open customers. */
+export function Owner({ person, team }: { person: Person; team?: { id?: string; name?: string } }) {
+  const people = useCan("people")
+  const name = team?.id ? team.name || "Unnamed team" : personName(person)
+  if (!people || (!team?.id && !person.id)) return name
+  return <RecordLink href={team?.id ? teamHref(team.id) : userHref(person.id)}>{name}</RecordLink>
+}
+
+/** A team without a name of its own is known by its owner. */
+export const teamName = (team: Pick<Schemas["OperatorTeam"], "name" | "owner">) => team.name || `Team of ${personName(team.owner)}`

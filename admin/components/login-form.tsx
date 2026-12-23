@@ -1,13 +1,13 @@
 "use client"
 
-import QRCode from "qrcode"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ErrorReference } from "@/components/error-reference"
-import { RecoveryCodes } from "@/components/recovery-codes"
+import { CommandBlock } from "@/components/command-block"
+import { AuthenticatorCode } from "@/components/authenticator-code"
 import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
 import { Logo } from "@/components/logo"
 
@@ -16,12 +16,20 @@ function safeReturn(value: string | null): string {
   return value && value.startsWith("/") && !value.startsWith("//") && !/[\\\s]/.test(value) && !value.startsWith("/login") ? value : "/"
 }
 
-type Step = "email" | "password" | "setup_password" | "setup_invited" | "verify" | "enroll" | "codes"
+type Step = "email" | "password" | "setup_password" | "invited" | "verify" | "enroll" | "codes"
 type Enrollment = { secret: string; otpauth_uri: string }
 
+/** What an invitation link carries after its #, which browsers send to no server (components/settings/operators.tsx). */
+function invitation() {
+  const params = new URLSearchParams(window.location.hash.slice(1))
+  const token = params.get("invite")
+  const email = params.get("email")
+  return token && email ? { token, email } : undefined
+}
+
 /**
- * Operator sign-in: email, password (or first-time password setup with a setup token), then the second factor: a code from the
- * authenticator, or on the first sign-in a short enrolment (scan, confirm, save recovery codes).
+ * Operator sign-in: email, password (chosen first by an invited operator, and by the very first one with the server's setup
+ * token), then the second factor: a code from the authenticator, or on the first sign-in its set-up and the recovery codes.
  */
 export function LoginForm() {
   const router = useRouter()
@@ -32,13 +40,21 @@ export function LoginForm() {
   const [code, setCode] = useState("")
   const [token, setToken] = useState("")
   const [enrollment, setEnrollment] = useState<Enrollment>()
-  const [qr, setQr] = useState<string>()
   const [recovery, setRecovery] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ApiError | Error>()
 
-  // A reload mid-sign-in keeps its session: resume at the step it still needs.
+  // An invitation comes first; else a reload mid-sign-in keeps its session and resumes at the step it still needs.
   useEffect(() => {
+    const invited = invitation()
+    if (invited) {
+      // The link works once and is a secret: it leaves the address bar and the history.
+      window.history.replaceState(null, "", window.location.pathname)
+      setEmail(invited.email)
+      setToken(invited.token)
+      setStep("invited")
+      return
+    }
     api<Operator>("/v1/operator/me")
       .then((me) => {
         if (me.mfa === "verified") router.replace(returnTo)
@@ -51,18 +67,13 @@ export function LoginForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
   }, [])
 
-  useEffect(() => {
-    if (!enrollment) return
-    QRCode.toDataURL(enrollment.otpauth_uri, { margin: 1, width: 192 }).then(setQr, () => setQr(undefined))
-  }, [enrollment])
-
   async function startMfa(state: MfaState) {
     if (state === "verify") return setStep("verify")
     setEnrollment(await post<Enrollment>("/v1/operator/mfa/enroll"))
     setStep("enroll")
   }
 
-  const choosing = step === "setup_password" || step === "setup_invited"
+  const choosing = step === "setup_password" || step === "invited"
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     setBusy(true)
@@ -105,35 +116,33 @@ export function LoginForm() {
           <Logo className="h-[18px]" />
           <span className="font-heading text-[18px] leading-none font-semibold tracking-[-0.025em]">paperboat</span>
         </div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Admin sign-in</h1>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">{step === "invited" ? "Welcome" : "Admin sign-in"}</h1>
       </div>
       {credentials && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="username" required value={email} disabled={(step !== "email" && step !== "setup_invited") || busy} onChange={(e) => setEmail(e.target.value)} />
+          <Input id="email" type="email" autoComplete="username" required value={email} disabled={step !== "email" || busy} onChange={(e) => setEmail(e.target.value)} />
         </div>
       )}
-      {choosing && (
+      {step === "setup_password" && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="token">Setup token</Label>
           <Input id="token" autoComplete="off" required autoFocus value={token} onChange={(e) => setToken(e.target.value)} />
-          {step === "setup_password" && (
-            <span className="text-xs text-muted-foreground">
-              Run <code className="font-mono">paperboat-server admin operator-setup-token</code> on the server to see it.
-            </span>
-          )}
+          <span className="text-xs text-muted-foreground">
+            You are the first here. Run <code className="font-mono">paperboat-server admin operator-setup-token</code> on the server to see it.
+          </span>
         </div>
       )}
       {(step === "password" || choosing) && (
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="password">{choosing ? "New password" : "Password"}</Label>
+          <Label htmlFor="password">{choosing ? "Choose a password" : "Password"}</Label>
           <Input
             id="password"
             type="password"
             autoComplete={choosing ? "new-password" : "current-password"}
             required
             minLength={choosing ? 12 : undefined}
-            autoFocus={!choosing}
+            autoFocus={step !== "setup_password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -141,13 +150,9 @@ export function LoginForm() {
         </div>
       )}
       {step === "enroll" && enrollment && (
-        <div className="flex flex-col gap-3" data-mfa-enroll>
-          <p className="text-sm text-muted-foreground">Scan the code with an authenticator app, or type the key.</p>
-          {qr && (
-            // eslint-disable-next-line @next/next/no-img-element -- a generated data: URL, nothing to optimise
-            <img src={qr} alt="Authenticator QR code" width={192} height={192} className="self-center rounded-md bg-white p-1" />
-          )}
-          <code className="surface break-all p-3 font-mono text-xs" data-mfa-secret>{enrollment.secret}</code>
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">Scan this with an authenticator app, or type the key.</p>
+          <AuthenticatorCode enrollment={enrollment} />
         </div>
       )}
       {(step === "verify" || step === "enroll") && (
@@ -156,17 +161,23 @@ export function LoginForm() {
           <Input id="code" inputMode={step === "enroll" ? "numeric" : "text"} autoComplete="one-time-code" required autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
         </div>
       )}
-      {step === "codes" && <RecoveryCodes codes={recovery} />}
-      {error && (
-        <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-login-error>
-          <span>{error instanceof ApiError && error.status === 401 && credentials ? "Sign-in failed. Check the email and password." : error.message}</span>
-          {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
+      {step === "codes" && (
+        <div className="flex flex-col gap-2" data-recovery-codes>
+          <p className="text-sm text-muted-foreground">Save these recovery codes. Each opens the panel once when your authenticator is lost, and they won’t be shown again.</p>
+          <CommandBlock command={recovery.join("\n")} label="Copy the recovery codes" wrap="words" />
         </div>
       )}
-      {(step === "email" || step === "setup_invited") && (
-        <Button type="button" variant="link" size="sm" className="self-start px-0" onClick={() => setStep(step === "email" ? "setup_invited" : "email")}>
-          {step === "email" ? "I have a setup token" : "Back to sign-in"}
-        </Button>
+      {error && (
+        <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-login-error>
+          <span>
+            {error instanceof ApiError && error.status === 401 && credentials
+              ? "Sign-in failed. Check the email and password."
+              : error instanceof ApiError && error.status === 400 && step === "invited"
+                ? "This link no longer works. Ask for a new one."
+                : error.message}
+          </span>
+          {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
+        </div>
       )}
       <Button type="submit" size="lg" disabled={busy}>
         {step === "email" ? "Continue" : choosing ? "Set password and continue" : step === "password" ? "Continue" : step === "codes" ? "I saved them, open the panel" : step === "enroll" ? "Confirm and finish" : "Sign in"}

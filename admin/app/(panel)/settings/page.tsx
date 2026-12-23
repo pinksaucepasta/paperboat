@@ -1,0 +1,25 @@
+"use client"
+
+import { Page, Tabbed } from "@/components/page"
+import { Emergency } from "@/components/settings/emergency"
+import { MySignIn } from "@/components/settings/my-sign-in"
+import { Operators } from "@/components/settings/operators"
+import { Plans } from "@/components/settings/plans"
+import { useCan } from "@/lib/api"
+import { useTab } from "@/lib/url-state"
+
+const titles = { operators: "Operators", plans: "Plans", me: "My sign-in", emergency: "Emergency" }
+
+export default function SettingsPage() {
+  const admin = useCan("admin")
+  const billing = useCan("billing")
+  const tabs = [...(admin ? (["operators"] as const) : []), ...(billing ? (["plans"] as const) : []), "me" as const, ...(admin ? (["emergency"] as const) : [])]
+  const [tab, setTab] = useTab(tabs)
+  return (
+    <Page title="Settings">
+      <Tabbed label="Settings" value={tab} onChange={setTab} tabs={tabs.map((id) => ({ id, title: titles[id] }))}>
+        {tab === "operators" ? <Operators /> : tab === "plans" ? <Plans /> : tab === "me" ? <MySignIn /> : <Emergency />}
+      </Tabbed>
+    </Page>
+  )
+}

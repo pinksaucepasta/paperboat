@@ -1,42 +1,71 @@
 "use client"
 
 import { useId } from "react"
-import { NativeSelect } from "@/components/native-select"
+import { Choice, type Option } from "@/components/choice"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
 
-/** A field of an action form: its label, the control and one muted hint. */
-function Labelled({ id, label, optional, hint, children }: { id: string; label: string; optional?: boolean; hint?: string; children: React.ReactNode }) {
+/** A field of a form: its label, the control and one muted hint. */
+function Labelled({ id, label, optional, hint, wrong, children }: { id: string; label: React.ReactNode; optional?: boolean; hint?: string; wrong?: boolean; children: React.ReactNode }) {
   return (
     <Field className="gap-1.5">
       <FieldLabel htmlFor={id} className="w-full justify-between">
-        {label}
+        <span>{label}</span>
         {optional && <span className="font-normal text-muted-foreground">Optional</span>}
       </FieldLabel>
       {children}
-      {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && (
+        <p id={`${id}-hint`} className={cn("text-xs", wrong ? "text-destructive" : "text-muted-foreground")}>
+          {hint}
+        </p>
+      )}
     </Field>
   )
 }
 
-export function TextField({ label, value, onChange, hint, optional, ...rest }: { label: string; value: string; onChange: (v: string) => void; hint?: string; optional?: boolean } & Omit<React.ComponentProps<typeof Input>, "onChange" | "value">) {
+type Common = { label: React.ReactNode; hint?: string; /** The hint says what is wrong. */ wrong?: boolean; optional?: boolean }
+
+export function TextField({ label, value, onChange, hint, wrong, optional, ...rest }: Common & { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<typeof Input>, "onChange" | "value">) {
   const id = useId()
   return (
-    <Labelled id={id} label={label} optional={optional} hint={hint}>
-      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
+    <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
+      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={wrong} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
     </Labelled>
   )
 }
 
-export function SelectField({ label, value, onChange, options, hint, disabled }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][]; hint?: string; disabled?: boolean }) {
+export function LongField({ label, value, onChange, hint, wrong, optional, ...rest }: Common & { value: string; onChange: (v: string) => void } & Omit<React.ComponentProps<typeof Textarea>, "onChange" | "value">) {
   const id = useId()
   return (
-    <Labelled id={id} label={label} hint={hint}>
-      <NativeSelect id={id} aria-describedby={hint ? `${id}-hint` : undefined} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, text]) => (
-          <option key={v} value={v}>{text}</option>
-        ))}
-      </NativeSelect>
+    <Labelled id={id} label={label} optional={optional} hint={hint} wrong={wrong}>
+      <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={wrong} aria-describedby={hint ? `${id}-hint` : undefined} {...rest} />
     </Labelled>
   )
+}
+
+export function ChoiceField({ label, hint, wrong, value, options, onChange, disabled }: Common & { label: string; value: string; options: Option[]; onChange: (v: string) => void; disabled?: boolean }) {
+  const id = useId()
+  return (
+    <Labelled id={id} label={label} hint={hint} wrong={wrong}>
+      <Choice field name={id} title={label} value={value} options={options} onChange={onChange} disabled={disabled} />
+    </Labelled>
+  )
+}
+
+/** Value and label pairs as a Choice takes them. */
+export const optionsOf = (names: Record<string, string>): Option[] => Object.entries(names).map(([value, label]) => ({ value, label }))
+
+/** An `<input type="datetime-local">` value as the server's time: "" when empty, undefined when it is not in the future. */
+export function futureTime(local: string, now: number): string | undefined {
+  if (!local) return ""
+  const at = Date.parse(local)
+  return Number.isNaN(at) || at <= now ? undefined : new Date(at).toISOString()
+}
+
+/** Until when something holds: an optional time in the future. */
+export function UntilField({ value, onChange, now, forever }: { value: string; onChange: (v: string) => void; now: number; /** What an empty field means. */ forever: string }) {
+  const wrong = futureTime(value, now) === undefined
+  return <TextField label="Until" optional type="datetime-local" value={value} onChange={onChange} wrong={wrong} hint={wrong ? "Pick a time in the future." : forever} />
 }

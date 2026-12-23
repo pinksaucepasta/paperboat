@@ -1,6 +1,6 @@
 "use client"
 
-import { ShieldCheckIcon } from "@phosphor-icons/react"
+import { UserGearIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -8,11 +8,11 @@ import { useEffect } from "react"
 import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
-import { NoticesBell } from "@/components/node-notices"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiError, operatorQuery, post, useApiQuery, type Operator } from "@/lib/api"
+import { ApiError, operatorQuery, post, useApiQuery, type Operator, type Role } from "@/lib/api"
+import { useProblems } from "@/lib/problems"
 import { navigationFor } from "@/lib/sections"
 
 /**
@@ -38,20 +38,28 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar
-        navigation={<NavigationGroups groups={navigationFor(me.data.role)} isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)} />}
-        userMenu={
-          <>
-            <NoticesBell />
-            <OperatorMenu operator={me.data} />
-          </>
-        }
+        navigation={<Navigation role={me.data.role} pathname={pathname} />}
+        userMenu={<OperatorMenu operator={me.data} />}
       />
       <SidebarInset className="min-w-0">{children}</SidebarInset>
     </SidebarProvider>
   )
 }
 
-/** The account menu: who is signed in, Security, the theme and Sign out. */
+/** The menu; Problems says how many are open. */
+function Navigation({ role, pathname }: { role: Role; pathname: string }) {
+  const problems = useProblems().data
+  const open = problems?.configured ? problems.open.filter((p) => p.level !== "later").length : 0
+  return (
+    <NavigationGroups
+      groups={navigationFor(role)}
+      isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)}
+      badge={(href) => (href === "/problems" && open > 0 ? open : undefined)}
+    />
+  )
+}
+
+/** The account menu: who is signed in, their own sign-in settings, the theme and Sign out. */
 function OperatorMenu({ operator }: { operator: Operator }) {
   const { setOpenMobile } = useSidebar()
   const router = useRouter()
@@ -68,8 +76,8 @@ function OperatorMenu({ operator }: { operator: Operator }) {
         </span>
       }
       items={
-        <DropdownMenuItem render={<Link href="/security" onClick={() => setOpenMobile(false)} />}>
-          <ShieldCheckIcon /> Security
+        <DropdownMenuItem render={<Link href="/settings?tab=me" onClick={() => setOpenMobile(false)} />}>
+          <UserGearIcon /> My sign-in
         </DropdownMenuItem>
       }
       onSignOut={async () => {
