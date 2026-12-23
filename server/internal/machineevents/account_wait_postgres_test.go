@@ -2,6 +2,7 @@ package machineevents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -227,7 +228,7 @@ func TestAccountWaitCapIsReleasedWhenWaitsEndOnPostgres(t *testing.T) {
 	}
 	abandon()
 	for range MaxAccountWaits {
-		if err := <-ended; err != context.Canceled {
+		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Fatalf("abandoned wait: err = %v, want context.Canceled", err)
 		}
 	}
@@ -295,7 +296,7 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 	}
 	abandon()
 	for range MaxAccountInventoryWaits {
-		if err := <-ended; err != context.Canceled {
+		if err := <-ended; !errors.Is(err, context.Canceled) {
 			t.Fatalf("abandoned wait: %v", err)
 		}
 	}
