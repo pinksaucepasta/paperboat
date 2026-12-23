@@ -177,7 +177,7 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 	groupEvents := func(group, role string) int {
 		t.Helper()
 		var n int
-		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='directory.group_role_changed' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND metadata->>'role'=$4`, team, owner, group, role).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='directory.group_role_changed' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND coalesce(changes->0->>'after','')=$4`, team, owner, group, role).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

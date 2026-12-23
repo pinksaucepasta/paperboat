@@ -29,7 +29,7 @@ func customerTest(t *testing.T, f func(ctx context.Context, tx *db.Tx, s *Servic
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.Close() })
+	t.Cleanup(func() { go store.Close() }) // it waits for the transaction a failed fixture left open
 	if err := db.Migrate(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
@@ -69,9 +69,9 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		exec(`INSERT INTO billing_workspaces(id,user_id,state,product_code,period_start,period_end,provider_customer_id,quantity) VALUES('personal:'||$1::text,$1,'active','pro-monthly',now()-interval '1 day',now()+interval '1 day','cus_'||$2::text,1)`, ann, x)
 		exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Shop '||$3::text)`, team, ann, x)
 		exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active,joined_at) VALUES($1,$2,1,'admin',true,now()-interval '2 days'),($1,$3,1,'member',true,now())`, team, ann, bob)
-		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,online,last_seen_at,reporter_version) VALUES
- ($1,$2,$1,'linux','amd64','/w','online','occupied','box',true,'9999-12-31','2098.1.1.1'),($1||'b',$2,$1||'b','darwin','arm64','/w','offline','occupied','mac',false,now()-interval '3 days','2098.1.1.1'),
- ($1||'c',$2,$1||'c','linux','amd64','/w','revoked','released','old',false,now(),'2098.1.1.1')`, box, ann)
+		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,online,last_seen_at,reporter_version,deleted_at) VALUES
+ ($1,$2,$1,'linux','amd64','/w','online','occupied','box',true,'9999-12-31','2098.1.1.1',NULL),($1||'b',$2,$1||'b','darwin','arm64','/w','offline','occupied','mac',false,now()-interval '3 days','2098.1.1.1',NULL),
+ ($1||'c',$2,$1||'c','linux','amd64','/w','revoked','released','old',false,now(),'2098.1.1.1',now())`, box, ann)
 		exec(`UPDATE user_machines SET revoked_at=now() WHERE id=$1||'c'`, box)
 		exec(`INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'shop',$3,'https://'||$4::text,$5,$2)`, tunnel, ann, testutil.EndpointID(x), host, box)
 		exec(`INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'public','persistent',$1)`, tunnel, ann, box)

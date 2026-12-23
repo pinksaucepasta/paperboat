@@ -56,6 +56,10 @@ func TestServerNodeEnrollmentDeliversSealedConfigOnPostgres(t *testing.T) {
 	cleanup()
 	t.Cleanup(cleanup)
 
+	if _, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES('operator-test','operator-test@example.test','unused test login','active','admin') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+
 	base := config.Default()
 	base.Database.DSN = "postgres://primary.example.test/paperboat"
 	base.Reporting.Region, base.Reporting.Instance = "helsinki", "slot-01"
