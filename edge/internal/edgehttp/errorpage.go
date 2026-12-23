@@ -22,10 +22,12 @@ const (
 	signInMessage = "Sign in to Paperboat in your browser, then open this address again."
 	// freeSignInMessage answers a browser page load of a Free plan publication that has no sign-in yet.
 	// listedSignInMessage answers a page of a public link whose owner chose who can open it in a browser.
-	listedSignInMessage = "The owner of this link chose who can open it. Open this address in your browser to sign in. APIs and webhooks pass without signing in."
-	freeSignInMessage   = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Open this address in your browser to sign in. Upgrade to Pro for fully public."
+	listedSignInMessage = "The owner of this link chose who can open it. Open this address in your browser to sign in."
+	freeSignInMessage   = "On the free plan, visitors must sign in. Open this address in your browser to sign in. Upgrade to Pro for fully public."
+	// accessKeyMessage answers a script at a public link that is not open to anyone.
+	accessKeyMessage = "This link needs an access key. Create one on the tunnel's page in Paperboat and send it in the Paperboat-Access-Token header."
 	// freeNotListedMessage answers a signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
-	freeNotListedMessage = "On the free plan, browser visitors must be the owner or a viewer the owner added. This account is not one of them. Ask the owner to add you, or use the address from an app or script: APIs and webhooks still pass."
+	freeNotListedMessage = "On the free plan, visitors must be the owner or a viewer the owner added. This account is not one of them. Ask the owner to add you."
 	// noAccessMessage answers a visitor a private address does not admit.
 	noAccessMessage = "This account cannot open this address. Sign in with the account it was shared with, or ask its owner to add you."
 	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to Paperboat support."

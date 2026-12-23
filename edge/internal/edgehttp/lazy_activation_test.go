@@ -111,7 +111,7 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "https://"+tc.host+"/", nil)
 			r.Host = tc.host
 			if tc.credential {
-				r.Header.Set("Paperboat-Access-Token", "machine-token")
+				r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "browser-token"})
 			}
 			w := httptest.NewRecorder()
 			p.ServeHTTP(w, r)
@@ -133,7 +133,7 @@ func TestLazyActivationCancellationLeavesBodyUnread(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := httptest.NewRequest(http.MethodPost, "https://"+host+"/", body).WithContext(ctx)
 	r.Host = host
-	r.Header.Set("Paperboat-Access-Token", "machine-token")
+	r.AddCookie(&http.Cookie{Name: browserEdgeCookie, Value: "browser-token"})
 	done := make(chan struct{})
 	go func() { p.ServeHTTP(httptest.NewRecorder(), r); close(done) }()
 	for authority.calls.Load() == 0 {
@@ -238,27 +238,27 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	if got := shape(get(lazy, true)); got != want || !strings.Contains(want, notFoundMessage) {
 		t.Fatalf("%s differs from a missing name:\n%s\n%s", lazy, got, want)
 	}
-	// A request the edge refuses before asking control (another site's subresource) and a machine token's page load are
+	// A request the edge refuses before asking control (another site's subresource) and one with an access key are
 	// answered alike for every name too.
 	// Malformed credentials, a session control does not know, and an anonymous request that is no page load: the same
 	// for every name.
-	machine := func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", "machine-token") }
+	noPage := func(r *http.Request) { r.Header.Del("Sec-Fetch-Mode"); r.Header.Del("Sec-Fetch-Dest") }
+	accessKey := func(r *http.Request) { noPage(r); r.Header.Set("Paperboat-Access-Token", "pbk_unknown") }
 	dupCookie := func(r *http.Request) {
 		r.Header.Add("Cookie", "__Host-pb-x=1; __Host-pb-x=2")
 	}
-	badToken := func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", " padded") }
-	noPage := func(r *http.Request) { r.Header.Del("Sec-Fetch-Mode"); r.Header.Del("Sec-Fetch-Dest") }
+	badKey := func(r *http.Request) { noPage(r); r.Header.Set("Paperboat-Access-Token", " padded") }
 	for name, tc := range map[string]struct {
 		signedIn bool
 		edit     func(*http.Request)
 		err      error
 	}{
 		"duplicate cookie":  {true, dupCookie, control.ErrBrowserDenied},
-		"malformed token":   {true, badToken, control.ErrBrowserDenied},
+		"malformed key":     {true, badKey, control.ErrBrowserDenied},
 		"anonymous no page": {false, noPage, control.ErrBrowserDenied},
 		// Control answers 404 (denied) for a session token it never issued; 401 only for a real one that ended.
-		"unknown session":    {true, nil, control.ErrBrowserDenied},
-		"unknown machine id": {true, machine, control.ErrBrowserUnauthenticated},
+		"unknown session": {true, nil, control.ErrBrowserDenied},
+		"unknown key":     {true, accessKey, control.ErrBrowserDenied},
 	} {
 		authority.failure, controlErr = tc.err, tc.err
 		edit := tc.edit
@@ -284,7 +284,7 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	if got, want := shape(get(denied, true, crossSite)), shape(get("nothing.custom.example.test", true, crossSite)); got != want || authority.browserAuthorityTest.calls.Load() != lookups {
 		t.Fatalf("cross-site subresource to a live private app: lookups %d→%d\n%s\n%s", lookups, authority.browserAuthorityTest.calls.Load(), got, want)
 	}
-	for name, edit := range map[string]func(*http.Request){"cross-site": crossSite, "machine token": machine} {
+	for name, edit := range map[string]func(*http.Request){"cross-site": crossSite, "access key": accessKey} {
 		if got, want := shape(get(lazy, true, edit)), shape(get("nothing.custom.example.test", true, edit)); got != want {
 			t.Fatalf("%s, %s differs from a missing name:\n%s\n%s", name, lazy, got, want)
 		}
@@ -362,8 +362,12 @@ func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testin
 			}
 		}
 		authority.lookup = &control.RequestFailure{Status: 403, Err: control.ErrBrowserNoAccess}
-		if w := get(host, func(r *http.Request) { r.Header.Set("Paperboat-Access-Token", "machine-token") }); w.Code != http.StatusNotFound {
-			t.Fatalf("%s machine token: %d", host, w.Code)
+		if w := get(host, func(r *http.Request) {
+			r.Header.Del("Sec-Fetch-Mode")
+			r.Header.Del("Sec-Fetch-Dest")
+			r.Header.Set("Paperboat-Access-Token", "pbk_unknown")
+		}); w.Code != http.StatusNotFound {
+			t.Fatalf("%s access key: %d", host, w.Code)
 		}
 	}
 }
