@@ -87,6 +87,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
+	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
@@ -310,7 +311,16 @@ func New(opts Options) (*App, error) {
 	teamInboxService.ConfigureEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
-	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, opts.ReceiptEmailSender, time.Second)
+	mailService := &transactionalmail.Service{DB: store, From: opts.Config.Mail.From}
+	var receiptSender teaminbox.ReceiptSender // for teams without a mail server of their own
+	if mail := opts.Config.Mail; !mail.Enabled() {
+		opts.Logger.Warn("mail is off: no mail server is set (PAPERBOAT_SMTP_HOST), so no invitation, notice or receipt is mailed")
+	} else {
+		mailServer := smtpmail.Server{Host: mail.SMTPHost, Port: mail.SMTPPort, ImplicitTLS: mail.SMTPPort == 465,
+			Username: mail.SMTPUsername, Password: opts.Config.Secrets.SMTPPassword, IdempotencyHeader: mail.SMTPIdempotencyHeader}
+		mailService.Mailer, receiptSender = mailServer, &teaminbox.SMTPReceiptSender{Server: mailServer, From: mail.From}
+	}
+	teamInboxReceiptWorker, err := teaminbox.NewReceiptWorker(teamInboxService, receiptSender, time.Second)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure Team Inbox receipt delivery: %w", err)
@@ -720,10 +730,7 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
-	mailEnabled := opts.Config.Mail.Enabled(opts.Config.Secrets.ResendAPIKey)
-	if opts.Config.Mail.RecordOnly {
-		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
-	}
+	mailEnabled := opts.Config.Mail.Enabled()
 	teamService := teams.NewService(store)
 	teamService.ConfigureMail(opts.Config.Mail, mailEnabled)
 	teamService.ConfigurePolicy(opts.Config.WorkspacePolicy)
@@ -738,7 +745,6 @@ func New(opts Options) (*App, error) {
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))
 	planlimits.ConfigureSDKRates(opts.Config.RateLimits)
 	userMachineService.ConfigureRuntimeQuota(workspaceBilling)
-	mailService := &transactionalmail.Service{DB: store, Endpoint: opts.Config.Mail.Endpoint, Key: opts.Config.Secrets.ResendAPIKey, RecordOnly: opts.Config.Mail.RecordOnly}
 
 	operatorService := operator.NewService(store)
 	if err := operatorService.SetHostStaleAfter(opts.Config.UserMachines.OfflineAfter); err != nil {

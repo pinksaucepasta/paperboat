@@ -269,12 +269,12 @@ async function mailProblems(env: Env, known: Problem[] | null, lastMail: number,
   const sent = (list: Problem[], level: number) => db.prepare("UPDATE problems SET mailed = max(mailed, ?) WHERE seq IN (SELECT value FROM json_each(?))").bind(level, JSON.stringify(list.map((p) => p.seq)))
   const urgent = dueNow(open, lastMail, now)
   if (urgent.length) {
-    await sendProblems(env, urgent, "now", now)
+    await sendProblems(env, urgent, "now")
     await db.batch([sent(urgent, MAILED.now), put("mailed_now", String(now))])
   }
   if (lastMorning !== morning) {
     const list = dueMorning(open)
-    if (list.length) await sendProblems(env, list, "morning", now)
+    if (list.length) await sendProblems(env, list, "morning")
     await db.batch([put("mailed_morning", morning), ...(list.length ? [sent(list.filter((p) => p.level === "today"), MAILED.morning)] : [])])
   }
 }

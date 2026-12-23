@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS webhooks (
 CREATE TABLE IF NOT EXISTS webhook_queue (
   id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, body TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS webhook_queue_next ON webhook_queue (next_at);
+-- mails still owed for an incident update: one row per (update, subscriber), sent and retried by the cron (lib/mail.ts).
+CREATE TABLE IF NOT EXISTS mail_queue (
+  update_id TEXT NOT NULL, token TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, queued INTEGER NOT NULL, next_at INTEGER NOT NULL,
+  PRIMARY KEY (update_id, token));
+CREATE INDEX IF NOT EXISTS mail_queue_next ON mail_queue (next_at);
 -- alerts: canary alert and recovery lines posted by the probe devices (signed like a report), kept bounded (newest 1000, 30 days) for the pull endpoint;
 -- (vantage, id) is the dedup key: a line is stored once however often it is posted. The Worker writes its own opened and solved problems here too (vantage 'status').
 CREATE TABLE IF NOT EXISTS alerts (
