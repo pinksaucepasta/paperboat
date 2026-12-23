@@ -148,7 +148,7 @@ try {
         const send = page.getByRole("dialog")
         await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
+        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on until Pixel 6a collects them\s+apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
         await send.getByRole("button", { name: "Add machine" }).click()
         const option = (name) => page.getByRole("option", { name: new RegExp(name) })
         await option("victus").waitFor()
