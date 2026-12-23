@@ -3,7 +3,7 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
-import { hasComments, parsePolicy, personName, type Policy, type PolicyRule } from "@/lib/policy"
+import { parsePolicy } from "@/lib/policy"
 import type { components } from "@/lib/api-schema"
 
 // Session recordings (contract: shared/recording). Recordings stay on their machine, encrypted to a recording key
@@ -17,7 +17,6 @@ export type RecordingViewer = Schemas["RecordingViewer"]
 export type Replay = Schemas["RecordingReplay"]
 type RecordingKey = Schemas["RecordingKey"]
 type RecordingGrant = Schemas["RecordingGrant"]
-type ManualStart = Schemas["RecordingSettings"]["manual_start"]
 
 export const recordingPageSize = 50
 
@@ -120,14 +119,6 @@ export const recordingKeyQuery = (teamId: string) =>
     enabled: Boolean(teamId),
     retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
   })
-
-export function putManualStart(teamId: string, manual_start: ManualStart) {
-  return api<Schemas["RecordingSettings"]>(`${team(teamId)}/recording-settings`, {
-    method: "PUT",
-    headers: json,
-    body: JSON.stringify({ manual_start }),
-  })
-}
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
 const byteFields = new Set(["sharing_public_key", "sealed", "name_sealed", "command_sealed", "key_sealed", "secret_sealed", "share_name_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
@@ -375,56 +366,9 @@ export async function resetRecordingKey(teamId: string, state: RecordingKeyState
   })
 }
 
-// ---- Rules: ordinary policy rules allowing `record` or `recording_view` (shared/policy RecordingActions) ----
-
-export type RecordingAction = "record" | "recording_view"
-
-export type RecordingRule = { index: number; action: RecordingAction; src: string[]; dst: string[] }
-
-/** The policy's rules that record or allow replay, one entry per action, in file order. */
-export function recordingRules(text: string): RecordingRule[] {
-  const rules = parsePolicy(text)?.rules ?? []
-  return rules.flatMap((rule, index) =>
-    (["record", "recording_view"] as const)
-      .filter((action) => rule.allow?.includes(action))
-      .map((action) => ({ index, action, src: rule.src ?? [], dst: rule.dst ?? [] })),
-  )
-}
-
 /** Whether a saved policy has a rule that records sessions, so it needs the recording key. */
-export const recordsSessions = (text: string) => recordingRules(text).some((rule) => rule.action === "record")
-
-/**
- * The policy text with one recording rule added or one action removed. A file with comments would lose them on
- * rewrite, so it returns undefined and the person edits the file on Access instead.
- */
-export function editRecordingRules(
-  text: string,
-  change: { add: { action: RecordingAction; src: string; dst: string } } | { remove: RecordingRule },
-): string | undefined {
-  const file = parsePolicy(text)
-  if (!file || hasComments(text)) return undefined
-  const rules: PolicyRule[] = [...(file.rules ?? [])]
-  if ("add" in change) rules.push({ src: [change.add.src], dst: [change.add.dst], allow: [change.add.action] })
-  else {
-    const rule = rules[change.remove.index]
-    if (!rule) return undefined
-    const allow = (rule.allow ?? []).filter((action) => action !== change.remove.action)
-    if (allow.length === 0 && !rule.deny?.length) rules.splice(change.remove.index, 1)
-    else rules[change.remove.index] = { ...rule, allow }
-  }
-  return JSON.stringify({ ...file, rules }, null, 2) + "\n"
-}
-
-/** "user:ana@example.test" → their name, "tag:prod" → "prod", "*" → "Everyone". */
-export function subjectLabel(entry: string, names: Policy["names"]) {
-  if (entry.startsWith("user:")) return personName(names, entry)
-  if (entry === "*") return "Everyone"
-  if (entry === "machine:*") return "All machines"
-  const [kind, name] = [entry.slice(0, entry.indexOf(":")), entry.slice(entry.indexOf(":") + 1)]
-  if (kind === "role") return { owner: "Owners", admin: "Owners and admins", member: "Every member" }[name] ?? name
-  return kind === "machine" || kind === "group" || kind === "tag" ? name : entry
-}
+export const recordsSessions = (text: string) =>
+  Boolean(parsePolicy(text)?.rules?.some((rule) => rule.allow?.includes("record")))
 
 // ---- Asciicast v2 (what a recording decrypts to) ----
 

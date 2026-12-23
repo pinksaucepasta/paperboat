@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { actionLabels, personName, PolicyError, type AccessChange, type Policy, type Validation } from "@/lib/policy"
+import { ensureRecordingKey, recordingKeyQuery, recordingMessage, recordsSessions } from "@/lib/recordings"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -52,9 +54,15 @@ export function ChangesDialog({
   const confirm = pending?.confirm ?? (reviewed.data?.access_changes.length ? reviewed.data.confirm : undefined)
   const save = useMutation({
     mutationFn: () => run({ message: message.trim() || undefined, confirm }),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: ["policy", workspace] })
       onDone()
+      if (workspace === "personal") return
+      // A record rule records from now on, so it needs the key: the first one makes generation 1 (no-op after).
+      void (recordsSessions(saved.policy) ? ensureRecordingKey(workspace) : Promise.resolve())
+        .catch((error: unknown) => toast.error(recordingMessage(error)))
+        // A replay rule adds or removes viewers, who need a copy of the key.
+        .finally(() => queryClient.invalidateQueries({ queryKey: recordingKeyQuery(workspace).queryKey }))
     },
     onError: (error) => {
       if (error instanceof PolicyError && error.status === 412 && error.details.confirm)

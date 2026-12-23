@@ -31,24 +31,26 @@ export const settingsIndex: SettingEntry[] = [
   { title: "Delete account", page: "Account", href: "/account/delete", words: "close remove" },
 
   { title: "Members", page: "Team", href: "/team", words: "people invite invitations roles seats", team: true },
-  { title: "Team settings", page: "Team", href: "/team#settings", words: "rename delete leave", team: true },
+  { title: "Delete or leave team", page: "Team", href: "/team#danger-zone", words: "remove danger zone", team: true },
   {
     title: "Security",
     page: "Team",
     href: "/team?tab=security",
-    words: "sso saml single sign-on scim directory sync domains",
-    team: true,
-  },
-  {
-    title: "Recording settings",
-    page: "Team",
-    href: "/team?tab=recordings",
-    words: "recording key session retention",
+    words: "sso saml single sign-on scim directory sync email domains",
     team: true,
   },
   { title: "Storage", page: "Team", href: "/team?tab=storage", words: "bucket s3", team: true },
 
   { title: "Policy file", page: "Access", href: "/access", words: "permissions rules acl grants ssh default access who can open new tunnel" },
+  { title: "Approve new machines", page: "Access", href: "/access", words: "machine approval accept policy", team: true },
+  { title: "Private access", page: "Access", href: "/access", words: "private network allow_private_access policy", team: true },
+  {
+    title: "Who can start recordings",
+    page: "Access",
+    href: "/access",
+    words: "record recording replay session sharing policy",
+    team: true,
+  },
   { title: "Test access", page: "Access", href: "/access?tab=test", words: "policy try explain who can" },
   { title: "Policy history", page: "Access", href: "/access?tab=history", words: "versions restore" },
 

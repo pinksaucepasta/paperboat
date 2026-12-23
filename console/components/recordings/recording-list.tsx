@@ -24,7 +24,7 @@ import { ListToolbar, useListScope, useUrlFilter } from "@/components/list-toolb
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { EnvUnlock } from "@/components/environment/env-unlock"
-import { RecordingAccess } from "@/components/recordings/recording-access"
+import { useRecordingKeyActions } from "@/components/recordings/recording-access"
 import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -57,6 +57,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
 
   const unlocked = useVaultUnlocked()
   const [asked, setAsked] = useState(false)
+  const key = useRecordingKeyActions(teamId)
 
   if (query.error instanceof ApiError && query.error.code === "team_plan_required") return <TeamsOnly />
   const rows = query.data?.recordings ?? []
@@ -65,7 +66,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   if (query.isSuccess && query.data.total === 0 && !kind)
     return (
       <div className="flex flex-col gap-4">
-        <RecordingAccess teamId={teamId} />
+        {key.notices}
         <Empty className="py-16" data-recordings-empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -79,15 +80,18 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                   <code className="font-mono text-code whitespace-nowrap">pb exec --record</code>, to replay it here.
                 </>
               ) : (
-                "Terminals and commands recorded by a team rule or by their owner show up here."
+                <>
+                  Add a <code className="font-mono text-code">record</code> rule in the policy file, or press Start
+                  recording in a terminal.
+                </>
               )}
             </EmptyDescription>
           </EmptyHeader>
           {/* Settings belong to the selected team; a shared machine's team may not be the one selected. */}
           {!personal && !recordingTeam && ["owner", "admin", "auditor"].includes(workspace?.role ?? "") && (
             <EmptyContent>
-              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/team?tab=recordings" />}>
-                Recording settings
+              <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/access" />}>
+                Open policy file
               </Button>
             </EmptyContent>
           )}
@@ -97,7 +101,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
 
   return (
     <section className="flex flex-col gap-3">
-      <RecordingAccess teamId={teamId} />
+      {key.notices}
       <ListToolbar
         filters={[
           {
@@ -115,6 +119,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             Show names
           </Button>
         )}
+        {key.menu}
       </ListToolbar>
       {locked && asked && <EnvUnlock title="Names are encrypted. Enter your environment password to see them." />}
       {!(query.isError && !query.data) && (

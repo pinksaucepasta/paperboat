@@ -32,21 +32,20 @@ import { CopyButton } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
 import { TeamConfigDefault } from "@/components/team/team-config-default"
 import { TeamSecurity } from "@/components/team/team-security"
-import { RecordingSettings } from "@/components/recordings/recording-settings"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { MachineAccess } from "@/components/team/machine-access"
-import { DangerZone as DangerZonePanel, Section, SettingRow } from "@/components/section"
+import { DangerZone as DangerZonePanel, Section } from "@/components/section"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
 import { ListSkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
@@ -85,17 +84,14 @@ function useRefreshTeam(teamId: string) {
     ])
 }
 
-type TeamTab = "members" | "security" | "recordings" | "storage"
-const tabTitles = { members: "Members", security: "Security", recordings: "Recordings", storage: "Storage" }
+type TeamTab = "members" | "security" | "storage"
+const tabTitles = { members: "Members", security: "Security", storage: "Storage" }
 
-/**
- * The tabs a role sees. Security (SSO, directory) and recording settings are for the owner and admins to change and
- * auditors to see; the team's bucket is for the owner and admins only.
- */
+/** The tabs a role sees. Security (SSO, directory) is for the owner, admins and auditors; the bucket for owner and admins. */
 function teamTabs(role: TeamRole): TeamTab[] {
-  if (role === "owner" || role === "admin")
-    return teamLive.security ? ["members", "security", "recordings", "storage"] : ["members", "recordings", "storage"]
-  if (role === "auditor") return teamLive.security ? ["members", "security", "recordings"] : ["members", "recordings"]
+  const security: TeamTab[] = teamLive.security ? ["security"] : []
+  if (role === "owner" || role === "admin") return ["members", ...security, "storage"]
+  if (role === "auditor") return ["members", ...security]
   return ["members"]
 }
 
@@ -134,7 +130,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
     setSeenLink(linked)
     setSearch(linked)
   }
-  const tab = tabParam === "security" || tabParam === "recordings" || tabParam === "storage" ? tabParam : "members"
+  const tab = tabParam === "security" || tabParam === "storage" ? tabParam : "members"
 
   if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
   if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
@@ -171,7 +167,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
       <header className="flex flex-wrap items-center gap-4">
         <TeamAvatar name={name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
+          <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <span>
               {members.length} {members.length === 1 ? "member" : "members"}
@@ -187,6 +183,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
             <span aria-hidden className="max-sm:hidden">·</span>
             <span>Your role: {roleLabels[actor]}</span>
           </p>
+          <TeamIdLine id={team.data.team_id} />
         </div>
         {admin && (
           <Button size="lg" disabled={team.data.suspended} onClick={() => setInviting(true)}>
@@ -200,8 +197,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
         <TeamSecurity team={team.data} names={names} />
-      ) : shows("recordings") ? (
-        <RecordingSettings team={team.data} names={names} admin={admin} owner={actor === "owner"} />
       ) : shows("storage") ? (
         <TeamStorage team={team.data.team_id} admin={admin} />
       ) : (
@@ -233,7 +228,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
           <MachineAccess team={team.data} admin={admin} accountId={me.data.id} names={names} />
 
-          {admin && <TeamSettings team={team.data} owner={actor === "owner"} />}
           {admin && <TeamConfigDefault team={team.data.team_id} />}
           <DangerZone team={team.data} owner={actor === "owner"} />
         </>
@@ -246,6 +240,77 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
         onOpenChange={setInviting}
       />
     </div>
+  )
+}
+
+/** The team's name; an owner or admin edits it in place, like a machine's (machine-identity.tsx). */
+function TeamTitle({ team, canRename }: { team: Team; canRename: boolean }) {
+  const [editing, setEditing] = useShellState<boolean>("team/team-members.tsx:editing")
+  if (editing && canRename) return <TeamTitleEditor team={team} onDone={() => setEditing(false)} />
+  return (
+    <div className="group/title flex min-w-0 items-center gap-1">
+      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
+        {team.display_name || team.team_id}
+      </h1>
+      {canRename && <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />}
+    </div>
+  )
+}
+
+function TeamTitleEditor({ team, onDone }: { team: Team; onDone: () => void }) {
+  const refresh = useRefreshTeam(team.team_id)
+  const queryClient = useQueryClient()
+  const current = team.display_name || team.team_id
+  const [name, setName] = useShellState("team/team-members.tsx:name", current)
+  const next = name.trim()
+  const rename = useMutation({
+    mutationFn: () => teamAction(team, "rename", { name: next }),
+    onSuccess: async () => {
+      await refresh()
+      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
+      onDone()
+    },
+  })
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-1"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (next === current) onDone()
+        else if (next) rename.mutate()
+      }}
+      onKeyDown={(event) => event.key === "Escape" && !rename.isPending && onDone()}
+    >
+      <div className="flex min-w-0 items-center gap-1">
+        <Input
+          autoFocus
+          aria-label="Team name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          size={Math.max(name.length, 4)}
+          className={`${inPlaceInput} font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <InPlaceButtons pending={rename.isPending} invalid={!next} onCancel={onDone} />
+      </div>
+      {rename.isError && (
+        <p className="text-xs text-destructive">
+          <ErrorMessage error={rename.error} />
+        </p>
+      )}
+    </form>
+  )
+}
+
+function TeamIdLine({ id }: { id: string }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+      <span>Team ID</span>
+      <span className="font-mono text-foreground">{id}</span>
+      <CopyButton value={id} label="Copy team ID" />
+      <span>for pb commands and the API</span>
+    </p>
   )
 }
 
@@ -285,6 +350,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
             <span aria-hidden className="max-sm:hidden">·</span>
             <span>Your role: {roleLabels[role]}</span>
           </p>
+          <TeamIdLine id={workspace.id} />
         </div>
         {admin && (
           <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
@@ -741,108 +807,6 @@ function MachineRequests({ team, admin, me }: { team: Team; admin: boolean; me: 
       {answer.isError && (
         <p className="py-2 text-sm text-destructive">
           <ErrorMessage error={answer.error} />
-        </p>
-      )}
-    </Section>
-  )
-}
-
-function TeamSettings({ team, owner }: { team: Team; owner: boolean }) {
-  const refresh = useRefreshTeam(team.team_id)
-  const queryClient = useQueryClient()
-  const [name, setName] = useShellState("team/team-members.tsx:name", team.display_name || team.team_id)
-  const rename = useMutation({
-    mutationFn: () => teamAction(team, "rename", { name: name.trim() }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-    },
-  })
-  const changed = name.trim() !== (team.display_name || team.team_id)
-  const privateAccess = useMutation({
-    mutationFn: (on: boolean) => teamAction(team, "private_access", { allow_private_access: on }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-    },
-  })
-  const approval = useMutation({
-    mutationFn: (on: boolean) => teamAction(team, "machine_approval", { approve_new_machines: on }),
-    onSuccess: async () => {
-      await refresh()
-      await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey })
-    },
-  })
-  return (
-    <Section title="Settings">
-      <SettingRow
-        label="Approve new machines"
-        htmlFor="team-approval"
-        description="Machines added by members wait for an owner or admin to accept them."
-      >
-        <Switch
-          id="team-approval"
-          checked={team.approve_new_machines ?? true}
-          disabled={approval.isPending}
-          onCheckedChange={(on) => approval.mutate(on)}
-          aria-label="Approve new machines"
-        />
-      </SettingRow>
-      {approval.isError && (
-        <p className="py-2 text-sm text-destructive">
-          <ErrorMessage error={approval.error} />
-        </p>
-      )}
-      <SettingRow
-        label="Allow private access"
-        htmlFor="team-private-access"
-        description="Members can reach ports on the team’s shared machines over the private network."
-      >
-        <Switch
-          id="team-private-access"
-          checked={team.allow_private_access ?? false}
-          disabled={privateAccess.isPending}
-          onCheckedChange={(on) => privateAccess.mutate(on)}
-          aria-label="Allow private access"
-        />
-      </SettingRow>
-      {privateAccess.isError && (
-        <p className="py-2 text-sm text-destructive">
-          <ErrorMessage error={privateAccess.error} />
-        </p>
-      )}
-      {owner && (
-        <SettingRow label="Team name" htmlFor="team-name">
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (changed && name.trim()) rename.mutate()
-            }}
-            title={teamLive.rename ? undefined : notLiveTitle}
-          >
-            <Input
-              id="team-name"
-              className="w-40 sm:w-56"
-              value={name}
-              disabled={!teamLive.rename}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <Button type="submit" variant="outline" disabled={!teamLive.rename || !changed || rename.isPending}>
-              Save
-            </Button>
-          </form>
-        </SettingRow>
-      )}
-      <SettingRow label="Team ID">
-        <span className="flex items-center gap-1 font-mono text-code">
-          {team.team_id}
-          <CopyButton value={team.team_id} label="Copy team ID" />
-        </span>
-      </SettingRow>
-      {rename.isError && (
-        <p className="py-2 text-sm text-destructive">
-          <ErrorMessage error={rename.error} />
         </p>
       )}
     </Section>

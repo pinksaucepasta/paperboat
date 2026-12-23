@@ -18,7 +18,7 @@ export type Team = TeamSummary & {
 export type TeamInvitation = Schemas["TeamInvitationSummary"]
 export type MachineAdmission = Schemas["TeamMachineAdmission"]
 export type TeamAction =
-  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names"
+  "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "env_names"
 export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
@@ -216,8 +216,6 @@ export async function teamAction(
     role?: string
     confirmation?: string
     name?: string
-    approve_new_machines?: boolean
-    allow_private_access?: boolean
     env_names_listable?: boolean
   } = {},
 ) {
