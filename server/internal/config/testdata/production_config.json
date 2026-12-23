@@ -462,7 +462,7 @@
   "finished_enrollments": 604800000000000,
   "abandoned_enrollments": 2592000000000000,
   "account_deletion_jobs": 7776000000000000,
-  "usage_receipts": 1209600000000000,
+  "usage_receipts": 691200000000000,
   "tunnel_logs": 604800000000000,
   "decided_machine_requests": 7776000000000000,
   "inbox_requests": 2592000000000000,
