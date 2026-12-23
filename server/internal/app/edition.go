@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -21,8 +22,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
-// Edition is what a build adds to the core server. The zero value is the core alone; server/ee fills it for the
-// hosted service. The core never imports server/ee: its main package passes the edition in.
+// Edition is what a build adds to the core server. The zero value is the core alone, where everything is included
+// (config.WithoutPlans, planlimits.Everything, claimEdition); server/ee fills it for the hosted service. The core never imports server/ee: its main package passes the edition in.
 type Edition struct {
 	// Settings returns the edition's own settings at their defaults, to load with the configuration.
 	Settings func() config.Extension
@@ -80,6 +81,29 @@ type Worker struct {
 	Run             func(context.Context) error
 	// Outcome also records each run's outcome as an operation named Name.
 	Outcome bool
+}
+
+// claimEdition writes which edition runs on this database, where the SQL that asks for a plan reads it
+// (team_paid_entitled, workspace_navigation_gated). A core server refuses a database the full server has used: started there by
+// mistake, it would give every customer everything.
+func claimEdition(ctx context.Context, store *db.DB, full bool) error {
+	if full {
+		_, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.installation_edition AS e(edition) VALUES('full')
+ ON CONFLICT (singleton) DO UPDATE SET edition='full' WHERE e.edition<>'full'`)
+		if err != nil {
+			return fmt.Errorf("record the server edition: %w", err)
+		}
+		return nil
+	}
+	var edition string
+	if err := store.Pool().QueryRow(ctx, `INSERT INTO paperboat.installation_edition AS e(edition) VALUES('core')
+ ON CONFLICT (singleton) DO UPDATE SET edition=e.edition RETURNING edition`).Scan(&edition); err != nil {
+		return fmt.Errorf("record the server edition: %w", err)
+	}
+	if edition != "core" {
+		return errors.New("this database belongs to the full Paperboat server, and this build is the core without server/ee: start the full server, or give the core its own database")
+	}
+	return nil
 }
 
 func (w Worker) worker(reports *supportreport.Service) workers.Worker {

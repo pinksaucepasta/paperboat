@@ -143,6 +143,16 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
+	claim, cancelClaim := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+	err = claimEdition(claim, store, opts.Edition.Parts != nil)
+	cancelClaim()
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	if opts.Edition.Parts == nil {
+		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
+	}
 	if parts.SignIn == nil {
 		opts.Logger.Warn("this server has no sign-in provider: nobody can sign in")
 	}
@@ -621,7 +631,7 @@ func New(opts Options) (*App, error) {
 		edgeControlService.SetUpdateFloors(map[string]controlplane.NodeUpdateFloor{"edge": nodeFloors["edge"], "relay": nodeFloors["relay"]})
 		edgeControlService.SetRelayMetrics(telemetryMetrics)
 		limits := opts.Config.EdgeIngressLimits
-		if site := strings.TrimRight(opts.Config.Mail.SiteURL, "/"); site != "" {
+		if site := strings.TrimRight(opts.Config.Mail.SiteURL, "/"); site != "" && !opts.Config.Billing.Limits.NoPlans {
 			limits.FreeRequests.PricingURL = site + "/pricing"
 		}
 		edgeControlService.SetIngressLimits(limits)

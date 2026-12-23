@@ -369,6 +369,8 @@ type PlanLimits struct {
 	SelfHostedCeiling int `json:"self_hosted_ceiling"`
 	// RawTunnels bounds concurrent tunnels with public TCP or UDP, one count for both (user decision 2026-12-23).
 	RawTunnels RawTunnelLimit `json:"raw_tunnels"`
+	// NoPlans is set by WithoutPlans only, never by a setting: no plan's limit applies, only the safety ceilings.
+	NoPlans bool `json:"-"`
 }
 
 // SDKLimits counts live token sessions per creator and token, and outstanding operation reservations

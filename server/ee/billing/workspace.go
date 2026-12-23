@@ -20,17 +20,11 @@ func (s *WorkspaceService) ReserveUserMachineSeat(ctx context.Context, tx *db.Tx
 	if tx == nil {
 		return ErrWorkspaceForbidden
 	}
-	var status string
-	if err := tx.QueryRow(ctx, `SELECT status FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&status); err != nil {
-		if err == pgx.ErrNoRows {
-			return ErrWorkspaceForbidden
-		}
-		return err
-	}
-	if status != "active" {
+	err := planlimits.Everything{}.ReserveUserMachineSeat(ctx, tx, userID)
+	if errors.Is(err, planlimits.ErrAccountInactive) {
 		return ErrWorkspaceForbidden
 	}
-	return planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: userID}, planlimits.Machines)
+	return err
 }
 
 // Workspace is the billing owner, independent of the member initiating a request.
