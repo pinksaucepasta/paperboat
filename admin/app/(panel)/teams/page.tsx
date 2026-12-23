@@ -57,7 +57,7 @@ export default function TeamsPage() {
                 />
               ),
             },
-            { header: "Plan", className: "hidden w-36 sm:table-cell", cell: (t) => (paymentFailed(t.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(t.plan)) },
+            ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (t: Team) => (paymentFailed(t.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(t.plan)) }] : []),
             { header: "Members", className: "w-28", cell: (t) => t.members },
             { header: "Machines", className: "hidden w-28 md:table-cell", cell: (t) => t.machines },
             { header: "Created", className: "hidden w-36 lg:table-cell", cell: (t) => <Time iso={t.created_at} relative /> },

@@ -17,7 +17,7 @@ import { DangerRow, dangerChip, DangerZone, Page, RecordHeader, Tabbed } from "@
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
 import { useTab } from "@/lib/url-state"
 
@@ -31,6 +31,7 @@ export default function TeamPage() {
   const { id } = useParams<{ id: string }>()
   const admin = useCan("admin")
   const billing = useCan("billing")
+  const sells = useFeature("billing")
   const team = useApiQuery<Team>(["team", id], `/v1/admin/teams/${encodeURIComponent(id)}`)
   const t = team.data
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(["entitlements", id], admin && t && !t.deleted_at ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements` : null)
@@ -46,7 +47,7 @@ export default function TeamPage() {
         <ErrorBlock what="this team" error={team.error} retry={() => team.refetch()} />
       ) : (
         <>
-          <RecordHeader title={title} facts={t ? [<>Owned by <Owner key="o" person={t.owner} /></>, planName(t.plan), <>Created <Time key="c" iso={t.created_at} relative /></>, t.deleted_at && "Deleted"] : []}>
+          <RecordHeader title={title} facts={t ? [<>Owned by <Owner key="o" person={t.owner} /></>, sells && planName(t.plan), <>Created <Time key="c" iso={t.created_at} relative /></>, t.deleted_at && "Deleted"] : []}>
             {admin && billing && t && !t.suspended && !t.deleted_at && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance

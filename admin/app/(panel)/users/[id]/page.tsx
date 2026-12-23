@@ -20,7 +20,7 @@ import { DangerRow, dangerChip, DangerZone, Page, Panel, RecordHeader, Tabbed } 
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { operatorAction, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
 import { useTab } from "@/lib/url-state"
 
@@ -35,6 +35,7 @@ export default function UserPage() {
   const { id } = useParams<{ id: string }>()
   const admin = useCan("admin")
   const billing = useCan("billing")
+  const sells = useFeature("billing")
   const user = useApiQuery<User>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(
     ["entitlements", id],
@@ -54,7 +55,7 @@ export default function UserPage() {
         <ErrorBlock what="this user" error={user.error} retry={() => user.refetch()} />
       ) : (
         <>
-          <RecordHeader title={title} facts={u ? [u.primary_email, planName(u.plan), <>Joined <Time key="j" iso={u.created_at} relative /></>, <>Last seen <Time key="s" iso={u.last_seen_at} relative /></>] : []}>
+          <RecordHeader title={title} facts={u ? [u.primary_email, sells && planName(u.plan), <>Joined <Time key="j" iso={u.created_at} relative /></>, <>Last seen <Time key="s" iso={u.last_seen_at} relative /></>] : []}>
             {admin && billing && u?.status === "active" && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance
