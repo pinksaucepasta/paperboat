@@ -107,3 +107,9 @@ func single(header http.Header, name string) (string, bool) {
 	}
 	return values[0], true
 }
+
+// IDOf is the id of the machine that holds key.
+func IDOf(key ed25519.PublicKey) string {
+	sum := sha256.Sum256(key)
+	return "machine_" + hex.EncodeToString(sum[:16])
+}

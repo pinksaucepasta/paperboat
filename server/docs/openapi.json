@@ -75685,7 +75685,6 @@
       "post": {
         "operationId": "post_v1_admin_main_servers_join_codes",
         "summary": "Make the line that adds a machine",
-        "x-planned": "lane 1",
         "description": "Error codes: part_runs_elsewhere.",
         "security": [
           {
@@ -75808,7 +75807,6 @@
       "delete": {
         "operationId": "delete_v1_admin_main_servers_machine_id",
         "summary": "Remove a machine from this installation",
-        "x-planned": "lane 1",
         "description": "Error codes: machine_runs_server.",
         "security": [
           {
@@ -75878,7 +75876,6 @@
       "get": {
         "operationId": "get_v1_admin_settings_file",
         "summary": "Show the settings file, without its secrets",
-        "x-planned": "lane 1",
         "security": [
           {
             "operatorCookie": []
@@ -78311,6 +78308,218 @@
           }
         },
         "description": "server_id appears once it is added; failure says why the last try failed."
+      }
+    },
+    "/v1/selfhost/installation/join": {
+      "post": {
+        "operationId": "selfhost_installation_join",
+        "summary": "pbh: add this machine to the installation",
+        "security": [],
+        "description": "Without a public key: what the code's machine runs, asked before anything is installed. With it: the machine is added; the request is signed with that key. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. Refusals are join_unknown, join_used, join_expired and part_runs_elsewhere. Rate limited per address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "writeOnly": true
+                  },
+                  "public_key": {
+                    "type": "string",
+                    "maxLength": 43
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "parts"
+                      ],
+                      "properties": {
+                        "machine_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "parts": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 16
+                          }
+                        },
+                        "node": {
+                          "type": "object",
+                          "required": [
+                            "region",
+                            "endpoint_host",
+                            "preview_domain",
+                            "tunnel_domain",
+                            "runtime_domain"
+                          ],
+                          "properties": {
+                            "region": {
+                              "type": "string",
+                              "maxLength": 63
+                            },
+                            "endpoint_host": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "preview_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "tunnel_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "runtime_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/node": {
+      "post": {
+        "operationId": "selfhost_installation_node",
+        "summary": "pbh: have the node of this machine claimed for everyone",
+        "security": [],
+        "description": "The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address",
+                  "code"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 92,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/selfhost/join": {
