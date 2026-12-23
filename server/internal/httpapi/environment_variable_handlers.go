@@ -76,16 +76,16 @@ func environmentPasswordVaultGet(service environmentVariableAPI) http.HandlerFun
 			return
 		}
 		head, err := service.GetPasswordVault(r.Context(), p.User.ID)
-		if err != nil {
-			if expectedHTTPErrorOnly(err, environment.ErrNotFound) {
-				writeErrorDetails(w, r, http.StatusNotFound, "not_found", "ENV credential vault has not been initialized.", map[string]any{"issuer": service.PasswordVaultIssuer()})
-				return
-			}
+		// No vault yet is where every account starts, not a failure; a new vault must carry the issuer.
+		state := map[string]any{"issuer": service.PasswordVaultIssuer(), "vault": nil}
+		if err == nil {
+			w.Header().Set("ETag", `"`+head.DocumentID+`"`)
+			state["vault"] = head
+		} else if !expectedHTTPErrorOnly(err, environment.ErrNotFound) {
 			writeEnvironmentError(w, r, err)
 			return
 		}
-		w.Header().Set("ETag", `"`+head.DocumentID+`"`)
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: head})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: state})
 	}
 }
 

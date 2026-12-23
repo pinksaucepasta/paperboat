@@ -201,6 +201,8 @@ const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | 
   { label: "Public UDP tunnels", value: limit("public_udp") },
 ]
 
+export const planLabels = planRow("", 0, () => "").map(({ label }) => label)
+
 /** What the workspace has on its current plan, with what it uses of it. */
 export const currentPlanRows = (billing: BillingWorkspace) =>
   planRow(formatAllowance(billing), billing.relay_mbit, (kind) => (billing.limits?.[kind] ? formatLimit(billing.limits[kind]) : "—"))
