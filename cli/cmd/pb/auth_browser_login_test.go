@@ -68,6 +68,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 	authorizations := 0
 	cancelled := false
 	failMe := true
+	accountReads := 0
 	failEnrollment := true
 	var srv *httptest.Server
 	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +85,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 			}
 			writeAPIData(t, w, map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_browser"})
 		case "/v1/me":
+			accountReads++
 			if failMe {
 				failMe = false
 				w.WriteHeader(503)
@@ -132,6 +134,9 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 	_, e = runBrowserLogin(t, ctx, path, "auth", "login", "--no-browser")
 	if e == nil {
 		t.Fatal("failed enrollment activated login")
+	}
+	if accountReads != 2 { // the first login's failed read, and one for the whole second login
+		t.Fatalf("account read %d times, want 2", accountReads)
 	}
 	if _, err := store.Load(srv.URL); !errors.Is(err, config.ErrNoCredentials) {
 		t.Fatalf("profile activated before peer enrollment: %v", err)

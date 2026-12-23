@@ -115,7 +115,8 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	defer endPrepare(false)
 	return loginInProgressFailure(store.WithBrowserLogin(issuer, func(state *config.BrowserLoginState, save func() error) error {
 		switchedNotice := ""
-		approvedHere := "" // the account this process's own poll got the approval for, as AccountID below
+		var approvedMe *api.Me // the account this process's own poll read with the approved session
+		approvedHere := ""     // the account this process's own poll got the approval for, as AccountID below
 		if resume != nil {
 			*state = *resume
 			if err := save(); err != nil {
@@ -229,8 +230,8 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				if !serverclock.Now().Before(state.ExpiresAt) {
 					return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "The sign-in link expired before it was approved. Run `pb login` again (or rerun the install command) to get a new link.", cause: errors.New("login link expired")})
 				}
-				t, err := api.PollDeviceLogin(c.Context, issuer, state.DeviceCode, deps.httpClient())
 				asked := time.Now()
+				t, err := api.PollDeviceLogin(c.Context, issuer, state.DeviceCode, deps.httpClient())
 				if err == nil {
 					if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
 						return abortBrowserLogin(c.Context, issuer, state, save, errors.New("server returned an invalid login session"))
@@ -267,7 +268,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt, AccountID: me.ID}
 					}
 					state.Profile = &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID, AccessExpiresAt: expires}
-					approvedHere = me.ID
+					approvedHere, approvedMe = me.ID, &me
 					if err = save(); err != nil {
 						return fmt.Errorf("retain approved session; retry `pb login`: %w", err)
 					}
@@ -337,7 +338,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					return readd
 				}
 			}
-			if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: api.New(issuer, *state.Credential, deps.httpClient()), Issuer: issuer, Credential: *state.Credential, SessionID: state.Profile.CLIClientSessionID, ExpectedAccountID: state.Profile.Account.ID, PreviousSessionID: &state.PreviousSessionID, AllowAccountChange: true}); err != nil {
+			if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: api.New(issuer, *state.Credential, deps.httpClient()), Issuer: issuer, Credential: *state.Credential, SessionID: state.Profile.CLIClientSessionID, ExpectedAccountID: state.Profile.Account.ID, PreviousSessionID: &state.PreviousSessionID, AllowAccountChange: true, Me: approvedMe}); err != nil {
 				return fmt.Errorf("sign-in not activated; retry `pb login`: %w", err)
 			}
 			state.Activated = true
