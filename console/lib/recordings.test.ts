@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingNeedsAdmin, recordingNeedsEnv, recordingNeedsViewer, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
+import { convertBytes, editRecordingRules, formatClock, formatDuration, parseCast, playerClock, recordingControlSentence, recordingNeedsAdmin, recordingNeedsEnv, recordingNeedsViewer, recordingRules, recordingScope, recordingsQuery, recordingWorkspaceFor, recordsSessions, SegmentFramer, startRecording, toBase64 } from "@/lib/recordings"
 import { ApiError } from "@/lib/api"
 
 const policy = `{
@@ -122,10 +122,10 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
   // The team has no recording key and its one viewer has no ENV vault, so the key cannot be made.
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${String(input)}`)
-    return new Response(JSON.stringify({ data: { key: null, manual_start: "anyone", viewers: [{ account_id: "usr_1", has_grant: false }] } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response(JSON.stringify({ data: { key: null, can_create: true, manual_start: "anyone", viewers: [{ account_id: "usr_1", has_grant: false }] } }), { status: 200, headers: { "content-type": "application/json" } })
   }) as typeof fetch
   try {
-    await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsEnv)
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
   } finally {
     globalThis.fetch = realFetch
@@ -134,9 +134,9 @@ test("starting a recording with no ENV vault refuses with the ENV sentence and m
 
 test("a team where nobody may replay says so, not that ENV is missing", async () => {
   const realFetch = globalThis.fetch
-  globalThis.fetch = (async () => Response.json({ data: { key: null, viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
+  globalThis.fetch = (async () => Response.json({ data: { key: null, can_create: true, viewers: [], manual_start: "anyone" } })) as unknown as typeof fetch
   try {
-    await expect(startRecording(async () => "recording_unavailable", "team-1")).rejects.toThrow(recordingNeedsViewer)
+    await expect(startRecording(async () => "recording_key_unavailable", "team-1")).rejects.toThrow(recordingNeedsViewer)
   } finally {
     globalThis.fetch = realFetch
   }
@@ -187,14 +187,28 @@ test("a member who cannot make the team's first key is told who can", async () =
   const refused = async () => {
     throw new ApiError(403, "recording_forbidden", "The team's policy does not let you do this.")
   }
-  await expect(startRecording(async () => "recording_unavailable", "team-1", refused)).rejects.toThrow(recordingNeedsAdmin)
+  await expect(startRecording(async () => "recording_key_unavailable", "team-1", refused)).rejects.toThrow(recordingNeedsAdmin)
 })
 
 test("a team whose key cannot be read (suspended) answers with the machine's refusal", async () => {
   const gone = async () => {
     throw new ApiError(404, "recording_not_found", "The recording or team is unavailable.")
   }
-  expect(await startRecording(async () => "recording_unavailable", "team-1", gone)).toBe("recording_unavailable")
+  expect(await startRecording(async () => "recording_key_unavailable", "team-1", gone)).toBe("recording_key_unavailable")
+})
+
+test("each refusal of the machine has its own sentence, and a personal machine's never names a team", async () => {
+  const codes = ["recording_unavailable", "recording_storage_failed", "recording_policy_pending", "recording_off", "recording_key_unverified", "recording_owner_only", "recording_forbidden", "team_plan_required", "recording_key_unavailable"]
+  const sentences = codes.map(recordingControlSentence)
+  expect(new Set(sentences).size).toBe(codes.length)
+  for (const code of ["recording_unavailable", "recording_storage_failed", "recording_policy_pending", "recording_key_unverified", "recording_owner_only", "recording_key_unavailable"])
+    expect(recordingControlSentence(code)).not.toMatch(/team/i)
+  // A refusal no key can fix is answered as it is.
+  const ensure = async () => {
+    throw new Error("asked for a key")
+  }
+  expect(await startRecording(async () => "recording_owner_only", "team-1", ensure)).toBe("recording_owner_only")
+  await expect(startRecording(async () => "recording_key_unavailable", undefined, ensure)).rejects.toThrow(recordingNeedsAdmin)
 })
 
 test("asking to record a terminal that is already recorded is no error", async () => {

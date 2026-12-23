@@ -1314,24 +1314,6 @@ SET bytes = greatest(control_usage_counters.bytes, EXCLUDED.bytes),
     observed_at = greatest(control_usage_counters.observed_at, EXCLUDED.observed_at)
 RETURNING *;
 
--- name: InsertControlUsageReceipt :one
-INSERT INTO control_usage_receipts
-  (authority_id, operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction,
-   observed_bytes, delta_bytes, interval_start, interval_end)
-VALUES
-  (sqlc.arg(authority_id), sqlc.arg(operation_id), sqlc.arg(edge_node_id), sqlc.arg(counter_epoch), sqlc.arg(environment_id), sqlc.arg(route_id),
-   sqlc.arg(route_revision), sqlc.arg(direction), sqlc.arg(observed_bytes), sqlc.arg(delta_bytes),
-   sqlc.arg(interval_start), sqlc.arg(interval_end))
-ON CONFLICT (operation_id) DO NOTHING
-RETURNING operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id;
-
--- name: GetControlUsageReceipt :one
-SELECT operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id FROM control_usage_receipts WHERE operation_id = $1;
-
--- name: AcknowledgeControlUsageReceipt :execrows
-UPDATE control_usage_receipts SET acknowledged_at = coalesce(acknowledged_at, sqlc.arg(now))
-WHERE operation_id = sqlc.arg(operation_id);
-
 -- name: GetOwnedControlConfigConflictContext :one
 SELECT assignment.id AS assignment_id,
        assignment.version AS assignment_version,

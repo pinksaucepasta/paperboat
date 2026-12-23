@@ -353,7 +353,8 @@
         "required": [
           "key",
           "manual_start",
-          "viewers"
+          "viewers",
+          "can_create"
         ],
         "properties": {
           "key": {
@@ -379,6 +380,10 @@
             "items": {
               "$ref": "#/components/schemas/RecordingViewer"
             }
+          },
+          "can_create": {
+            "type": "boolean",
+            "description": "The caller may make the first key (a team owner or admin; always in the personal workspace)."
           },
           "my_key": {
             "$ref": "#/components/schemas/RecordingSealedKey",
@@ -473,6 +478,7 @@
           "machine_name",
           "session_id",
           "kind",
+          "name_sealed",
           "command_sealed",
           "run_as",
           "exit_code",
@@ -483,7 +489,9 @@
           "bytes",
           "segments",
           "state",
-          "archived_segments"
+          "archived_segments",
+          "shareable",
+          "share"
         ],
         "properties": {
           "id": {
@@ -512,6 +520,15 @@
             ],
             "description": "terminal: an interactive terminal session; exec: one pb exec run."
           },
+          "name_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 684,
+            "description": "What the recording is called (the terminal's name, or what someone renamed it to), sealed to the key_generation team recording key; null when it has no name or the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-names-open)."
+          },
           "command_sealed": {
             "type": [
               "string",
@@ -519,7 +536,7 @@
             ],
             "contentEncoding": "base64",
             "maxLength": 2732,
-            "description": "exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open)."
+            "description": "What ran, sealed as name_sealed: an exec's command line, a terminal's window title. Null when there is none or the caller may not replay the recording's machine."
           },
           "run_as": {
             "type": [
@@ -598,6 +615,21 @@
             "format": "int64",
             "minimum": 0,
             "description": "How many of the recording's leading segments are in the team bucket (0 without one)."
+          },
+          "shareable": {
+            "type": "boolean",
+            "description": "The caller may share this recording by link: it ended and they may replay it."
+          },
+          "share": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordingShareStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the recording is shared with now; null when it is not shared."
           }
         },
         "description": "One recording index row. Content stays encrypted on its machine."
@@ -630,14 +662,441 @@
           },
           "viewer_key": {
             "$ref": "#/components/schemas/RecordingSealedKey",
-            "description": "The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault."
+            "description": "The caller's copy of the team's current recording key, present when a listed recording has a sealed name or command and the caller holds a copy sealed to their current vault."
           },
           "chain": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RecordingChainLink"
             },
-            "description": "With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset."
+            "description": "With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed names and commands, stopping at a reset."
+          }
+        }
+      },
+      "RecordingName": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name_sealed"
+        ],
+        "properties": {
+          "name_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "minLength": 1,
+            "maxLength": 684,
+            "description": "The new name, sealed like Recording.name_sealed."
+          },
+          "share_name_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 684,
+            "description": "The same name for the recording's share page, sealed under the share's secret, when it is shared."
+          }
+        }
+      },
+      "RecordingShareStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "audience",
+          "expires_at"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "public",
+              "specific_emails"
+            ],
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the link stops; null for no end."
+          }
+        }
+      },
+      "RecordingShare": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "audience",
+          "allowed_emails",
+          "expires_at",
+          "created_by",
+          "created_at",
+          "secret_sealed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^rsh_[A-Za-z0-9_-]{22}$"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "public",
+              "specific_emails"
+            ],
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+          },
+          "allowed_emails": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "description": "Addresses, or *@domain for everyone at a domain; specific_emails only."
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the link stops; null for no end."
+          },
+          "created_by": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The account that shared it. The share ends when that account may not replay the recording any more."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was shared."
+          },
+          "secret_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 108,
+            "description": "The secret of the link, <console>/r/<id>#<secret>, sealed to the recording key: whoever may replay the recording can read the link again, the server cannot."
+          }
+        }
+      },
+      "RecordingShareState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "share",
+          "public_refused",
+          "emails_refused",
+          "team_id",
+          "key_generation",
+          "key_sealed",
+          "name_sealed",
+          "command_sealed",
+          "viewer_key",
+          "chain"
+        ],
+        "properties": {
+          "share": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecordingShare"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The live share; null when the recording is not shared."
+          },
+          "public_refused": {
+            "type": "string",
+            "enum": [
+              "",
+              "policy",
+              "plan"
+            ],
+            "description": "Why the recording cannot be shared with anyone who has the link: the workspace policy's recording_sharing, or the Free plan; empty when it can."
+          },
+          "emails_refused": {
+            "type": "string",
+            "enum": [
+              "",
+              "policy",
+              "plan"
+            ],
+            "description": "Why it cannot be shared with chosen people; empty when it can."
+          },
+          "team_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "As RecordingReplay.team_id."
+          },
+          "key_generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "key_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 108,
+            "description": "The recording's data key sealed to its recording key: a client that opens it makes the share."
+          },
+          "name_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 684,
+            "description": "As Recording.name_sealed."
+          },
+          "command_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 2732,
+            "description": "As Recording.command_sealed."
+          },
+          "viewer_key": {
+            "$ref": "#/components/schemas/RecordingSealedKey"
+          },
+          "chain": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingChainLink"
+            },
+            "description": "As RecordingReplay.chain."
+          }
+        }
+      },
+      "RecordingShareCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "audience",
+          "secret_sealed",
+          "key_sealed",
+          "name_sealed"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "public",
+              "specific_emails"
+            ],
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+          },
+          "allowed_emails": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "description": "Addresses, or *@domain for everyone at a domain; specific_emails only."
+          },
+          "ttl_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 31536000,
+            "description": "How long the link works from now, 300 seconds to 365 days; 0 for no end."
+          },
+          "secret_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 108,
+            "description": "The link's secret sealed to the recording key."
+          },
+          "key_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 80,
+            "description": "The recording's data key under the link's secret."
+          },
+          "name_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 684,
+            "description": "The recording's name under the link's secret; null for none."
+          }
+        }
+      },
+      "RecordingShareUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "public",
+              "specific_emails"
+            ],
+            "description": "public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording."
+          },
+          "allowed_emails": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 254
+            },
+            "description": "Addresses, or *@domain for everyone at a domain; specific_emails only."
+          },
+          "ttl_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "maximum": 31536000,
+            "description": "How long the link works from now, 300 seconds to 365 days; 0 for no end."
+          }
+        }
+      },
+      "RecordingShareOpen": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "bucket"
+            ],
+            "description": "Read the copy in the team bucket instead of the machine's."
+          },
+          "browser_public_key_sha256": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43,
+            "description": "Read it from the machine: the browser's end-to-end public key hash, base64url without padding."
+          }
+        }
+      },
+      "SharedRecording": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recording_id",
+          "key_generation",
+          "key_sealed",
+          "name_sealed",
+          "kind",
+          "started_at",
+          "ended_at",
+          "archived"
+        ],
+        "properties": {
+          "recording_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "key_generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "key_sealed": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 80,
+            "description": "The recording's data key under the link's secret."
+          },
+          "name_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 684,
+            "description": "What the recording is called, under the link's secret; null when it has no name."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "terminal",
+              "exec"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the recording started."
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it ended."
+          },
+          "archived": {
+            "type": "boolean",
+            "description": "A copy is in the team bucket (source bucket), for when the machine is offline."
+          },
+          "segments": {
+            "type": "array",
+            "maxItems": 4096,
+            "items": {
+              "$ref": "#/components/schemas/TeamBucketRequest"
+            },
+            "description": "Archive replay: one presigned download per archived segment, in order."
+          },
+          "final": {
+            "type": "boolean",
+            "description": "Archive replay: the archive holds every segment of an ended recording."
+          },
+          "ticket": {
+            "type": "string",
+            "description": "CLI: a machine JWT (class recording_replay, 5 minutes, single use). Browser: a single-use browser ticket for stream_url."
+          },
+          "stream_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Browser form only."
+          },
+          "subprotocols": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "string"
+            },
+            "description": "Browser form only: [\"paperboat.browser-terminal.e2ee.v1\", \"pb-ticket.<ticket>\"]."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Browser form only: when the browser ticket expires."
+          },
+          "machine_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "owner_account_id": {
+            "type": "string",
+            "description": "Browser form only: the machine owner's account, whose transport root signs the machine's certificate (not the viewer's)."
+          },
+          "root_key_id": {
+            "type": "string",
+            "description": "Browser form only: key id of the machine owner's transport root."
+          },
+          "root_public_key": {
+            "type": "string",
+            "contentEncoding": "base64url",
+            "description": "Browser form only: the transport root public key, base64url without padding."
+          },
+          "root_fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Browser form only: SHA-256 fingerprint of the transport root, hex."
           }
         }
       },
@@ -673,6 +1132,7 @@
           "viewer_key",
           "chain",
           "kind",
+          "name_sealed",
           "command_sealed",
           "run_as",
           "exit_code"
@@ -711,6 +1171,15 @@
               "exec"
             ],
             "description": "As Recording.kind."
+          },
+          "name_sealed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "contentEncoding": "base64",
+            "maxLength": 684,
+            "description": "As Recording.name_sealed; opens with viewer_key and chain."
           },
           "command_sealed": {
             "type": [
@@ -1042,7 +1511,7 @@
             "maxLength": 128
           }
         },
-        "description": "terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden."
+        "description": "terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_storage_failed, recording_policy_pending, recording_off, team_plan_required, recording_key_unavailable, recording_key_unverified, recording_owner_only, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden."
       },
       "RecordingEvent": {
         "type": "object",
@@ -4766,7 +5235,7 @@
           "stable_endpoint": {
             "type": "string",
             "maxLength": 512,
-            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports."
+            "description": "The tunnel's address: an https link, or <region>.<base>:<port> when the tunnel serves only public TCP or UDP ports; that one is fixed until the tunnel is deleted."
           },
           "created_by_host_id": {
             "type": "string",
@@ -24928,6 +25397,733 @@
           },
           "409": {
             "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recordings/{recording_id}/name": {
+      "put": {
+        "operationId": "recording_rename",
+        "summary": "Rename a session recording",
+        "description": "Whoever may replay the recording may rename it. The new name is sealed to the recording key: the server never reads it.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingName"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecordingName"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed or invalid_request: name_sealed is missing, empty or too long.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "recording_not_found: the recording or team is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recordings/{recording_id}/share": {
+      "get": {
+        "operationId": "recording_share_state",
+        "summary": "Read a recording's share",
+        "description": "For whoever may replay the recording: the live share, what the workspace refuses, and the caller's key copy to make a share or read its link again. The server holds none of the keys.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The share and what sharing needs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecordingShareState"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "recording_forbidden: the team's policy does not let the caller replay this recording; team_sso_required: sign in through the team's SSO.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "recording_not_found: the recording or team is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "team_plan_required; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key; recording_key_pending: the caller holds no copy of the recording key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "recording_deleted: the recording was deleted from its machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "recording_share_create",
+        "summary": "Share a recording by link",
+        "description": "Whoever may replay the recording may share it. The client makes the link's secret and sends only what is sealed under it. A share that ended is replaced; a live one is not.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingShareCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new share.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecordingShare"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed or invalid_request: the request is malformed or out of bounds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "browser_public_needs_pro: the Free plan shares with chosen people only; policy_refuses_change: the workspace policy's recording_sharing forbids it; recording_forbidden: the caller may not replay this recording; team_sso_required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "recording_not_found: the recording or team is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "recording_already_shared: change or stop the live share; recording_active: the recording has not ended; recording_not_shareable; team_plan_required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "recording_deleted: the recording was deleted from its machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "recording_share_update",
+        "summary": "Change who opens a shared recording",
+        "description": "Changes the audience or the end of the live share; its link stays the same.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingShareUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed share.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecordingShare"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed or invalid_request: the request is malformed or out of bounds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "browser_public_needs_pro: the Free plan shares with chosen people only; policy_refuses_change: the workspace policy's recording_sharing forbids it; recording_forbidden: the caller may not replay this recording; team_sso_required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "recording_share_ended: the recording is not shared; recording_not_found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "team_plan_required: the team is not on the Teams plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "recording_deleted: the recording was deleted from its machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "recording_share_stop",
+        "summary": "Stop sharing a recording",
+        "description": "The link stops at once, also for whoever is reading it. Stopping what is not shared succeeds.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stopped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "stopped"
+                      ],
+                      "properties": {
+                        "stopped": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthenticated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "recording_forbidden: the team's policy does not let the caller replay this recording; team_sso_required: sign in through the team's SSO.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "recording_not_found: the recording or team is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "team_plan_required: the team is not on the Teams plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "recording_deleted: the recording was deleted from its machine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "recordings_unavailable: retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recording-shares/{share_id}/open": {
+      "post": {
+        "operationId": "recording_share_open",
+        "summary": "Open a shared recording",
+        "description": "The page of a share. No account is needed for a public one. A trusted Origin is required. Opens are limited per network. Answers what the page shows, everything sealed under the secret in the link's fragment (which no request carries), and one read of the recording: a browser ticket for its machine, or with source bucket the downloads of its archived copy. Without a ticket the machine is offline.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingShareOpen"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The shared recording.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SharedRecording"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed, invalid_request or invalid_browser_key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "recording_share_sign_in: it is shared with chosen people and nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "recording_share_not_allowed: it is not shared with this account; origin_failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "recording_share_ended: the link does not work (any more), whatever ended it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "bucket_not_configured or recording_not_archived: there is no copy in the team bucket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "recording_share_busy or rate_limited: wait and retry.",
             "content": {
               "application/json": {
                 "schema": {

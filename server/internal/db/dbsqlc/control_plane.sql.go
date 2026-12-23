@@ -63,24 +63,6 @@ func (q *Queries) AcceptControlConfigConsent(ctx context.Context, arg AcceptCont
 	return i, err
 }
 
-const acknowledgeControlUsageReceipt = `-- name: AcknowledgeControlUsageReceipt :execrows
-UPDATE control_usage_receipts SET acknowledged_at = coalesce(acknowledged_at, $1)
-WHERE operation_id = $2
-`
-
-type AcknowledgeControlUsageReceiptParams struct {
-	Now         sql.NullTime
-	OperationID string
-}
-
-func (q *Queries) AcknowledgeControlUsageReceipt(ctx context.Context, arg AcknowledgeControlUsageReceiptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acknowledgeControlUsageReceipt, arg.Now, arg.OperationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const activateControlHelper = `-- name: ActivateControlHelper :one
 UPDATE control_helpers
 SET state = 'active', key_thumbprint = $1, public_key = $2, last_seen_at = $3, updated_at = $3
@@ -2157,35 +2139,6 @@ func (q *Queries) GetControlUsageCounterForUpdate(ctx context.Context, arg GetCo
 	return i, err
 }
 
-const getControlUsageReceipt = `-- name: GetControlUsageReceipt :one
-SELECT operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id FROM control_usage_receipts WHERE operation_id = $1
-`
-
-func (q *Queries) GetControlUsageReceipt(ctx context.Context, operationID string) (ControlUsageReceipt, error) {
-	row := q.db.QueryRow(ctx, getControlUsageReceipt, operationID)
-	var i ControlUsageReceipt
-	err := row.Scan(
-		&i.OperationID,
-		&i.EdgeNodeID,
-		&i.CounterEpoch,
-		&i.EnvironmentID,
-		&i.RouteID,
-		&i.RouteRevision,
-		&i.Direction,
-		&i.ObservedBytes,
-		&i.DeltaBytes,
-		&i.IntervalStart,
-		&i.IntervalEnd,
-		&i.AcknowledgedAt,
-		&i.CreatedAt,
-		&i.AuthorityID,
-		&i.WorkspaceID,
-		&i.Disposition,
-		&i.ActorAccountID,
-	)
-	return i, err
-}
-
 const getControlUsageVerificationKey = `-- name: GetControlUsageVerificationKey :one
 SELECT key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at FROM control_usage_verification_keys WHERE key_id = $1
 `
@@ -2737,71 +2690,6 @@ func (q *Queries) HeartbeatControlTunnelNode(ctx context.Context, arg HeartbeatC
 		&i.Ready,
 		&i.DrainDeadline,
 		&i.Version,
-	)
-	return i, err
-}
-
-const insertControlUsageReceipt = `-- name: InsertControlUsageReceipt :one
-INSERT INTO control_usage_receipts
-  (authority_id, operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction,
-   observed_bytes, delta_bytes, interval_start, interval_end)
-VALUES
-  ($1, $2, $3, $4, $5, $6,
-   $7, $8, $9, $10,
-   $11, $12)
-ON CONFLICT (operation_id) DO NOTHING
-RETURNING operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id
-`
-
-type InsertControlUsageReceiptParams struct {
-	AuthorityID   string
-	OperationID   string
-	EdgeNodeID    string
-	CounterEpoch  string
-	EnvironmentID string
-	RouteID       string
-	RouteRevision int64
-	Direction     string
-	ObservedBytes int64
-	DeltaBytes    int64
-	IntervalStart time.Time
-	IntervalEnd   time.Time
-}
-
-func (q *Queries) InsertControlUsageReceipt(ctx context.Context, arg InsertControlUsageReceiptParams) (ControlUsageReceipt, error) {
-	row := q.db.QueryRow(ctx, insertControlUsageReceipt,
-		arg.AuthorityID,
-		arg.OperationID,
-		arg.EdgeNodeID,
-		arg.CounterEpoch,
-		arg.EnvironmentID,
-		arg.RouteID,
-		arg.RouteRevision,
-		arg.Direction,
-		arg.ObservedBytes,
-		arg.DeltaBytes,
-		arg.IntervalStart,
-		arg.IntervalEnd,
-	)
-	var i ControlUsageReceipt
-	err := row.Scan(
-		&i.OperationID,
-		&i.EdgeNodeID,
-		&i.CounterEpoch,
-		&i.EnvironmentID,
-		&i.RouteID,
-		&i.RouteRevision,
-		&i.Direction,
-		&i.ObservedBytes,
-		&i.DeltaBytes,
-		&i.IntervalStart,
-		&i.IntervalEnd,
-		&i.AcknowledgedAt,
-		&i.CreatedAt,
-		&i.AuthorityID,
-		&i.WorkspaceID,
-		&i.Disposition,
-		&i.ActorAccountID,
 	)
 	return i, err
 }

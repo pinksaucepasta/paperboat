@@ -237,7 +237,7 @@ sign-in (WorkOS callback) and CLI login (device authorize and token poll, API-to
 existing sessions are not cut by address. Operator login is deliberately not blocked by address, so an operator can always lift a block; blocked attempts leave no audit row (the recent-addresses list shows only addresses of sign-ins that happened). The address is the trusted client address the server derives behind its proxy
 (`PAPERBOAT_TRUSTED_PROXY_CIDRS`; the rightmost `X-Forwarded-For` entry inside the trusted ranges, never a client-supplied header).
 `GET /v1/admin/accounts/{id}/ips` (admin only) lists the addresses of the account's recent sign-ins, sign-ups and CLI logins, read from
-`audit_events.client_ip`, so they exist for as long as the audit log keeps events (the plan's audit retention); each is marked when
+the audit log (recent rows and packed chunks), so they exist for as long as the audit log keeps events (the plan's audit retention); each is marked when
 a running block contains it. Blocks and ranges are audited (`operator.ip_block_add`, `operator.ip_block_remove`).
 Relay drain stops new scheduling; resume requires a new heartbeat before ready.
 

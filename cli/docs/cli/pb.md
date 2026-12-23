@@ -36,6 +36,7 @@ pb [environment] [new] [flags]
       --json                           print machine-readable JSON
       --name string                    name for the fresh terminal session
       --no-customization               ignore local shortcuts, command defaults, and TUI preferences
+      --record                         record this terminal, or do not open it
       --server string                  paperboat-server base URL override
       --session string                 attach an existing terminal session by name or ID
       --status-bar string              status bar for this attach: auto, on, or off

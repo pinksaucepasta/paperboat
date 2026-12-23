@@ -69,7 +69,7 @@ type revocationRoundTripper func(*http.Request) (*http.Response, error)
 func (f revocationRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // A healthy hub: the 15 s poll base does not poll; the 5-minute safety refresh and a push do.
-func TestRevocationRefreshFiveMinuteSafety(t *testing.T) {
+func TestRevocationRefreshHourlySafety(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		changes := make(chan map[machineevents.Topic]int64)
 		hub, err := machineevents.NewWithWaiter(func(ctx context.Context, _ map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
@@ -104,16 +104,16 @@ func TestRevocationRefreshFiveMinuteSafety(t *testing.T) {
 		}
 		defer service.Shutdown(context.Background())
 		synctest.Wait()
-		// The refresh runs up to a fifth before the five minutes (backoff.Spread), never after them.
-		time.Sleep(4 * time.Minute)
+		// The refresh runs up to a fifth before the hour (backoff.Spread), never after them.
+		time.Sleep(48 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 1 {
 			t.Fatalf("early refresh: %d", fetches.Load())
 		}
-		time.Sleep(time.Minute)
+		time.Sleep(12 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 2 {
-			t.Fatalf("five minute refreshes: %d", fetches.Load())
+			t.Fatalf("hourly refreshes: %d", fetches.Load())
 		}
 		changes <- map[machineevents.Topic]int64{machineevents.TopicMachineAccess: 1}
 		synctest.Wait()

@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -384,7 +385,7 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 	}
 	id := newID("terminal")
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)
@@ -424,8 +425,8 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 				if err != nil {
 					return err
 				}
-				// teams.Lock serializes admission across machines. Skip every
-				// retained handle for this owner, including closed sessions.
+				// Skip every retained handle for this owner, including closed sessions. Two terminals opened at once on
+				// two machines cannot take the same one: the transaction is serializable.
 				var used bool
 				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_terminal_sessions WHERE owner_account=$1 AND lower(name)=lower($2))`, userID, sessionName).Scan(&used); err != nil {
 					return err
@@ -543,7 +544,7 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 	}
 	var result TerminalSession
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
@@ -594,7 +595,7 @@ func (s *Service) DeleteTerminalSession(ctx context.Context, userID, userMachine
 }
 func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine, id string, remove bool) (bool, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)
@@ -908,8 +909,12 @@ func mapTerminalSession(row dbsqlc.UserMachineTerminalSession) TerminalSession {
 	return session
 }
 
-// terminalReportFresh is how long a host's own signed report of its sessions stands (terminalInventoryQuery says it in SQL).
-const terminalReportFresh = 15 * time.Minute
+// terminalReportFresh is how long a host's own signed report of its sessions stands: a host reports a change at once and
+// otherwise at most machineservices.MaximumReportGap apart. terminalReportFreshSQL says it in SQL.
+const (
+	terminalReportFresh    = 2 * machineservices.MaximumReportGap
+	terminalReportFreshSQL = `interval '3 hours'`
+)
 
 // listedTerminalSession is a stored session on its machine: it runs while the machine is online and its report is fresh.
 func (s *Service) listedTerminalSession(row dbsqlc.UserMachineTerminalSession, machine UserMachine) TerminalSession {

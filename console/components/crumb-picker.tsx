@@ -17,20 +17,39 @@ export function CrumbPickerTrigger({ children }: { children: React.ReactNode }) 
   )
 }
 
-/** The same picker as a form's field: full width, bordered and as high as the inputs beside it. */
+/** The box of a picker that is a form's field: as high, as wide and as large in type as the inputs beside it. */
+export const fieldBox = (
+  <Button
+    type="button"
+    variant="outline"
+    className="w-full min-w-0 justify-between border-input bg-input/20 px-2 text-sm font-normal md:text-xs/relaxed dark:bg-input/30"
+  />
+)
+
+/** What stands in that box: the value, and the one caret every such field has. */
+export function FieldValue({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-2">{children}</span>
+      <CaretUpDownIcon className="size-3.5 text-muted-foreground" />
+    </>
+  )
+}
+
+/** The same box for a field that has only one answer: nothing to open, so muted and without a caret. */
+export function FixedField({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="flex h-7 items-center truncate rounded-md border border-input bg-input/20 px-2 text-sm text-muted-foreground md:text-xs/relaxed dark:bg-input/30">
+      {children}
+    </p>
+  )
+}
+
+/** The same picker as a form's field. */
 export function FieldPickerTrigger({ children }: { children: React.ReactNode }) {
   return (
-    <PopoverTrigger
-      render={
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full min-w-0 justify-between border-input bg-input/20 font-normal dark:bg-input/30"
-        />
-      }
-    >
-      <span className="flex min-w-0 items-center gap-2">{children}</span>
-      <CaretUpDownIcon className="text-muted-foreground" />
+    <PopoverTrigger render={fieldBox}>
+      <FieldValue>{children}</FieldValue>
     </PopoverTrigger>
   )
 }

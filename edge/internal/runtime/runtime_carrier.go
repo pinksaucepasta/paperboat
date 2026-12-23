@@ -97,7 +97,19 @@ type RuntimeCarrierWorker struct {
 	graceConfirm    <-chan time.Time
 	omittedAt       map[string]time.Time
 	explicitRemoved map[string]struct{}
+	// reported is what the server stored of the last reports, by route; the next one holds only what differs. fullReportAt
+	// is when everything was last sent, reportedAt when anything was (worker goroutine only).
+	reported                 map[string]runtimewire.Observation
+	fullReportAt, reportedAt time.Time
 }
+
+const (
+	// fullReportEvery is how often an edge reports every carrier again: the net for a row the server changed by itself.
+	fullReportEvery = 2 * time.Minute
+	// reportEvery is how long an edge with nothing new stays silent: the server takes one it has not heard from for 2
+	// minutes as gone (control_tunnel_nodes.carriers_reported_at).
+	reportEvery = 30 * time.Second
+)
 
 // reconnectGrace caps how long, after a control outage, a route the first answer omits keeps serving: a
 // reconnecting edge's first pull can race its own heartbeat, and the server then answers without its carriers
@@ -314,7 +326,7 @@ func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) 
 	if err != nil {
 		w.failedPull, w.runtimeCursor = true, ""
 	} else if w.failedPull {
-		w.failedPull = false
+		w.failedPull, w.fullReportAt = false, time.Time{} // the server may have given this edge up meanwhile
 		w.graceUntil = time.Now().Add(reconnectGrace)
 		if w.graceConfirm == nil {
 			w.graceConfirm = time.After(reconnectGrace)
@@ -623,8 +635,13 @@ func (w *RuntimeCarrierWorker) withdraw() {
 	}
 }
 
+// observe reports the carriers and endpoint routes whose state is not what the server stored last. It used to send all of
+// them on every tick and every change, 0.17 of the 0.85 database cores that 7,500 resting machines cost.
 func (w *RuntimeCarrierWorker) observe(parent context.Context) (failure error) {
 	defer func() { observeWorkerFailure(parent, w.Reporter, "runtime_observation", failure) }()
+	now := time.Now()
+	full := now.Sub(w.fullReportAt) >= fullReportEvery
+	kept := map[string]runtimewire.Observation{}
 	observations := make([]runtimewire.Observation, 0)
 	for _, a := range w.Expected.Snapshot() {
 		r, ok := w.registry(a).Route(a.RouteID)
@@ -636,11 +653,29 @@ func (w *RuntimeCarrierWorker) observe(parent context.Context) (failure error) {
 			default:
 			}
 		}
-		observations = append(observations, runtimewire.Observation{RouteID: a.RouteID, SessionID: a.Identity.SessionID, AttachmentGeneration: a.AttachmentGeneration, Ready: ready})
+		o := runtimewire.Observation{RouteID: a.RouteID, SessionID: a.Identity.SessionID, AttachmentGeneration: a.AttachmentGeneration, Ready: ready}
+		if kept[a.RouteID] = o; full || w.reported[a.RouteID] != o {
+			observations = append(observations, o)
+		}
+	}
+	if len(observations) == 0 && now.Sub(w.reportedAt) < reportEvery {
+		w.reported = kept
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(parent, w.Timeout)
 	defer cancel()
-	return w.Source.ObserveRuntimeCarriers(ctx, w.Expected.NodeID(), w.Expected.ProcessEpoch(), observations)
+	unsaved, err := w.Source.ObserveRuntimeCarriers(ctx, w.Expected.NodeID(), w.Expected.ProcessEpoch(), observations)
+	for _, route := range unsaved {
+		delete(kept, route)
+	}
+	w.reported = kept
+	if err == nil {
+		w.reportedAt = now
+		if full {
+			w.fullReportAt = now
+		}
+	}
+	return err
 }
 
 func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.Server) error {
@@ -818,10 +853,7 @@ func (w *RuntimeCarrierWorker) Shutdown(ctx context.Context) error {
 	}
 	observeCtx, cancelObserve := context.WithTimeout(ctx, w.Timeout)
 	defer cancelObserve()
-	observeErr := w.Source.ObserveRuntimeCarriers(observeCtx, w.Expected.NodeID(), w.Expected.ProcessEpoch(), observations)
-	if errors.Is(observeErr, control.ErrRuntimeCarrierStale) {
-		observeErr = nil // the current carriers were stored; replaced ones need no report
-	}
+	_, observeErr := w.Source.ObserveRuntimeCarriers(observeCtx, w.Expected.NodeID(), w.Expected.ProcessEpoch(), observations)
 	return errors.Join(err, observeErr)
 }
 

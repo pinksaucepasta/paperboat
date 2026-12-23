@@ -133,6 +133,25 @@ func DefaultAccessTx(ctx context.Context, tx *db.Tx, account string, teamIDs []s
 	return out, rows.Err()
 }
 
+// RecordingSharingTx is who the workspace's recordings may be shared with: the policy file's recording_sharing. A stored
+// file that cannot be read shares nothing.
+func RecordingSharingTx(ctx context.Context, tx *db.Tx, w Workspace) (string, error) {
+	col, key := w.column()
+	var source string
+	err := tx.QueryRow(ctx, `SELECT source FROM workspace_policies WHERE `+col+`=$1`, key).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return policy.Document{}.RecordingShares(), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	d, errs := policy.Parse([]byte(source))
+	if len(errs) > 0 {
+		return policy.RecordingSharingOff, nil
+	}
+	return d.RecordingShares(), nil
+}
+
 // emptyPolicy is version 1 of a workspace that has none yet.
 const emptyPolicy = "{\n  \"rules\": []\n}\n"
 

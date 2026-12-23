@@ -23,20 +23,38 @@ const (
 )
 
 var (
-	// ErrUnavailable: the team does not record on this machine (no Teams plan, no team key, or a
-	// key this machine cannot verify).
-	ErrUnavailable = errors.New("session recording is not available on this machine")
 	// ErrForbidden: the actor may not start or stop this recording.
 	ErrForbidden = errors.New("you may not start or stop this recording")
+	// ErrOwnerOnly is ErrForbidden on a personal machine.
+	ErrOwnerOnly = errors.New("only the machine's owner starts or stops its recordings")
+	// ErrPolicyPending: this machine has no recording policy yet.
+	ErrPolicyPending = errors.New("this machine has not received its recording policy")
+	ErrPlanRequired  = errors.New("the team's plan does not include recordings")
+	ErrOff           = errors.New("the machine's team may not record")
+	ErrNoKey         = errors.New("there is no recording key yet")
 )
 
 // Code is the terminal protocol's error code for a start or stop refusal.
 func Code(err error) string {
 	switch {
-	case errors.Is(err, ErrUnavailable), errors.Is(err, session.ErrRecordingUnavailable):
+	case errors.Is(err, session.ErrRecordingUnavailable), errors.Is(err, recordings.ErrStopped):
 		return wire.ErrorUnavailable
+	case errors.Is(err, recordings.ErrStorage):
+		return wire.ErrorStorage
+	case errors.Is(err, ErrPolicyPending):
+		return wire.ErrorPolicyPending
+	case errors.Is(err, ErrPlanRequired):
+		return wire.ErrorTeamPlanRequired
+	case errors.Is(err, ErrOff):
+		return wire.ErrorOff
+	case errors.Is(err, ErrNoKey):
+		return wire.ErrorKeyUnavailable
+	case errors.Is(err, ErrKeyUnverified):
+		return wire.ErrorKeyUnverified
 	case errors.Is(err, ErrForbidden):
 		return wire.ErrorForbidden
+	case errors.Is(err, ErrOwnerOnly):
+		return wire.ErrorOwnerOnly
 	case errors.Is(err, recordings.ErrRecording):
 		return wire.ErrorActive
 	case errors.Is(err, recordings.ErrNotRecording):
@@ -133,21 +151,20 @@ func (c *Controller) request(trigger, actor string, policy Policy) recordings.St
 	return recordings.StartRequest{Trigger: trigger, ActorAccountID: actor, Key: recordings.Key{Generation: policy.Key.Generation, Public: policy.Key.PublicKey}, QuotaBytes: int64(policy.DiskQuotaMB) << 20}
 }
 
-// StartRecording records a session at the request of someone attached to it.
-func (c *Controller) StartRecording(sessionID, actorAccountID string) (recordings.State, error) {
+// StartRecording records a session at the request of someone attached to it; name is what they call the terminal.
+func (c *Controller) StartRecording(sessionID, name, actorAccountID string) (recordings.State, error) {
 	policy := c.config.Policies.Current()
-	if !policy.Usable() {
-		return recordings.State{}, ErrUnavailable
+	if err := policy.manualStart(actorAccountID); err != nil {
+		return recordings.State{}, err
 	}
-	if policy.ManualStart != wire.ManualStartAnyone && !policy.Admin(actorAccountID) {
-		return recordings.State{}, ErrForbidden
-	}
-	state, err := c.config.Sessions.StartRecording(sessionID, c.request(recordings.TriggerManual, actorAccountID, policy))
+	request := c.request(recordings.TriggerManual, actorAccountID, policy)
+	request.Name = name
+	state, err := c.config.Sessions.StartRecording(sessionID, request)
 	c.wake()
 	return state, err
 }
 
-// ExecRecording decides whether a pb exec run is recorded: a run by someone a rule records is (trigger rule); --record
+// ExecRecording decides whether a pb exec run, or a terminal opened with --record, is recorded from its first output: a run by someone a rule records is (trigger rule); --record
 // (manual) asks for it under the same rule as a terminal's manual start. nil and no error: it is not recorded.
 func (c *Controller) ExecRecording(accountID string, manual bool) (*recordings.StartRequest, error) {
 	policy := c.config.Policies.Current()
@@ -156,11 +173,10 @@ func (c *Controller) ExecRecording(accountID string, manual bool) (*recordings.S
 	case accountID != "" && policy.Usable() && policy.Records(accountID):
 	case !manual:
 		return nil, nil
-	case !policy.Usable():
-		return nil, ErrUnavailable
-	case accountID == "" || policy.ManualStart != wire.ManualStartAnyone && !policy.Admin(accountID):
-		return nil, ErrForbidden
 	default:
+		if err := policy.manualStart(accountID); err != nil {
+			return nil, err
+		}
 		trigger, actor = recordings.TriggerManual, accountID
 	}
 	request := c.request(trigger, actor, policy)
@@ -180,8 +196,8 @@ func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings
 		return recordings.Meta{}, recordings.ErrNotRecording
 	}
 	starter := current.Trigger == recordings.TriggerManual && current.StartedBy == actorAccountID
-	if actorAccountID == "" || !starter && !c.config.Policies.Current().Admin(actorAccountID) {
-		return recordings.Meta{}, ErrForbidden
+	if policy := c.config.Policies.Current(); actorAccountID == "" || !starter && !policy.Admin(actorAccountID) {
+		return recordings.Meta{}, policy.forbidden()
 	}
 	meta, err := c.config.Sessions.StopRecording(sessionID, actorAccountID, recordings.ReasonStopped)
 	c.wake()
@@ -190,7 +206,7 @@ func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings
 
 // Attached starts a rule recording when someone a rule records attaches to a session, and reports
 // whether it started one.
-func (c *Controller) Attached(sessionID, accountID string) bool {
+func (c *Controller) Attached(sessionID, name, accountID string) bool {
 	policy := c.config.Policies.Current()
 	if !policy.Usable() || !policy.Records(accountID) {
 		return false
@@ -199,7 +215,9 @@ func (c *Controller) Attached(sessionID, accountID string) bool {
 	if err != nil || snapshot.Recording != nil || snapshot.State != session.Running {
 		return false
 	}
-	_, err = c.config.Sessions.StartRecording(sessionID, c.request(recordings.TriggerRule, "", policy))
+	request := c.request(recordings.TriggerRule, "", policy)
+	request.Name = name
+	_, err = c.config.Sessions.StartRecording(sessionID, request)
 	if err != nil && !errors.Is(err, recordings.ErrRecording) {
 		diagnosticlog.TryWarn("a rule recording could not start", "error_code", Code(err))
 	}

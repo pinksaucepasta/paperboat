@@ -26,8 +26,12 @@ if [ -n "${PB_CONSOLE_COMMIT:-}" ]; then
     || { echo "console-prod: PB_CONSOLE_COMMIT must be a 40-hex commit on origin/main" >&2; exit 2; }
   want=$PB_CONSOLE_COMMIT
 fi
-# The proxy's file says which slot serves (3102 a, 3103 b).
-if ssh "$host" "grep -q 'reverse_proxy 172.18.0.1:3102 ' /opt/paperboat-proxy/Caddyfile"; then slot=b; else slot=a; fi
+# Slot a serves whenever it runs (console-host/Caddyfile).
+case $(ssh "$host" "systemctl is-active paperboat-console@a || true") in
+  active | activating | reloading) slot=b ;;
+  "") echo "console-prod: could not read the serving slot from $host" >&2; exit 1 ;;
+  *) slot=a ;;
+esac
 new=.next-$slot
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

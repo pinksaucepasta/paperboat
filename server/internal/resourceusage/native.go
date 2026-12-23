@@ -94,6 +94,14 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('native-usage:'||$1,0))`, machine); err != nil {
 			return fmt.Errorf("lock native usage: %w", err)
 		}
+		// Reports are packed by hour once it is over (756); those of the minutes in this batch must be rows to be compared below.
+		minutes := make([]time.Time, len(batch.Reports))
+		for i, r := range batch.Reports {
+			minutes[i] = r.IntervalStart
+		}
+		if _, err := tx.Exec(ctx, `SELECT unpack_bandwidth($1,$2)`, machine, minutes); err != nil {
+			return fmt.Errorf("unpack native usage: %w", err)
+		}
 		receipt = NativeReceipt{RejectedIndices: []int{}}
 		for index, r := range batch.Reports {
 			var ws, kind, id, name, machineName, admittedNode, resourceRoute string
@@ -148,7 +156,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			digest := sha256.Sum256(key)
 			operation := "native:" + hex.EncodeToString(digest[:])
 			var capacity bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM resource_bandwidth_events WHERE operation_id=$1) OR (SELECT count(*) FROM resource_bandwidth_events WHERE machine_id=$2 AND interval_start=$3)<8192`, operation, machine, r.IntervalStart).Scan(&capacity); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM bandwidth_events WHERE operation=bandwidth_key($1)) OR (SELECT count(*) FROM bandwidth_events WHERE machine_hash=hashtextextended($2,0) AND interval_end BETWEEN $3 AND $3::timestamptz+interval '1 minute' AND interval_start=$3)<8192`, operation, machine, r.IntervalStart).Scan(&capacity); err != nil {
 				return err
 			}
 			if !capacity {
@@ -160,7 +168,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			// workspace pool as edge traffic (one allowance for both); direct traffic is free and customer-run relays never
 			// consume Paperboat's allowance.
 			var previousUp, previousDown int64
-			if err := tx.QueryRow(ctx, `SELECT upload_bytes,download_bytes FROM resource_bandwidth_events WHERE operation_id=$1`, operation).Scan(&previousUp, &previousDown); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if err := tx.QueryRow(ctx, `SELECT upload_bytes,download_bytes FROM bandwidth_events WHERE operation=bandwidth_key($1)`, operation).Scan(&previousUp, &previousDown); err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
 			grown := max(previousUp, r.UploadBytes) + max(previousDown, r.DownloadBytes) - previousUp - previousDown
@@ -173,7 +181,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 					return fmt.Errorf("debit native relay bandwidth: %w", err)
 				}
 			}
-			_, err = tx.Exec(ctx, `INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end,resource_route_id,actor_account_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT(operation_id) DO UPDATE SET actor_account_id=coalesce(resource_bandwidth_events.actor_account_id,EXCLUDED.actor_account_id),upload_bytes=greatest(resource_bandwidth_events.upload_bytes,EXCLUDED.upload_bytes),download_bytes=greatest(resource_bandwidth_events.download_bytes,EXCLUDED.download_bytes),interval_end=greatest(resource_bandwidth_events.interval_end,EXCLUDED.interval_end)`, operation, ws, kind, id, name, machine, machineName, r.Mode, hosting, r.NodeID, nodeName, r.UploadBytes, r.DownloadBytes, r.IntervalStart, r.IntervalEnd, resourceRoute, actor)
+			_, err = tx.Exec(ctx, `SELECT record_bandwidth($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, operation, ws, kind, id, name, resourceRoute, machine, machineName, r.Mode, hosting, r.NodeID, nodeName, r.UploadBytes, r.DownloadBytes, r.IntervalStart, r.IntervalEnd, actor)
 			if err != nil {
 				return fmt.Errorf("persist native usage: %w", err)
 			}

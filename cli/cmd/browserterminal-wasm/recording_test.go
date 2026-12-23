@@ -44,7 +44,7 @@ func TestAttachResponseCarriesTheRecording(t *testing.T) {
 }
 
 func TestRecordingFailureMessagesAreAuthored(t *testing.T) {
-	for _, code := range []string{wire.ErrorUnavailable, wire.ErrorForbidden, wire.ErrorActive, wire.ErrorInactive, wire.ErrorNotFound} {
+	for _, code := range []string{wire.ErrorUnavailable, wire.ErrorForbidden, wire.ErrorKeyUnavailable, wire.ErrorTeamPlanRequired, wire.ErrorOwnerOnly, wire.ErrorActive, wire.ErrorInactive, wire.ErrorNotFound} {
 		if got, message := browserRecordingFailure(code); got != code || message == "" {
 			t.Fatalf("%s -> %q %q", code, got, message)
 		}
