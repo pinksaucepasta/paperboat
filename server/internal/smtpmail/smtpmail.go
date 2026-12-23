@@ -18,12 +18,17 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const sendTimeout = 30 * time.Second
+
+// noSuchAddress is the start of a reply that is about the recipient (RFC 3463). Servers also refuse the sender or the
+// account at this step, for example with "5.7.1 relay access denied".
+var noSuchAddress = regexp.MustCompile(`^5\.(1\.(1|2|3|6|10)|2\.1)\b`)
 
 // Server is one mail account. The password is only ever sent inside TLS: with ImplicitTLS the connection starts with
 // it (port 465), otherwise the server must offer STARTTLS (port 587).
@@ -71,9 +76,9 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.cause }
 
-// Refused reports whether err is a final no to this one mail, so sending it again cannot help: the server answered 5xx
-// to its recipient, or the mail cannot be written. A 5xx to the content is not final: mail services answer it to every
-// mail while the sender's domain is not verified yet.
+// Refused reports whether err is a final no to this one mail, so sending it again cannot help: the server said
+// that its address does not exist, or the mail cannot be written. No other 5xx is final: mail services answer one to
+// every mail while the sender's domain is not verified yet.
 func Refused(err error) bool {
 	var failure *Error
 	return errors.As(err, &failure) && failure.Final
@@ -104,7 +109,7 @@ func (s Server) Send(ctx context.Context, message Message) (messageID string, re
 		failure := &Error{Step: step, Untold: untold, cause: resultErr}
 		var reply *textproto.Error
 		if errors.As(resultErr, &reply) {
-			failure.Code, failure.Final = reply.Code, step == "recipient" && reply.Code >= 500 && reply.Code <= 599
+			failure.Code, failure.Final = reply.Code, step == "recipient" && noSuchAddress.MatchString(reply.Msg)
 		} else if ctx.Err() != nil {
 			failure.cause = errors.Join(context.Cause(ctx), resultErr)
 		}

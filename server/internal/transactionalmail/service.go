@@ -112,7 +112,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	case smtpmail.Untold(sendErr):
 		// Every mail would fail like this one, so the queue waits for the mail server and no mail loses a try. The
 		// error makes it one problem of this worker, not one per mail.
-		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET lease_until=NULL,attempts=attempts-1,first_attempt_at=CASE WHEN attempts>1 THEN first_attempt_at END WHERE mail_id=$1`, id)
+		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET lease_until=NULL,attempts=attempts-1,first_attempt_at=CASE WHEN attempts>1 THEN first_attempt_at END WHERE mail_id=$1 AND state='queued'`, id)
 		return errors.Join(sendErr, err)
 	default:
 		state := "failed"
@@ -121,7 +121,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 		}
 		delay := min(time.Duration(1<<uint(attempts))*time.Minute, maxDelay)
 		slog.WarnContext(ctx, "mail not sent", "mail_id", id, "attempt", attempts, "state", state, "error", sendErr)
-		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET state=$2,lease_until=NULL,next_attempt_at=now()+$3*interval '1 second' WHERE mail_id=$1`, id, state, int64(delay/time.Second))
+		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET state=$2,lease_until=NULL,next_attempt_at=now()+$3*interval '1 second' WHERE mail_id=$1 AND state='queued'`, id, state, int64(delay/time.Second))
 		if !smtpmail.Refused(sendErr) { // an address that does not exist is nobody's problem here
 			workers.IterationFailure(ctx, "worker_iteration", "worker_iteration_failed", sendErr)
 		}

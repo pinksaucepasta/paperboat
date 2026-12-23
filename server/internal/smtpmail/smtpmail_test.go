@@ -219,7 +219,7 @@ func TestSendsTheSameHTMLAndTextMailOnBothTLSModes(t *testing.T) {
 	}
 }
 
-func TestOnlyA5xxToTheRecipientIsFinal(t *testing.T) {
+func TestOnlyAMissingAddressIsFinal(t *testing.T) {
 	for _, tc := range []struct {
 		verb, reply, step string
 		code              int
@@ -229,7 +229,9 @@ func TestOnlyA5xxToTheRecipientIsFinal(t *testing.T) {
 		{"AUTH", "535 5.7.8 bad user@example.test", "sign-in", 535, false, true},
 		{"MAIL", "550 unknown sender", "sender", 550, false, true},
 		{"MAIL", "451 later", "sender", 451, false, true},
-		{"RCPT", "550 no such user recipient@example.test", "recipient", 550, true, false},
+		{"RCPT", "550 5.1.1 no such user recipient@example.test", "recipient", 550, true, false},
+		{"RCPT", "550 5.1.8 bad sender domain", "recipient", 550, false, false},
+		{"RCPT", "554 5.7.1 relay access denied", "recipient", 554, false, false},
 		{"RCPT", "450 busy", "recipient", 450, false, false},
 		{"DATA", "554 no", "content", 554, false, false},
 		{"DATA.", "550 the domain is not verified", "content", 550, false, false},

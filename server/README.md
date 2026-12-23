@@ -205,7 +205,7 @@ accepted at delivery time; private, loopback, link-local, and plaintext endpoint
 A receipt holds only the sender, the recipient, a fixed subject, and a file count; it never
 sends file names, paths, hashes, contents, machine labels, credentials, or download
 authority. A failed receipt is tried at most five times over about 15 hours, once when the server
-refuses the recipient for good, and not at all without a mail server;
+does not know the recipient, and not at all without a mail server;
 either way the completed file transfer stays as it is.
 Mint signing keys (`PAPERBOAT_MINT_SIGNING_KEYS`, or the generated `mint_signing_keys`) are
 comma-separated `kid:base64url` Ed25519 seeds/private keys; `PAPERBOAT_MINT_ACTIVE_KEY_ID` names the
@@ -306,7 +306,7 @@ abandoned or suppressed. That does **not** prove delivery.
 
 Mail is enqueued atomically with product state. The worker sends outside database
 transactions, one mail per connection, with leases, a 30-second limit per send and twelve attempts over about 20 hours.
-A 5xx answer to the recipient fails at once. While the server is away, refuses the sign-in or refuses the
+A recipient the server does not know (5.1.x, 5.2.1) fails at once. While the server is away, refuses the sign-in or refuses the
 sender, the queue waits, no mail loses an attempt, and the worker reports one problem. Any other refusal is
 tried again, a 5xx to the content too: mail services answer it to every mail until the sender's domain is
 verified. The sender is the current `PAPERBOAT_MAIL_FROM`, also for mail that was queued under another one.
