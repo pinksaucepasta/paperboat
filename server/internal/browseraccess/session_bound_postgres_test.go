@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 )
 
 // Rehearsal 2026-12-07 22:40Z: once an account held 128 live browser sessions (24 h idle lifetime, a canary signing in
@@ -114,16 +115,10 @@ func TestSignInPastSessionBoundEvictsLeastRecentlyUsedPostgres(t *testing.T) {
 	if err := authorize(tokens[3]); err == nil {
 		t.Fatal("least recently used session survived the bound")
 	}
-	// Cleanup deletes sessions that lapsed more than the retention ago, not only revoked ones.
-	exec(`UPDATE paperboat.browser_access_sessions SET expires_at=$2 WHERE account_id=$1 AND revoked_at IS NULL`, owner, now.Add(-2*expiredSessionRetention))
-	for {
-		n, err := s.Cleanup(ctx, 1000)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n == 0 {
-			break
-		}
+	// Retention deletes sessions that lapsed more than a day ago, not only revoked ones.
+	exec(`UPDATE paperboat.browser_access_sessions SET expires_at=now()-interval '25 hours' WHERE account_id=$1 AND revoked_at IS NULL`, owner)
+	if _, err := retention.Run(ctx, store, config.Default().Retention); err != nil {
+		t.Fatal(err)
 	}
 	var left int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.browser_access_sessions WHERE account_id=$1`, owner).Scan(&left); err != nil {

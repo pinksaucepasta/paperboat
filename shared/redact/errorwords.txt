@@ -1673,6 +1673,7 @@ datacarrier
 datagram
 datagram_checksum
 date
+day
 days
 db
 dbsqlc
@@ -2201,6 +2202,7 @@ end_of_stream
 end_sequence
 end_update
 ended
+ended_access_sessions
 ended_announcements
 ended_at
 ended_deliveries

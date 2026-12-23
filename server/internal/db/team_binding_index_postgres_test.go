@@ -38,15 +38,24 @@ func TestAuditEventsResourceDedupIndexOnPostgres(t *testing.T) {
 	}
 }
 
-// Every usage report calls project_edge_bandwidth; as a SQL function each call planned its body again. It stays PL/pgSQL with a cached generic plan, and an unknown receipt is still a no-op.
-func TestProjectEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
+// Every edge usage report calls record_edge_bandwidth; as a SQL function each call planned its body again. It stays PL/pgSQL with a cached generic plan, and a report nobody owns records nothing.
+func TestRecordEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
 	f := newCeilingTeam(t)
-	if f.value(`SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.oid='paperboat.project_edge_bandwidth(text)'::regprocedure
+	if f.value(`SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid=p.prolang WHERE p.pronamespace='paperboat'::regnamespace AND p.proname='record_edge_bandwidth'
 		AND l.lanname='plpgsql' AND p.proconfig @> ARRAY['plan_cache_mode=force_generic_plan']`) != 1 {
-		t.Fatal("project_edge_bandwidth is not PL/pgSQL with plan_cache_mode=force_generic_plan")
+		t.Fatal("record_edge_bandwidth is not PL/pgSQL with plan_cache_mode=force_generic_plan")
 	}
-	f.exec(`SELECT paperboat.project_edge_bandwidth($1)`, "no-such-receipt")
-	if f.value(`SELECT count(*) FROM paperboat.bandwidth_events WHERE operation=paperboat.bandwidth_key('edge:no-such-receipt')`) != 0 {
-		t.Fatal("an unknown receipt projected a bandwidth event")
+	f.exec(`SELECT paperboat.record_edge_bandwidth($1,NULL,NULL,'n','no-such-route',1,'ingress',5,now(),now())`, "no-owner")
+	if f.value(`SELECT count(*) FROM paperboat.bandwidth_events WHERE operation=paperboat.bandwidth_key('edge:no-owner')`) != 0 {
+		t.Fatal("a report without an owner recorded a bandwidth event")
+	}
+}
+
+// An edge's pull renews every admission it holds, all the time: with a B-tree on its expiry each renewal wrote every index again (758).
+func TestAdmissionRenewalsUpdateInPlaceOnPostgres(t *testing.T) {
+	f := newCeilingTeam(t)
+	if n := f.value(`SELECT count(*) FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_am a ON a.oid=i.relam
+		WHERE x.indrelid='paperboat.usage_accounting_authorities'::regclass AND a.amname<>'brin' AND pg_get_indexdef(i.oid) ~ 'retain_until|admission_expires_at'`); n != 0 {
+		t.Fatalf("%d indexes keep a renewal from updating its row in place", n)
 	}
 }

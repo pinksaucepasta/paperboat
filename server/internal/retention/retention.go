@@ -90,6 +90,9 @@ var policies = []policy{
 	// A rotated refresh token stays until its own expiry: a replay of it is how a stolen token is detected.
 	{"cli_refresh_tokens", batchOf("cli_refresh_tokens", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
+	// A revoked browser session admits nothing. One that lapsed stays a day: a connector stream admitted on it (AuthorizeGrant,
+	// which skips expiry) keeps revalidating that long; then its row is gone and the stream closes.
+	{"browser_access_sessions", batchOf("browser_access_sessions", `revoked_at IS NOT NULL OR expires_at < now()-interval '1 day'`), none},
 	{"browser_machine_credentials", batchOf("browser_machine_credentials", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// Its native admissions cascade with it.
@@ -247,7 +250,7 @@ var policies = []policy{
   AND n.mesh_seq>peer_mesh_log.mesh_seq)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"user_machine_access_sessions", batchOf("user_machine_access_sessions", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
+		seconds(func(c config.Retention) time.Duration { return c.EndedAccessSessions })},
 	{"sessions", batchOf("sessions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"device_grants", batchOf("device_grants", `expires_at < now()-make_interval(secs=>$2)`),

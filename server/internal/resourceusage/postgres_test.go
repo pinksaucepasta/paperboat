@@ -168,12 +168,11 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 	edgeNode, edgeOperation := "edge_"+suffix, "edge_receipt_"+suffix
 	exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready) VALUES($1,'test','1.0','usage-epoch','ready',true)`, edgeNode)
 	defer func() {
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM control_usage_receipts WHERE operation_id=$1`, edgeOperation)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM control_tunnel_nodes WHERE id=$1`, edgeNode)
 	}()
-	exec(`INSERT INTO control_usage_receipts(operation_id,edge_node_id,counter_epoch,environment_id,route_id,route_revision,direction,observed_bytes,delta_bytes,interval_start,interval_end,workspace_id) VALUES($1,$2,'epoch','env','retained-route',1,'ingress',111,111,$3,$4,$5)`, edgeOperation, edgeNode, now, now.Add(30*time.Second), "personal:"+a)
-	exec(`SELECT project_edge_bandwidth($1)`, edgeOperation)
-	exec(`SELECT project_edge_bandwidth($1)`, edgeOperation)
+	for range 2 {
+		exec(`SELECT record_edge_bandwidth($1,$2,NULL,$3,'retained-route',1,'ingress',111,$4,$5)`, edgeOperation, "personal:"+a, edgeNode, now, now.Add(30*time.Second))
+	}
 	q.Mode = "edge"
 	q.Hosting = "managed"
 	got, err = service.Get(ctx, a, scope, q)
