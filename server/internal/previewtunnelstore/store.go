@@ -120,7 +120,7 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
  AND (o.operation_type<>'route.delete' OR (
  NOT EXISTS (SELECT 1 FROM endpoint_routes er JOIN endpoint_edge_assignments x ON x.route_id=er.id WHERE er.tunnel_route_id=r.id AND x.desired='active')
  AND (t.desired_state='deleted' OR (
- (t.summary_code='ready' OR NOT EXISTS (SELECT 1 FROM tunnel_routes remaining WHERE remaining.tunnel_id=t.id AND remaining.desired_state='active' AND remaining.deleted_at IS NULL))
+ (t.summary_code IN ('ready','origin_unreachable') OR NOT EXISTS (SELECT 1 FROM tunnel_routes remaining WHERE remaining.tunnel_id=t.id AND remaining.desired_state='active' AND remaining.deleted_at IS NULL))
  AND EXISTS (
  SELECT 1 FROM tunnel_config_generations g WHERE g.tunnel_id=t.id AND g.activation_state='active'
  AND g.created_at>=r.deleted_at AND NOT EXISTS (

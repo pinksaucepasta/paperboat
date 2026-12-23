@@ -715,9 +715,13 @@ VALUES ($1,$2,$3,decode(repeat('45',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
 VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connecting','running',50,'changed',$5,now(),now())`, deleteOperation, f.account, "idem_"+deleteOperation, gone, "cor_"+deleteOperation)
 	f.exec(t, `UPDATE tunnels SET summary_code='pending' WHERE id=$1`, tunnel)
+	// Another route's local service that is down holds nothing back: the edges serve that route.
+	f.exec(t, `INSERT INTO tunnel_route_origin_health(route_id,machine_id,tunnel_id,state,code,observed_at) VALUES($1,$2,$3,'unreachable','refused',now())
+ ON CONFLICT(route_id,machine_id) DO UPDATE SET state='unreachable',code='refused',observed_at=now()`, route, f.machine, tunnel)
 	if operation, err := routeStore.GetOperation(f.ctx, f.account, deleteOperation); err != nil || operation.State != "succeeded" {
 		t.Fatalf("route.delete once the other routes serve = %+v, %v; want succeeded", operation, err)
 	}
+	f.exec(t, `DELETE FROM tunnel_route_origin_health WHERE route_id=$1`, route)
 	// An operator edge's usage report for an engine route is bound to the route the edge serves, at the
 	// tunnel route generation and agent environment its ingress decision carried: the usage endpoint read
 	// only connector, preview and carrier paths and refused every engine report (staging, 4/s).

@@ -98,6 +98,16 @@ GROUP BY e.id,e.user_id,e.generation ORDER BY e.id`, self.EndpointID, self.Accou
 	return bindOfflinePeers(ctx, tx, rows, now, self.AccountID, mesh, meshExpiry)
 }
 
+// hostSSOEnd is when the first SSO session ends of a member of a team the host is shared with (teamHosts has the member's
+// side). It ends by time, with no write: a document stored across it would name the member until the renewal after next.
+func hostSSOEnd(ctx context.Context, tx *sql.Tx, host string, now time.Time) (end sql.NullTime, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT min(d) FROM (SELECT m.sso_verified_at+make_interval(secs => t.sso_session_seconds) AS d
+ FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.sso_required
+ JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.active
+ WHERE b.resource_kind='machine' AND b.resource_id=$1 AND b.active) x WHERE d>$2`, host, now).Scan(&end)
+	return end, err
+}
+
 func policyNames() []string {
 	out := make([]string, len(offlineCapabilities))
 	for i, c := range offlineCapabilities {
