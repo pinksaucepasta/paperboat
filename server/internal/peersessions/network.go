@@ -653,6 +653,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		p.Scopes = append(p.Scopes, personalNetworkScope(self, binding, meshExpiry))
 		scopes++
 	}
+	var memberSSOEnd sql.NullTime
 	if untilRevoked && self.Role == peernetwork.RoleMachine {
 		offline, err := offlineAccessPeers(ctx, tx, self, now, meshEntries, basis.mesh.validUntil)
 		if err != nil {
@@ -660,6 +661,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		}
 	offlinePeers:
 		for _, o := range offline {
+			memberSSOEnd = o.ssoEnd // the same in every row
 			p := byPeer[o.binding.EndpointID]
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {
@@ -765,6 +767,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	}
 	if end := basis.entitlement; !end.IsZero() && end.Before(validUntil) {
 		validUntil = end
+	}
+	if memberSSOEnd.Valid && memberSSOEnd.Time.Before(validUntil) {
+		validUntil = memberSSOEnd.Time
 	}
 	keys := append(policyKeys(self, byPeer), teams...)
 	slices.Sort(keys)

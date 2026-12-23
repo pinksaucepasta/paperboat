@@ -441,7 +441,7 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 			}
 			ours := func(name string) bool {
 				if service {
-					return host.web && name != "" && name == host.name
+					return host.web && name != "" && c.inventory.canonical(name) == host.name
 				}
 				return v.gateway.isMachineName(target, name)
 			}

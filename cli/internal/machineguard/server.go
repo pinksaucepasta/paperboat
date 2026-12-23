@@ -80,6 +80,7 @@ type guardServer struct {
 	trustReady      bool
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
+	private         privateDomains
 	previewPAC      map[controlConn]string
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
@@ -165,6 +166,11 @@ func Serve(ctx context.Context, cfg Config) (resultErr error) {
 			return fmt.Errorf("record the local access domain: %w", err)
 		}
 	}
+	domains, err := loadBrowserDomains(cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	g.private.held = domains.Private
 	g.restoreInherited()
 	defer retirePlatform(cfg)
 	defer g.startPreviewPAC(ctx)()
@@ -395,7 +401,10 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 		if in.Operation == "tcp_listeners" {
 			listeners, err = g.listTCP(opCtx, uid)
 		} else if in.Operation == "status" {
+			g.refreshPrivateDomains(ctx, uid)
 			status = g.runtimeStatus(uid)
+		} else if in.Operation == "private_domains" {
+			err = g.setPrivateDomains(ctx, uid, in.Domains)
 		} else if in.Operation == "certificate" {
 			certificate, err = g.certificate(opCtx, conn, uid, in.Hostname)
 		} else {
@@ -463,36 +472,13 @@ func errorCode(err error) string {
 	return ""
 }
 
-func (g *guardServer) runtimeStatus(owner ...string) *RuntimeStatus {
+func (g *guardServer) runtimeStatus(uid string) *RuntimeStatus {
+	private := g.private.states(uid)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	trustReady := g.trustReady
 	renewal := g.ca != nil && !g.ca.ExpiresAt().After(time.Now().Add(localCARenewalWindow))
-	domains, err := loadBrowserDomains(g.cfg.StateDir)
-	if err != nil {
-		trustReady = false
-	}
-	domain := domains.Default
-	if len(owner) > 0 && err == nil {
-		domain, err = domains.selected(owner[0])
-		if err != nil {
-			trustReady = false
-		}
-		if err == nil && domain != domains.Default {
-			data, e := readRenewalFile(filepath.Join(g.cfg.StateDir, "certificates", domain, "rootCA.pem"), "rootCA.pem", validateOwnedRootStateFile)
-			if e != nil {
-				trustReady = false
-			} else {
-				cert, e := parseLocalTrustRoot(data)
-				if e != nil {
-					trustReady = false
-				} else if !cert.NotAfter.After(time.Now().Add(localCARenewalWindow)) {
-					renewal = true
-				}
-			}
-		}
-	}
-	return &RuntimeStatus{BrowserDomain: domain, DefaultBrowserDomain: domains.Default, RootRenewalRequired: renewal, TrustReady: trustReady, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), CABundle: userModeCABundle()}
+	domain, err := localBrowserDomain(g.cfg.StateDir)
+	return &RuntimeStatus{BrowserDomain: domain, PrivateDomains: private, RootRenewalRequired: renewal, TrustReady: g.trustReady && err == nil, Version: buildinfo.Version, Revision: Revision, LoopbackCIDR: g.cfg.LoopbackCIDR, Ready: true, Protection: g.protectionProblem, ActiveLeases: len(g.leases), Features: guardFeatures(), GatewayRefusals: gatewayRefusalSnapshot(), Refused: lastRefusedCaller(), CABundle: userModeCABundle()}
 }
 
 // validName admits exactly one machine label beneath the owner's local access
@@ -580,7 +566,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if gateway && gatewayRouting {
 			return g.acquireGatewayRoute(ctx, conn, uid, in)
 		}
-		domain, err := selectedBrowserDomain(g.cfg.StateDir, uid)
+		domain, err := localBrowserDomain(g.cfg.StateDir)
 		if err != nil && !gateway {
 			return nil, err
 		}
@@ -685,7 +671,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
 			return nil, errors.New("too many machine names")
 		}
-		domain, err := selectedBrowserDomain(g.cfg.StateDir, uid)
+		domain, err := localBrowserDomain(g.cfg.StateDir)
 		if err != nil && len(in.Names) > 0 {
 			return nil, err
 		}

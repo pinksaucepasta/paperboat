@@ -8,7 +8,6 @@ exec-main:linux-linux
 exec:linux
 inbox-approval:linux
 inbox-manage:linux-peer
-local-access-settings:linux
 network-inventory:linux
 preview-access:linux-linux
 preview-inspect:linux-linux

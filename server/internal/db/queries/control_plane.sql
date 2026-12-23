@@ -1060,8 +1060,12 @@ WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached',
 -- runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 -- edge process that serves tunnel endpoints is told.
 WITH valid_carrier AS MATERIALIZED (
- -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
- SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false)::text AS route_id
+ -- The valid carriers of the machines with a tunnel here, in one pass; the account's edge eligibility runs once per account,
+ -- not once per route.
+ SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false,
+  ARRAY(SELECT DISTINCT e.agent_machine_id FROM endpoint_edge_assignments x JOIN endpoints e ON e.id = x.endpoint_id
+   WHERE x.edge_node_id = sqlc.arg(edge_node_id) AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
+     AND x.desired = 'active' AND e.kind = 'tunnel'))::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id

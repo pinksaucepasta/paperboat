@@ -184,6 +184,20 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 	return data
 }
 
+// rename puts a machine page's links under the ending its address was opened with.
+func (d *pageData) rename(name func(string) string) {
+	addrs := func(list []pageAddr) {
+		if len(list) > 0 { // pageAddrs puts the name first, then the IP address
+			list[0] = pageAddr{name(list[0].Text), hostURL(name(list[0].Text))}
+		}
+	}
+	addrs(d.Addrs)
+	for i := range d.Ports {
+		d.Ports[i].Host = name(d.Ports[i].Host)
+		addrs(d.Ports[i].Addrs)
+	}
+}
+
 // rootPageData lists the machines this gateway routes (machines maps <machine>.<domain> to its names),
 // each with its published ports.
 func rootPageData(domain, consoleURL string, machines map[string][]string, routes map[string]BrowserRoute) pageData {

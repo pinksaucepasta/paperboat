@@ -174,9 +174,8 @@ class TunnelsList extends StatelessWidget {
         final (state, tone) = tunnelState(t.state, t.status);
         // A paused or deleted tunnel has nothing to open.
         final url = t.state == 'active' ? t.url : '';
-        final opens = url.startsWith(
-          'https://',
-        ); // else the host:port of a TCP or UDP tunnel
+        // Else the host:port of a TCP or UDP tunnel.
+        final opens = url.startsWith('https://');
         final ends = t.endsAt;
         return ListItem(
           title: t.name.isNotEmpty

@@ -803,7 +803,6 @@ class CoreState {
     required this.vpn,
     this.serverUrl = '',
     this.customServer = false,
-    this.localDomain = '',
     this.workspace,
     this.updateRequired = false,
   });
@@ -816,7 +815,6 @@ class CoreState {
     vpn: VpnState.fromJson(asJson(j['vpn'])),
     serverUrl: asText(j['serverUrl']) ?? '',
     customServer: j['customServer'] == true,
-    localDomain: asText(j['localDomain']) ?? '',
     workspace: j['workspace'] == null
         ? null
         : Workspace.fromJson(asJson(j['workspace'])),
@@ -829,9 +827,6 @@ class CoreState {
 
   /// The workspace in use; null while signed out.
   final Workspace? workspace;
-
-  /// The domain machine names live under, empty until the core knows it.
-  final String localDomain;
 
   /// The server this device signs in to; [customServer] when the user chose it instead of the build's.
   final String serverUrl;

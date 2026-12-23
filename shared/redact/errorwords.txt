@@ -640,7 +640,6 @@ begin_update
 behind
 being
 belong
-belonged
 belongs
 belongs_to_another_person
 below
@@ -1712,7 +1711,6 @@ deeply
 default
 default_access
 default_branch
-default_browser_domain
 default_hostname
 default_inbound_action
 default_lifetime_days
@@ -1986,6 +1984,7 @@ domain_in_use
 domain_not_found
 domain_not_in_workspace
 domain_not_verified
+domain_other_purpose
 domain_quarantined
 domain_reserved
 domain_state
@@ -3339,6 +3338,7 @@ invalid_device_type
 invalid_dimension
 invalid_display_name
 invalid_domain
+invalid_domain_purpose
 invalid_email
 invalid_etag
 invalid_event
@@ -3441,7 +3441,6 @@ invite
 inviting
 invocation
 invoice_id
-invoking
 io
 ip
 ip-rules
@@ -4509,7 +4508,6 @@ nonce_mismatch
 none
 noninteractive
 noninteractive_exec
-nonnegative
 nonzero
 nor
 normal
@@ -4835,6 +4833,7 @@ oversized
 overview
 overwrite
 own
+own_domain
 own_machines
 owned
 owned_by_other_user
@@ -4933,7 +4932,6 @@ panic_recovery
 panicked
 paperboat
 paperboat-managed
-paperboat-owned
 paperboat-server
 paperboat-tuf
 paperboat_addon
@@ -5341,6 +5339,7 @@ please
 pmset
 point
 points
+points_to_computer
 policies
 policy
 policy_changed
@@ -5592,11 +5591,16 @@ private_access_tcp
 private_access_unavailable
 private_authorization
 private_binding
+private_domain_exists
+private_domains
 private_http
 private_https_listen_address
 private_key
 private_key_ciphertext
 private_key_pem
+private_name_unavailable
+private_names_burst
+private_names_per_minute
 private_routes
 private_stream_authorize
 private_stream_authorize_failed
@@ -5826,6 +5830,7 @@ purge_uninstall_prepare_failed
 purge_uninstall_recover_failed
 purge_uninstall_services_failed
 purge_uninstall_sessions_failed
+purpose
 push
 push_only
 push_repository_id
@@ -5843,6 +5848,7 @@ quarantined_at
 queries
 query
 queryex
+question
 queue
 queue_full
 queued
@@ -6279,6 +6285,7 @@ renewal_at
 renewal_refusal_storm
 renewals
 renewed
+renewed_by
 renewing
 renews
 reopen
@@ -6519,7 +6526,6 @@ retire_idle
 retired
 retired_machine_id
 retired_machine_ids
-retiring
 retract
 retracted
 retried
@@ -8192,7 +8198,6 @@ unlock
 unlocked
 unmarshal
 unmount
-unowned
 unpadded
 unpaired
 unreachable

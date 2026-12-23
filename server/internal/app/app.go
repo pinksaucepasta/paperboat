@@ -160,6 +160,9 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview domain service: %w", err)
 	}
+	previewTunnelStore.ConfigureTunnelHealth(func(ctx context.Context, accountID, tunnelID string) error {
+		return tunnelv1.RefreshHealth(ctx, store.Pool(), accountID, []string{tunnelID}, time.Now().UTC())
+	})
 	previewTunnelAPI, err := previewtunnelapi.NewService(previewTunnelStore, cursorKey[:])
 	if err != nil {
 		_ = store.Close()

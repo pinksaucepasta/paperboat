@@ -166,7 +166,8 @@ func configShow(c *command.Context) error {
 	fmt.Fprintf(c.Writer, "status_bar.mode: %s\n", d.cfg.StatusBar.Mode)
 	fmt.Fprintf(c.Writer, "status_bar.fullscreen: %s\n", d.cfg.StatusBar.Fullscreen)
 	fmt.Fprintf(c.Writer, "status_bar.theme: %s\n", d.cfg.StatusBar.Theme)
-	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(localAccessDomain(c.Context)))
+	own, _ := namesHere(c.Context).Own()
+	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(cmp.Or(own, localAccessDomain(c.Context))))
 	fmt.Fprintf(c.Writer, "telemetry: %s\n", orNone(d.cfg.Diagnostics.Telemetry))
 	fmt.Fprintf(c.Writer, "agent_skill: %s\n", cmp.Or(d.cfg.AgentSkill, "on"))
 	return nil
