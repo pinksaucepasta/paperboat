@@ -164,7 +164,7 @@ func (s *Service) IssueGrant(ctx context.Context, identity Identity, edge EdgeId
 		return "", err
 	}
 	if err := s.record(ctx, AuditRecord{
-		EventType: "private_access.grant_issued", Allowed: true, Reason: DenyReason(DecisionAllowed), AccountID: identity.AccountID,
+		EventType: "private_access.granted", Allowed: true, Reason: DenyReason(DecisionAllowed), AccountID: identity.AccountID,
 		UserID: identity.UserID, MachineID: identity.MachineID, SessionID: identity.SessionID,
 		ResourceKind: binding.ResourceKind, ResourceID: binding.ResourceID, RouteID: binding.RouteID,
 		OperationID: binding.OperationID, ConnectorID: binding.ConnectorID, CarrierSessionID: binding.CarrierSessionID,
@@ -364,7 +364,7 @@ func (s *Service) record(ctx context.Context, record AuditRecord) error {
 // identity is trusted.
 func (s *Service) recordEdgeIdentityDenial(ctx context.Context) error {
 	return s.record(ctx, AuditRecord{
-		EventType: "private_access.edge_identity_denied",
+		EventType: "private_access.edge_refused",
 		Allowed:   false,
 		Reason:    ReasonIdentityInvalid,
 	})

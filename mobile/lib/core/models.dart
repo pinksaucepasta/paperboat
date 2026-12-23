@@ -425,67 +425,54 @@ class TerminalDetails {
   final int? attached;
 }
 
-/// A preview of a port on a machine; [url] is https, or empty when there is nothing to open.
-@immutable
-class PreviewLink {
-  const PreviewLink({
-    required this.id,
-    required this.url,
-    this.target = '',
-    this.state = '',
-    this.machineId = '',
-    this.endsAt,
-  });
-
-  factory PreviewLink.fromJson(Json j) => PreviewLink(
-    id: asText(j['id']) ?? '',
-    url: asText(j['url']) ?? '',
-    target: asText(j['target']) ?? '',
-    state: asText(j['state']) ?? '',
-    machineId: asText(j['machineId']) ?? '',
-    endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
-  );
-
-  final String id;
-  final String url;
-
-  /// What the preview points at on the machine, e.g. "localhost:3000".
-  final String target;
-  final String state;
-  final String machineId;
-
-  /// When it ends; null when it lasts until it is stopped.
-  final DateTime? endsAt;
-}
-
-/// A tunnel to a machine; [url] is https, or empty when there is nothing to open.
+/// A tunnel to a machine; [url] is https, the host:port of a TCP or UDP one, or empty when there is nothing to open.
 @immutable
 class TunnelLink {
   const TunnelLink({
     required this.id,
     required this.name,
     required this.url,
+    this.target = '',
     this.state = '',
     this.status = '',
+    this.machineId = '',
+    this.access = '',
+    this.endsAt,
   });
 
   factory TunnelLink.fromJson(Json j) => TunnelLink(
     id: asText(j['id']) ?? '',
     name: asText(j['name']) ?? '',
     url: asText(j['url']) ?? '',
+    target: asText(j['target']) ?? '',
     state: asText(j['state']) ?? '',
     status: asText(j['status']) ?? '',
+    machineId: asText(j['machineId']) ?? '',
+    access: asText(j['access']) ?? '',
+    endsAt: DateTime.tryParse(asText(j['endsAt']) ?? ''),
   );
 
   final String id;
+
+  /// Empty for one that never got a name: its address stands for it.
   final String name;
   final String url;
 
-  /// active, paused or deleted.
+  /// What it leads to on the machine, e.g. "localhost:3000".
+  final String target;
+
+  /// active, paused, ended or deleted.
   final String state;
 
   /// The server's summary code (e.g. healthy, connecting).
   final String status;
+  final String machineId;
+
+  /// Who can open it: me, people, anyone, anyoneAddress or team.
+  final String access;
+
+  /// When it ends by itself; null when it lasts until it is deleted or stopped.
+  final DateTime? endsAt;
 }
 
 /// One page of a list with the server's total. [next] is where the following page starts (an offset or a cursor, as the

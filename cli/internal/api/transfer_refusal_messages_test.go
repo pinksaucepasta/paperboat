@@ -15,7 +15,7 @@ func TestTeamLimitRendersFromItsDetails(t *testing.T) {
 	// XE item 9: every kind names its limit and the numbers, not only machines.
 	for kind, want := range map[string]string{
 		"machine":          "Team limit reached: 10000 of 10000 machines. Remove one the team no longer uses, then retry.",
-		"tunnel":           "Team limit reached: 10000 of 10000 previews and tunnels. Remove one the team no longer uses, then retry.",
+		"tunnel":           "Team limit reached: 10000 of 10000 tunnels. Remove one the team no longer uses, then retry.",
 		"terminal_session": "Team limit reached: 1000 of 1000 shared terminal sessions. Remove one the team no longer uses, then retry.",
 		"member":           "Team limit reached: 128 of 128 members. Remove one the team no longer uses, then retry.",
 	} {

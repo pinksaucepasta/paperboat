@@ -71,7 +71,7 @@ func TestAuthLoginMeCSRFLogoutAndAudit(t *testing.T) {
 
 	var auditCount int
 	if err := store.SQL().QueryRowContext(context.Background(), `
-SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('auth.login', 'auth.logout')`).Scan(&auditCount); err != nil {
+SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('user.signed_in', 'user.signed_out')`).Scan(&auditCount); err != nil {
 		t.Fatal(err)
 	}
 	if auditCount < 2 {
@@ -279,7 +279,7 @@ BEGIN
 	INTO tables
 	FROM pg_tables
 	WHERE schemaname = 'paperboat'
-	  AND tablename NOT IN ('schema_migrations', 'goose_db_version');
+	  AND tablename NOT IN ('schema_migrations', 'goose_db_version', 'proof_nonces_since');
 
 	IF tables IS NOT NULL THEN
 		EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';

@@ -103,7 +103,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		// New settings for the server this pbh runs: its own install applies them, no download.
 		return run(ctx, append([]string{"install", "--server", "--state-dir", *dir}, install...), out)
 	}
-	fmt.Fprintf(out, "Update pbh %s → %s\n", version, *target)
+	fmt.Fprintf(out, "Update pbh %s to %s\n", version, *target)
 	if !*yes {
 		if !isTerminal(os.Stdin) {
 			return commandError("not a terminal: run pbh update --yes to update without asking")

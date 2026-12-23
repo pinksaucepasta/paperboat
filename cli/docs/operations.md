@@ -71,7 +71,7 @@ server publishes metadata only; installers and runtime updates download executab
 the immutable GitHub release URLs recorded in the signed metadata.
 
 General incident procedures are maintained in [runbooks.md](runbooks.md).
-The complete v1 preview and tunnel workflow is in
+The complete v1 tunnel workflow is in
 [preview-tunnels.md](preview-tunnels.md), with focused recovery procedures in
 [runbooks-preview-tunnels.md](runbooks-preview-tunnels.md).
 
@@ -314,7 +314,7 @@ copy a runtime state directory to another machine.
 Any Linux container can run Paperboat without systemd. `pb daemon --foreground` is the
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
-transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
+transfers, tunnels) as the user that started it: root in a stock container, uid N
 with `--user N`. There is no separate service account. It runs what the installed service runs:
 the host child (`pb daemon __host`, with hostd) and the sessions process (`pb daemon __sessions`,
 which owns the terminal PTYs) as its children. It never installs or changes a service; `SIGTERM`

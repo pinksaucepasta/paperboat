@@ -163,6 +163,8 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
+- `PAPERBOAT_LOG_LEVEL` (default `info`): `debug` also logs every answered request; by default only failed requests and
+  those over 1 s are logged
 
 Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe (`PAPERBOAT_STRIPE_API_KEY`,
@@ -171,7 +173,7 @@ Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_RESEND_API_KEY`, `PAPERBOAT_MAIL_RECORD_ONLY`, `PAPERBOAT_MAIL_ABUSE_MAILBOX`), Team
 Inbox receipts (below), the GitHub App (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
-(`PAPERBOAT_STATUS_NODES_TOKEN`, `PAPERBOAT_HEALTH_REPORT_TOKEN`,
+(`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes
 (`PAPERBOAT_REGIONAL_*`), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
@@ -380,6 +382,6 @@ for approval, so give it only the machines and permissions the agent needs. Acti
 - **Disconnect** (`DELETE /v1/mcp-clients/{id}`, console or CLI login) ends the authorization at once and revokes at
   WorkOS. WorkOS revokes per user and client, so the person's other authorizations of the same client end with it.
 - `mcp.max_in_flight_calls` bounds one account's concurrent hosted calls per server (a tool error, audited).
-- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `mcp.tool.called` in
+- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `agent.tool_called` in
   the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
   output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).

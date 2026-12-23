@@ -126,16 +126,17 @@ Future<List<String>> screensFlow(
         lastActiveAt: DateTime.now().subtract(const Duration(days: 2)),
       ),
     ];
-    core.previews = [
-      const PreviewLink(
+    core.tunnels = [
+      const TunnelLink(
         id: 'p1',
-        url: 'https://3000-nas.preview.example.test',
+        name: '',
+        url: 'https://3000-nas.tunnel.example.test',
         target: 'localhost:3000',
         state: 'active',
+        status: 'ready',
         machineId: 'm1',
+        access: 'me',
       ),
-    ];
-    core.tunnels = [
       const TunnelLink(
         id: 't1',
         name: 'api',
@@ -304,8 +305,6 @@ Future<List<String>> screensFlow(
     await boot(core);
     await tap(machineNamed('nas'));
     await shot('13-details-terminals');
-    await tap(find.textContaining('Previews').first);
-    await shot('13b-details-previews');
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
     await tap(find.byTooltip('Details'));
@@ -324,8 +323,8 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(machineNamed('pi'));
     await shot('15-details-not-set-up');
-    await tap(find.textContaining('Previews').first);
-    await shot('15b-details-previews-empty');
+    await tap(find.textContaining('Tunnels').first);
+    await shot('15b-details-tunnels-empty');
     await tester.pageBack();
     await settle();
     await tap(machineNamed('laptop'));
@@ -336,12 +335,12 @@ Future<List<String>> screensFlow(
     core = home()
       ..listError = failure(
         'network',
-        'Paperboat could not list your previews. Check the connection. Support reference: support_ab12.',
+        'Paperboat could not list your tunnels. Check the connection. Support reference: support_ab12.',
       );
     await boot(core);
     await tap(machineNamed('nas'));
-    await tap(find.textContaining('Previews').first);
-    await shot('16b-details-previews-error');
+    await tap(find.textContaining('Tunnels').first);
+    await shot('16b-details-tunnels-error');
   });
 
   await step(() async {
@@ -518,8 +517,6 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(find.widgetWithText(ChoiceChip, 'Closed'));
     await shot('25b-terminals-closed');
-    await goTo('Previews');
-    await shot('26-previews');
     await goTo('Tunnels');
     await shot('27-tunnels');
   });

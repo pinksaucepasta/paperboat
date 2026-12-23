@@ -219,7 +219,7 @@ type bootstrapVerifier struct {
 	claims controlplane.MachineRequestClaims
 }
 
-func (v bootstrapVerifier) VerifyMachineRequest(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error) {
+func (v bootstrapVerifier) VerifyMachineWait(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error) {
 	return v.claims, nil
 }
 

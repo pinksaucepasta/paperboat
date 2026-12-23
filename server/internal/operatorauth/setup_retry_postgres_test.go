@@ -70,11 +70,11 @@ func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 	otherServer, _ := (&Service{BootstrapEmail: email, SecretKey: "another-server-key"}).SetupToken()
 	otherEmail, _ := (&Service{BootstrapEmail: "x" + email, SecretKey: s.SecretKey}).SetupToken()
 	for _, wrong := range []string{"", otherServer, otherEmail} {
-		if _, err = s.Setup(ctx, email, wrong, "a sufficiently long operator password"); !errors.Is(err, ErrInvalid) {
+		if _, err = s.Setup(ctx, email, wrong, "a sufficiently long operator password", "Root Operator"); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("Setup without the server's token: %v", err)
 		}
 	}
-	session, err := s.Setup(ctx, email, setupToken, "a sufficiently long operator password")
+	session, err := s.Setup(ctx, email, setupToken, "a sufficiently long operator password", "Root Operator")
 	if err != nil {
 		t.Fatalf("Setup after one forced 40001: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestSetupSurvivesOneSerializationFailureOnPostgres(t *testing.T) {
 	if err = store.SQL().QueryRowContext(ctx, fmt.Sprintf(`SELECT last_value FROM paperboat.%s`, seq)).Scan(&calls); err != nil || calls != 2 {
 		t.Fatalf("the insert ran %d times, want 2 (one forced failure, one replay): %v", calls, err)
 	}
-	if _, err = s.Setup(ctx, email, setupToken, "a sufficiently long operator password"); err != ErrBootstrapConsumed {
+	if _, err = s.Setup(ctx, email, setupToken, "a sufficiently long operator password", "Root Operator"); err != ErrBootstrapConsumed {
 		t.Fatalf("second Setup: %v", err)
 	}
 }

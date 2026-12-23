@@ -70,10 +70,10 @@ owns it.
 - **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
-- **Previews and tunnels.** One tunnel resource underneath, but two products for users: Previews (temporary, ngrok-like) and Tunnels
-  (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
-  turns a preview into a tunnel. The API still has separate `/v1/previews` and
-  `/v1/tunnels`.
+- **Tunnels.** One word for users; the server keeps two lifecycles, `/v1/tunnels` and `/v1/previews` (those that end by
+  themselves), and changes go to either. The console shows one list (`TunnelList`), read page by page from
+  `GET /v1/publications`, which merges the two on the server; `/previews` leads to it. "Make permanent" turns a preview
+  into a tunnel.
 - **Install commands.** `/v1/machine-enrollments` returns a token and a POSIX template; the
   console extracts the installer address from `bootstrap_command` (`curl -fsSL <installer> | sh`) and builds both
   shells' commands (`lib/enrollment.ts`): one address for both (it serves `install.sh` to curl and `install.ps1` to
@@ -306,6 +306,16 @@ Server gaps the UI works around:
 One server resource (`paperboat.preview-tunnel/v1`) with two lifecycles. The console lists,
 inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps:
 
+- **One New tunnel dialog.** On your own machine it makes a tunnel (with `expires_at` when it is for a while); on a machine
+  somebody shares with you, where only the owner's machine could make one, a web app becomes a preview.
+- **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
+  `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
+- **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
+  the region's name and the port, given by the server when it is created, so many tunnels share the host name
+  (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
+  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
+- **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
+  Choosing it always asks for `private`, so the link stays closed after an upgrade.
 - **Previews are created from the console**: `POST /v1/previews` with the browser session and a
   `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
   daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for
@@ -314,11 +324,11 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   person's own, online and allowed to publish in the workspace, then asks it with a single-use credential; the machine
   makes the tunnel with its own signed `POST /v1/tunnels`, as `pb tunnel create` on it does. A machine of someone else is
   listed as "Not yours".
-- **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
-  (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
+- **Tunnel address is not editable** once made. The server patches only `name`, `access_mode` and `expires_at`
+  (`TunnelPatchRequest`), so the console renames the tunnel only.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
-  one dialog for both); the links are previews, so Previews keeps listing them. The server stays out of the file's
+  one dialog for both); the links are previews, so Tunnels keeps listing them. The server stays out of the file's
   path: a new file is uploaded into the chosen machine's Inbox over the terminal's encrypted connection
   (`uploadToInbox`, the same as Send files; the machine must host terminals, receive files and serve previews), the
   Inbox file is found by the name the machine published, then `POST /v1/machines/{id}/inbox/{file_id}/share`
@@ -335,8 +345,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   "Ended". Add `stopped_at`/`ended_at`.
 - **`team` access.** The server accepts `access_mode: team` and the CLI has `--team`, but the
   OpenAPI enum is `public | private`, so the console offers only those two.
-- **Tunnel list filters.** `GET /v1/tunnels` ignores `state` and returns deleted tombstones; the
-  console drops `deleted`. `summary_code` values (`ready`, `pending`, `route_unavailable`,
+- **Tunnel states.** `summary_code` values (`ready`, `pending`, `route_unavailable`,
   `custom_domain_required`, `expired`) aren't enumerated in the OpenAPI document.
 - **Route and domain endpoints** are registered only when the server has `TunnelResources`
   configured; elsewhere they 404 and the sections show the error.
@@ -537,7 +546,7 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 | `checkout_completed` | console | billing shows the plan after the page waited for Stripe's webhook | `workspace_kind`, `product` |
 | `signed_up` | server | an account was created (the first sign-in of a new person, in `auth.VerifyCallback`) | |
 | `signed_in` | server | an account signed in | |
-| `plan_changed` | server | a workspace's plan or state changed: a Stripe reconcile (`billing.plan_changed` audit row) or an operator grant/revoke | `plan`, `state` |
+| `plan_changed` | server | a workspace's plan or state changed: a Stripe reconcile (`plan.changed` audit row) or an operator grant/revoke | `plan`, `state` |
 | `machine_enrolled` | server | a machine was created by `pb pair`/recipe (`via` = cli) or approved in the console (`via` = console) | `via` |
 | `team_created` | server | a team was created | |
 | `feature_used` | server | first use of a feature by an account, at most once a day: terminal, exec, transfer, ssh (native usage reports), preview, tunnel, env (vault created), recipe | `feature` |
@@ -548,8 +557,8 @@ transfer and ssh ones when a host reports usage; `PAPERBOAT_POSTHOG_CAPTURE_HOST
 Analytics page (Website / Console) reads these through `server/internal/posthogquery`.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
-preview through the New preview dialog on the live console, and records that the browser sent `add_machine_started`,
-`machine_paired` and `preview_created` and that the analytics host answered each with HTTP 200
+tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,
+`machine_paired` and `tunnel_created` and that the analytics host answered each with HTTP 200
 (`private smoke receipt console-analytics-20261116.txt`). The check cannot read PostHog's own event list (no personal
 API key is kept here), so "arrived" means accepted by its capture endpoint.
 

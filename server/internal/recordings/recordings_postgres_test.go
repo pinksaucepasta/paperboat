@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
 const testIssuer = "https://api.example.test"
@@ -189,6 +190,9 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 	if p := f.machinePolicy(f.prod); p.Enabled || len(p.RecordAccounts) != 0 {
 		t.Fatalf("unpaid policy = %+v", p)
 	}
+	if p := f.machinePolicy(f.prod); p.Enabled || p.Disabled != recording.ErrorTeamPlanRequired {
+		t.Fatalf("unpaid policy = %+v", p)
+	}
 	if _, err := f.s.KeyState(f.ctx, f.owner, f.team); !errors.Is(err, ErrNeedsTeam) {
 		t.Fatalf("KeyState unpaid = %v", err)
 	}
@@ -211,6 +215,17 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 	if d := f.machinePolicy(f.dev); len(d.RecordAccounts) != 0 {
 		t.Fatalf("dev is not tagged prod: %+v", d)
 	}
+
+	for account, may := range map[string]bool{f.owner: true, f.admin: true, f.member: false} {
+		if ks, err := f.s.KeyState(f.ctx, account, f.team); err != nil || ks.CanCreate != may {
+			t.Fatalf("%s KeyState.CanCreate = %v, %v", account, ks.CanCreate, err)
+		}
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
+	if p := f.machinePolicy(f.prod); p.Enabled || p.Disabled != recording.ErrorOff {
+		t.Fatalf("suspended policy = %+v", p)
+	}
+	f.exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, f.team)
 
 	// Key generation 1: admins only, sealed for at least one viewer; viewers are who recording_view names.
 	k1, s1 := newKey(t, f.team, 1, nil)
@@ -330,7 +345,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 		t.Fatalf("ticket claims = %+v, %v", claims, err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'recording_id'=$3 AND idempotency_key=$2||':'||$4`, f.team, f.member, recID, claims.JTI).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'recording_id'=$3 AND idempotency_key=$2||':'||$4`, f.team, f.member, recID, claims.JTI).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("replay audit events = %d, %v", audited, err)
 	}
 
@@ -355,7 +370,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 	if team, machine, owner, err := f.s.ResolveReplay(f.ctx, f.member, recID); err != nil || team != f.team || machine != f.prod || owner != f.owner {
 		t.Fatalf("ResolveReplay = %q %q %q %v", team, machine, owner, err)
 	}
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2`, f.team, f.member).Scan(&audited); err != nil || audited != 2 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2`, f.team, f.member).Scan(&audited); err != nil || audited != 2 {
 		t.Fatalf("replay audit events = %d, %v", audited, err)
 	}
 	// Losing recording_view removes the copy (history is not re-encrypted); deletion on the machine ends replay.
@@ -480,7 +495,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.user_machines WHERE id=$1`, mine)
 	})
 	scope := personalScope(f.member)
-	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.Key != nil || ks.ManualStart != recording.ManualStartAdmins || len(ks.Viewers) != 1 || ks.Viewers[0].AccountID != f.member {
+	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.Key != nil || !ks.CanCreate || ks.ManualStart != recording.ManualStartAdmins || len(ks.Viewers) != 1 || ks.Viewers[0].AccountID != f.member {
 		t.Fatalf("personal KeyState before a key = %+v, %v", ks, err)
 	}
 	before := f.topic(mine)
@@ -533,11 +548,18 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 		t.Fatalf("personal replay = %+v, claims %+v, %v", out, claims, err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='personal.recording_replayed' AND resource_id=$1 AND actor_user_id=$1 AND metadata->>'recording_id'=$2`, f.member, recID).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$1 AND metadata->>'recording_id'=$2`, f.member, recID).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("personal replay audit events = %d, %v", audited, err)
 	}
 	if _, err := f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Source: recording.SourceBucket}); !errors.Is(err, ErrNoBucket) && !errors.Is(err, ErrNotArchived) {
 		t.Fatalf("bucket replay of a personal recording = %v, want no bucket", err)
+	}
+	upload := teambucket.UploadRequest{Segments: []teambucket.Segment{{Bytes: 100, SHA256: strings.Repeat("ab", 32)}}}
+	if _, err := f.s.UploadURLs(f.ctx, mine, recID, upload); !errors.Is(err, ErrPersonal) {
+		t.Fatalf("upload of a personal recording = %v, want ErrPersonal", err)
+	}
+	if _, err := f.s.UploadURLs(f.ctx, f.prod, recID, upload); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another machine's upload of a personal recording = %v, want ErrNotFound", err)
 	}
 }
 
@@ -613,7 +635,7 @@ func TestPostgresRecordingKeyResetIsTheOwnersAndLeavesOldRecordingsUnreadable(t 
 		t.Fatalf("replay of a recording made before the reset = %v, want ErrKeyUnavailable", err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type LIKE '%recording_key_reset%'`).Scan(&audited); err != nil || audited < 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.key_reset'`).Scan(&audited); err != nil || audited < 1 {
 		t.Fatalf("the reset must be audited: %d %v", audited, err)
 	}
 }

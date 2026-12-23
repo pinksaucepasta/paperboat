@@ -501,7 +501,7 @@ func TestPrivateAccessorPreviewHTTPOutlivesGrantAndRevokes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sessions.Close(context.Background())
-	key, _, _, _, _, err := sessions.prepareCarrier(accessor.AccountID, accessor.MachineID, public, accessor.TunnelID, accessor.CarrierConnectorID, accessor.CarrierSessionID, accessor.ProcessGeneration, accessor.ConfigGeneration, accessor.EdgeNodeID, accessor.EdgeProcessEpoch, accessor.EdgeCarrierServerSPKISHA256, accessor.EdgeCarrierServerCertificateChainPEM, accessor.EdgeEndpoints, accessor.ExpiresAt, now)
+	key, _, _, _, _, err := sessions.prepareCarrier(accessor.AccountID, accessor.MachineID, public, accessor.TunnelID, accessor.CarrierConnectorID, accessor.CarrierSessionID, accessor.ProcessGeneration, accessor.ConfigGeneration, accessor.EdgeNodeID, accessor.EdgeProcessEpoch, accessor.EdgeCarrierServerSPKISHA256, accessor.EdgeCarrierServerCertificateChainPEM, accessor.EdgeEndpoints, "", accessor.ExpiresAt, now)
 	if err != nil {
 		t.Fatal(err)
 	}

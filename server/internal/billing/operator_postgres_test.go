@@ -168,7 +168,7 @@ func TestOperatorBillingCatalogAndPolicyPostgres(t *testing.T) {
 
 	trigger := "reject_billing_audit_" + x
 	fn := "reject_billing_audit_fn_" + x
-	if _, err = store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE FUNCTION paperboat.%s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_type='billing.operator.put_policy' THEN RAISE EXCEPTION 'audit failure'; END IF; RETURN NEW; END $$`, fn)); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE FUNCTION paperboat.%s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_type='plan_allowances.changed' THEN RAISE EXCEPTION 'audit failure'; END IF; RETURN NEW; END $$`, fn)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON paperboat.audit_events FOR EACH ROW EXECUTE FUNCTION paperboat.%s()`, trigger, fn)); err != nil {

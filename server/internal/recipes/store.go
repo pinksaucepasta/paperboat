@@ -326,7 +326,7 @@ type MachineState struct {
 }
 
 func machinesTx(ctx context.Context, tx *db.Tx, recipeID string) ([]MachineState, error) {
-	rows, err := tx.Query(ctx, `SELECT m.id, m.alias, m.online, m.last_seen_at, rm.applied_revision, rm.apply_state,
+	rows, err := tx.Query(ctx, `SELECT m.id, m.alias, m.online, least(m.last_seen_at, now()), rm.applied_revision, rm.apply_state,
 	 CASE WHEN rm.remove_at IS NULL THEN rm.offline_remove_at WHEN rm.offline_remove_at IS NULL THEN rm.remove_at ELSE least(rm.remove_at, rm.offline_remove_at) END, rm.public_key
 	 FROM recipe_machines rm JOIN live_user_machines m ON m.id=rm.machine_id WHERE rm.recipe_id=$1 ORDER BY m.alias LIMIT 1000`, recipeID)
 	if err != nil {

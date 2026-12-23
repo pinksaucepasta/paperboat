@@ -150,7 +150,7 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 			}
 			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.customer_notice_send", ResourceType: "customer_notice", ResourceID: id, IdempotencyKey: key,
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "notice.sent", ResourceType: "customer_notice", ResourceID: id, IdempotencyKey: key,
 			Metadata: map[string]any{"kind": in.Kind, "audience_kind": in.AudienceKind, "audience_value": in.AudienceValue, "recipients": out.Recipients, "late": late}})
 	})
 	if err != nil {

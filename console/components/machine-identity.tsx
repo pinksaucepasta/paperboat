@@ -13,6 +13,7 @@ import { RemoveMachineDialog } from "@/components/machine-remove"
 import { DangerZone as DangerZonePanel } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { PageTitle } from "@/components/page-main"
 
 /**
  * The machine's name with its status dot. Hovering shows a pencil; editing happens in the title
@@ -25,7 +26,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
     <div className="group/title flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-1">
         <DeviceIcon type={machine.device_type} className="mr-1 size-6" />
-        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{machine.alias}</h1>
+        <PageTitle>{machine.alias}</PageTitle>
         {/* The dot takes its place from the size of the text it is beside. */}
         <MachineDot machine={machine} className="ml-1.5 text-2xl" />
         {machine.can_manage && (

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
@@ -182,7 +183,7 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Reposit
 		if err != nil {
 			return err
 		}
-		if err := recordAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, "preview.domain.created", domain.ID, input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, map[string]any{"hostname": input.Hostname, "workspace_domain_id": workspaceDomainID.String}); err != nil {
+		if err := recordAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, "domain.added", domain.ID, input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, map[string]any{"hostname": input.Hostname, "workspace_domain_id": workspaceDomainID.String}); err != nil {
 			return err
 		}
 		result = RepositoryMutation{Domain: domain, Operation: op, Changed: true}
@@ -243,7 +244,7 @@ func (r *SQLRepository) Delete(ctx context.Context, input MutationRecord) (Repos
 		if err != nil {
 			return err
 		}
-		if err := recordAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, "preview.domain.deleted", current.ID, input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, map[string]any{"hostname": current.Hostname, "state": wireState(current, true)}); err != nil {
+		if err := recordAudit(ctx, q, input.AuditEventID, input.AccountID, input.ActorID, input.ActorType, "domain.removed", current.ID, input.IdempotencyKey, input.RequestID, input.CorrelationID, input.SourceMachineID, input.Now, map[string]any{"hostname": current.Hostname, "state": wireState(current, true)}); err != nil {
 			return err
 		}
 		result = RepositoryMutation{Domain: current, Operation: op, Changed: true}
@@ -458,7 +459,7 @@ func recordAudit(ctx context.Context, q *dbsqlc.Queries, id, accountID, actorID,
 	if err != nil {
 		return err
 	}
-	if _, err := q.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{ID: id, AccountID: sql.NullString{String: accountID, Valid: true}, ActorID: sql.NullString{String: actorID, Valid: actorID != ""}, ActorUserID: sql.NullString{String: actorID, Valid: actorType != "host" && actorID != ""}, ActorType: actorType, EventType: eventType, ChangeType: "update", Outcome: "changed", ResourceType: Kind, ResourceID: resourceID, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: idempotencyKey != ""}, RequestID: sql.NullString{String: requestID, Valid: requestID != ""}, CorrelationID: sql.NullString{String: correlationID, Valid: correlationID != ""}, SourceMachineID: sql.NullString{String: sourceMachineID, Valid: sourceMachineID != ""}, Metadata: encoded, CreatedAt: now.UTC()}); err != nil {
+	if err := audit.WriteTunnelTx(ctx, q, dbsqlc.InsertPreviewTunnelAuditEventParams{ID: id, AccountID: sql.NullString{String: accountID, Valid: true}, ActorID: sql.NullString{String: actorID, Valid: actorID != ""}, ActorUserID: sql.NullString{String: actorID, Valid: actorType != "host" && actorID != ""}, ActorType: actorType, EventType: eventType, ChangeType: "update", Outcome: "changed", ResourceType: Kind, ResourceID: resourceID, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: idempotencyKey != ""}, RequestID: sql.NullString{String: requestID, Valid: requestID != ""}, CorrelationID: sql.NullString{String: correlationID, Valid: correlationID != ""}, SourceMachineID: sql.NullString{String: sourceMachineID, Valid: sourceMachineID != ""}, Metadata: encoded, CreatedAt: now.UTC()}); err != nil {
 		return translate(err)
 	}
 	return nil
@@ -498,7 +499,7 @@ func mapDatabaseError(err error) error {
 		if pgErr != nil {
 			switch pgErr.Code {
 			case "23505":
-				if pgErr.ConstraintName == "shared_443_hostname_mode_conflict" || pgErr.ConstraintName == "domain_bindings_live_hostname_unique" {
+				if pgErr.ConstraintName == "shared_443_hostname_mode_conflict" || pgErr.ConstraintName == "domain_bindings_live_hostname_unique" || pgErr.ConstraintName == "custom_hostname_region" {
 					return ErrDomainConflict
 				}
 			case "23514":

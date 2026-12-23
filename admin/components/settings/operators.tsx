@@ -1,0 +1,143 @@
+"use client"
+
+import { LinkIcon } from "@phosphor-icons/react"
+import { useState } from "react"
+import { ActionDialog } from "@/components/action-dialog"
+import { DataTable, Name } from "@/components/data-table"
+import { ErrorBlock } from "@/components/error-block"
+import { ChoiceField, TextField } from "@/components/fields"
+import { operatorName } from "@/components/links"
+import { ListToolbar } from "@/components/list-toolbar"
+import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
+import { Time } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { operatorAction, useOperator, type Data, type Schemas } from "@/lib/api"
+import { useAllPages, useCursorList } from "@/lib/paging"
+import { useTimeFormat } from "@/lib/use-time-format"
+
+type Operator = Schemas["OperatorSummary"]
+type Role = Operator["role"]
+
+const roles: Record<Role, { label: string; detail: string }> = {
+  support: { label: "Support", detail: "Users, teams and errors" },
+  billing: { label: "Billing", detail: "Users, teams and payments" },
+  operations: { label: "Operations", detail: "Problems, abuse, regions and releases" },
+  admin: { label: "Admin", detail: "Everything" },
+}
+const pathOf = (o: Operator, action: string) => `/v1/admin/operators/${encodeURIComponent(o.id)}/${action}`
+
+/** The link an invited operator opens; what follows the # never reaches a server or its logs. */
+const linkOf = (email: string, token: string) => `${window.location.origin}/login#${new URLSearchParams({ invite: token, email })}`
+
+/** Invite an operator, or give one who has not signed in yet (`again`) a new link. */
+function InviteDialog({ again, ...control }: { again?: Operator } & DialogControl) {
+  const [email, setEmail] = useState(again?.email ?? "")
+  const [role, setRole] = useState<string>(again?.role ?? "support")
+  const to = email.trim()
+  return (
+    <ActionDialog<{ setup_token?: string }>
+      {...control}
+      title={again ? `New link for ${again.email}` : "Invite an operator"}
+      description={`You get a link for them. It works once, for 3 days.${again ? " The old one stops working." : ""}`}
+      target="operators"
+      submitLabel="Make the link"
+      valid={/^[^@\s]+@[^@\s]+$/.test(to)}
+      run={(h) => operatorAction("POST", "/v1/admin/operators", h, { email: to, role })}
+      secrets={(r) => (r.setup_token ? [{ label: `Link for ${to}`, value: linkOf(to, r.setup_token) }] : [])}
+    >
+      {!again && (
+        <>
+          <TextField label="Email" type="email" value={email} onChange={setEmail} autoComplete="off" />
+          <ChoiceField label="Role" value={role} onChange={setRole} options={Object.entries(roles).map(([value, r]) => ({ value, ...r }))} />
+        </>
+      )}
+    </ActionDialog>
+  )
+}
+
+function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } & DialogControl) {
+  const [session, setSession] = useState("all")
+  const sessions = useAllPages<Schemas["OperatorSession"]>(pathOf(o, "sessions"), "sessions")
+  const time = useTimeFormat()
+  return (
+    <ActionDialog {...control} title={`Sign out ${operatorName(o)}?`} description="They can sign in again." target={o.id} destructive reason submitLabel="Sign out" run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}>
+      {sessions.isError ? (
+        <ErrorBlock what="where they are signed in" error={sessions.error} retry={() => sessions.refetch()} />
+      ) : !sessions.data ? (
+        <Skeleton className="h-9 w-full" />
+      ) : (
+        <ChoiceField label="Where" value={session} onChange={setSession} options={[{ value: "all", label: "Everywhere" }, ...sessions.data.map((s) => ({ value: s.id, label: `Signed in ${time.dateTime(s.created_at)}` }))]} />
+      )}
+    </ActionDialog>
+  )
+}
+
+function actionsFor(o: Operator, mine: boolean): RowAction[] {
+  const copy = copyAction("email", o.email)
+  if (mine) return [copy]
+  if (o.status === "disabled") return [copy, { key: "enable", label: "Let in again", dialog: (c) => <ActionDialog {...c} title={`Let ${operatorName(o)} in again?`} description="They can sign in again." target={o.id} submitLabel="Let in" run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})} /> }]
+  return [
+    copy,
+    ...(o.invited ? [{ key: "link", label: "New link", icon: LinkIcon, dialog: (c) => <InviteDialog {...c} again={o} /> } satisfies RowAction] : []),
+    ...(o.live_sessions > 0 ? [{ key: "sessions", label: "Sign out", destructive: true, dialog: (c) => <EndSessionsDialog {...c} operator={o} /> } satisfies RowAction] : []),
+    ...(o.mfa_enrolled
+      ? [
+          {
+            key: "authenticator",
+            label: "Reset authenticator",
+            destructive: true,
+            dialog: (c) => <ActionDialog {...c} title={`Reset the authenticator of ${operatorName(o)}?`} description="They are signed out and set up a new one with their password. Make sure it is really them who asks." target={o.id} destructive reason confirmName={o.email} submitLabel="Reset" run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})} />,
+          } satisfies RowAction,
+        ]
+      : []),
+    {
+      key: "disable",
+      label: "Shut out",
+      destructive: true,
+      dialog: (c) => <ActionDialog {...c} title={`Shut out ${operatorName(o)}?`} description="They are signed out now and can’t sign in. You can let them in again." target={o.id} destructive reason confirmName={o.email} submitLabel="Shut out" run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})} />,
+    },
+  ]
+}
+
+/** Who works in this panel. */
+export function Operators() {
+  const me = useOperator()
+  const [inviting, setInviting] = useState(false)
+  const list = useCursorList<Data<"/v1/admin/operators">>("/v1/admin/operators")
+  return (
+    <div className="flex flex-col gap-3">
+      <ListToolbar>
+        <Button size="lg" onClick={() => setInviting(true)}>
+          Invite operator
+        </Button>
+      </ListToolbar>
+      <DataTable
+        what="the operators"
+        list={list}
+        rows={(d) => d.operators}
+        rowKey={(o) => o.id}
+        empty="No operators yet."
+        actions={(o) => actionsFor(o, o.email === me?.email)}
+        columns={[
+          {
+            header: "Operator",
+            cell: (o) => (
+              <Name
+                title={operatorName(o)}
+                mark={o.email === me?.email && <span className="trim-cap text-xs text-muted-foreground">You</span>}
+                wrong={o.status === "disabled" ? "off" : undefined}
+                below={[o.name && o.email, o.status === "disabled" ? "Shut out" : o.invited ? "Invited, has not signed in yet" : !o.mfa_enrolled && "No authenticator yet"].filter(Boolean).join(", ") || undefined}
+              />
+            ),
+          },
+          { header: "Role", className: "w-32", cell: (o) => roles[o.role].label },
+          { header: "Signed in", className: "hidden w-32 md:table-cell", cell: (o) => (o.live_sessions === 0 ? "Nowhere" : o.live_sessions === 1 ? "In 1 place" : `In ${o.live_sessions} places`) },
+          { header: "Last seen", className: "hidden w-36 sm:table-cell", cell: (o) => (o.last_sign_in_at ? <Time iso={o.last_sign_in_at} relative /> : "Never") },
+          { header: "Added", className: "hidden w-36 lg:table-cell", cell: (o) => <Time iso={o.created_at} relative /> },
+        ]}
+      />
+      {inviting && <InviteDialog open onOpenChange={setInviting} />}
+    </div>
+  )
+}

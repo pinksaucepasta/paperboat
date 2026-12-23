@@ -106,6 +106,14 @@ func (c *ReconnectingConn) ReconnectReason() string {
 	return reason
 }
 
+// RecordingID is the session's current recording, or its last one once that stopped; "" when it had none.
+func (c *ReconnectingConn) RecordingID() string {
+	if id := c.recordingID.Load(); id != nil {
+		return *id
+	}
+	return ""
+}
+
 func reconnectReason(err error, requested bool) string {
 	switch {
 	case requested:
@@ -181,7 +189,8 @@ type ReconnectingConn struct {
 	outputBatchWindow time.Duration
 	observer          func(ReconnectEvent)
 	probeWait         func()
-	reason            atomic.Value // string: why the current or last reconnect happened
+	recordingID       atomic.Pointer[string] // the session's latest recording; kept once it stopped
+	reason            atomic.Value           // string: why the current or last reconnect happened
 }
 
 func (c *ReconnectingConn) record(name, outcome string, started time.Time) {
@@ -240,8 +249,9 @@ func (c *ReconnectingConn) supervise(conn Conn) {
 		var silent atomic.Bool                             // this link's own state; linkStalled follows whichever link is current
 		probeCtx, cancelProbe := context.WithCancel(c.ctx) // this link's probe; ends once supervise is done with the link
 		if observed, ok := conn.(RecordingObserver); ok {
-			observed.ObserveRecording(func(recording bool) {
-				if recording {
+			observed.ObserveRecording(func(id string) {
+				if id != "" {
+					c.recordingID.Store(&id)
 					c.notify(ReconnectRecording)
 				} else {
 					c.notify(ReconnectNotRecording)
