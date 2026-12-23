@@ -10286,6 +10286,8 @@ export interface components {
             /** @enum {string} */
             manual_start: "anyone" | "admins";
             viewers: components["schemas"]["RecordingViewer"][];
+            /** @description The caller may make the first key (a team owner or admin; always in the personal workspace). */
+            can_create: boolean;
             /** @description The caller's own copy of the current generation, to seal for viewers added later. Absent when the caller has no copy or it is not sealed to their current vault (reset since). */
             my_key?: components["schemas"]["RecordingSealedKey"];
         };
@@ -10524,7 +10526,7 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
-        /** @description terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden. */
+        /** @description terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_storage_failed, recording_policy_pending, recording_off, team_plan_required, recording_key_unavailable, recording_key_unverified, recording_owner_only, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden. */
         RecordingControlRequest: {
             /** @enum {string} */
             action: "record-start" | "record-stop";

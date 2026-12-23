@@ -66,7 +66,7 @@ func recordingsCobraCommand() *cobra.Command {
 	reset.Flags().String("team", "", "team whose key to reset; defaults to the active workspace")
 	reset.Flags().String("confirm", "", "the team id, typed to confirm")
 	reset.Flags().Bool("json", false, "print JSON")
-	status := &cobra.Command{Use: "status", Short: "Show the team's recording key generation, whether you hold a copy and who is waiting for one", Long: "Show the state of the team's recording key without changing it: the current generation (0 when the team has none yet; it is created when the first recording starts in the console), whether you hold a copy of it, and which viewers with an ENV vault still wait for a copy. No key material is printed.", Args: commandArgs(cobra.NoArgs), RunE: actionRun(recordingsKeyStatus)}
+	status := &cobra.Command{Use: "status", Short: "Show the team's recording key generation, whether you hold a copy and who is waiting for one", Long: "Show the state of the team's recording key without changing it: the current generation (0 when the team has none yet; it is created when the first recording starts), whether you hold a copy of it, and which viewers with an ENV vault still wait for a copy. No key material is printed.", Args: commandArgs(cobra.NoArgs), RunE: actionRun(recordingsKeyStatus)}
 	status.Flags().String("team", "", "team to show; defaults to the active workspace")
 	status.Flags().Bool("json", false, "print JSON")
 	keyGroup.AddCommand(status, replace, reset)
@@ -198,7 +198,7 @@ func recordingsKeyStatus(c *command.Context) error {
 		return writeCLIJSON(c.Writer, out)
 	}
 	if out.Generation == 0 {
-		_, err = fmt.Fprintf(c.Writer, "%s has no recording key yet: it is created when the first recording starts in the console.\n", team)
+		_, err = fmt.Fprintf(c.Writer, "%s has no recording key yet: it is created when the first recording starts.\n", team)
 		return err
 	}
 	_, err = fmt.Fprintf(c.Writer, "%s: recording key generation %d; you hold a copy: %v; %d viewers waiting for a copy.\n", team, out.Generation, out.HoldsCopy, len(out.ViewersWaiting))
@@ -229,7 +229,7 @@ func recordingKeyStatusOf(team string, state wire.KeyState) recordingKeyStatus {
 }
 
 // recordingKeyRequest makes the body of POST recording-key: a reset signed by the owner's writer key, or a replacement
-// signed with this account's copy. Generation 1 is made by the console when the first recording starts, never here.
+// signed with this account's copy. Generation 1 is made when the first recording starts (setUpRecording), never here.
 func recordingKeyRequest(reset bool, team string, state wire.KeyState, keys *environmente2ee.VaultKeys) (wire.KeyCreate, error) {
 	var request wire.KeyCreate
 	var err error
@@ -240,7 +240,7 @@ func recordingKeyRequest(reset bool, team string, state wire.KeyState, keys *env
 	}
 	switch {
 	case errors.Is(err, recording.ErrNoKey):
-		return request, localArgumentError("this team has no recording key yet: the recording key is created when the first recording starts in the console; there is nothing to replace or reset")
+		return request, localArgumentError("this team has no recording key yet: the recording key is created when the first recording starts; there is nothing to replace or reset")
 	case errors.Is(err, recording.ErrNotResetAuthority):
 		return request, localArgumentError("only the team owner can reset this team's recording key, with the ENV vault the key was set up with; if you hold a copy, use `pb recordings key replace` instead")
 	case errors.Is(err, recording.ErrNoCopy):
@@ -414,18 +414,31 @@ func recordingsControl(c *command.Context, action string) error {
 	if err != nil {
 		return explainNoLocalService(configPathFlag(parent), err)
 	}
-	result, err := local.RecordingControl(c.Context, localapi.RecordingControlRequest{SessionID: c.Args().First(), Action: action})
+	var result localapi.RecordingControlResult
+	send := func() (string, error) {
+		result, err = local.RecordingControl(c.Context, localapi.RecordingControlRequest{SessionID: c.Args().First(), Action: action})
+		return result.Refusal, err
+	}
+	refusal, err := send()
+	if err == nil && action == wire.ActionStart && wire.SetupRefusal(refusal) {
+		client, clientErr := backendClient(c)
+		if clientErr != nil {
+			return clientErr
+		}
+		refusal, err = setUpRecording(parent, client, result.MachineID, refusal, send)
+	}
 	var remote *localapi.RemoteError
-	if errors.As(err, &remote) {
-		if message, ok := recordingRefusals[remote.Code]; ok {
-			return localArgumentError(message)
-		}
-		if remote.Code == localapi.RecordingNotAttachedCode || remote.Code == localapi.RecordingAmbiguousCode {
-			return localArgumentError(remote.Message + "; recording control acts on a session you are attached to with pb connect")
-		}
+	if errors.As(err, &remote) && (remote.Code == localapi.RecordingNotAttachedCode || remote.Code == localapi.RecordingAmbiguousCode) {
+		return localArgumentError(remote.Message + "; recording control acts on a session you are attached to with pb connect")
 	}
 	if err != nil {
 		return err
+	}
+	if refusal == "not_found_or_forbidden" {
+		refusal = recordingSessionGone
+	}
+	if refusal != "" {
+		return recordingRefused(refusal)
 	}
 	if c.Bool("json") {
 		return writeCLIJSON(c.Writer, result)
@@ -436,27 +449,6 @@ func recordingsControl(c *command.Context, action string) error {
 		_, err = fmt.Fprintf(c.Writer, "Stopped recording session %s.\n", result.SessionID)
 	}
 	return err
-}
-
-// execRecordingRefusal reports a machine's refusal of pb exec --record, worded as pb recordings start's.
-func execRecordingRefusal(code string) bool {
-	return code == wire.ErrorUnavailable || code == wire.ErrorForbidden
-}
-
-// execRecordRefusalMessage is pb exec --record's refusal, worded as pb recordings start's.
-func execRecordRefusalMessage(code string) (string, bool) {
-	if !execRecordingRefusal(code) {
-		return "", false
-	}
-	return sentence(recordingRefusals[code]), true
-}
-
-var recordingRefusals = map[string]string{
-	wire.ErrorUnavailable:    "recording is not available on this machine: it needs a recording key (set it up in the console under Terminals > Recordings; a team also needs the Teams plan) and the machine must be able to record",
-	wire.ErrorForbidden:      "you may not do that: only admins (on a personal machine, its owner) start recordings here, or a rule started this one and only an admin can stop it",
-	wire.ErrorActive:         "this session is already being recorded",
-	wire.ErrorInactive:       "this session is not being recorded",
-	"not_found_or_forbidden": "the session is gone or you are no longer attached to it",
 }
 
 func recordingsExport(c *command.Context) (resultErr error) {

@@ -116,9 +116,10 @@ type Key struct {
 // Policy is what one machine needs to decide recordings on its own, online and offline.
 type Policy struct {
 	Version int64 `json:"version"`
-	// Enabled is false without the Teams entitlement or on a machine without an owner team.
-	Enabled bool   `json:"enabled"`
-	TeamID  string `json:"team_id,omitempty"`
+	// Enabled is false when the machine's team may not record; Disabled then says why (ErrorTeamPlanRequired, ErrorOff).
+	Enabled  bool   `json:"enabled"`
+	Disabled string `json:"disabled,omitempty"`
+	TeamID   string `json:"team_id,omitempty"`
 	// Keys are every generation of the team recording key, oldest first; the last is current. A host that
 	// pinned generation g verifies g+1..last in order (VerifyRotation), so it catches up after missing
 	// rotations while offline. Empty until an admin sets the key up.
@@ -365,6 +366,8 @@ type KeyState struct {
 	Key         *Key     `json:"key"`
 	ManualStart string   `json:"manual_start"`
 	Viewers     []Viewer `json:"viewers"`
+	// CanCreate: the caller may make the first key (POST recording-key still decides).
+	CanCreate bool `json:"can_create"`
 	// MyKey is the caller's own copy of the current generation, so a holder can seal it for viewers added later;
 	// absent when the caller has none or it is not sealed to their current vault.
 	MyKey *SealedKey `json:"my_key,omitempty"`
@@ -421,12 +424,33 @@ const (
 	EventStreamEnd = "recording_stream_end"
 )
 
-// Control refusals (terminal error codes); not_found_or_forbidden is the terminal's own.
+// Control refusals (terminal error codes), one per reason; not_found_or_forbidden is the terminal's own. A start is
+// also refused with ErrorTeamPlanRequired, ErrorKeyUnavailable (no key yet) and ErrorForbidden (a team machine).
 const (
-	ErrorUnavailable = "recording_unavailable" // not enabled, no key, or the recorder cannot start
-	ErrorActive      = "recording_active"      // start while already recording
-	ErrorInactive    = "recording_inactive"    // stop while not recording
+	ErrorUnavailable   = "recording_unavailable"    // the machine's service has no recorder
+	ErrorStorage       = "recording_storage_failed" // the recording could not be written to the machine's disk
+	ErrorPolicyPending = "recording_policy_pending" // the machine has not received its recording policy yet
+	ErrorOff           = "recording_off"            // the machine's team is suspended or deleted
+	ErrorKeyUnverified = "recording_key_unverified" // the key does not follow the one the machine pinned
+	ErrorOwnerOnly     = "recording_owner_only"     // a personal machine, and the caller is not its owner
+	ErrorActive        = "recording_active"         // start while already recording
+	ErrorInactive      = "recording_inactive"       // stop while not recording
 )
+
+// StartRefusal reports whether code is a machine's refusal to record at all.
+func StartRefusal(code string) bool {
+	switch code {
+	case ErrorUnavailable, ErrorStorage, ErrorPolicyPending, ErrorOff, ErrorKeyUnverified, ErrorOwnerOnly, ErrorTeamPlanRequired, ErrorKeyUnavailable, ErrorForbidden:
+		return true
+	}
+	return false
+}
+
+// SetupRefusal reports whether code may only mean that the machine still waits for its workspace's first key or for the
+// policy that carries it: whoever may make that key checks with the server and starts again.
+func SetupRefusal(code string) bool {
+	return code == ErrorKeyUnavailable || code == ErrorPolicyPending || code == ErrorTeamPlanRequired || code == ErrorOff
+}
 
 // State is a session's live recording: in the attach snapshot (Snapshot.recording) before any output frame, absent
 // when not recording, and in every EventRecording event (null when it stopped). Every attached client shows REC

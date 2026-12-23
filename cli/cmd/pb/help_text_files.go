@@ -181,9 +181,9 @@ copy in the team bucket instead of asking the machine.`,
 Everyone attached sees a REC mark while it records. The session ID is optional; name it when
 you are attached to more than one session.
 
-Only admins start recordings (on a personal machine, its owner). The machine needs a recording
-key (set up in the console under Terminals > Recordings) and a team also needs the Teams plan;
-a refusal says which condition is missing.`,
+You record your own machines on every plan; a team's machines need the Teams plan, and the team
+may let only its admins start. The first recording sets up its encryption key, and asks for a
+vault password if you have none. A refusal says why and what to do.`,
 		Example: `
   pb recordings start
   pb recordings start S123 --json`},

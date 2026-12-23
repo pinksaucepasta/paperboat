@@ -24,7 +24,7 @@ import {
   recordingMessage,
   recordingNeedsEnv,
   recordingNeedsViewer,
-  recordingSentences,
+  recordingControlSentence,
   recordingWorkspaceFor,
   startRecording,
 } from "@/lib/recordings"
@@ -265,7 +265,7 @@ export function TerminalRoom({
       return code
     },
     onSuccess: (code) => {
-      if (code) toast.error(recordingSentences[code] ?? code)
+      if (code) toast.error(recordingControlSentence(code))
     },
     onError: (error) => {
       // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.

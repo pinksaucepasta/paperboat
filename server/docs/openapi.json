@@ -353,7 +353,8 @@
         "required": [
           "key",
           "manual_start",
-          "viewers"
+          "viewers",
+          "can_create"
         ],
         "properties": {
           "key": {
@@ -379,6 +380,10 @@
             "items": {
               "$ref": "#/components/schemas/RecordingViewer"
             }
+          },
+          "can_create": {
+            "type": "boolean",
+            "description": "The caller may make the first key (a team owner or admin; always in the personal workspace)."
           },
           "my_key": {
             "$ref": "#/components/schemas/RecordingSealedKey",
@@ -1078,7 +1083,7 @@
             "maxLength": 128
           }
         },
-        "description": "terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden."
+        "description": "terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_storage_failed, recording_policy_pending, recording_off, team_plan_required, recording_key_unavailable, recording_key_unverified, recording_owner_only, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden."
       },
       "RecordingEvent": {
         "type": "object",

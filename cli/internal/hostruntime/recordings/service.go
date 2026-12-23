@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
@@ -42,6 +43,8 @@ var (
 	ErrNotFound     = errors.New("recording not found")
 	ErrInvalid      = errors.New("invalid recording request")
 	ErrStopped      = errors.New("recordings service stopped")
+	// ErrStorage: the recording could not be written to this machine's disk (full, or not writable).
+	ErrStorage = errors.New("the recording could not be written to disk")
 )
 
 type Config struct {
@@ -266,11 +269,13 @@ func (s *Service) prepare(meta Meta, exec *Exec, request StartRequest) (*Prepare
 		}
 	}
 	if err := store.EnsurePrivateDirectory(s.dir(p.meta.ID)); err != nil {
-		return nil, fmt.Errorf("create the recording directory: %w", err)
+		diagnosticlog.TryWarn("the recording directory could not be created", "error", err)
+		return nil, ErrStorage
 	}
 	if err := s.writeMeta(p.meta); err != nil {
 		_ = os.RemoveAll(s.dir(p.meta.ID))
-		return nil, fmt.Errorf("write the recording index: %w", err)
+		diagnosticlog.TryWarn("the recording index could not be written", "error", err)
+		return nil, ErrStorage
 	}
 	return p, nil
 }
