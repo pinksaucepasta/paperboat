@@ -220,6 +220,36 @@ func TestPeerGateReportsOwnIdentityLoss(t *testing.T) {
 	}
 }
 
+// A local user who is refused again and again is refused and counted every time, but each reason is reported once a minute.
+func TestPeerGateReportsARepeatedRefusalOnce(t *testing.T) {
+	var reports atomic.Int32
+	defer errorreport.InstallFaultObserver(func(_ context.Context, f errorreport.Fault) {
+		if f.Code == "private_access_peer_other_user" {
+			reports.Add(1)
+		}
+	})()
+	peer, _ := net.Pipe()
+	defer peer.Close()
+	gate := &peerGate{uid: 501, owner: func(net.Conn) (uint32, error) { return 502, nil }}
+	refuse := func(times int) {
+		t.Helper()
+		for range times {
+			if gate.allow(peer) {
+				t.Fatal("another user was let in")
+			}
+		}
+	}
+	refuse(1000)
+	if got := gate.refusals()[refusalOtherUser]; got != 1000 || reports.Load() != 1 {
+		t.Fatalf("%d refusals counted, %d reported; want 1000 and 1", got, reports.Load())
+	}
+	gate.reported[refusalOtherUser] = time.Now().Add(-refusalReportEvery)
+	refuse(2)
+	if reports.Load() != 2 {
+		t.Fatalf("%d reports after a minute, want 2", reports.Load())
+	}
+}
+
 // Another user's silent connections take no slot of the owner's proxy.
 func TestProxyLimitCountsOnlyTheOwner(t *testing.T) {
 	var other atomic.Bool

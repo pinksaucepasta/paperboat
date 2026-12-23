@@ -66,20 +66,34 @@ func attributeSID(accepted net.Conn, lookup func(socketTuple) ([]tcpOwner, error
 	return user(pid, bound)
 }
 
+// The connection tables, one scan of each shared by every lookup waiting for it.
+var (
+	tcpTable4 = &scanFlight[[]byte]{fetch: func() ([]byte, error) { return readTCPTable(windows.AF_INET) }}
+	tcpTable6 = &scanFlight[[]byte]{fetch: func() ([]byte, error) { return readTCPTable(windows.AF_INET6) }}
+)
+
 func lookupTCPOwners(tuple socketTuple) ([]tcpOwner, error) {
-	family := uint32(windows.AF_INET)
+	tables := tcpTable4
 	if tuple.Source.Addr().Is6() && tuple.Destination.Addr().Is6() {
-		family = windows.AF_INET6
+		tables = tcpTable6
 	} else if !tuple.Source.Addr().Is4() || !tuple.Destination.Addr().Is4() {
 		return nil, errAttributionUnsupported
 	}
+	table, err := tables.get()
+	if err != nil {
+		return nil, err
+	}
+	return matchTCPOwners(table, tuple)
+}
+
+func readTCPTable(family uint32) ([]byte, error) {
 	size := uint32(64 << 10)
 	for range 4 {
 		table := make([]byte, size)
 		result, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, uintptr(family), tcpTableOwnerModuleConnections, 0)
 		switch windows.Errno(result) {
 		case windows.ERROR_SUCCESS:
-			return matchTCPOwners(table, tuple)
+			return table, nil
 		case windows.ERROR_INSUFFICIENT_BUFFER:
 			if size > maxTCPTableLen {
 				return nil, fmt.Errorf("the TCP connection table needs %d bytes", size)
