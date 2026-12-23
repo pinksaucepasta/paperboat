@@ -487,7 +487,7 @@ func TestCapacityRun(t *testing.T) {
 			defer func() { <-attachers }()
 			c.attach(ctx, m)
 			c.observe(ctx, m)                   // the seeded row learns what this machine reports, so its later reports are unchanged
-			wg.Go(func() { c.hold(ctx, i, m) }) // at once: a machine nobody hears for two minutes goes offline
+			wg.Go(func() { c.hold(ctx, i, m) }) // at once: a machine nobody hears for 90 seconds goes offline
 		})
 	}
 	attaching.Wait()
