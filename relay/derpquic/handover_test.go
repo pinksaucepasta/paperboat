@@ -96,3 +96,24 @@ func TestHandoverTimerWithdrawsPresence(t *testing.T) {
 		t.Fatal("presence withdrawn before the handover deadline")
 	}
 }
+
+// Maintenance closes every carrier with the non-fatal ErrDraining and admits none, and the same relay serves again after it.
+func TestMaintenanceClosesAndReopensTheRelay(t *testing.T) {
+	f := newFixture(t)
+	s, address, _ := f.start("127.0.0.1:0")
+	k, c := key.NewNode().Public(), certificate(t)
+	g := f.grant(k, c, "a")
+	open := f.client(address, c, g)
+	connect(t, open)
+	s.SetMaintenance(true)
+	eventually(t, func() bool { open.mu.Lock(); defer open.mu.Unlock(); return open.current.conn.Context().Err() != nil })
+	var refused *Error
+	if err := f.client(address, c, g).Connect(context.Background()); !errors.Is(err, ErrDraining) || !errors.As(err, &refused) || refused.Fatal() {
+		t.Fatalf("admission during maintenance: %v, want the non-fatal ErrDraining", err)
+	}
+	if s.Snapshot().Draining || !s.Ready() {
+		t.Fatal("maintenance drained the relay")
+	}
+	s.SetMaintenance(false)
+	connect(t, f.client(address, c, g))
+}

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -15,10 +15,7 @@ import (
 func TestRawTunnelLimitHoldsWhenPortsComeBackOnPostgres(t *testing.T) {
 	p := newPortPools(t)
 	t.Cleanup(grantProPlan(t, p.database, p.a))
-	limits := config.Default().Billing.Limits
-	limits.RawTunnels.Pro = 1
-	planlimits.Configure(limits, "")
-	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Pro, func(l *limits.Limits) { l.RawTunnels = 1 })
 	host := "mch_trk07_primary_" + p.suffix
 	p.must(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, host)
 	one, two := "tun_pool_one_"+p.suffix, "tun_pool_two_"+p.suffix

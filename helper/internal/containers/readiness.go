@@ -148,6 +148,12 @@ func newNodeClient(capability, dir string) (*nodeClient, error) {
 	if len(node.credential) < 32 {
 		return nil, errors.New("runtime credential is missing")
 	}
+	node.http, err = controlClient(caPath, 5*time.Second)
+	return node, err
+}
+
+// controlClient reaches the control plane, trusting the CA certificates in caPath too when it is set.
+func controlClient(caPath string, timeout time.Duration) (*http.Client, error) {
 	//paperboat:allow-source-policy default-http owner=helper-containers reason=owned-clone-bounded-timeout-no-redirect
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
@@ -165,8 +171,7 @@ func newNodeClient(capability, dir string) (*nodeClient, error) {
 		}
 		transport.TLSClientConfig.RootCAs = pool
 	}
-	node.http = &http.Client{Transport: capver.Transport(transport), Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return node, nil
+	return &http.Client{Transport: capver.Transport(transport), Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
 }
 
 func (n *nodeClient) readiness(ctx context.Context) (NodeReadiness, error) {

@@ -76,7 +76,7 @@ func (s *Service) ListScopedInventory(ctx context.Context, actor string, scope S
 	if err != nil {
 		return out, err
 	}
-	if actor == "" || (scope.Kind == "" && scope.ID != "") {
+	if !s.available() || actor == "" || (scope.Kind == "" && scope.ID != "") {
 		return out, ErrUnauthorized
 	}
 	filtered := scope.Kind != ""

@@ -73,6 +73,7 @@ test("actors read as people or named systems, never as blank", () => {
   expect(actorName(event({ kind: "user", id: "x" }))).toBe("Unknown user")
   expect(actorName(event({ kind: "user", id: "x" }), "me", new Map([["x", "Ann"]]))).toBe("Ann")
   expect(actorName(event({ kind: "api_token", id: "x", email: "a@example.test" }))).toBe("a@example.test (API token)")
+  expect(actorName(event({ kind: "user", id: "x", email: "a@example.test" }), "me", new Map([["x", "Ann"]]))).toBe("Ann")
   expect(actorName(event({ kind: "recipe", id: "x" }))).toBe("Recipe")
   expect(actorName(event({ kind: "operator", id: "x" }))).toBe("Paperboat")
   expect(actorName(event({ kind: "agent", id: "x", email: "a@example.test", token_id: "c1" }))).toBe("a@example.test (AI agent)")

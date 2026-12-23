@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"testing"
 	"time"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 )
 
 // A console browser terminal's typing and output are not counted toward the allowance and never slowed by it, but the workspace's
@@ -59,9 +57,7 @@ func TestAttachedTerminalsAreListedWithTheWorkspaceCapForTheEdgePostgres(t *test
 	attach(within, 5, node)
 
 	service := NewEdgeService(store, "terminal-throttle-test-credential-0123456789")
-	gate := bandwidthgate.New(store)
-	gate.SetLookupTimeout(5 * time.Second) // this test database is slower than production
-	service.workspaceGate = gate
+	service.SetPlanSpeeds(PlanSpeeds{Workspace: spent{"personal:" + over}})
 	capBytes := int64(service.fairUse.TerminalMbit * 125_000)
 	attached := func(edge string) []attachedTerminal {
 		t.Helper()

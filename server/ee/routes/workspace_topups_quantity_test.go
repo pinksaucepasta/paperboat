@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 )
 
 func TestTopupHTTPRequiresIntegerQuantity(t *testing.T) {

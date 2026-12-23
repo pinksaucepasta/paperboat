@@ -3,9 +3,12 @@ package edgehttp
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"io"
 	"math/rand/v2"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -317,4 +320,59 @@ func testSnapshotForHost(ctx context.Context, authority PublicTCPAuthority, host
 		}
 	}
 	return matches, nil
+}
+
+// Maintenance closes a public port and what is connected to it, and the port opens again afterwards.
+func TestMaintenanceClosesPublicPorts(t *testing.T) {
+	retryOnPortInUse(t, 1, func(ports []uint16) error {
+		port := int(ports[0])
+		authority := &publicTCPAuthorityFixture{}
+		authority.set(publicTCPListenerDecision(port, "listener_1"))
+		routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+		mode, err := maintenance.Open(filepath.Join(t.TempDir(), "maintenance"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager, err := NewPublicTCPListeners(PublicTCPListenerConfig{ListenHost: "127.0.0.1", Authority: authority, Routes: routes, Interval: time.Hour, Maintenance: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode.OnChange(manager.Wake)
+		open := make(chan struct{}, 1)
+		manager.forward = func(ctx context.Context, conn net.Conn, _ connectorprotocol.IngressDecision, _ func(context.Context, connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error)) error {
+			open <- struct{}{}
+			<-ctx.Done()
+			return conn.Close()
+		}
+		if err = manager.Start(t.Context()); err != nil {
+			return err
+		}
+		defer manager.Shutdown(context.Background())
+		address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		visitor, err := net.DialTimeout("tcp", address, time.Second)
+		if err != nil {
+			return err
+		}
+		defer visitor.Close()
+		<-open
+		mode.Answered(503, []byte(`{"error":{"code":"maintenance"}}`))
+		_ = visitor.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err = visitor.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) || err == nil {
+			t.Fatalf("an open connection stayed: %v", err)
+		}
+		if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+			_ = conn.Close()
+			t.Fatal("the port still accepts")
+		}
+		mode.Answered(200, nil)
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if conn, err := net.DialTimeout("tcp", address, time.Second); err == nil {
+				_ = conn.Close()
+				return nil
+			}
+			if time.Now().After(end) {
+				t.Fatal("the port did not open again")
+			}
+		}
+	})
 }

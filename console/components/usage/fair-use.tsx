@@ -39,7 +39,7 @@ export function FairUse() {
   const fair = fairUse(data)
   if (!fair) return null
   const until = fair.ends ? time.date(fair.ends, "day") : undefined
-  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
+  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "billing"
   const nearly = !fair.ownEdges && (fair.throttled || fair.share >= 0.8)
   return (
     <section

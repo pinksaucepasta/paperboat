@@ -37,6 +37,12 @@ Every response includes a `Request-Id` header. Browser writes use the session co
 plus CSRF protection. Mutations use the idempotency and expected-generation/ETag
 requirements of their current operation in [OpenAPI](openapi.json).
 
+While the server is in maintenance, every path except the operator, health, node update and
+signed release ones answers `503` with the code `maintenance` and `Retry-After` (60 to 180
+seconds, different each time). `details` holds the operator's `text` and the `expected_end`,
+when there are any. The answer comes before sign-in and says nothing about the caller: keep
+sessions, machines and saved access, and ask again.
+
 Preview and tunnel v1 responses also include `Correlation-Id`. Their typed errors add
 component, outcome certainty, retryability, and a safe repair action. Every create uses
 `Idempotency-Key`; mutable-resource writes use a strong ETag and require `If-Match` when
@@ -399,10 +405,10 @@ reconciliation never changes purchased quantity. Other role, resource and
 personal subscription boundaries remain independent of seats.
 
 Free and Pro provide the same personal features and differ in count limits
-(`billing.limits`): machines 100 and 1000, concurrent previews plus tunnels 10 and 100, console browser
+(changed in the admin panel, starting at): machines 100 and 1000, concurrent previews plus tunnels 10 and 100, console browser
 terminals 10 and 100; Teams are advertised as unlimited, with hidden ceilings of 10000, 10000 and
-1000. A new resource past its limit is refused and existing ones keep working. Bandwidth allowances
-remain configurable, with unset values imposing no limit. Prices remain unset. An uncertain checkout must retain its operation ID; a
+1000. A new resource past its limit is refused and existing ones keep working. Every plan
+includes an amount of traffic, and runs slower once it is used up. An uncertain checkout must retain its operation ID; a
 successful overview refresh does not prove that a purchase failed. Superseded Polar runtime, routes and configuration have been removed; historical migrations remain.
 
 Machine metadata uses `alias` as its only name and selector. Machine setup accepts
@@ -450,9 +456,8 @@ machine itself reads `GET /v1/runtime-lan-requests` and reports to `POST /v1/run
 metadata-manage-authorized personal automatic-access settings (it starts enabled and
 applies only to personal ownership). Team members reach the ports of a machine shared into
 a team only when the machine's `private_access` grant (member or all-members) applies to them
-and the team setting `allow_private_access` is on (default off; a team owner or admin changes it
-with the `private_access` team mutation, which moves the team generation and so ends the sessions
-already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
+and the team setting `allow_private_access` is on (default off; it is a line of the team's access policy
+file, and saving the file moves the team generation and so ends the sessions already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
 Administrative membership alone never grants use. Explicit lazy-port policies
 and private TCP routes remain independent allowances, including ports below 1024. Default (automatic) private access covers ports 80, 443 and 1024 and above.
 

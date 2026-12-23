@@ -87,7 +87,7 @@ function InviteForm({
   const [text, setText] = useShellState("team/invite-dialog.tsx:text", "")
   const [role, setRole] = useShellState<TeamRole>("team/invite-dialog.tsx:role", "member")
   const [outcomes, setOutcomes] = useState<Outcome[]>([])
-  const mailOff = useQuery(clientConfigQuery).data?.mail_enabled === false
+  const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   const emails = parseEmails(text)
   const invalid = emails.filter((email) => !emailPattern.test(email))
   const send = useMutation({

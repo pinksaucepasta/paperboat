@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,14 +52,24 @@ func componentContainers(dir, component string) (map[string]string, error) {
 		return nil, withMessage("read the installation failed; run the self-host installer first, or pass --state-dir", err)
 	}
 	found := map[string]string{}
+	running, err := selfhost.ComponentDirectories(dir)
+	if err != nil {
+		return nil, err
+	}
 	for _, c := range config.Components {
 		name := c.Capability
+		if component == "" && !slices.Contains(running, filepath.Join(dir, c.Capability)) {
+			continue // turned off in the console
+		}
 		if name == "tunnel" {
 			name = "edge"
 		}
 		if component == "" || component == name {
 			found[name] = containers.ContainerName(dir, c.Capability)
 		}
+	}
+	if len(found) == 0 && component == "" {
+		return nil, commandError("this server runs neither the relay nor the edge: both are turned off in the console")
 	}
 	if len(found) == 0 {
 		return nil, commandError("this installation does not run the " + component + "; it runs " + installationMode(config))
@@ -92,7 +103,7 @@ func withMessage(message string, err error) error {
 // runs only its claim server, and the relay and edge start after it is claimed.
 func requireContainer(ctx context.Context, component, container string) error {
 	if err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.Id}}", container).Run(); err != nil {
-		return withMessage("the "+component+" is not running yet: claim this node in Dashboard > Network first (pbh selfhost code prints the code), then check pbh status", err)
+		return withMessage("the "+component+" is not running yet: add this server in the console first (Network, your region, Add server), and see there what it runs", err)
 	}
 	return nil
 }

@@ -90,8 +90,8 @@ type Gateway struct {
 	Issuer         string
 	AllowedOrigins []string
 	// MaxPerSession bounds the live attachments one browser login holds (inspector and recording channels
-	// included); 0 is unbounded. It is the plan ceiling: the plan limit itself is CheckBrowserTerminalLimit.
-	MaxPerSession int
+	// included); nil is unbounded. It is the plan ceiling: the plan limit itself is CheckBrowserTerminalLimit.
+	MaxPerSession func() int
 	mu            sync.Mutex
 	active        map[string]int
 }
@@ -215,8 +215,15 @@ func (g *Gateway) hold(ticket Ticket) (release func(), ok bool) {
 	}, true
 }
 
+func (g *Gateway) maxPerSession() int {
+	if g.MaxPerSession == nil {
+		return 0
+	}
+	return g.MaxPerSession()
+}
+
 func (g *Gateway) acquire(browserSessionID string) bool {
-	return g.acquireUpTo(browserSessionID, g.MaxPerSession)
+	return g.acquireUpTo(browserSessionID, g.maxPerSession())
 }
 
 func (g *Gateway) acquireUpTo(browserSessionID string, limit int) bool {

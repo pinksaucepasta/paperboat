@@ -441,7 +441,10 @@ func TestEveryRegisteredAdminRouteHasPolicy(t *testing.T) {
 		if !strings.HasPrefix(path, "/v1/admin/") {
 			continue
 		}
-		for method := range ops {
+		for method, operation := range ops {
+			if planned(operation) {
+				continue
+			}
 			m := strings.ToUpper(method)
 			if m != "GET" && m != "POST" && m != "PUT" && m != "PATCH" && m != "DELETE" {
 				continue

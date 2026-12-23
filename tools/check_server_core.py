@@ -25,7 +25,7 @@ ALLOWED = [
     (r"workos", r"mcpauth/verifier\.go", "the provider label of the key download's metric"),
     (r"workos", r"auth/auth\.go", "the provider named in the audit log's sign-in entry"),
     (r"stripe", r"httpapi/support_handlers\.go", "the billing area a support report's request path belongs to"),
-    (r"workos|stripe", r"(auth/(provider_session|signup_policy)|mcpauth/authorize|operatoractions/grant)\.go", "the value of a provider column in SQL"),
+    (r"workos|stripe", r"(auth/(provider_session|signup_policy)|mcpauth/authorize)\.go", "the value of a provider column in SQL"),
     (r"mcp_workos_revoke_\w+|workos_revoke", r"mcpauth/authorize\.go", "names of a reported fault"),
     (r"\w+", r"supportreport/(fault|signals)\.go", "the names a report may carry: faults and operations of every edition"),
 ]

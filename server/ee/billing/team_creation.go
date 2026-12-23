@@ -62,7 +62,7 @@ func (s *WorkspaceService) CreatePaidTeam(ctx context.Context, actor, email stri
 	if err != nil {
 		return CheckoutSession{}, err
 	}
-	req := teamCreationRequest{Input: in, Email: email, ProductCode: "team-" + in.Interval}
+	req := teamCreationRequest{Input: in, Email: email}
 	var replay *CheckoutSession
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.Lock(ctx, tx); err != nil {
@@ -112,7 +112,7 @@ func (s *WorkspaceService) CreatePaidTeam(ctx context.Context, actor, email stri
 		if taken {
 			return ErrTeamReserved
 		}
-		if err = tx.QueryRow(ctx, `SELECT provider_price_id FROM billing_products WHERE code=$1 AND provider='stripe' AND active AND catalog_type='team_subscription' AND verified_unit_amount IS NOT NULL AND verified_currency IS NOT NULL AND verified_interval=$2`, req.ProductCode, in.Interval).Scan(&req.PriceID); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT provider_price_id,code FROM billing_products WHERE provider='stripe' AND active AND catalog_type='team_subscription' AND verified_unit_amount IS NOT NULL AND verified_currency IS NOT NULL AND verified_interval=$1 ORDER BY created_at DESC,code LIMIT 1`, in.Interval).Scan(&req.PriceID, &req.ProductCode); err != nil {
 			if err == pgx.ErrNoRows {
 				return ErrUnknownProduct
 			}

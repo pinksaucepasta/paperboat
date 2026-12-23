@@ -46,6 +46,7 @@ access_keys_per_tunnel
 access_keys_unavailable
 access_method
 access_mode
+access_policy
 access_refused
 access_revoked
 access_secret_ref
@@ -190,6 +191,7 @@ address_claims
 address_cooldown
 address_family
 address_in_use
+address_limit
 address_move_timeout
 address_not_available
 address_pending
@@ -236,6 +238,7 @@ agent_refused
 agent_skill
 agents
 agentskill
+ahead
 ai
 ai_agent
 alert
@@ -258,6 +261,7 @@ allow
 allow-sleep
 allow_only
 allow_or_deny
+allow_other_repository
 allow_private_access
 allow_sleep
 allowance
@@ -301,7 +305,9 @@ amount_remaining
 amount_total
 an
 analytics
+analytics_capture
 analytics_not_configured
+analytics_tail
 analytics_unavailable
 ancestor
 ancestors
@@ -495,6 +501,7 @@ audit_stream_delivery_failed
 audit_stream_destinations
 audit_stream_max_backoff
 audit_stream_unavailable
+audit_streams
 audit_unavailable
 auditor
 auditstream
@@ -832,6 +839,7 @@ busy
 but
 buy
 by
+by_file
 by_path
 by_platform
 by_state
@@ -1005,12 +1013,15 @@ case
 case_collision
 catalog
 catalog_type
+catalogue_ensure
+catalogue_ensure_failed
 catch-all
 catch_all
 cause
 causetext
 cbor
 center
+cents
 cert
 certificate
 certificate_action_failed
@@ -1095,6 +1106,7 @@ check
 check-in
 check_failed
 check_machine
+check_ports
 check_repository_access
 check_status
 checked
@@ -1119,6 +1131,7 @@ choose_different_hostname
 choose_different_match
 choose_private_or_team
 choose_repository
+chooses
 chosen
 chown
 chunk
@@ -1334,7 +1347,6 @@ configsync
 configurable
 configuration
 configuration_changed
-configuration_default_unavailable
 configuration_delta
 configuration_generation
 configuration_invalid
@@ -1350,6 +1362,7 @@ configured
 configured_capabilities
 configuring
 confirm
+confirm-remove-data
 confirm_abused_service
 confirm_email
 confirm_interactive_access
@@ -1575,6 +1588,7 @@ created_by
 created_by_actor_id
 created_by_email
 created_by_host_id
+created_by_name
 created_on
 createengine
 createrestrictedtoken
@@ -1750,6 +1764,7 @@ delivery_client_id
 delivery_generation
 delivery_id
 delivery_state
+delivery_success
 delivery_timeout
 delivery_timeout_seconds
 denied
@@ -2065,7 +2080,6 @@ edge
 edge_activate_failed
 edge_admission_unavailable
 edge_binding
-edge_bytes_per_second
 edge_canary
 edge_candidates
 edge_carrier_server_certificate_chain_pem
@@ -2087,7 +2101,6 @@ edge_endpoints
 edge_error
 edge_error_page
 edge_failure_domain
-edge_free_bytes_per_second
 edge_http_4xx
 edge_http_5xx
 edge_identity
@@ -2420,11 +2433,10 @@ exited
 exited_at
 exitnode
 exits
-expect_capability
-expect_region
 expected
 expected_assignment_version
 expected_binary_names
+expected_end
 expected_fingerprint
 expected_generation
 expected_install_root
@@ -2647,7 +2659,6 @@ follow
 followed
 follows
 for
-for_sale
 forbidden
 force
 force_after_timeout
@@ -2662,6 +2673,7 @@ foreground_process
 foreign
 foreign-owned
 forget
+forgets
 fork
 forked
 form
@@ -2772,6 +2784,7 @@ git
 git_for_windows
 github
 github_app_not_installed
+github_app_private_key
 github_client_id
 github_client_secret
 github_configured
@@ -2782,10 +2795,12 @@ github_link_expired
 github_link_other_account
 github_link_unavailable
 github_link_used
+github_not_connected
 github_oauth_failed
 github_oauth_tokens
 github_required
 github_scope_denied
+github_unavailable
 give
 given
 gives
@@ -3128,6 +3143,7 @@ imported
 imported_at
 in
 in-memory
+in_portal
 inbound
 inbox
 inbox_delete
@@ -3325,6 +3341,7 @@ into
 invalid
 invalid_access_key_name
 invalid_activity_query
+invalid_api_token_permissions
 invalid_api_token_scope
 invalid_argument
 invalid_attach_response
@@ -3498,6 +3515,14 @@ jit
 job
 jobmonitor
 join
+join_expired
+join_id
+join_not_allowed
+join_refused
+join_region_removed
+join_unknown
+join_unreachable
+join_used
 joined_at
 journal
 journald
@@ -3654,6 +3679,7 @@ letters
 level
 levels
 licensed
+lies
 lifecycle
 lifecycle_event
 lifecycle_log
@@ -3690,6 +3716,7 @@ list_inventory
 list_max
 list_metadata
 list_regions
+list_servers
 listed
 listen
 listen_address
@@ -3820,6 +3847,7 @@ look
 looking
 lookup
 lookup_failed
+lookup_key
 loop_refused
 loopback
 loopback_cidr
@@ -3849,7 +3877,6 @@ machine_access_denied_audit_failed
 machine_access_sessions
 machine_alias
 machine_ambiguous
-machine_approval
 machine_approval_pending
 machine_approve
 machine_attachments
@@ -4008,7 +4035,6 @@ machineservices
 macos
 made
 mail
-mail_enabled
 mail_failures
 mail_id
 mail_mode
@@ -4022,6 +4048,7 @@ maintenance_approval_not_actionable
 maintenance_approval_not_found
 maintenance_approval_unavailable
 maintenance_busy
+maintenance_unavailable
 make
 make-permanent
 makes
@@ -4317,6 +4344,7 @@ msg
 mtls
 mtls_credential_reference
 mtu
+much
 multiple
 must
 mutable
@@ -4544,6 +4572,7 @@ not_in_subnet
 not_installed
 not_listed
 not_observed
+not_on_this_server
 not_paired
 not_probed
 not_public
@@ -4613,6 +4642,7 @@ occurred_at
 ocsp
 of
 off
+offer
 offer_exit_node
 offered_mbit_each
 offered_mbit_total
@@ -4651,7 +4681,6 @@ once
 one
 one-label
 one-shot
-one-time
 one_label_wildcard
 one_time
 online
@@ -4748,6 +4777,7 @@ operator_totp
 operator_unavailable
 operatoractions
 operatorauth
+operatorbilling
 operatorinfra
 operatorreporting
 option
@@ -4846,6 +4876,7 @@ oversized
 overview
 overwrite
 own
+own_accounts
 own_domain
 own_machines
 owned
@@ -5011,10 +5042,12 @@ paperboat_github_client_secret
 paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
+paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_operator_email
+paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
 paperboat_relay_drops_total
@@ -5103,7 +5136,9 @@ paperboat_smtp_password
 paperboat_smtp_port
 paperboat_smtp_username
 paperboat_state_directory
+paperboat_team
 paperboat_topup_operation
+paperboat_traffic
 paperboat_tuf_online_key
 paperboat_tunnel_active_streams
 paperboat_tunnel_attached_routes
@@ -5287,11 +5322,10 @@ persists
 person
 person_opens_it_with
 personal
-personal_allowance_bytes
 personal_auto_enabled
+personal_bucket
 personal_recording
 personal_subscription
-personal_traffic
 pf
 pfctl
 pg_advisory_xact_lock
@@ -5323,17 +5357,20 @@ placing
 plain
 plaintext_bytes
 plan
-plan_allowances
+plan_below_free
 plan_bytes
 plan_changed
 plan_grant
 plan_mbit_per_second
-plan_price
 plan_required
 plan_revoke
+plan_settings
 plan_sha256
+plan_unpriced
 plane
 planlimits
+plans_load
+plans_load_failed
 platform
 platform_cert_public_v1
 platform_cert_runtime_v1
@@ -5563,7 +5600,9 @@ previously
 price
 price_id
 price_increase
+price_month
 price_verified
+price_year
 prices
 primary
 primary_email
@@ -5730,7 +5769,6 @@ provider_github
 provider_http_error
 provider_outcome_uncertain
 provider_outcome_unknown
-provider_price_id
 provider_route
 provider_session_id
 provider_transport
@@ -5853,8 +5891,7 @@ push
 push_only
 push_repository_id
 put
-put_policy
-put_product
+put_plan
 putting
 qualification
 qualified
@@ -5887,6 +5924,7 @@ quicdial
 quicend
 quicgate
 quick
+quicprobe
 quit
 quota
 quote
@@ -6067,6 +6105,7 @@ recording_share_ended
 recording_share_not_allowed
 recording_share_sign_in
 recording_sharing
+recording_start
 recording_started
 recording_stopped
 recording_storage_failed
@@ -6159,6 +6198,7 @@ regional_relay
 regional_wildcard_v1
 regionid
 regions
+regions_domains
 register
 register_network
 registered
@@ -6176,6 +6216,7 @@ rejected_indices
 rejected_pending_set_id
 relation
 relay
+relay_address
 relay_admission
 relay_admission_denied
 relay_admission_restored
@@ -6196,8 +6237,6 @@ relay_lease_failed
 relay_load
 relay_load_rotation_changed
 relay_mbit
-relay_mbit_free
-relay_mbit_paid
 relay_memory_high
 relay_mesh
 relay_mesh_failed
@@ -6215,6 +6254,7 @@ relay_service_lifecycle
 relay_session
 relay_targets
 relay_unreachable
+relay_web
 relay_wss
 relaylimits
 relayload
@@ -6274,11 +6314,13 @@ remotepath
 removal
 removal_error
 remove
+remove-data
 remove_account_ids
 remove_after_offline
 remove_at
 remove_installation
 remove_people
+remove_server
 remove_unused_entries
 removed
 removed_accounts
@@ -6353,6 +6395,7 @@ reports
 repositories
 repository
 repository-scoped
+repository_admin_required
 repository_bindings
 repository_candidates_unavailable
 repository_contents_read
@@ -6361,8 +6404,11 @@ repository_credentials_required
 repository_id
 repository_ids
 repository_name
+repository_not_allowed
+repository_not_private
 repository_path
 repository_read_access_unavailable
+repository_read_only
 repository_selection
 repository_unavailable
 repository_unreachable
@@ -6780,7 +6826,6 @@ runtime_versions
 runtime_wildcard
 runtimeattachment
 runtimeport
-runtimes
 rx_bytes
 safe
 safe_metadata
@@ -6932,6 +6977,7 @@ selfhost_installations
 selfhost_limit
 selfhost_port_probe_burst
 selfhost_port_probe_per_minute
+selfhost_servers_scope_kind_scope_id_slug_key
 selfhost_topology_incompatible
 selfhost_unavailable
 selfhost_update_notice_failed
@@ -6978,9 +7024,11 @@ server_closed
 server_code
 server_correlation_id
 server_error
+server_exists
 server_flags
 server_header
 server_heartbeat
+server_id
 server_image
 server_instances
 server_name
@@ -6989,20 +7037,26 @@ server_node_not_found
 server_node_state_conflict
 server_node_stopped
 server_node_unreachable
+server_nodes
 server_nodes_unavailable
+server_not_found
 server_record_notice
 server_record_removed
 server_removed
 server_revocation
 server_stopping
+server_storage
 server_time
 server_unreachable
 server_url
 serverclock
 servercmd
 serverenv
+serverfeature
 servernodes
 servers
+servers_on
+servers_on_by_file
 serves
 serves_detached
 serves_foreground
@@ -7200,6 +7254,7 @@ slot-nn
 slow
 slow_consumer
 slow_down
+slow_mbit
 slug
 slugs
 small
@@ -7266,7 +7321,6 @@ specific_emails
 specification
 specified
 speed
-speeds
 spki
 spki_sha256
 split_dns
@@ -7373,6 +7427,7 @@ started_at
 started_in
 starter
 starting
+starting_after
 starts
 starts_at
 starttls
@@ -7485,6 +7540,7 @@ stripe
 stripe_api_key
 stripe_cancel_at_period_end
 stripe_events
+stripe_permission_missing
 stripe_subscription
 stripe_tax
 stripe_webhook_secret
@@ -7635,6 +7691,9 @@ tcp_mux
 tcp_port
 tcp_private
 tcp_public
+tcp_range
+tcp_tunnels
+tcp_udp_tunnels
 team
 team-id
 team-slug
@@ -7645,12 +7704,11 @@ team_billing_failed
 team_billing_reconcile
 team_bucket_unavailable
 team_buckets
-team_ceiling
 team_changed
 team_config_defaults
+team_config_repositories
 team_create
 team_created
-team_default
 team_directory_group_roles
 team_entitlement_expiry
 team_entitlement_required
@@ -7683,16 +7741,19 @@ team_machine_requests
 team_members
 team_not_entitled
 team_only
-team_per_seat
-team_per_seat_bytes
 team_plan_required
 team_private_access_off
 team_receipt_smtp
 team_receipt_too_large
+team_repositories_unavailable
+team_repository
+team_repository_limit
 team_reserved
 team_resource_bindings
 team_retention_cleanup
 team_retention_failed
+team_scim
+team_sso
 team_sso_domains
 team_sso_required
 team_subscription
@@ -7964,6 +8025,7 @@ tracker
 traffic
 traffic_allowance_exceeded
 traffic_allowance_high
+traffic_bytes
 traffic_egress_bytes
 traffic_included
 traffic_ingress_bytes
@@ -7982,6 +8044,7 @@ transfer_destination_session_failed
 transfer_destination_unavailable
 transfer_direction
 transfer_id
+transfer_lookup_key
 transfer_mode
 transfer_progress
 transfer_readiness
@@ -8134,7 +8197,9 @@ udp_ipv6
 udp_origin
 udp_over_tcp
 udp_public
+udp_range
 udp_services
+udp_tunnels
 udp_write_end
 udp_write_start
 udpflow
@@ -8155,6 +8220,7 @@ uncertainty
 unchanged
 unclassified_log
 unconfirmed
+undelivered
 undelivered_create
 under
 under_14d
@@ -8279,7 +8345,6 @@ update_observation_invalid
 update_observation_recorded
 update_observation_stale
 update_observation_unavailable
-update_pending
 update_platform_unpublished
 update_report_unavailable
 update_required
@@ -8405,6 +8470,7 @@ user_machine_update_status_not_found
 user_machines
 user_machines_active_alias
 user_machines_owner_alias
+user_names
 user_registration_action_context
 user_registration_action_response
 user_revoked
@@ -8611,6 +8677,7 @@ worker_audit_streams
 worker_breakglass
 worker_busy
 worker_canceled
+worker_catalogue
 worker_certificates
 worker_config_revocation
 worker_config_warnings
@@ -8633,6 +8700,7 @@ worker_iteration_failed
 worker_lifecycle
 worker_machine_events
 worker_machines
+worker_maintenance
 worker_managed_ingress
 worker_mint_withdrawals
 worker_node_capacity
@@ -8642,6 +8710,7 @@ worker_operational_health
 worker_panic
 worker_peer_endpoints
 worker_peer_policy
+worker_plans
 worker_platform_certificates
 worker_presence
 worker_preview_leases

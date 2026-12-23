@@ -41,7 +41,7 @@ for (const [name, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
   await page.getByRole("menuitem", { name: /Send files/ }).click()
   await sleep(800)
   const send = page.getByRole("dialog")
-  pass(`${name} / the send dialog has the phone chosen and names a holding machine`, (await send.locator("[data-destination]", { hasText: "Pixel 9" }).count()) === 1 && (await send.getByText("Held on").count()) === 1)
+  pass(`${name} / the send dialog has the phone chosen and names a holding machine`, (await send.locator("[data-destination]", { hasText: "Pixel 9" }).count()) === 1 && (await send.getByText("Machine that keeps the files until then").count()) === 1)
   await page.screenshot({ path: `${shots}/${name}-send-to-phone.png` })
   await page.keyboard.press("Escape")
   await sleep(300)

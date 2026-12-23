@@ -122,6 +122,7 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	repo := "lc_repo_" + suffix
 	exec(`INSERT INTO paperboat.control_config_repositories(id,owner_user_id,provider,external_ref,display_name) VALUES($1,$2,'github',$1,'fixture')`, repo, departing)
 	exec(`INSERT INTO paperboat.team_config_defaults(team_id,provider,external_repository_id,display_name,branch,updated_by) VALUES($1,'github','fixture','fixture','main',$2)`, team, owner)
+	exec(`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by) VALUES($1,'4242',77,'fixture','https://git.example.test/fixture.git','main',$2)`, team, departing)
 	exec(`INSERT INTO paperboat.team_config_default_adoptions(team_id,account_id,default_version,repository_id) VALUES($1,$2,1,$3)`, team, departing, repo)
 
 	source, destination := "lc_source_"+suffix, "lc_destination_"+suffix
@@ -153,6 +154,7 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_bindings WHERE team_id=$1 AND active`, 1, other)
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_grants WHERE team_id=$1 AND active`, 1, team)
 	assertCount(`SELECT count(*) FROM paperboat.team_config_default_adoptions WHERE team_id=$1`, 0, team)
+	assertCount(`SELECT count(*) FROM paperboat.team_config_repositories WHERE team_id=$1`, 1, team) // stays when the person who connected it leaves
 
 	assertCount(`SELECT count(*) FROM paperboat.team_inbox_requests WHERE team_id=$1 AND status='revoked'`, 3, team)
 	assertCount(`SELECT count(*) FROM paperboat.team_inbox_requests WHERE team_id=$1 AND status='completed'`, 1, team)
@@ -190,6 +192,7 @@ func TestPostgresUnifiedLifecycleNoRevivedAuthority(t *testing.T) {
 		t.Fatalf("deleted state=%+v", state)
 	}
 	assertCount(`SELECT count(*) FROM paperboat.team_config_defaults WHERE team_id=$1`, 0, team)
+	assertCount(`SELECT count(*) FROM paperboat.team_config_repositories WHERE team_id=$1`, 0, team)
 	assertCount(`SELECT count(*) FROM paperboat.control_config_repositories WHERE id=$1 AND owner_user_id=$2 AND state='active'`, 1, repo, departing)
 	assertCount(`SELECT count(*) FROM paperboat.team_resource_bindings WHERE team_id=$1 AND active`, 1, other)
 }

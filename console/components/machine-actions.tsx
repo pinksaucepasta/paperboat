@@ -49,14 +49,14 @@ function useMachineMenu(machine: Machine) {
   const copy = (value: string, what: string) => () => void copyWithToast(value, what)
   const [hostname] = useMachineHostnames(machine.alias)
 
-  const terminal = {
-    label: "New terminal",
-    icon: TerminalIcon,
-    disabled: !canHostTerminal(machine),
-    onSelect: () => openNewTerminal(machine, workspace?.id ?? "personal"),
-  }
   const entries: Entry[] = [
-    { kind: "item", ...terminal },
+    {
+      kind: "item",
+      label: "New terminal",
+      icon: TerminalIcon,
+      disabled: !canHostTerminal(machine),
+      onSelect: () => openNewTerminal(machine, workspace?.id ?? "personal"),
+    },
     { kind: "separator" },
     ...(hostname
       ? [{ kind: "item" as const, label: "Copy address", icon: CopyIcon, onSelect: copy(hostname, "Address") }]
@@ -109,7 +109,7 @@ function useMachineMenu(machine: Machine) {
       {dialog === "remove" && <RemoveMachineDialog machine={machine} onClose={() => setDialog(null)} />}
     </>
   )
-  return { terminal, entries, dialogs }
+  return { entries, dialogs }
 }
 
 /**
@@ -123,11 +123,10 @@ export function MachineRowMenus({
   machine: Machine
   row: (actions: React.ReactNode) => React.ReactElement
 }) {
-  const { terminal, entries, dialogs } = useMachineMenu(machine)
+  const { entries, dialogs } = useMachineMenu(machine)
   return (
     <RowMenus
       label={`Actions for ${machine.alias}`}
-      action={{ ...terminal, label: `New terminal on ${machine.alias}` }}
       entries={entries}
       dialogs={dialogs}
       row={row}

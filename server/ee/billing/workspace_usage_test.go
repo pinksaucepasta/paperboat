@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func TestWorkspaceUsagePreservesHistoricalPeriodAndOtherPayer(t *testing.T) {
@@ -100,7 +101,9 @@ func TestPaidPeriodReplacesOnlyOverlappingFreeWindow(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_interval) VALUES($1,$2,'stripe',$3,$4,'personal_subscription','{"allowance_bytes":100}',true,$5)`, "bp_"+suffix, code, "prod_"+suffix, "price_"+suffix, interval); err != nil {
+			includes(t, limits.Free, 10)
+			includes(t, limits.Pro, 100)
+			if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_interval) VALUES($1,$2,'stripe',$3,$4,'personal_subscription','{}',true,$5)`, "bp_"+suffix, code, "prod_"+suffix, "price_"+suffix, interval); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_workspaces(id,user_id,state) VALUES($1,$2,'active')`, workspace, user); err != nil {

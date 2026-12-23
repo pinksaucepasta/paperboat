@@ -2,7 +2,7 @@
 import Icon from "../../components/Icon.astro"
 import UseCase from "../../layouts/UseCase.astro"
 import Row from "../../components/Row.astro"
-import { installerBase, previewDomain } from "../../site"
+import { installerBase, tunnelDomain } from "../../site"
 
 const faq = [
   {
@@ -22,6 +22,10 @@ const faq = [
     a: "The audit log records each action with the token that did it, the machine, and whether it was allowed. Record its terminal to see every step.",
   },
   {
+    q: "Can the agent on my own computer use my machines?",
+    a: 'Yes. <code>pb mcp install claude-code</code> connects it, and Cursor, Codex and others work the same way. See <a href="/features/mcp/">MCP for AI agents</a>.',
+  },
+  {
     q: "How does an agent learn the commands?",
     a: "<code>pb COMMAND --help --json</code> describes any command in a form a program can read, and most commands take <code>--json</code>.",
   },
@@ -32,7 +36,7 @@ const fleet = Array.from({ length: 40 }, (_, i) => ({ name: `agent-${String(i + 
 const env = ["OPENAI_API_KEY", "GITHUB_TOKEN", "DATABASE_URL", "SENTRY_DSN"]
 const log = [
   ["10:02", "agent-031", "exec · build-01", "allowed"],
-  ["10:02", "agent-031", "preview · 3000", "allowed"],
+  ["10:02", "agent-031", "tunnel · 3000", "allowed"],
   ["10:03", "agent-031", "exec · db-prod", "denied"],
   ["10:03", "ana", "revoke · agent-031", "done"],
 ]
@@ -47,7 +51,7 @@ const log = [
   tint="#dfe7ff"
   closing="Give your agents somewhere to work"
   faq={faq}
-  related={["recipes", "env", "exec", "previews"]}
+  related={["recipes", "env", "mcp", "tunnels"]}
 >
   <p slot="lede">One recipe can start hundreds of preconfigured sandboxes, all with the ENV, config and tunnels you chose.</p>
 
@@ -96,7 +100,7 @@ $ curl -fsSL {installerBase} \
 <pre class="policy">{"{"}
   <span class="key">"tags"</span>: ["agents"],
   <span class="key">"env"</span>: {"{"} <span class="key">"vaults"</span>: ["agent-env"] {"}"},
-  <span class="key">"preview"</span>: [{"{"} <span class="key">"port"</span>: 3000, <span class="key">"ttl"</span>: "2h" {"}"}],
+  <span class="key">"tunnel"</span>: [{"{"} <span class="key">"port"</span>: 3000, <span class="key">"ttl"</span>: "2h" {"}"}],
   <span class="key">"max_machines"</span>: 500,
   <span class="key">"remove_after_offline"</span>: "30m"
 {"}"}</pre>
@@ -172,7 +176,7 @@ $ curl -fsSL {installerBase} \
             <div class="fhead"><b>API token · agent</b><span>scoped</span></div>
             <ul class="kv">
               <li><span>Machines</span><code>tag:agents</code></li>
-              <li><span>Actions</span><code>exec, preview</code></li>
+              <li><span>Actions</span><code>exec, tunnel_manage</code></li>
               <li><span>Your laptop</span><code class="no">no access</code></li>
               <li><span>Expires</span><code class="warn">in 7 days</code></li>
             </ul>
@@ -199,7 +203,7 @@ $ echo $?
         </Fragment>
       </Row>
 
-      <Row id="preview-title" title="See what it built" flip points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
+      <Row id="built-title" title="See what it built" flip points={["A link for the dev server, from any device", "Every request kept for you to inspect", "Gone when the sandbox goes"]}>
         <p>The agent puts its dev server on a link, and you open it from your phone while it keeps working.</p>
         <Fragment slot="stage">
           <div class="back d-float">
@@ -207,7 +211,7 @@ $ echo $?
               <i></i><i></i><i></i>
               <span class="url d-mono">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-                quiet-river-4821.{previewDomain}
+                quiet-river-4821.{tunnelDomain}
               </span>
             </div>
             <div class="app">
