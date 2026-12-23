@@ -510,11 +510,11 @@ class RequestLoop(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         folder = Path(directory.name)
-        # the preview answers; the tunnel fails the way curl does when nothing answers
+        # the temporary tunnel answers; the tunnel fails the way curl does when nothing answers
         (folder / 'curl').write_text(textwrap.dedent('''\
             #!/bin/sh
             out=; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; [ "$1" = --resolve ] && echo "$2" >> pins; shift; done
-            if [ "$out" = body-preview ]; then printf BODY > "$out"; printf 200; else printf 000; exit 28; fi
+            if [ "$out" = body-temporary ]; then printf BODY > "$out"; printf 200; else printf 000; exit 28; fi
             '''))
         (folder / 'curl').chmod(0o755)
         (folder / 'probe.sh').write_text(g32.probe_script({'tunnel': 't.example.test', 'preview': 'p.example.test'},
@@ -599,7 +599,7 @@ class Product:
         if args[:2] == ('tunnel', 'create'):
             return {'tunnel': {'id': 'tun_1', 'stable_endpoint': 'https://t.example.test'}}
         if args[0] == 'preview':
-            return {'id': 'prv_1', 'endpoint': 'https://p.example.test'}
+            return {'id': 'tunnel_1', 'stable_endpoint': 'https://p.example.test'}
         return {}
 
 

@@ -14875,7 +14875,7 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
+                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel has the name.
                  * @enum {string}
                  */
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";

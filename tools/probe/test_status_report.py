@@ -527,7 +527,7 @@ class Reporting(unittest.TestCase):
         return {"url": "http://example.test/api/probe", "vantage": "vantage-a", "key_file": key.name,
                 "net_urls": ["http://a.test", "http://b.test"], "checks": [{"unit": "api_health", "kind": "http", "url": "http://x.test"}]}
 
-    def test_a_preview_that_a_retry_served_does_not_count_against_the_public_page(self):
+    def test_a_temporary_that_a_retry_served_does_not_count_against_the_public_page(self):
         steps = [{"step": "preview", "ok": False, "recovered": True, "error": "first_attempt=404, ok after 2.1 s"},
                  {"step": "edge_x", "ok": False, "error": "first_attempt=404, still failing after 20.0 s"}]
         got = sr.step_results(steps, {"preview": "preview", "edge_x": "edge"})

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""F20 gate (PLAN 3a, edge restart): back-to-back preview creates all succeed while one edge restarts.
+"""F20 gate (PLAN 3a, edge restart): back-to-back temporary tunnel creates all succeed while one edge restarts.
 Run it, then restart one edge of the machine's pair while it runs. Each create must return a lease
-whose URL serves the marker; every preview is stopped at the end. Prints one JSON receipt.
-  edge_restart_previews.py [--count 20] [--interval 1.5] [--pin-edge-ip IP --restart-done-file PATH]
+whose URL serves the marker; every temporary tunnel is stopped at the end. Prints one JSON receipt.
+  edge_restart_temporaries.py [--count 20] [--interval 1.5] [--pin-edge-ip IP --restart-done-file PATH]
 With --pin-edge-ip the check also proves the restarted edge serves again: DNS returns both edges, so
 after the creates it waits for --restart-done-file (touched by the operator once the restart returned),
-then requests every preview with curl --resolve pinned to that one edge IP until each serves the marker.
+then requests every temporary tunnel with curl --resolve pinned to that one edge IP until each serves the marker.
 """
 import argparse
 import json
@@ -17,9 +17,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from pairing_lifecycle import invoke
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
-from preview_lifecycle import stoppable_origin
-from preview_survival import PB, body, wait_for
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
+from temporary_lifecycle import stoppable_origin
+from temporary_survival import PB, body, wait_for
 
 
 def pinned_body(endpoint, edge_ip):
@@ -31,8 +31,8 @@ def pinned_body(endpoint, edge_ip):
     return result.stdout if result.returncode == 0 else ''
 
 
-def pin_every_preview(endpoints, marker, edge_ip, done_file, wait_s=600, serve_s=180):
-    """Each preview must serve from edge_ip after the restart; returns (served seconds per index, failed indexes)."""
+def pin_every_temporary(endpoints, marker, edge_ip, done_file, wait_s=600, serve_s=180):
+    """Each temporary tunnel must serve from edge_ip after the restart; returns (served seconds per index, failed indexes)."""
     deadline = time.monotonic() + wait_s
     while not Path(done_file).exists():
         if time.monotonic() > deadline:
@@ -70,16 +70,16 @@ def main():
             for attempt in range(args.count):
                 started = time.monotonic()
                 try:
-                    lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '10m', '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
+                    lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '10m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
                     created.append(lease['id'])
-                    endpoint = receipt_value(lease, 'endpoint')
+                    endpoint = receipt_value(lease, 'stable_endpoint')
                     endpoints.append(endpoint)
                     wait_for(lambda: marker in body(endpoint), 'preview %d to serve' % attempt)
                 except Exception as error:  # one receipt line per failed create, then keep going
                     failures.append({'attempt': attempt, 'after_s': round(time.monotonic() - started, 1), 'error': type(error).__name__})
                 time.sleep(args.interval)
             if args.pin_edge_ip:
-                pinned, pin_failed = pin_every_preview(endpoints, marker, args.pin_edge_ip, args.restart_done_file)
+                pinned, pin_failed = pin_every_temporary(endpoints, marker, args.pin_edge_ip, args.restart_done_file)
         finally:
             for identifier in created:
                 try:
@@ -90,7 +90,7 @@ def main():
     ok = not failures and len(created) == args.count and not pin_failed
     if args.pin_edge_ip:
         ok = ok and len(pinned) == len(created)
-    print(json.dumps({'check': 'edge-restart-previews', 'count': args.count, 'created': len(created), 'failures': failures,
+    print(json.dumps({'check': 'edge-restart-temporaries', 'count': args.count, 'created': len(created), 'failures': failures,
                       'pinned_edge_ip': args.pin_edge_ip, 'pinned_serve_s': pinned, 'pin_failed': pin_failed,
                       'status': 'PASS' if ok else 'FAIL'}))
     return 0 if ok else 1

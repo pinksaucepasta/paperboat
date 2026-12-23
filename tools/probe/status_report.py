@@ -332,7 +332,7 @@ def internet_ok(net_urls):
 
 def step_results(steps, mapping):
     """probe.sh steps (JSON lines already parsed) -> results for the units they stand for. The admin view says whether
-    a path works: a preview whose first visit failed but a retry served ("recovered") passes here, and fails only the
+    a path works: a temporary tunnel whose first visit failed but a retry served ("recovered") passes here, and fails only the
     canary. When the runner itself failed or timed out ("probe"/"account" step) the steps it did not
     run are left out, not failed: with one probe device no second vantage point can tell a broken runner from a broken
     service, so those units go delayed in the admin view and the canary alert names the runner."""

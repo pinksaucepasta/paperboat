@@ -6,9 +6,9 @@ import time
 
 from install_lifecycle import registration
 from pairing_lifecycle import invoke
-from preview_lifecycle import serving
+from temporary_lifecycle import serving
 import winhost
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_timestamp, receipt_value
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_timestamp, receipt_value
 
 
 def main():
@@ -19,11 +19,11 @@ def main():
     before = registration()
     owned = set()
     failure = None
-    with serving('Paperboat synthetic preview fixture') as port:
+    with serving('Paperboat synthetic temporary tunnel fixture') as port:
 
         def create(ttl):
-            lease = invoke(binary, 'preview', str(port), '--background', '--ttl', ttl, '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
-            receipt_value(lease, 'endpoint')
+            lease = invoke(binary, 'preview', str(port), '--background', '--ttl', ttl, '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+            receipt_value(lease, 'stable_endpoint')
             owned.add(lease['id'])
             return lease
 
@@ -32,7 +32,7 @@ def main():
                 lease = create('5m')
                 identity = lease['id']
                 status = invoke(binary, 'preview', 'status', identity, '--json', timeout=20)
-                if status['id'] != identity or status['state'] != 'ready':
+                if status['id'] != identity or status['lease']['state'] != 'ready':
                     raise RuntimeError('preview status did not identify the ready resource')
                 page = invoke(binary, 'preview', 'list', '--q', identity, '--json', timeout=20)
                 if [item['id'] for item in page['items']] != [identity]:
@@ -40,21 +40,21 @@ def main():
                 stopped = invoke(binary, 'preview', command, identity, '--json', timeout=20)
                 receipt_value(stopped, 'stopped', identity)
                 status = invoke(binary, 'preview', 'status', identity, '--json', timeout=20)
-                if status['state'] != 'stopped':
+                if status['lease']['state'] != 'stopped':
                     raise RuntimeError('preview stop/delete did not persist its documented stopped state')
                 owned.remove(identity)
             lease = create('60s')
-            deadline = receipt_timestamp(lease['user_deadline']).timestamp()
+            deadline = receipt_timestamp(lease['expires_at']).timestamp()
             if deadline - time.time() > 60:
-                raise RuntimeError('preview extended its requested TTL')
+                raise RuntimeError('temporary tunnel extended its requested TTL')
             while time.time() < deadline + 30:
                 status = invoke(binary, 'preview', 'status', lease['id'], '--json', timeout=20)
-                if status['state'] == 'expired':
+                if status['lease']['state'] == 'expired':
                     owned.remove(lease['id'])
                     break
                 time.sleep(1)
             else:
-                raise RuntimeError('preview did not expire at its declared TTL')
+                raise RuntimeError('temporary tunnel did not expire at its declared TTL')
         except Exception as error:
             failure = error
             raise
@@ -65,10 +65,10 @@ def main():
             except Exception as error:
                 if failure is None:
                     raise
-                failure.add_note('Exact preview cleanup failed: ' + str(error))
+                failure.add_note('Exact temporary tunnel cleanup failed: ' + str(error))
     if registration() != before:
-        raise RuntimeError('preview management changed the enrolled identity')
-    print(json.dumps({'check': 'preview-manage', 'target': args.target, 'status': 'PASS',
+        raise RuntimeError('temporary tunnel management changed the enrolled identity')
+    print(json.dumps({'check': 'temporary-manage', 'target': args.target, 'status': 'PASS',
                       'phases': ['list', 'status', 'stop', 'delete', 'ttl'], 'enrollment_unchanged': True}))
 
 

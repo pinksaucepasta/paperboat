@@ -232,7 +232,7 @@ class SmokeReceipts(unittest.TestCase):
 
     def write_script(self, script, content):
         # These fixtures run the production entry point, including its source freeze.
-        for name in ('snapshot_run.py', 'dev_targets.py', 'stage_fixtures.py', 'last_green.py', 'failure_triage.py', 'preview_receipt.py', 'host_sessions.py'):
+        for name in ('snapshot_run.py', 'dev_targets.py', 'stage_fixtures.py', 'last_green.py', 'failure_triage.py', 'temporary_receipt.py', 'host_sessions.py'):
             shutil.copyfile(HERE / name, script.parent / name)
         script.write_text(content)
 
@@ -248,7 +248,7 @@ class SmokeReceipts(unittest.TestCase):
                 results = root / 'results'
                 results.mkdir()
                 (results / '20200101T000000Z.json').write_text(json.dumps({
-                    'expect_version': 'fixture', 'results': [{'id': 'preview-manage:linux-linux', 'status': 'PASS'}]}))
+                    'expect_version': 'fixture', 'results': [{'id': 'temporary-manage:linux-linux', 'status': 'PASS'}]}))
                 payload = json.dumps({'schema_version': '1.0', 'ok': False, 'error': {
                     'code': code, 'category': 'unavailable_retryable', 'retryable': True,
                     'message': 'DNSError timeout network_dns PRIVATE_FIXTURE_NETWORK_TEXT'}})
@@ -268,7 +268,7 @@ class SmokeReceipts(unittest.TestCase):
                 script = root / 'smoke.sh'
                 self.write_script(script, prefix + '\non() { return 0; }\nTLIST=(linux)\n' +
                                   'output=$(python3 ' + str(fixture) + ' 2>&1)\n' +
-                                  'record_command_failure preview-manage:linux-linux 0 "$output"\n' + report)
+                                  'record_command_failure temporary-manage:linux-linux 0 "$output"\n' + report)
                 environment = dict(os.environ, PYTHONPATH=str(HERE), TMPDIR=str(root))
                 result = subprocess.run(['bash', str(script), '--expect-version', 'fixture', '--targets', 'linux'],
                                         env=environment, capture_output=True, text=True, timeout=10)
@@ -280,12 +280,12 @@ class SmokeReceipts(unittest.TestCase):
                     self.assertEqual('NETWORK', row.get('triage'))
                     self.assertEqual('network_dns', row.get('failure_code'))
                     self.assertIn('network-inconclusive', result.stdout)
-                    self.assertIn('--only-check preview-manage:linux-linux', result.stdout)
-                    self.assertNotIn('REGRESSION preview-manage:linux-linux', result.stdout)
+                    self.assertIn('--only-check temporary-manage:linux-linux', result.stdout)
+                    self.assertNotIn('REGRESSION temporary-manage:linux-linux', result.stdout)
                     self.assertNotIn('git bisect start', result.stdout)
                 else:
                     self.assertNotIn('triage', row)
-                    self.assertIn('REGRESSION preview-manage:linux-linux', result.stdout)
+                    self.assertIn('REGRESSION temporary-manage:linux-linux', result.stdout)
 
     def test_single_check_selection_keeps_failure_and_reports_previous_green(self):
         source = (HERE / 'smoke.sh').read_text()
@@ -297,27 +297,27 @@ class SmokeReceipts(unittest.TestCase):
             results.mkdir()
             (results / '20200101T000000Z.json').write_text(json.dumps({
                 'expect_version': 'dev-7a5b2e0', 'results': [
-                    {'id': 'preview-manage:linux-linux', 'status': 'PASS'}]}))
+                    {'id': 'temporary-manage:linux-linux', 'status': 'PASS'}]}))
             script = root / 'smoke.sh'
             self.write_script(script, prefix + r'''
 on() { return 0; }
 TLIST=(linux)
-for check in exec-main:linux-linux preview-manage:linux-linux preview-manage:macos-macos; do
+for check in exec-main:linux-linux temporary-manage:linux-linux temporary-manage:macos-macos; do
   skipped "${check%%:*}" && continue
   skipped "$check" && continue
   record "$check" FAIL 0 "controlled failure"
 done
 ''' + report)
             result = subprocess.run(['bash', str(script), '--expect-version', 'fixture',
-                                     '--targets', 'linux', '--only-check', 'preview-manage:linux-linux'],
+                                     '--targets', 'linux', '--only-check', 'temporary-manage:linux-linux'],
                                     capture_output=True, text=True, timeout=10)
             self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-            self.assertIn('REGRESSION preview-manage:linux-linux', result.stdout)
+            self.assertIn('REGRESSION temporary-manage:linux-linux', result.stdout)
             self.assertNotIn('exec-main:linux-linux', result.stdout)
-            self.assertNotIn('preview-manage:macos-macos', result.stdout)
+            self.assertNotIn('temporary-manage:macos-macos', result.stdout)
             self.assertIn('Build commit unavailable', result.stdout)
             current = sorted(results.glob('*.json'))[-1]
-            self.assertEqual([{'id': 'preview-manage:linux-linux', 'status': 'FAIL',
+            self.assertEqual([{'id': 'temporary-manage:linux-linux', 'status': 'FAIL',
                                'seconds': '0', 'detail': 'controlled failure'}],
                              json.loads(current.read_text())['results'])
 
@@ -397,11 +397,11 @@ exit "$FAILED"
                     self.assertIn('delete:session_owned', final['mutations'])
                 self.assertNotIn('PRIVATE_SESSION_DETAIL', result.stdout + result.stderr)
 
-    def test_preview_stops_its_exact_lease_and_cleanup_failure_fails_run(self):
+    def test_temporary_stops_its_exact_lease_and_cleanup_failure_fails_run(self):
         prefix = (HERE / 'smoke.sh').read_text().split('# ---------------------------------------------------------------- run')[0]
-        for stop_exit, stop_id, stop_state, create_exit in [(0, "preview_owned", "stopped", 0), (7, "preview_owned", "stopped", 0),
-                                                              (0, "preview_other", "stopped", 0), (0, "preview_owned", "ready", 0),
-                                                              (0, "preview_owned", "stopped", 7)]:
+        for stop_exit, stop_id, stop_state, create_exit in [(0, "temporary_owned", "stopped", 0), (7, "temporary_owned", "stopped", 0),
+                                                              (0, "temporary_other", "stopped", 0), (0, "temporary_owned", "ready", 0),
+                                                              (0, "temporary_owned", "stopped", 7)]:
             with self.subTest(stop_exit=stop_exit, stop_id=stop_id, stop_state=stop_state, create_exit=create_exit), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
                 curl = root / 'curl'
@@ -415,15 +415,15 @@ on() {
   case "$*" in
     *'preview stop '*)
       printf '%s' "$*" > "$STOP_COMMAND"
-      printf '{"schema":"paperboat.tunnel/v1","kind":"preview_lease","id":"%s","state":"%s"}\n' "$STOP_ID" "$STOP_STATE"
+      printf '{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"%s","lease":{"state":"%s"}}\n' "$STOP_ID" "$STOP_STATE"
       return "$STOP_EXIT" ;;
     *'--background'*)
-      printf '%s\n' '{"schema":"paperboat.tunnel/v1","kind":"preview_lease","id":"preview_owned","endpoint":"https://preview.example.test","state":"ready"}'
+      printf '%s\n' '{"schema":"paperboat.tunnel/v1","kind":"tunnel","id":"temporary_owned","stable_endpoint":"https://tunnel.example.test","lease":{"state":"ready"}}'
       return "$CREATE_EXIT" ;;
     *) return 0 ;;
   esac
 }
-test_preview linux
+test_temporary linux
 exit "$FAILED"
 ''')
                 stopped = root / 'stop-command'
@@ -431,10 +431,10 @@ exit "$FAILED"
                                         env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                                                  STOP_COMMAND=str(stopped), STOP_EXIT=str(stop_exit), STOP_ID=stop_id, STOP_STATE=stop_state, CREATE_EXIT=str(create_exit)),
                                         capture_output=True, text=True, timeout=10)
-                self.assertTrue(stopped.exists(), 'preview lease was left active')
-                self.assertIn('preview stop preview_owned --json', stopped.read_text())
-                self.assertEqual(result.returncode, int(stop_exit != 0 or stop_id != "preview_owned" or stop_state != "stopped" or create_exit != 0), result.stdout + result.stderr)
-                self.assertIn('preview:linux', result.stdout)
+                self.assertTrue(stopped.exists(), 'temporary tunnel lease was left active')
+                self.assertIn('preview stop temporary_owned --json', stopped.read_text())
+                self.assertEqual(result.returncode, int(stop_exit != 0 or stop_id != "temporary_owned" or stop_state != "stopped" or create_exit != 0), result.stdout + result.stderr)
+                self.assertIn('temporary:linux', result.stdout)
 
     def test_two_containers_on_one_docker_host_are_not_a_two_host_transfer(self):
         # transfer-manage and transfer-resume interrupt a transfer in flight; between two containers on one

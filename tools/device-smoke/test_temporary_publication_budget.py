@@ -1,12 +1,12 @@
-"""Preview smoke waits for the bounded client and preserves publication failures."""
+"""Temporary tunnel smoke waits for the bounded client and preserves publication failures."""
 import subprocess
 import unittest
 from unittest.mock import patch
 
-import preview_manage
+import temporary_manage
 
 
-class PreviewPublicationBudget(unittest.TestCase):
+class TemporaryPublicationBudget(unittest.TestCase):
     def test_management_waits_for_client_publication_and_keeps_ttl_failure(self):
         leases = {}
         ended = set()
@@ -22,10 +22,10 @@ class PreviewPublicationBudget(unittest.TestCase):
                 ttl = arguments[arguments.index('--ttl') + 1]
                 if ttl == '60s':
                     raise RuntimeError('user TTL expired while publication was pending')
-                identity = 'prv_fixture_' + str(len(leases))
+                identity = 'tunnel_fixture_' + str(len(leases))
                 leases[identity] = {'schema': 'paperboat.tunnel/v1',
-                                    'kind': 'preview_lease', 'id': identity,
-                                    'state': 'ready', 'endpoint': 'https://preview.example.test'}
+                                    'kind': 'tunnel', 'id': identity,
+                                    'lease': {'state': 'ready'}, 'stable_endpoint': 'https://tunnel.example.test'}
                 return dict(leases[identity])
             operation, identity = arguments[1:3]
             if operation == 'list':
@@ -34,14 +34,14 @@ class PreviewPublicationBudget(unittest.TestCase):
                 ended.add(identity)
             result = dict(leases[identity])
             if identity in ended:
-                result['state'] = 'stopped'
+                result['lease'] = {'state': 'stopped'}
             return result
 
-        with patch.object(preview_manage, 'invoke', side_effect=invoke), \
-                patch.object(preview_manage, 'registration', return_value={}), \
-                patch('sys.argv', ['preview_manage.py', 'fixture']):
+        with patch.object(temporary_manage, 'invoke', side_effect=invoke), \
+                patch.object(temporary_manage, 'registration', return_value={}), \
+                patch('sys.argv', ['temporary_manage.py', 'fixture']):
             with self.assertRaisesRegex(RuntimeError, 'user TTL expired'):
-                preview_manage.main()
+                temporary_manage.main()
         self.assertEqual(set(leases), ended)
         self.assertEqual(2, len(ended))
         self.assertTrue(any(call[1] == 'delete' for call in calls))

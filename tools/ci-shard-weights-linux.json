@@ -15,7 +15,7 @@
  "./internal/hostruntime/hostinstall": 4,
  "./internal/hostruntime/installsource": 16,
  "./internal/hostruntime/machineevents": 14,
- "./internal/hostruntime/preview": 29,
+ "./internal/hostruntime/tunnellease": 29,
  "./internal/hostruntime/runtime": 32,
  "./internal/hostruntime/runtimeattachment": 50,
  "./internal/hostruntime/server": 28,

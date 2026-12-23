@@ -31,7 +31,7 @@ import sys
 import time
 import uuid
 
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 import winhost
 
 ORIGIN = r'''

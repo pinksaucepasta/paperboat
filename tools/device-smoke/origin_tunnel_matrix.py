@@ -86,7 +86,7 @@ class Lab:
         self.home = self.on_host('echo $HOME').stdout.strip() if not args.windows else ''
         self.tunnels = []
         self.containers = []
-        self.previews = []
+        self.temporaries = []
         self.moved_host = None
         self.suffix = time.strftime('%d%H%M')  # a deleted tunnel keeps its name, so every run names its own
 
@@ -235,9 +235,9 @@ class Lab:
                     '-v', self.home + '/small-matrix/origin_proxy_matrix/app.py:/app.py:ro', 'python:3-alpine', 'python', '/app.py', '127.0.0.1')
         self.containers.append('tun-app')
 
-    def preview(self, url):
-        """A preview of url (kind=preview); returns (host, preview id)."""
-        for attempt in range(3):  # creating the preview is setup, not the behaviour under test: a preview that did not become ready is made again
+    def temporary(self, url):
+        """A temporary tunnel of url (kind=temporary); returns (host, temporary tunnel id)."""
+        for attempt in range(3):  # creating the temporary tunnel is setup, not the behaviour under test: a temporary tunnel that did not become ready is made again
             try:
                 data = self.pb('preview', url, '--background', '--ttl', '3h', timeout=240)
                 break
@@ -245,13 +245,13 @@ class Lab:
                 if attempt == 2 or 'did not become ready' not in str(failure):
                     raise
                 time.sleep(5)
-        self.previews.append(data['id'])
-        return data['endpoint'].split('://', 1)[1].rstrip('/'), data['id']
+        self.temporaries.append(data['id'])
+        return data['stable_endpoint'].split('://', 1)[1].rstrip('/'), data['id']
 
     def tunnel(self, name, *origin):
-        if self.args.kind == 'preview':
+        if self.args.kind == 'temporary':
             target = origin[1] if origin[0] == '--from' else 'http://127.0.0.1:%s' % origin[1]
-            return self.preview(target)
+            return self.temporary(target)
         data = self.pb('tunnel', 'create', name, *origin, '--ttl', '3h', '--wait', '--timeout', '90s', timeout=240)
         tunnel = data['tunnel']
         self.tunnels.append(name)
@@ -261,11 +261,11 @@ class Lab:
         return host, route
 
     def move(self, tunnel, route, origin, *flags):
-        if self.args.kind == 'preview':
+        if self.args.kind == 'temporary':
             if flags:
-                raise RuntimeError('a preview has no origin TLS options: %s' % ' '.join(flags))
+                raise RuntimeError('a temporary tunnel has no origin TLS options: %s' % ' '.join(flags))
             self.pb('preview', 'stop', route, timeout=120)
-            host, _ = self.preview(origin)
+            host, _ = self.temporary(origin)
             self.moved_host = host
             time.sleep(4)
             return
@@ -321,7 +321,7 @@ class Lab:
     def proxy_cells(self, proxy, base):
         name = 'tun-%s-%s' % (self.suffix, proxy)
         try:
-            host, route = self.tunnel(name, '--port', '80' if self.args.kind == 'preview' else '9000')  # a preview is made for the proxy's own port
+            host, route = self.tunnel(name, '--port', '80' if self.args.kind == 'temporary' else '9000')  # a temporary tunnel is made for the proxy's own port
             tunnel = name
             certs = self.certs(host)
             if proxy in ('caddy-certs', 'caddy-internal'):
@@ -337,11 +337,11 @@ class Lab:
             elif proxy == 'httpd':
                 path = self.render('httpd.conf.tmpl', host, name + '.conf')
                 self.run_proxy(proxy, 'httpd:2.4-alpine', ['%s:/usr/local/apache2/conf/httpd.conf:ro' % path, '%s:/certs:ro' % certs])
-            if self.args.kind != 'preview':
+            if self.args.kind != 'temporary':
                 self.move(tunnel, route, 'http://127.0.0.1:80')
             self.probe_all(proxy, 'a-http', host, expect_loop=True)
-            if self.args.kind == 'preview':
-                self.cell(proxy, 'b-https', 'blocked', 'a preview takes no origin TLS options, so a private-CA https origin cannot be previewed')
+            if self.args.kind == 'temporary':
+                self.cell(proxy, 'b-https', 'blocked', 'a temporary tunnel takes no origin TLS options, so a private-CA https origin cannot be temporaryed')
                 return
             try:
                 self.move(tunnel, route, 'https://127.0.0.1:443', '--tls-verification', 'insecure')
@@ -389,7 +389,7 @@ class Lab:
                 self.inside(self.args.pb, 'tunnel', 'delete', name, '--yes', '--json', check=False)
             except Exception as exc:
                 print('cleanup: tunnel %s not deleted: %s' % (name, exc), file=sys.stderr)
-        for identity in self.previews:
+        for identity in self.temporaries:
             try:
                 self.inside(self.args.pb, 'preview', 'stop', identity, '--json', check=False, timeout=120)
             except Exception as exc:
@@ -419,7 +419,7 @@ def main():
     parser.add_argument('--pb', default='/usr/local/bin/pb', help='pb inside the machine container')
     parser.add_argument('--only', nargs='*', default=['caddy-certs', 'caddy-internal', 'traefik', 'nginx', 'httpd'])
     parser.add_argument('--slow', type=int, default=45, help='seconds of first-byte delay for the C11 cell (0 skips)')
-    parser.add_argument('--kind', choices=['tunnel', 'preview'], default='tunnel', help='publish through durable tunnels or temporary previews')
+    parser.add_argument('--kind', choices=['tunnel', 'temporary'], default='tunnel', help='publish through lasting or temporary tunnels')
     parser.add_argument('--out', required=True)
     parser.add_argument('--keep', action='store_true')
     args = parser.parse_args()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F7-03 (refusal side): --private and --team previews refuse a visitor with no session; --public serves."""
+"""F7-03 (refusal side): --private and --team temporary tunnels refuse a visitor with no session; --public serves."""
 import argparse
 import json
 import os
@@ -10,9 +10,9 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import invoke
-from preview_lifecycle import serving
+from temporary_lifecycle import serving
 import winhost
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
 
 TEAM_WORKSPACE = os.environ.get('PAPERBOAT_SMOKE_TEAM', 'paperboat-smoke-paid')  # the retained paid team of the signed-in account
 
@@ -29,7 +29,7 @@ def visit(url):
         except (urllib.error.URLError, OSError) as error:
             last = error
             time.sleep(2)
-    raise RuntimeError('preview did not answer: ' + type(last).__name__)
+    raise RuntimeError('temporary tunnel did not answer: ' + type(last).__name__)
 
 
 def main():
@@ -47,23 +47,23 @@ def main():
             for mode, flags in [('public', []), ('private', ['--private']),
                                 ('team', ['--team', '--workspace', TEAM_WORKSPACE])]:
                 lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '10m',
-                               *flags, '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
-                receipt_value(lease, 'endpoint')
+                               *flags, '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                receipt_value(lease, 'stable_endpoint')
                 owned.append((lease['id'], flags))
                 if lease['access_mode'] != mode:
                     raise RuntimeError('preview access mode is %s, not %s' % (lease['access_mode'], mode))
-                status, body = visit(lease['endpoint'])
+                status, body = visit(lease['stable_endpoint'])
                 if mode == 'public':
                     # The name is still reaching resolvers: wait until it serves, then judge.
                     deadline = time.monotonic() + 60
                     while (status != 200 or marker not in body) and time.monotonic() < deadline:
                         time.sleep(2)
-                        status, body = visit(lease['endpoint'])
+                        status, body = visit(lease['stable_endpoint'])
                 results[mode] = status
                 if mode == 'public' and (status != 200 or marker not in body):
-                    raise RuntimeError('the public preview did not serve its page to a stranger (HTTP %d)' % status)
+                    raise RuntimeError('the public temporary tunnel did not serve its page to a stranger (HTTP %d)' % status)
                 if mode != 'public' and (status not in (401, 403, 404) or marker in body):
-                    raise RuntimeError('the %s preview did not refuse a visitor with no session (HTTP %d)' % (mode, status))
+                    raise RuntimeError('the %s temporary tunnel did not refuse a visitor with no session (HTTP %d)' % (mode, status))
         except Exception as error:
             failure = error
             raise
@@ -75,10 +75,10 @@ def main():
             except Exception as error:
                 if failure is None:
                     raise
-                failure.add_note('Exact preview cleanup failed: ' + str(error))
+                failure.add_note('Exact temporary tunnel cleanup failed: ' + str(error))
     if registration() != before:
         raise RuntimeError('preview access check changed the enrolled identity')
-    print(json.dumps({'check': 'preview-access', 'target': args.target, 'status': 'PASS',
+    print(json.dumps({'check': 'temporary-access', 'target': args.target, 'status': 'PASS',
                       'public_serves': True, 'private_refuses_stranger': True, 'team_refuses_stranger': True,
                       'statuses': results, 'enrollment_unchanged': True}))
 

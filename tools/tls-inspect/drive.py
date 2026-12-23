@@ -272,7 +272,7 @@ def flows(run, rigged, outside, token):
         run.flow('preview', lambda: (False, 'the local web server did not start: ' + out))
         return
 
-    def preview():
+    def temporary():
         code, out = rigged.pb_run('preview', str(WEB_PORT), '--background', '--ttl', '30m', '--json', timeout=300)
         found = URL.search(out)
         if code or not found:
@@ -288,7 +288,7 @@ def flows(run, rigged, outside, token):
             return False, out
         ok, detail = fetch(found[1].rstrip('/') + '/marker.txt', marker)
         return ok, out + '\n' + detail
-    run.flow('preview', preview)
+    run.flow('preview', temporary)
     run.flow('tunnel', tunnel)
 
 

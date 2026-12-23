@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""F7-04: a background preview survives a daemon and a host-service restart and reports a stopped app, then recovers.
+"""F7-04: a background temporary tunnel survives a daemon and a host-service restart and reports a stopped app, then recovers.
 
-  1. background preview serves the marker
+  1. background temporary tunnel serves the marker
   2. `pb daemon restart` (the user daemon): the same URL serves again and the lease stays ready
   3. the local app stops: the lease becomes origin_unavailable and the URL stops serving it
   4. the app returns on the same port: the lease is ready again and the URL serves the marker
   5. `preview stop` ends it: state stopped and the URL no longer serves
-  6. Linux, Windows: a second background preview survives a restart of the host service (an update
+  6. Linux, Windows: a second background temporary tunnel survives a restart of the host service (an update
      restarts it): the same URL serves again and the lease stays ready; `preview stop` ends it
 """
 import json
@@ -21,8 +21,8 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import invoke
-from preview_lifecycle import stoppable_origin
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
+from temporary_lifecycle import stoppable_origin
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
 from tunnel_survival import host_service
 import winhost
 
@@ -49,23 +49,23 @@ def wait_for(check, what):
 
 
 def state(identifier):
-    return invoke(PB, 'preview', 'status', identifier, '--json', timeout=30)['state']
+    return invoke(PB, 'preview', 'status', identifier, '--json', timeout=30)['lease']['state']
 
 
 def main():
     before = registration()
-    marker = 'PB_PREVIEW_SURVIVE_' + uuid.uuid4().hex
+    marker = 'PB_TEMPORARY_SURVIVE_' + uuid.uuid4().hex
     identifier = None
     primary_error = None
-    result = {'check': 'preview-survival', 'status': 'PASS'}
-    with tempfile.TemporaryDirectory(prefix='paperboat-preview-survive-') as directory:
+    result = {'check': 'temporary-survival', 'status': 'PASS'}
+    with tempfile.TemporaryDirectory(prefix='paperboat-temporary-survive-') as directory:
         (Path(directory) / 'index.html').write_text('<p>' + marker + '</p>')
         port, stop_origin = stoppable_origin(directory, '<p>' + marker + '</p>')  # on the device itself for Windows
         try:
-            lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '15m', '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
-            endpoint = receipt_value(lease, 'endpoint')
+            lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '15m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+            endpoint = receipt_value(lease, 'stable_endpoint')
             identifier = lease['id']
-            wait_for(lambda: marker in body(endpoint), 'the preview to serve its marker')
+            wait_for(lambda: marker in body(endpoint), 'the temporary tunnel to serve its marker')
 
             invoke(PB, 'daemon', 'restart', '--json', timeout=180)
             time.sleep(3)
@@ -74,7 +74,7 @@ def main():
 
             stop_origin()
             wait_for(lambda: state(identifier) == 'origin_unavailable', 'origin_unavailable after the app stopped')
-            assert marker not in body(endpoint), 'the preview kept serving a stopped app'
+            assert marker not in body(endpoint), 'the temporary tunnel kept serving a stopped app'
             result['origin_unavailable'] = True
 
             again, stop_origin = stoppable_origin(directory, '<p>' + marker + '</p>', port)
@@ -86,13 +86,13 @@ def main():
             receipt_value(stopped, 'stopped', identifier)
             identifier_stopped, identifier = identifier, None
             assert state(identifier_stopped) == 'stopped', 'stop did not persist the stopped state'
-            wait_for(lambda: marker not in body(endpoint), 'the stopped preview to stop serving')
+            wait_for(lambda: marker not in body(endpoint), 'the stopped temporary tunnel to stop serving')
             result['stop_ends'] = True
             result['host_restart'] = 'not_run'
             if winhost.device() or platform.system() == 'Linux':
-                lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '15m', '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
-                identifier, endpoint = lease['id'], receipt_value(lease, 'endpoint')
-                wait_for(lambda: marker in body(endpoint), 'the second preview to serve')
+                lease = invoke(PB, 'preview', str(port), '--background', '--ttl', '15m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                identifier, endpoint = lease['id'], receipt_value(lease, 'stable_endpoint')
+                wait_for(lambda: marker in body(endpoint), 'the second temporary tunnel to serve')
                 host_service('restart')
                 time.sleep(5)
                 wait_for(lambda: marker in body(endpoint) and state(identifier) == 'ready', 'the same URL after a host-service restart')
@@ -100,7 +100,7 @@ def main():
                 stopped = invoke(PB, 'preview', 'stop', identifier, '--json', timeout=60)
                 receipt_value(stopped, 'stopped', identifier)
                 identifier_stopped, identifier = identifier, None
-                wait_for(lambda: marker not in body(endpoint), 'the second preview to stop serving')
+                wait_for(lambda: marker not in body(endpoint), 'the second temporary tunnel to stop serving')
         except BaseException as error:
             primary_error = error
             raise
@@ -111,7 +111,7 @@ def main():
             except BaseException:
                 if primary_error is None:
                     raise
-                print(json.dumps({'check': 'preview-survival', 'cleanup': 'failed'}), flush=True)
+                print(json.dumps({'check': 'temporary-survival', 'cleanup': 'failed'}), flush=True)
             finally:
                 try:
                     stop_origin()

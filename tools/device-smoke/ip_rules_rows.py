@@ -3,12 +3,12 @@
 
 A disposable enrolled machine (reached through --machine-cmd, a command prefix such as
 `ssh Linux test VM sudo -n docker exec -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 small-t1`) runs origin_proxy_matrix/app.py
-(it answers with the X-Forwarded-For the edge sent) and a tunnel or a preview in front of it. Two observers fetch the public URL:
+(it answers with the X-Forwarded-For the edge sent) and a tunnel or a temporary tunnel in front of it. Two observers fetch the public URL:
 A runs on this host, B through --observer-b-cmd (e.g. `ssh tester@host.example.test`), so the edge sees two different client addresses.
 Checks: show (empty), deny one address, allow-only, each flag replaces only its own list, deny beats allow, `--allow` /0 and a
 malformed address are refused and change nothing, a CIDR form, `--clear`. Everything it creates it removes again.
 
-Usage: ip_rules_rows.py --kind tunnel|preview --machine-cmd '<prefix>' --observer-b-cmd '<prefix>' [--pb /usr/local/bin/pb]
+Usage: ip_rules_rows.py --kind tunnel|temporary --machine-cmd '<prefix>' --observer-b-cmd '<prefix>' [--pb /usr/local/bin/pb]
 """
 import argparse
 import ipaddress
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from machine_ctl import Failure, Machine, remote, run
 # An owner's deny must hold within seconds: the edge refreshes its ingress snapshot every 5 s (IngressRefreshInterval) and the
-# server publishes a change at once, so the check allows 15 s from the PUT to the refusal, the same for tunnels and previews.
+# server publishes a change at once, so the check allows 15 s from the PUT to the refusal, the same for tunnels and temporary tunnels.
 RULE_BOUND = 15
 STABLE = 8  # consecutive matching answers before a rule counts as applied (both edges)
 ORIGIN_PORT = '9317'  # the machine's daemon owns 127.100.0.x ports for local access, so the origin binds loopback on this port
@@ -106,7 +106,7 @@ def find_url(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--kind', choices=['tunnel', 'preview'], required=True)
+    parser.add_argument('--kind', choices=['tunnel', 'temporary'], required=True)
     parser.add_argument('--machine-cmd', default='', help='command prefix that runs a command on the machine (not with --windows)')
     parser.add_argument('--windows', action='store_true', help='the machine is the Windows device selected by SMOKE_WINDOWS_SSH and PB_SMOKE_WINDOWS_PB')
     parser.add_argument('--observer-b-cmd', required=True)
@@ -181,13 +181,13 @@ def main():
             resource['id'] = created.get('id') or (created.get('preview') or {}).get('id')
             resource['url'] = find_url(created)
             if not resource['id'] or not resource['url']:
-                raise Failure('preview receipt lacks an id or an https URL: ' + json.dumps(created)[:200])
+                raise Failure('temporary tunnel receipt lacks an id or an https URL: ' + json.dumps(created)[:200])
 
             def stop():
                 pb('preview', 'stop', resource['id'], '--json')
                 pb('preview', 'delete', resource['id'], '--json')
             cleanup.append(stop)
-        group = [args.kind, 'ip-rules', resource['id']]
+        group = ['preview' if args.kind == 'temporary' else 'tunnel', 'ip-rules', resource['id']]
         url = resource['url']
         addresses = {}
 

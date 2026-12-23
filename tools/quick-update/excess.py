@@ -5,7 +5,7 @@
 # (pre/post max) is as high as the in-window excess: then the probe cannot tell, and the row is UNRESOLVED (never PASS).
 #  - request loops (exec, ssh_connect, send): value = that call's own latency, so a loop's cadence
 #    (exec_stdin_large starts one every 10 s) is never counted as a pause;
-#  - streams (exec_long, ssh_stream, term_cli, term_web) and the HTTP fetch loops (preview, tunnel): value = gap
+#  - streams (exec_long, ssh_stream, term_cli, term_web) and the HTTP fetch loops (temporary tunnel, tunnel): value = gap
 #    between consecutive successful markers/fetches, i.e. the outage between the last success before a pause and
 #    the first one after it; a failed or timed-out fetch only makes the gap longer (and counts as a failure).
 # send: a 64 KiB file every second; only sends overlapping the window are scored, by their own latency (`pb send`

@@ -284,7 +284,7 @@ test("the public page is decided by the Worker alone; the probe device's checks 
   await setNodes(QUORUM_NODES)
   await db.prepare("DELETE FROM reports").run() // earlier tests post on the real clock; these ones run on the simulated one
   const vs = Object.fromEntries(allUnits.map((u) => [u.id, u.vantage]))
-  for (const id of ["api_auth", "api_signin", "exec", "ssh", "send", "env", "previews", "tunnel_url"]) assert.equal(vs[`device:${id}`], "device", id)
+  for (const id of ["api_auth", "api_signin", "exec", "ssh", "send", "env", "temporary_tunnels", "tunnel_url"]) assert.equal(vs[`device:${id}`], "device", id)
   for (const id of ["device:relay:eu-1", "device:relay:india"]) assert.equal(vs[id], "device", id)
   for (const id of ["api_health", "api_read", "console_load", "release_meta", "relay:eu-1", "relay:india"]) assert.equal(vs[id], "cloudflare", id)
   assert.deepEqual((await loadCatalog(db)).vantages, ["cloudflare", "device"])

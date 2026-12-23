@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""F21-168: create N managed previews with the real `pb` CLI, P at a time, against one tiny origin, then delete them.
+"""F21-168: create N managed temporary tunnels with the real `pb` CLI, P at a time, against one tiny origin, then delete them.
 
-  previews_1000.py create N P PORT   create N previews (ttl 3h); prints one JSON line per result and a summary
-  previews_1000.py tunnels N P PORT  create N durable http tunnels named f21168-t<i> instead (same counting)
-  previews_1000.py tunnels-delete P N   delete tunnels f21168-t0..N-1 (parallel P)
-  previews_1000.py total             the server's preview count from one list request
-  previews_1000.py delete P          delete every live preview of the account (parallel P)
+  temporaries_1000.py create N P PORT   create N temporary tunnels (ttl 3h); prints one JSON line per result and a summary
+  temporaries_1000.py tunnels N P PORT  create N durable http tunnels named f21168-t<i> instead (same counting)
+  temporaries_1000.py tunnels-delete P N   delete tunnels f21168-t0..N-1 (parallel P)
+  temporaries_1000.py total             the server's temporary tunnel count from one list request
+  temporaries_1000.py delete P          delete every live temporary tunnel of the account (parallel P)
 
-Run it on the machine that owns the previews (e.g. inside a staging container); sampling the server is the caller's job.
+Run it on the machine that owns the temporary tunnels (e.g. inside a staging container); sampling the server is the caller's job.
 Nothing is retried: the first error of each kind is kept with its support reference."""
 import concurrent.futures, json, subprocess, sys, time
 
@@ -33,7 +33,7 @@ def create(port, tunnel=None):
     if body.get("ok") is False:
         error = body.get("error", {})
         return {"ok": False, "took": took, "code": error.get("code"), "support": error.get("support_reference"), "message": error.get("message", "")[:200]}
-    return {"ok": True, "took": took, "id": body.get("id") or (body.get("tunnel") or {}).get("id"), "state": body.get("state"), "edge_state": body.get("edge_state")}
+    return {"ok": True, "took": took, "id": body.get("id") or (body.get("tunnel") or {}).get("id"), "state": (body.get("lease") or {}).get("state"), "edge_state": (body.get("lease") or {}).get("edge_state")}
 
 
 def delete_tunnel(i):
@@ -42,7 +42,7 @@ def delete_tunnel(i):
 
 
 def pages(state=None):
-    """Every page of `pb preview list` (200 each); yields (previews, server total)."""
+    """Every page of `pb preview list` (200 each); yields (temporary tunnels, server total)."""
     cursor = None
     while True:
         args = ["preview", "list", "--json", "--limit", "200"] + (["--state", state] if state else []) + (["--cursor", cursor] if cursor else [])
@@ -59,7 +59,7 @@ def live_ids():
 
 
 def total():
-    """The server's count of previews in one request."""
+    """The server's count of temporary tunnels in one request."""
     return json.loads(run(["preview", "list", "--json", "--limit", "1"]).stdout).get("total")
 
 

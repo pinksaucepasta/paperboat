@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tunnel domains end to end (C100-C105) and a background preview start/stop.
+"""Tunnel domains end to end (C100-C105) and a background temporary tunnel start/stop.
 
 Runs on an enrolled Linux machine. A workspace domain in the given DNS zone is added (pb domain add),
 its records written through the fixtures endpoint (token file, zone name from the command line) and
 verified; a durable tunnel then serves a hostname under it over HTTPS, the domain refuses removal
 while used, and hostname and domain are removed. Before that `pb preview
---background` starts a preview and `pb preview stop` ends it. Everything created (tunnel, domain,
+--background` starts a temporary tunnel and `pb preview stop` ends it. Everything created (tunnel, domain,
 DNS records) is removed on every exit path.
 """
 import argparse
@@ -19,7 +19,7 @@ import urllib.request
 import winhost
 from install_lifecycle import registration
 from pairing_lifecycle import command_result, confirmed_command, invoke
-from preview_lifecycle import serving
+from temporary_lifecycle import serving
 
 BODY = 'synthetic tunnel origin'
 
@@ -77,19 +77,19 @@ def fetch(url):
         return 0, ''
 
 
-def preview_start_stop(binary, port):
+def temporary_start_stop(binary, port):
     started = invoke(binary, 'preview', str(port), '--json', '--background', '--ttl', '10m',
                      timeout=120)
     identifier = started['id']
     try:
-        assert started['state'] == 'ready' and started['persistent'] is False
+        assert started['lease']['state'] == 'ready'
         assert started['target']['address'].endswith(':%d' % port)
-        endpoint = started['endpoint']
+        endpoint = started['stable_endpoint']
         status, body = wait(lambda: (lambda r: r if r[0] == 200 else None)(fetch(endpoint)),
-                            "the preview's endpoint to serve", 90)
-        assert body == BODY, 'the preview served the wrong content'
+                            "the temporary's endpoint to serve", 90)
+        assert body == BODY, 'the temporary tunnel served the wrong content'
         stopped = invoke(binary, 'preview', 'stop', identifier, '--json', timeout=60)
-        assert stopped['id'] == identifier and stopped['state'] == 'stopped'
+        assert stopped['id'] == identifier and stopped['lease']['state'] == 'stopped'
         wait(lambda: fetch(endpoint)[0] != 200, 'the stopped endpoint to stop serving', 60)
         identifier = None
     finally:
@@ -198,9 +198,9 @@ def help_and_errors(binary):
         text = missing.stdout + missing.stderr
         assert missing.returncode != 0 and text.strip() and not any(word in text for word in BAD), \
             row + ': a missing tunnel was not refused with a clear message'
-    unknown = command_result(binary, 'preview', 'stop', 'preview_zz_missing', '--json', timeout=60)
+    unknown = command_result(binary, 'preview', 'stop', 'temporary_zz_missing', '--json', timeout=60)
     assert unknown.returncode != 0 and not any(word in unknown.stdout + unknown.stderr for word in BAD), \
-        'stopping an unknown preview was not refused cleanly'
+        'stopping an unknown temporary tunnel was not refused cleanly'
 
 
 def main():
@@ -219,10 +219,10 @@ def main():
     before = registration()
     dns = FixtureDns(args.fixtures_token_file, args.fixtures_url, args.zone)
     with serving(BODY) as port:
-        preview_start_stop(binary, port)
+        temporary_start_stop(binary, port)
         domain(binary, dns, port)
     assert registration() == before
-    print(json.dumps({'check': 'tunnel-domain', 'status': 'PASS', 'preview_start_stop': True,
+    print(json.dumps({'check': 'tunnel-domain', 'status': 'PASS', 'temporary_start_stop': True,
                       'workspace_domain_add_verify_use_remove': True, 'served_over_https': True,
                       'help_and_errors': True, 'enrollment_preserved': True}))
 

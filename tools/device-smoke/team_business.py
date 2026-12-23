@@ -76,7 +76,7 @@ elif cmd == 'api':
         wr('.f19sig', data['signing_secret']); data['signing_secret'] = '<stored>'
     print(json.dumps({'status': status, 'data': data}))
 elif cmd == 'forward':
-    # A local TCP forwarder: previews publish local ports only.
+    # A local TCP forwarder: temporary tunnels publish local ports only.
     import socket, threading
     wr('.f19forward.pid', str(os.getpid()))
     host, port = sys.argv[3].rsplit(':', 1)
@@ -443,7 +443,7 @@ def tunnel(c, target):
     if c.windows:
         target = str(c.forwards.enter_context(winhost.device().forward(int(target))))
     d = c.pbj('preview', target, '--background')
-    return d.get('endpoint', ''), d.get('id', '')
+    return d.get('stable_endpoint', ''), d.get('id', '')
 
 
 def stream_https(c, team, member):

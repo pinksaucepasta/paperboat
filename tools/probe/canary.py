@@ -10,8 +10,8 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
                  credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
-A preview step (preview, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a
-fresh preview, or one WebSocket held on it, so a repeat is not needed to believe it. Every other access step alerts
+A temporary tunnel step (temporary tunnel, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a
+fresh temporary tunnel, or one WebSocket held on it, so a repeat is not needed to believe it. Every other access step alerts
 when it fails in two runs in a row (they drive a second host over ssh, or fetch the standing tunnel, which one dropped
 connection or an edge switch can fail once).
 An alerted step alerts again when its error text changes and sends "STILL RED" every REMIND_EVERY (6 h) while it stays
@@ -369,7 +369,7 @@ def collect_browser(alert):
 
 def fresh_browser_steps(now_epoch=None):
     """The steps of the newest browser run recorded here, [] when it is older than BROWSER_STALE or there is none. The status
-    page gets them with every access run, so a unit fed by a browser step (Previews) stays fresh between the 5-minute browser runs.
+    page gets them with every access run, so a unit fed by a browser step (Temporary tunnels) stays fresh between the 5-minute browser runs.
     One run is posted about five times, and the page counts posts: a step that failed in only one run is posted as recovered (it
     fails the canary and its alert, not the page) until a second run in a row fails it."""
     try:  # BROWSER_CANARY_STATE: the state dir of a browser canary that runs in its own container (read-only mount here)

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Region drain check, run right after the region-pair deploy: two Paperboat edge nodes in ONE region serve one preview,
+"""Region drain check, run right after the region-pair deploy: two Paperboat edge nodes in ONE region serve one temporary tunnel,
 and the operator's Drain and Drain-and-move do what they promise. Prints one JSON receipt; exit 0 only if every step passes.
 
 Before running (operator steps, done once):
   * both nodes are enrolled into the same region (admin panel, Infrastructure), ready, public ingress verified;
   * a workspace whose edge pair names that region has a paired machine running `pb preview <port>` for a local server that
-    answers a known marker; pass its URL as --preview-url and the marker as --marker;
+    answers a known marker; pass its URL as --temporary-url and the marker as --marker;
   * --node NODE_ID=PUBLIC_IP twice (the operator API's node id and that node's public ingress address);
   * --cred: the operator credential file (line 1 email, line 2 password, line 3 base32 key of the authenticator), never printed.
 SKIP (exit 0, receipt {"ok": true, "skipped": true, "reason": ...}): a region with fewer than 2 edges cannot be drained without taking
-the preview down, so fewer than two --node arguments, or a node the operator does not list or does not report ready, skips with the reason.
+the temporary tunnel down, so fewer than two --node arguments, or a node the operator does not list or does not report ready, skips with the reason.
 Steps (each asserted; a failing step stops the run, and the node is resumed on the way out):
-  serve-all  every node serves the preview when the request is pinned to its address (curl --resolve): the machine holds a
+  serve-all  every node serves the temporary tunnel when the request is pinned to its address (curl --resolve): the machine holds a
              carrier to every node of the region
-  dns-all    (--check-dns, needs PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS) the preview host resolves to every node address
+  dns-all    (--check-dns, needs PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS) the temporary tunnel host resolves to every node address
   drain      Drain node A: it shows `draining`; a connection opened to A before keeps working (existing ones finish); the
              other node keeps serving; with --check-dns A's address leaves DNS; unpinned requests never fail
-  resume     Resume A: it is ready again and serves the preview again (the machine re-holds its carrier)
+  resume     Resume A: it is ready again and serves the temporary tunnel again (the machine re-holds its carrier)
   move       Drain and move node A: the connection opened to A before ends within --move-seconds (it moved), the other node
              keeps serving, unpinned requests never fail, the operator's `carriers` count for A drops to 0 and node B's is >= 1
              (the machines were re-placed on the remaining edge and hold a carrier there)
@@ -196,15 +196,15 @@ def run(env):
         up = wait_until(lambda: env.operator.node(a)['ready'], env.up_seconds, sleep=env.sleep, now=env.now)
         need(up is not None, name, 'node %s is not ready again within %ss' % (a, env.up_seconds))
         back = wait_until(lambda: serves(a), env.up_seconds, sleep=env.sleep, now=env.now)
-        need(back is not None, name, 'node %s does not serve the preview again within %ss' % (a, env.up_seconds))
+        need(back is not None, name, 'node %s does not serve the temporary tunnel again within %ss' % (a, env.up_seconds))
         step(name, back)
 
     for node in env.nodes:
         took = wait_until(lambda: serves(node), env.serve_seconds, sleep=env.sleep, now=env.now)
-        need(took is not None, 'serve-all', 'node %s does not serve the preview within %ss' % (node, env.serve_seconds))
+        need(took is not None, 'serve-all', 'node %s does not serve the temporary tunnel within %ss' % (node, env.serve_seconds))
         step('serve-all:' + node, took)
     if env.check_dns:
-        need({env.ips[n] for n in env.nodes} <= env.resolve(), 'dns-all', 'the preview host does not resolve to every node address')
+        need({env.ips[n] for n in env.nodes} <= env.resolve(), 'dns-all', 'the temporary tunnel host does not resolve to every node address')
     env.probe.start()
     try:
         held = env.held(a)
@@ -260,14 +260,14 @@ def _serves_on(held, marker):
 
 class Env:
     def __init__(self, args, operator):
-        host = urlsplit(args.preview_url)
+        host = urlsplit(args.temporary_url)
         self.nodes, self.ips = [n.split('=')[0] for n in args.node], dict(n.split('=', 1) for n in args.node)
         self.marker, self.operator, self.check_dns = args.marker, operator, args.check_dns
         self.serve_seconds, self.up_seconds, self.move_seconds = args.serve_seconds, args.up_seconds, args.move_seconds
         self.dns_seconds, self.settle_seconds, self.max_probe_failures = args.dns_seconds, args.settle_seconds, args.max_probe_failures
         self.sleep, self.now = time.sleep, time.monotonic
         self.host, self.path = host.hostname, (host.path or '/') + ('?' + host.query if host.query else '')
-        self.probe = Probe(lambda: urllib.request.urlopen(args.preview_url, timeout=10).read().decode('utf-8', 'replace'), args.marker)
+        self.probe = Probe(lambda: urllib.request.urlopen(args.temporary_url, timeout=10).read().decode('utf-8', 'replace'), args.marker)
 
     def pinned(self, node):
         connection = PinnedConnection(self.host, self.ips[node], self.path)
@@ -302,7 +302,7 @@ def main():
     parser.add_argument('--api', required=True, help='the server API base URL')
     parser.add_argument('--cred', required=True)
     parser.add_argument('--cafile')
-    parser.add_argument('--preview-url', required=True)
+    parser.add_argument('--temporary-url', required=True)
     parser.add_argument('--marker', required=True)
     parser.add_argument('--node', action='append', default=[], metavar='NODE_ID=PUBLIC_IP', help='twice, both in one region; fewer skips the check')
     parser.add_argument('--check-dns', action='store_true')

@@ -4,10 +4,10 @@
 A disposable enrolled machine (--machine-cmd, a command prefix such as
 `ssh Linux test VM sudo -n docker exec -i -u pbt -e HOME=/home/pbt -e XDG_RUNTIME_DIR=/run/user/1000 small-t1`) runs an origin that, like a
 dev server with a host allow-list (Vite, Django ALLOWED_HOSTS), answers 403 to any Host but ALLOWED_HOST.
-Checks: a plain preview is refused by the origin (403, the visitor's own host reaches it); the same origin behind
+Checks: a plain temporary tunnel is refused by the origin (403, the visitor's own host reaches it); the same origin behind
 `--host-header ALLOWED_HOST` answers 200 and sees that Host; a malformed value, a value with a port and a value on a unix
 target are refused before anything starts; `preview status --json` names the header.
-Everything it creates it removes again. Usage: preview_host_header.py --machine-cmd '<prefix>' [--pb /usr/local/bin/pb]
+Everything it creates it removes again. Usage: temporary_host_header.py --machine-cmd '<prefix>' [--pb /usr/local/bin/pb]
 """
 import argparse
 import json
@@ -76,7 +76,7 @@ def main():
         ident = value.get('id') or (value.get('preview') or {}).get('id')
         url = find_url(value)
         if not ident or not url:
-            raise Failure('preview receipt lacks an id or URL: ' + json.dumps(value)[:200])
+            raise Failure('temporary tunnel receipt lacks an id or URL: ' + json.dumps(value)[:200])
 
         def stop():
             pb('preview', 'stop', ident, '--json')
@@ -107,13 +107,13 @@ def main():
         ids['plain'], url = start()
         status, _, body = get(url)
         if status != 403 or 'blocked host=' not in body or ALLOWED_HOST in body:
-            raise Failure('plain preview: HTTP %d %r' % (status, body[:80]))
+            raise Failure('plain temporary tunnel: HTTP %d %r' % (status, body[:80]))
 
     def named():
         ids['named'], url = start('--host-header', ALLOWED_HOST)
         status, _, body = get(url)
         if status != 200 or body != 'ok host=' + ALLOWED_HOST:
-            raise Failure('named preview: HTTP %d %r' % (status, body[:80]))
+            raise Failure('named temporary tunnel: HTTP %d %r' % (status, body[:80]))
 
     def shown():
         code, value = pb('preview', 'status', ids['named'], '--json')
@@ -135,7 +135,7 @@ def main():
         if code != 0:
             raise Failure('origin did not start: ' + err[:200])
         cleanup.append(lambda: run(remote(machine, ['sh', '-c', 'pkill -f /tmp/ph-origin.py; rm -f /tmp/ph-origin.py']), 30))
-        for label, function in (('a plain preview: the origin refuses the visitor\'s Host (403)', plain),
+        for label, function in (('a plain temporary tunnel: the origin refuses the visitor\'s Host (403)', plain),
                                 ('--host-header: the origin sees the named Host and answers 200', named),
                                 ('preview status names the header', shown),
                                 ('a malformed value, a port, a path, credentials and a unix target are refused', refusals)):
@@ -149,7 +149,7 @@ def main():
             except Exception as error:  # noqa: BLE001
                 print('cleanup failed:', str(error)[:200], file=sys.stderr)
     ok = bool(steps) and all(s['status'] == 'PASS' for s in steps)
-    report = {'check': 'preview-host-header', 'status': 'PASS' if ok else 'FAIL', 'steps': steps}
+    report = {'check': 'temporary-host-header', 'status': 'PASS' if ok else 'FAIL', 'steps': steps}
     print(json.dumps(report, indent=1))
     if args.output:
         Path(args.output).write_text(json.dumps(report, indent=1))

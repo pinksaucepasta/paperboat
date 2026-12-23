@@ -31,7 +31,7 @@ if (live.liveMode()) {
       const r = await live.readPanel(panel)
       verdict(`live/domains list: the entry shows a known DNS health`, live.HEALTHS.includes(r.health), String(r.health))
       if (cfg.expect) verdict(`live/domains list: the entry says ${cfg.expect}`, r.health === cfg.expect, String(r.health))
-      verdict(`live/domains list: a tunnel is bound under the domain`, r.tunnelLinks.length > 0, "the test domain's Used by list is empty: bind a tunnel or preview name under it")
+      verdict(`live/domains list: a tunnel is bound under the domain`, r.tunnelLinks.length > 0, "the test domain's Used by list is empty: bind a tunnel name under it")
       const pages = r.tunnelLinks.map((href) => ["tunnel", href])
       for (const [kind, path] of pages) {
         const page = await context.newPage()

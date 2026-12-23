@@ -12,8 +12,8 @@ connector identity stack; the agent carrier replaced it.)
 Sections 1–9 and their schemas/vectors describe the connector runtime. Task 24
 implements the HTTP/3/HTTP/2 data carrier, per-stream ingress decision, origin
 forwarding, and scoped edge limits described below; it does not claim deployment,
-browser login, public-listener lifecycle, or regional qualification. The existing preview-tunnel-v1
-[Edge migration decisions](../preview-tunnel-v1/contracts.md#edge-migration-decisions)
+browser login, public-listener lifecycle, or regional qualification. The existing tunnel-v1
+[Edge migration decisions](../tunnel-v1/contracts.md#edge-migration-decisions)
 are the authoritative Task 3b product declarations for audience versus connection
 method, exact route/target/owner generations, browser/scoped access, revocation,
 lazy activation and inspection. Do not interpret `private_access_http` or
@@ -27,7 +27,7 @@ authority only. Task 26 supplies browser and
 scoped machine decisions; login cookies/proofs terminate at the edge and never
 enter an application payload. Anonymous public traffic still needs an unexpired
 publication binding. Task 27 supplies exact lazy activation ownership. Task 31
-captures only in the daemon after authorization, subject to the preview-tunnel-v1
+captures only in the daemon after authorization, subject to the tunnel-v1
 budgets; connector diagnostics never capture payloads.
 
 The server owns resource/policy/route/target generations. Connector session/process,
@@ -199,11 +199,11 @@ control schemas and vectors change with their producers/consumers at those gates
 | Candidate set | Server-signed `schema`, `account_id`, `endpoint_id`, `authorization_generation`, monotonic `generation`, `issued_at`, `expires_at`, ordered `nodes`; at most 32 entries. Uses existing control signing/verification, no new cryptographic scheme. |
 | Node | Opaque `node_id`, `node_generation`, `process_epoch`, role edge/relay, region and independent failure_domain, authenticated endpoint addresses, supported transports, state ready/draining/offline, observed_at, expires_at, capacity_used, capacity_observed_at, optional drain_deadline. Missing/stale health is not ready. |
 | Probe observation | Endpoint identity and boot/network generation, node/process identity, transport, monotonic sequence, observed_at, connect_ms, rtt_ms, loss numerator/sample count and typed result. No arbitrary URLs, payloads or credentials. |
-| Edge placement | Server-owned resource/route/target and policy generations from preview-tunnel-v1, assignment_generation, primary_node_id, optional standby_node_id, expiry, per-node route/config/certificate/connector readiness acknowledgments. A transport reconnect cannot advance resource authority. |
+| Edge placement | Server-owned resource/route/target and policy generations from tunnel-v1, assignment_generation, primary_node_id, optional standby_node_id, expiry, per-node route/config/certificate/connector readiness acknowledgments. A transport reconnect cannot advance resource authority. |
 | DNS publication | Exact managed hostname or verified customer alias target, resource and assignment generations, selected public addresses, provider record IDs and observed state; desired/submitted/verified/failed are separate states. No provider token in this projection. |
 
 Task 8 replaces the registry projection from server `control_tunnel_nodes` and
-current selection in `internal/previewattachment/edge_node.go`. Server policy filters
+current selection in ``. Server policy filters
 role, region, account scope, transport compatibility, expiry and drain before giving
 candidates to a consumer. Geographic proximity is only a shortlist hint. Node
 selection never grants resource access, and a registry endpoint is not an arbitrary
@@ -227,7 +227,7 @@ about itself as trusted client reachability.
 
 Refresh and expiry of a candidate never extend application permission. Browser and
 edge publication freshness/revocation remain the 10-second/15-second limits in
-preview-tunnel-v1. Keep candidate metadata for diagnosis after expiry, but do not
+tunnel-v1. Keep candidate metadata for diagnosis after expiry, but do not
 use it as fresh authority. Long-lived authenticated streams may continue only while
 their independently refreshed resource authority permits them. Neither a partition
 nor lack of an eligible backup widens region policy.
@@ -271,7 +271,7 @@ nodes that may lack that resource. Custom wildcard bindings share one owning res
 and placement. A reserved lazy hostname may advertise its eligible activation edges
 before forwarding exists: they can authenticate, resolve approved policy and run the
 bounded Task 27 activation, but must not claim origin readiness or probe anonymously.
-Public explicit previews publish only after readiness. Unknown wildcard requests
+Public temporary tunnels publish only after readiness. Unknown wildcard requests
 never borrow another resource's routing or authority.
 
 The DNS01 adapter `internal/tunnelcert/cloudflare_dns.go` remains TXT-only;
@@ -341,7 +341,7 @@ claim. No offline authorization grace is introduced to mask it.
 
 Task 3 records these facts and requirements; Task 30 implements and qualifies DNS
 publication and regional deployment. Task 26 still requires the browser hostname/PSL
-isolation gate in preview-tunnel-v1. No infrastructure purchase, DNS mutation, managed
+isolation gate in tunnel-v1. No infrastructure purchase, DNS mutation, managed
 load-balancer activation, or replacement ingress deployment is implied by this document.
 
 ### Edge removal inventory
@@ -355,7 +355,7 @@ when supported native consumers still use it. linux-test's unrelated deployment-
 
 | Existing surface | Owning replacement/deletion gate |
 | --- | --- |
-| Server `internal/controlplane/node_reconciliation.go`, `tunnel_edge_reconciliation.go`, `tunnel_edge_routes.go`, `internal/previewattachment/edge_node.go`, `internal/db/queries/control_plane.sql` and generated counterpart; origins in migrations 133/134 | Task 8 owns expiring registry/candidates; Task 30 owns ready primary/standby route assignments and public publication. Remove one-row selection, nullable-heartbeat eligibility and use of edge_pool as a physical failure domain |
+| Server `internal/controlplane/node_reconciliation.go`, `tunnel_edge_reconciliation.go`, `tunnel_edge_routes.go`, ``, `internal/db/queries/control_plane.sql` and generated counterpart; origins in migrations 133/134 | Task 8 owns expiring registry/candidates; Task 30 owns ready primary/standby route assignments and public publication. Remove one-row selection, nullable-heartbeat eligibility and use of edge_pool as a physical failure domain |
 | Server `internal/relayselection/selector.go` and tests, native peer projections | Task 13 replaces region-only two-ended ranking with exact authorized common-node coordination; native private access cleanup is Task 19, not release Task 23 |
 | Tunnel `internal/edgehttp/policy.go`, `private_access_stream.go`, `private_connection.go`, old access grant control and private Caddy bridge tests/config | Task 26 replaces browser machine/PAC authority; Task 19 owns native private TCP; remove accessor frames only after both consumers move |
 | Server `internal/tunnelv1/domain_reconciliation.go` and tests/SQL/OpenAPI; `internal/tunnelcert/acme.go`, `cloudflare_dns.go` and tests | Task 29 owns domain/certificate lifecycle and DNS01 authority; Task 30 adds separately scoped address publication and withdrawal. Keep provider secrets out of projections |

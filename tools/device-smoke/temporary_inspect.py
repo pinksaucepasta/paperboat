@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify preview HTTP capture: enable, list, show, deliberate replay, purge and disable."""
+"""Verify temporary tunnel HTTP capture: enable, list, show, deliberate replay, purge and disable."""
 import argparse
 import contextlib
 import http.server
@@ -10,9 +10,9 @@ import uuid
 
 from install_lifecycle import registration
 from pairing_lifecycle import invoke
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 import winhost
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
 
 
 class Origin(http.server.BaseHTTPRequestHandler):
@@ -55,17 +55,17 @@ def main():
     failure = None
     try:
         lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '10m', '--json',
-                       timeout=PREVIEW_COMMAND_TIMEOUT)
-        receipt_value(lease, 'endpoint')
+                       timeout=TEMPORARY_COMMAND_TIMEOUT)
+        receipt_value(lease, 'stable_endpoint')
         identity = lease['id']
-        url = lease['endpoint']
+        url = lease['stable_endpoint']
 
         invoke(binary, 'preview', 'inspect', identity, '--enable', '--body', '--raw', '--json', timeout=30)
 
         secret = 'PB_INSPECT_' + uuid.uuid4().hex
         body = json.dumps({'note': secret})
         if fetch(url + '/hello?x=1')[0] != 200 or fetch(url + '/submit', 'POST', body.encode())[0] != 200:
-            raise RuntimeError('the origin did not answer through the preview')
+            raise RuntimeError('the origin did not answer through the temporary')
         page = invoke(binary, 'preview', 'inspect', identity, '--json', timeout=30)
         post = [r for r in page['records'] if r['method'] == 'POST' and '/submit' in r['url']]
         get = [r for r in page['records'] if r['method'] == 'GET' and '/hello' in r['url']]
@@ -92,7 +92,7 @@ def main():
         fetch(url + '/after-disable')
         invoke(binary, 'preview', 'inspect', identity, '--enable', '--json', timeout=30)
         if invoke(binary, 'preview', 'inspect', identity, '--json', timeout=30)['records']:
-            raise RuntimeError('a disabled preview kept capturing')
+            raise RuntimeError('a disabled temporary tunnel kept capturing')
     except Exception as error:
         failure = error
         raise
@@ -103,15 +103,15 @@ def main():
         except Exception as error:
             if failure is None:
                 raise
-            failure.add_note('Exact preview cleanup failed: ' + str(error))
+            failure.add_note('Exact temporary tunnel cleanup failed: ' + str(error))
         finally:
             stack.close()
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
     if registration() != before:
-        raise RuntimeError('preview inspection changed the enrolled identity')
-    print(json.dumps({'check': 'preview-inspect', 'target': args.target, 'status': 'PASS',
+        raise RuntimeError('temporary tunnel inspection changed the enrolled identity')
+    print(json.dumps({'check': 'temporary-inspect', 'target': args.target, 'status': 'PASS',
                       'phases': ['enable', 'list', 'show', 'replay', 'purge', 'disable'],
                       'enrollment_unchanged': True}))
 

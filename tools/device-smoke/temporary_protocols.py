@@ -16,9 +16,9 @@ import uuid
 from tunnel_lifecycle import confirmed
 from install_lifecycle import registration
 from pairing_lifecycle import invoke
-from preview_lifecycle import exposed
+from temporary_lifecycle import exposed
 import winhost
-from preview_receipt import PREVIEW_COMMAND_TIMEOUT, receipt_value
+from temporary_receipt import TEMPORARY_COMMAND_TIMEOUT, receipt_value
 
 
 class ProtocolOrigin(http.server.BaseHTTPRequestHandler):
@@ -62,7 +62,7 @@ class ProtocolOrigin(http.server.BaseHTTPRequestHandler):
         while length:
             chunk = self.rfile.read(min(length, 64 << 10))
             if not chunk:
-                raise RuntimeError('preview truncated the synthetic request body')
+                raise RuntimeError('temporary tunnel truncated the synthetic request body')
             digest.update(chunk)
             length -= len(chunk)
         self.reply(200, digest.hexdigest().encode())
@@ -120,13 +120,13 @@ class ProtocolOrigin(http.server.BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target')
-    parser.add_argument('--tunnel', action='store_true', help='probe a durable tunnel instead of a preview')
+    parser.add_argument('--tunnel', action='store_true', help='probe a durable tunnel instead of a temporary')
     args = parser.parse_args()
-    check = 'tunnel-protocols' if args.tunnel else 'preview-protocols'
+    check = 'tunnel-protocols' if args.tunnel else 'temporary-protocols'
     before = registration()
     binary = winhost.pb_path()
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), ProtocolOrigin)
-    server.marker = 'PB_PREVIEW_PROTOCOL_' + uuid.uuid4().hex
+    server.marker = 'PB_TEMPORARY_PROTOCOL_' + uuid.uuid4().hex
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     stack = contextlib.ExitStack()  # holds the ssh -R forward on Windows
@@ -134,24 +134,24 @@ def main():
     lease = None
     failure = None
     try:
-        with tempfile.TemporaryDirectory(prefix='paperboat-preview-protocol-') as directory:
+        with tempfile.TemporaryDirectory(prefix='paperboat-temporary-protocol-') as directory:
             root = Path(directory)
             if args.tunnel:
                 lease = invoke(binary, 'tunnel', 'create', 'smoke-protocols-' + uuid.uuid4().hex[:10], '--port',
                                str(port), '--ttl', '30m', '--wait', '--timeout', '90s', '--json',
-                               timeout=PREVIEW_COMMAND_TIMEOUT)['tunnel']
+                               timeout=TEMPORARY_COMMAND_TIMEOUT)['tunnel']
                 endpoint = lease['stable_endpoint']
             else:
-                lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '5m', '--json', timeout=PREVIEW_COMMAND_TIMEOUT)
-                endpoint = receipt_value(lease, 'endpoint')
+                lease = invoke(binary, 'preview', str(port), '--background', '--ttl', '5m', '--json', timeout=TEMPORARY_COMMAND_TIMEOUT)
+                endpoint = receipt_value(lease, 'stable_endpoint')
             gate, refused = root / 'verified', root / 'failed'
-            print(json.dumps({'state': 'preview_protocol_required', 'target': args.target,
+            print(json.dumps({'state': 'temporary_protocol_required', 'target': args.target,
                               'url': endpoint, 'marker': server.marker,
                               'gate': str(gate), 'failure_gate': str(refused)}), flush=True)
             deadline = time.monotonic() + 180
             while not gate.exists():
                 if refused.exists():
-                    raise RuntimeError('external preview protocol probe failed')
+                    raise RuntimeError('external temporary tunnel protocol probe failed')
                 if time.monotonic() >= deadline:
                     raise RuntimeError('external protocol probe exceeded180s')
                 time.sleep(.1)
@@ -167,14 +167,14 @@ def main():
         except Exception as error:
             if failure is None:
                 raise
-            failure.add_note('Exact protocol preview cleanup failed: ' + str(error))
+            failure.add_note('Exact protocol temporary tunnel cleanup failed: ' + str(error))
         finally:
             stack.close()
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
     if registration() != before:
-        raise RuntimeError('preview protocol probe changed the enrolled identity')
+        raise RuntimeError('temporary tunnel protocol probe changed the enrolled identity')
     print(json.dumps({'check': check, 'target': args.target, 'status': 'PASS',
                       'enrollment_unchanged': True, 'exact_cleanup': True}), flush=True)
 

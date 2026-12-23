@@ -103,7 +103,7 @@ class Link:
         self.times = {f"{kind}_returns": time.monotonic() - began}
         self.id = answer["id"]
         try:
-            address = answer.get("endpoint") or answer["stable_endpoint"]
+            address = answer["stable_endpoint"]
             host = re.sub(r"^https://|/.*$", "", address)
             self.watches = [Watch(edge, host, marker, context) for edge in edges]
             wait(lambda: all(first_answer(w.samples) for w in self.watches), f"every edge serves the {kind}")

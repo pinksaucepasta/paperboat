@@ -2,8 +2,8 @@
 # mac_console_fixtures.sh SUBCOMMAND [ARG]: macOS twin of the Docker fixtures in final_console_inspector.sh,
 # final_tunnel_fixtures.sh and final_console_files.sh. Runs ON the Mac as the paired user (over ssh) and prints
 # KEY=VALUE lines for the console checks. State (pids, ids) lives in ~/.pb-console-fixtures.
-#   preview-up      origin on 127.0.0.1:8080 + background preview -> PREVIEW_ID PREVIEW_HOST
-#   preview-down    stop that preview by id, kill the origin
+#   temporary-up      origin on 127.0.0.1:8080 + background temporary tunnel -> TEMPORARY_ID TEMPORARY_HOST
+#   temporary-down    stop that temporary tunnel by id, kill the origin
 #   tunnel-up       origin on 127.0.0.1:45992 + tunnel          -> TUNNEL_ID TUNNEL_NAME TUNNEL_PORT
 #   tunnel-down     delete that tunnel (confirm token), kill the origin
 #   files-up [PEER] no PEER: print SELF_ID SELF_ALIAS OFFLINE_ID FILE_NAME FILE_CONTENT FILE_PATH; the fixture file
@@ -32,15 +32,15 @@ mine() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["machine
   "${PAPERBOAT_RUNTIME_STATE_ROOT:-$HOME/Library/Application Support/Paperboat/runtime}/machine-registration.json"; }
 
 case ${1:-} in
-preview-up)
-  origin_up $PORT_P preview-origin || exit 1
-  json=$("$PB" preview $PORT_P --background --ttl 30m --json) || { echo "FAIL preview start" >&2; exit 1; }
+temporary-up)
+  origin_up $PORT_P temporary-origin || exit 1
+  json=$("$PB" preview $PORT_P --background --ttl 30m --json) || { echo "FAIL temporary tunnel start" >&2; exit 1; }
   id=$(jf 'd["id"]' <<<"$json") || exit 1
-  echo "$id" >"$D/preview.id"
-  echo "PREVIEW_ID=$id"; echo "PREVIEW_HOST=$(jf 'd["endpoint"].split("//")[1]' <<<"$json")" ;;
-preview-down)
-  [ -f "$D/preview.id" ] && "$PB" preview stop "$(cat "$D/preview.id")" --json >/dev/null 2>&1
-  rm -f "$D/preview.id"; origin_down preview-origin ;;
+  echo "$id" >"$D/temporary.id"
+  echo "TEMPORARY_ID=$id"; echo "TEMPORARY_HOST=$(jf 'd["stable_endpoint"].split("//")[1]' <<<"$json")" ;;
+temporary-down)
+  [ -f "$D/temporary.id" ] && "$PB" preview stop "$(cat "$D/temporary.id")" --json >/dev/null 2>&1
+  rm -f "$D/temporary.id"; origin_down temporary-origin ;;
 tunnel-up)
   origin_up $PORT_T tunnel-origin || exit 1
   name=final-mac-$(date +%s)
@@ -72,5 +72,5 @@ files-up)
 restart-runtime)
   sudo -n launchctl print "system/$DAEMON_LABEL" >/dev/null 2>&1 || { echo "FAIL no paperboatd launchd daemon ($DAEMON_LABEL)" >&2; exit 1; }
   sudo -n launchctl kickstart -k "system/$DAEMON_LABEL" && echo "RESTARTED=$DAEMON_LABEL" ;;
-*) echo "usage: $0 preview-up|preview-down|tunnel-up|tunnel-down|files-up [PEER]|restart-runtime" >&2; exit 2 ;;
+*) echo "usage: $0 temporary-up|temporary-down|tunnel-up|tunnel-down|files-up [PEER]|restart-runtime" >&2; exit 2 ;;
 esac

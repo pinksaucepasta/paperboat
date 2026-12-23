@@ -15,13 +15,13 @@ from e2e.core.meta import golden
 from e2e.fixtures import smoke_g48 as S, smokerun
 from e2e.suites.golden import common
 
-PREVIEW_URL = re.compile(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?')
+TEMPORARY_URL = re.compile(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?')
 TCP_REFUSAL = ('TCP and UDP tunnels need Pro', 'own edge')
 TTL_REFUSAL = 'ttl must not exceed 24h'
 SYNC_BOUND = 420    # as G-34: the automatic pull of the repository into the machine
-CLOSE_BOUND = 300   # a 2 minute preview closes, and its URL stops serving, within this
+CLOSE_BOUND = 300   # a 2 minute temporary tunnel closes, and its URL stops serving, within this
 SIGN_IN_WINDOW = 65  # the sign-in limiter's minute for this network, plus margin
-BODY = 'PB_G48_PREVIEW'
+BODY = 'PB_G48_TEMPORARY'
 
 
 def refused(t, result, what):
@@ -32,7 +32,7 @@ def refused(t, result, what):
     return text
 
 
-def previews(t, machine):
+def temporaries(t, machine):
     return common.pb_json(t, machine, 'preview', 'list', '--json', timeout=60).get('items') or []
 
 
@@ -47,7 +47,7 @@ def synced(machine, root, name):
                  'a public TCP tunnel on the Free plan is refused with the Pro wording, and no tunnel is created',
                  'an ENV name of 129 bytes and an ENV value over 256 KiB are refused and neither is listed; a small ENV value still sets',
                  'a 4.9 MiB config file syncs to the machine; a 5 MiB + 1 byte file does not',
-                 'a preview with --ttl 25h is refused naming the 24 h maximum and makes no preview; a 2 minute preview closes on time and its URL stops serving',
+                 'a temporary tunnel with --ttl 25h is refused naming the 24 h maximum and makes no temporary tunnel; a 2 minute temporary tunnel closes on time and its URL stops serving',
                  'a burst of sign-in requests from this network gets 429 rate_limited with a Retry-After of at least 1 s'],
         timeout=2400, needs=['account', 'devices:1'],
         breaks={'machine-offline': 'the machine is taken offline before the Free plan check',
@@ -60,7 +60,7 @@ def run(t):
         staged = smokerun.stage(machine, 'free_plan')
     if t.broken('machine-offline'):
         machine.go_offline()
-    with t.setup('a local server for the refused tunnel and the preview'):
+    with t.setup('a local server for the refused tunnel and the temporary'):
         port = machine.serve_http(BODY)
         t.cleanup(lambda: machine.stop_http(port), 'the local server')
 
@@ -113,19 +113,19 @@ def run(t):
         t.check(machine.sh(f'test -e {shlex.quote(out)}/big.bin', timeout=60).code != 0,
                 'the 5 MiB + 1 byte file arrived on the machine')
 
-    with t.step('--ttl above 24h is refused and makes no preview', independent=True):
-        t.equal(len(previews(t, machine)), 0, 'previews before the refusal')
-        text = refused(t, machine.pb('preview', str(port), '--ttl', S.TTL_OVER, timeout=60), 'a preview with --ttl 25h')
+    with t.step('--ttl above 24h is refused and makes no temporary', independent=True):
+        t.equal(len(temporaries(t, machine)), 0, 'temporary tunnels before the refusal')
+        text = refused(t, machine.pb('preview', str(port), '--ttl', S.TTL_OVER, timeout=60), 'a temporary tunnel with --ttl 25h')
         t.check(TTL_REFUSAL in text, f'the refusal does not name the 24 h maximum: {text[-300:]}')
-        t.equal(len(previews(t, machine)), 0, 'previews after the refusal')
+        t.equal(len(temporaries(t, machine)), 0, 'temporary tunnels after the refusal')
 
-    with t.step('a 2 minute preview closes on time and its URL stops serving', independent=True):
+    with t.step('a 2 minute temporary tunnel closes on time and its URL stops serving', independent=True):
         result = machine.pb('preview', str(port), '--ttl', '2m', timeout=240)
         t.equal(result.code, 0, f'pb preview --ttl 2m exit: {(result.stdout + result.stderr)[-400:]}')
-        found = PREVIEW_URL.search(result.stdout + result.stderr)
+        found = TEMPORARY_URL.search(result.stdout + result.stderr)
         t.check(found, 'pb preview printed no public URL')
         url = found[0]
-        t.wait_until(lambda: not previews(t, machine), CLOSE_BOUND, 'the 2 minute preview to leave the list', interval=5)
+        t.wait_until(lambda: not temporaries(t, machine), CLOSE_BOUND, 'the 2 minute temporary tunnel to leave the list', interval=5)
         t.wait_until(common.gone(url + '/', BODY), CLOSE_BOUND, f'{url} to stop serving after its ttl', interval=5)
 
     with t.step('sign-in burst: 429 rate_limited with Retry-After from this network', independent=True):

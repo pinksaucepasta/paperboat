@@ -2,7 +2,7 @@
 # Deploy gate (deploy/README.md steps 3, 4 and 6). It wraps a server or edge deploy and fails on anything a
 # user would have seen during it. Every count below must be 0, over the whole window: setup, the deploy,
 # and SETTLE seconds after it.
-#   preview   non-200 answers for a preview that existed before the deploy, fetched through every edge
+#   temporary tunnel   non-200 answers for a temporary tunnel that existed before the deploy, fetched through every edge
 #             once a second (the request rides the probe machine's held carrier on that edge)
 #   control   edge control failures (edge_control_request_failed, edge_route_reconcile_failed)
 #   carrier   refused host carriers (carrier_connection_failed: data-carrier TLS handshake failures)
@@ -70,7 +70,7 @@ done
 sleep 2" >"$work/edge-$target.log" 2>&1 &
 done
 
-# The preview is published only once the origin accepts a connection (10 s bound): publishing first lost the race.
+# The temporary tunnel is published only once the origin accepts a connection (10 s bound): publishing first lost the race.
 probe "nohup python3 -m http.server $port --bind 127.0.0.1 >/dev/null 2>&1 & echo \$! > /tmp/pb-gate-origin.pid
 for _ in \$(seq 50); do
 	python3 -c \"import socket; socket.create_connection(('127.0.0.1', $port), 1).close()\" 2>/dev/null && exit 0
@@ -79,7 +79,7 @@ done
 exit 1" || { echo "edge gate: FAIL (the probe origin never listened on port $port)"; exit 1; }
 json=$(probe "pb preview $port --background --ttl 30m --json")
 id=$(printf '%s' "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(d["id"])')
-url=$(printf '%s' "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(d.get("url") or d["endpoint"])')
+url=$(printf '%s' "$json" | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d.get("data",d); print(d.get("url") or d["stable_endpoint"])')
 host=${url#https://}; host=${host%%/*}
 # Prints "<status> <seconds>"; the status alone is what the checks compare.
 get() { curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 5 --resolve "$host:443:$1" "https://$host/" || true; }
@@ -87,10 +87,10 @@ fail=0
 for edge in "$@"; do # the new route reaches each edge within a few seconds
 	code=000
 	for _ in 1 2 3 4 5 6; do code=$(get "${edge#*=}"); code=${code%% *}; code=${code:-000}; [ "$code" = 200 ] && break; sleep 5; done
-	echo "edge ${edge%%=*}: preview before the deploy https=$code"
+	echo "edge ${edge%%=*}: temporary before the deploy https=$code"
 	[ "$code" = 200 ] || fail=1
 done
-[ $fail = 0 ] || { echo "edge gate: FAIL (the preview never served; nothing deployed)"; exit 1; }
+[ $fail = 0 ] || { echo "edge gate: FAIL (the temporary tunnel never served; nothing deployed)"; exit 1; }
 
 sql "select id from paperboat.user_machines where state = 'online' and online and deleted_at is null and revoked_at is null and coalesce(enrolled_at, created_at) < now() - interval '$STABLE_MIN minutes';" >"$work/online-before"
 [ -s "$work/online-before" ] || { echo "edge gate: FAIL (could not read the machines online before the deploy)"; exit 1; }
@@ -148,7 +148,7 @@ for edge in "$@"; do
 	[ -z "$refs" ] || sql "select o.support_reference from paperboat.support_report_occurrences o join paperboat.support_report_groups g on g.owner_id=o.owner_id and g.fingerprint=o.fingerprint where o.support_reference in ($refs) and g.code = 'edge_error_page';" >"$work/pages-$target"
 	edge5xx=$(grep -c . "$work/5xx-$target" || true)
 	[ -s "$work/pages-$target" ] && edge5xx=$(grep -v -F -f "$work/pages-$target" "$work/5xx-$target" | grep -c . || true)
-	echo "edge $target: preview failures=$probes control=$control carrier=$carrier attach=$attach edge5xx=$edge5xx"
+	echo "edge $target: temporary failures=$probes control=$control carrier=$carrier attach=$attach edge5xx=$edge5xx"
 	grep -h 'carrier_connection_failed' "$log" | grep -o '"reason":"[a-z_]*"' | sort | uniq -c | sed 's/^/  carrier refusals: /' || true
 	[ "$probes$control$carrier$attach$edge5xx" = 00000 ] || fail=1
 	for component in edge:7278 relay:7280; do
