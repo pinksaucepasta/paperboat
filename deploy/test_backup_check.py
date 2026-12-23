@@ -1,15 +1,12 @@
 import json
-import os
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backup_check as bc  # noqa: E402
-import canary  # noqa: E402
 
 NOW = 1_800_000_000
 H, D = 3600, 86400
@@ -78,65 +75,6 @@ class ProblemsTest(unittest.TestCase):
         self.assertEqual(bc.problems(s, {}), {})
 
 
-class AdvanceTest(unittest.TestCase):
-    def step(self, state, s, at):
-        return bc.advance(state, s, at, "db")
-
-    def test_red_once_then_reminder_then_recovered_once(self):
-        bad = good(last_archived=NOW - 2 * H)
-        state, lines = self.step({}, bad, NOW)
-        self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith("canary RED: backup_archiver (db): last WAL archived 2.0 h ago"))
-        state, lines = self.step(state, bad, NOW + 300)
-        self.assertEqual(lines, [])
-        state, lines = self.step(state, bad, NOW + 6 * H)
-        self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith("canary STILL RED: backup_archiver"))
-        state, lines = self.step(state, good(now=NOW + 6 * H + 300, last_archived=NOW + 6 * H + 240, backups=[{"type": "full", "stop": NOW + 6 * H}]), NOW + 6 * H + 300)
-        self.assertEqual(lines, ["canary RECOVERED: backup_archiver (db)"])
-        self.assertEqual(self.step(state, good(now=NOW + 7 * H, last_archived=NOW + 7 * H - 60, backups=[{"type": "full", "stop": NOW + 6 * H}]), NOW + 7 * H)[1], [])
-
-    def test_failed_count_growth_is_measured_against_the_last_check(self):
-        state, lines = self.step({}, good(failed_count=4), NOW)
-        self.assertEqual((lines, state["failed_count"]), ([], 4))
-        state, lines = self.step(state, good(failed_count=7), NOW + 300)
-        self.assertIn("failed_count grew from 4 to 7", lines[0])
-        state, lines = self.step(state, good(failed_count=7), NOW + 600)
-        self.assertEqual(lines, ["canary RECOVERED: backup_archiver (db)"])
-
-    def test_two_checks_red_together_alert_separately(self):
-        _, lines = self.step({}, good(wal_bytes=20 * GB, backups=[]), NOW)
-        self.assertEqual([line.split(" (")[0] for line in lines], ["canary RED: backup_wal", "canary RED: backup_fresh"])
-
-    def test_unreachable_stays_quiet_for_two_checks_then_alerts_once_and_recovers(self):
-        state, lines = self.step({}, good(), NOW)
-        for i in (1, 2):
-            state, lines = self.step(state, None, NOW + i * 300)
-            self.assertEqual(lines, [])
-        state, lines = self.step(state, None, NOW + 900)
-        self.assertEqual(lines, ["canary RED: backup_check (db): could not be read for 3 checks in a row"])
-        state, lines = self.step(state, None, NOW + 1200)
-        self.assertEqual(lines, [])
-        state, lines = self.step(state, good(), NOW + 1500)
-        self.assertEqual(lines, ["canary RECOVERED: backup_check (db)"])
-
-    def test_a_blip_neither_clears_nor_repeats_a_red_check(self):
-        bad = good(wal_bytes=20 * GB)
-        state, _ = self.step({}, bad, NOW)
-        state, lines = self.step(state, None, NOW + 300)
-        self.assertEqual((lines, "backup_wal" in state["said"]), ([], True))
-        state, lines = self.step(state, bad, NOW + 600)
-        self.assertEqual(lines, [])
-
-    def test_a_red_check_survives_an_unreachable_host_without_recovering(self):
-        state, _ = self.step({}, good(wal_bytes=20 * GB), NOW)
-        for i in (1, 2, 3):
-            state, lines = self.step(state, None, NOW + i * 300)
-        self.assertEqual(len(lines), 1)
-        self.assertIn("backup_check", lines[0])
-        self.assertIn("backup_wal", state["said"])
-
-
 class SampleTest(unittest.TestCase):
     def sample(self, info):
         row = {"failed_count": 7, "last_failed": 1.0, "last_archived": 2.0, "stats_reset": 3.0, "data_dir": "/nonexistent/pg/main", "wal_bytes": 5}
@@ -159,30 +97,6 @@ class SampleTest(unittest.TestCase):
         info = [{"status": {"code": 0, "message": "ok"}, "backup": [{"type": "diff", "label": "x", "timestamp": {"start": 1, "stop": 9}, "database": {"id": 1}}]}]
         self.assertEqual(self.sample(info)["backups"], [{"type": "diff", "stop": 9}])
         self.assertEqual(self.sample([])["status"]["code"], 99)  # no such stanza
-
-
-class MainTest(unittest.TestCase):
-    def run_main(self, results):
-        sent = []
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"BACKUP_CHECK_HOST": "pbmonitor@db"}), \
-                patch.object(canary, "STATE", Path(directory)), patch.object(canary, "send_alert", sent.append), \
-                patch.object(bc, "read_host", side_effect=results), patch.object(bc.time, "time", return_value=NOW):
-            codes = [bc.main() for _ in results]
-            log = (Path(directory) / "alerts.log").read_text() if (Path(directory) / "alerts.log").exists() else ""
-        return codes, sent, log
-
-    def test_one_alert_per_change_reaches_the_canary_channel_and_the_log(self):
-        codes, sent, log = self.run_main([good(), good(last_archived=NOW - 2 * H), good(last_archived=NOW - 2 * H), good()])
-        self.assertEqual(codes, [0, 0, 0, 0])
-        self.assertEqual(len(sent), 2)
-        self.assertIn("canary RED: backup_archiver (db)", sent[0])
-        self.assertIn("canary RECOVERED: backup_archiver (db)", sent[1])
-        self.assertEqual(len(log.splitlines()), 2)
-
-    def test_an_unreadable_host_exits_nonzero(self):
-        codes, sent, _ = self.run_main([OSError("down")] * 3)
-        self.assertEqual(codes, [1, 1, 1])
-        self.assertEqual(len(sent), 1)
 
 
 if __name__ == "__main__":

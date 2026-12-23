@@ -8,7 +8,7 @@ from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).parent))  # gated-deploy.py imports health_report from its own directory
+sys.path.insert(0, str(Path(__file__).parent))  # gated-deploy.py imports its neighbours
 spec = importlib.util.spec_from_file_location('gated', Path(__file__).with_name('gated-deploy.py'))
 gated = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gated)
@@ -32,7 +32,7 @@ class Fake:
         self.skew = {}  # (commit, context) -> GitHub status state
         self.alerts = []
         self.published = []  # (commit, version) pushed as origin's deployed/<version>
-        self.reports = []  # (source, payload) pushed to the admin panel
+        self.reports = []  # (result, what, reason) told to the Problems page
 
     def sh(self, target, script, timeout=None):
         self.calls.append((target, script))
@@ -106,7 +106,7 @@ class GatedDeployTest(unittest.TestCase):
         self.assertFalse(any('--server-image' in s or 'pbh install' in s for _, s in fake.calls))
         self.assertIsNone(fake.lock)
         self.assertTrue(out[-1].startswith('kept'))
-        self.assertEqual([(s, p['rolled_back']) for s, p in fake.reports], [('deploy', False)])  # clears the panel alert
+        self.assertEqual(fake.reports, [('kept', 'W4 server 2')])  # clears an earlier deploy's problem
 
     def test_kept_deploy_records_the_deployed_commit_under_its_version(self):
         fake = Fake()
@@ -170,11 +170,9 @@ class GatedDeployTest(unittest.TestCase):
                                        'local': ('paperboat-relay:1', 'paperboat-edge:1')})
         rollback = [s for _, s in fake.calls if '--server-image' in s or 'pbh install' in s]
         self.assertEqual(len(rollback), 2)
-        (source, early), (_, report) = fake.reports  # the rollback is reported before and after the verdict
-        self.assertNotIn('green_after', early)
-        self.assertEqual((source, report['rolled_back'], report['green_after'], report['rollback_ok'], report['what']),
-                         ('deploy', True, True, True, 'W4 server 2'))
-        self.assertIn('relay:eu: connection refused', report['reason'])
+        (result, what, reason), = fake.reports
+        self.assertEqual((result, what), ('rolled_back', 'W4 server 2'))
+        self.assertIn('relay:eu: connection refused', reason)
         # server first, through pbh, replaced outright (no traffic steps for a rollback)
         self.assertIn('pbh update --server-image paperboat-server:1 --force', rollback[0])
         self.assertIsNone(fake.lock)
@@ -188,6 +186,7 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(fake.images['server'], 'paperboat-server:2')  # still on the failed build, said so below
         self.assertTrue(any('rollback: server rollout failed (exit 1)' in line and 'name already exists' in line for line in out))
         self.assertTrue(any('a rollback step failed' in line for line in out))
+        self.assertEqual([r[0] for r in fake.reports], ['not_rolled_back'])
 
     def test_red_after_migrations_without_schema_skew_pass_keeps_the_server_and_alerts(self):
         # 2026-11-21 07:54 IST: the rollback put .917 on the migrated schema (503s, edge 401s).
@@ -199,7 +198,7 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(len(fake.alerts), 1)
         self.assertIn('SERVER KEPT', fake.alerts[0])
         self.assertIn('Roll forward', fake.alerts[0])
-        self.assertEqual([(s, p['rolled_back'], p['kept_migrated']) for s, p in fake.reports], [('deploy', False, True)] * 2)
+        self.assertEqual([r[0] for r in fake.reports], ['not_rolled_back'])
         self.assertTrue(any('roll forward' in line for line in out))
         self.assertIsNone(fake.lock)
 

@@ -435,9 +435,9 @@ server back to .917 after migrations 477-490 had run; .917 could not serve on 49
   commit, 12 chars>` on the new server's commit is `success`. Otherwise the new server keeps serving, edges still
   roll back, an alert goes to the canary's `alerts.log` and `CANARY_ALERT_THREAD`, and the gate exits 6:
   roll forward with a fix.
-- With `PAPERBOAT_HEALTH_REPORT_URL` (the server's origin) and `PAPERBOAT_HEALTH_REPORT_TOKEN_FILE` set (a mode-0600
-  file holding the server's write-only `PAPERBOAT_HEALTH_REPORT_TOKEN`; no operator login), every gated deploy reports its outcome; an automatic rollback, or a server kept on the migrated schema, is an
-  alert in the admin bell until the next deploy that stays.
+- With `status` in `release.json` (`release.example.json`: the status Worker's origin and the file with the `deploy` key), `release.py`
+  and `gated-deploy.py` say how every deploy ended. A rollback, or a failed deploy that is still live, stays on the Problems page
+  until a deploy that is kept.
 - `SKEW_CHECK_PUBLISH=1 tools/device-smoke/skew_check.sh <previous release>` publishes that status (its schema
   stage runs the previous release's own server and `TestE2ECore` on a database migrated to HEAD), and its
   overall `paperboat/skew-check`, which release.yml requires, fails when the schema stage fails.
@@ -519,7 +519,7 @@ sign-in page) and as the owner (must end on the app), then checks that the conso
 keeps its hop chain, status, support reference and a screenshot (`shots/`, the newest 60). The owner's session is kept
 between runs; a password sign-in happens only when it is gone, at most one in 30 minutes.
 Install on the browser host, under `~/paperboat-browser-canary`: `tools/probe/{browser_canary.py,browser_canary.mjs,canary.py}`,
-`deploy/health_report.py` and `pw/node_modules/playwright-core` (the version of the image in `browser_canary.py`); the two
+and `pw/node_modules/playwright-core` (the version of the image in `browser_canary.py`); the two
 units in `~/.config/systemd/user/`; and, in `~/.config/paperboat-browser-canary/` (mode 700), the files `email` and
 `password` (mode 600: the canary account's, `ACCOUNT_EMAIL`/`ACCOUNT_PASSWORD_FILE` above) and `env` with
 `CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
@@ -530,81 +530,45 @@ On the probe device the access canary, the browser canary, the account probe and
 containers instead of these units: `tools/probe/device/README.md`.
 **Alerting:** set `BROWSER_CANARY_SSH=<browser host ssh target>` in the build host's `~/.config/paperboat-canary.env`. Each
 access run then collects the newest browser run into the canary state (`browser-history.jsonl`, `status.json`,
-`alerts.log`, the alert thread, the admin panel); a `browser_*` step alerts on one failure, and no run
+`alerts.log`, the alert thread, the status Worker); a `browser_*` step alerts on one failure, and no run
 for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`; no deploy reads either.
-A canary report the admin panel refuses or drops three runs in a row alerts once and sets `health_push_red`, also never `red`.
 
 Not covered yet: the browser terminal attach (needs a signed-in browser), a machine behind NAT or forced
 onto the relay (both canaries are on public cloud hosts and usually connect directly), macOS and Windows
 canaries.
 
-## Production host capacity alerts
+## What our own hosts report
 
-On the production canary runner, add `CANARY_RESOURCE_HOSTS` to
-`~/.config/paperboat-canary.env`. List the production control plane, database,
-and every managed edge and relay host, using one entry per physical or virtual
-host. Use `local` for the runner itself and existing noninteractive SSH
-destinations for the others. The control plane, the database and the console each have their own host, so the current
-inventory is `CANARY_RESOURCE_HOSTS="root@coolify root@db root@console local"` plus the managed edge hosts.
-The SSH user needs Python 3 and read access to the host's Linux counters.
+Every alert about Paperboat's own production is on one page: Problems in the admin panel, fed by the status Worker
+([status/README.md](../status/README.md) "Problems": its sources, the one table of rules and who gets a mail). Two reporters come from here:
 
-Install `paperboat-host-resources.service` and `paperboat-host-resources.timer`
-from this directory in `~/.config/systemd/user/`, then run
-`systemctl --user daemon-reload` and
-`systemctl --user enable --now paperboat-host-resources.timer`. Check
-`journalctl --user -u paperboat-host-resources.service` for sampling errors.
+- **Edge and relay hosts** need nothing: pbh sends the use of a managed machine's disks, memory, CPU and open files with its
+  check-in every minute, from its enrolment on, and the server passes all of them to the Worker in one answer.
+- **The server, database and console host** each run `host_report.py` as the service `paperboat-host-report`: the same numbers every
+  minute, straight to the Worker, so a dead server or admin panel cannot hide them. The database host adds its backups every five minutes.
 
-The timer checks memory in use, CPU busy time between samples, each persistent
-local filesystem, and allocated file descriptors against the host's capacity.
-The policy in `host_resources.py` fires at 80% (warning) or 90% (critical) for
-three minutes and clears each level five percentage points below its trigger.
-The runner also pushes the latest of both with that token (`PAPERBOAT_HEALTH_REPORT_URL` and
-`PAPERBOAT_HEALTH_REPORT_TOKEN_FILE`, as for the gated deploy) so the admin panel's
-Servers > "Hosts & canary" tab shows each host's percentages and the canary's state, and its notices bell lists
-the open alerts. A report older than five minutes is itself an open alert. Transitions go to the canary's `alerts.log`, its
-`CANARY_ALERT_THREAD`. A host whose sample fails three times in a row
-is reported once as UNKNOWN (and RECOVERED when sampling works), so a broken ssh key cannot silence it. Resource status is kept in `host-resources.json` in
-the canary state directory.
+Install it, and update it after a change to its files, from a checkout (it runs as the unprivileged user `pbmonitor`; the key can
+write that host's own row and nothing else):
 
-## Database backup checks
+    deploy/host-report-install.sh root@<server host>   server  https://<status page host> ~/.config/paperboat-status/host-server.key
+    deploy/host-report-install.sh root@<database host> db      https://<status page host> ~/.config/paperboat-status/host-db.key
+    deploy/host-report-install.sh root@<console host>  console https://<status page host> ~/.config/paperboat-status/host-console.key
 
-`tools/probe/backup_check.py`, run every 5 minutes by `paperboat-backup-check.service` and `.timer` (user units on the
-canary host, installed like the host capacity ones), reads the database host over ssh (`BACKUP_CHECK_HOST` in
-`~/.config/paperboat-canary.env`; a new variable, so the old `backup_watch.sh` keeps its own `BACKUP_DB_HOST` until it is removed) and alerts through `canary.send_alert`: `alerts.log`, the status Worker and
-`CANARY_ALERT_THREAD`. It replaces `pgbackrest/backup_watch.sh`: a failed backup, a dead Storage Box or an expired key must reach
-someone before `pg_wal` fills the disk and Postgres stops. Thresholds are `LIMITS` at the top of the file, nowhere else:
+Remove it: `systemctl disable --now paperboat-host-report`, then delete the unit, `/usr/local/lib/paperboat-host-report`,
+`/etc/paperboat-host-report` and, on the database host, `/etc/sudoers.d/pbmonitor` and the role.
 
-| Alert | Fires when |
+**Backup checks** (`backup_check.py`; every threshold is in its `LIMITS`): a failed backup, a dead Storage Box or an expired key must
+reach someone before `pg_wal` fills the disk and Postgres stops.
+
+| Check | Wrong when |
 |---|---|
 | `backup_archiver` | `pg_stat_archiver.last_failed_time` is newer than `last_archived_time` (or nothing was ever archived), `failed_count` grew by 3 since the last check (one healed blip stays quiet), or no WAL was archived for 60 min (`archive_timeout` forces a switch only after a write) |
-| `backup_wal` | `pg_wal` is above 20% of its filesystem (a disk filling with data is the host capacity alert, 90% critical) |
+| `backup_wal` | `pg_wal` is above 20% of its filesystem |
 | `backup_fresh` | `pgbackrest info` reports a problem, the newest backup (full or diff) is older than 30 h (daily + 6 h), or the newest full is older than 8 days (weekly + 1 day) |
-| `backup_check` | the host could not be read in 3 checks in a row (a single ssh blip stays quiet) |
 
-Each change alerts once (`canary RED: <check> (<host>): <what>`), `STILL RED` every 6 h, `RECOVERED` once. Tests:
-`tools/probe/test_backup_check.py` (fixed samples, no host).
-
-**Read-only access on the database host** (once, on the operator's go; the check changes nothing there and no backup secret
-leaves it: it ships its own source over ssh and gets back numbers and timestamps only). A dedicated unix user, a same-named
-Postgres role that is only `pg_monitor`, and sudo for the one `pgbackrest info` command; put its ssh key in
-`BACKUP_CHECK_HOST=pbmonitor@<db>`:
-
-    useradd -m -s /bin/bash pbmonitor
-    install -d -m 700 -o pbmonitor -g pbmonitor ~pbmonitor/.ssh
-    # the canary host's public key, locked to the one command it runs (it sends this script on stdin):
-    echo 'restrict,command="python3 - --sample" <canary host public key>' > ~pbmonitor/.ssh/authorized_keys
-    chown pbmonitor: ~pbmonitor/.ssh/authorized_keys && chmod 600 ~pbmonitor/.ssh/authorized_keys
-    sudo -u postgres psql -c 'create role pbmonitor login' -c 'grant pg_monitor to pbmonitor'
-    echo 'pbmonitor ALL=(postgres) NOPASSWD: /usr/bin/pgbackrest --stanza=paperboat info --output=json' > /tmp/pbmonitor.sudoers
-    visudo -cf /tmp/pbmonitor.sudoers && install -m 0440 /tmp/pbmonitor.sudoers /etc/sudoers.d/pbmonitor; rm -f /tmp/pbmonitor.sudoers
-
-Not covered: a failed `verify` or monthly `restore-test` (cron since the one-wrapper change; their output is in
+On the database host the installer gives `pbmonitor` a same-named Postgres role that is only `pg_monitor`, and sudo for the one
+`pgbackrest info` command; no backup secret leaves the host. Not covered: a failed `verify` or monthly `restore-test` (cron; their output is in
 `/var/log/pgbackrest/paperboat-backup.log`). A failed backup shows as `backup_fresh` within 30 h.
-
-Install the units like the others (`cp deploy/paperboat-backup-check.* ~/.config/systemd/user/`, `systemctl --user daemon-reload`,
-`systemctl --user enable --now paperboat-backup-check.timer`), then prove it live: `systemctl --user start paperboat-backup-check`
-exits 0 and `~/.local/state/paperboat-canary/backup-check.json` shows `"misses": 0`. **These checks must be live before the old
-`pgbackrest-*.timer`, `paperboat-restore-test` and `paperboat-backup-watch` units are removed.**
 
 ## Server, edge and relay logs
 

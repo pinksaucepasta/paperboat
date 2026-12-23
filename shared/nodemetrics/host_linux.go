@@ -26,7 +26,7 @@ func (s *HostSampler) Sample() (HostUsage, error) {
 	for _, mount := range parseMounts(text[3]) {
 		var stat syscall.Statfs_t
 		if err := syscall.Statfs(mount, &stat); err != nil {
-			return out, err
+			continue // a mount that hangs dead says nothing about the disks
 		}
 		used := stat.Blocks - stat.Bfree
 		out.Disks[mount] = percentOf(used, used+stat.Bavail) // as df counts it: without the blocks kept for root
