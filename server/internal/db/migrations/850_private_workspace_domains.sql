@@ -24,8 +24,11 @@ CREATE FUNCTION paperboat.publish_private_domain() RETURNS trigger LANGUAGE plpg
 DECLARE
     d paperboat.workspace_domains := CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 BEGIN
-    PERFORM paperboat.publish_account_topic(CASE WHEN d.owner_team_id IS NULL THEN ARRAY[d.account_id] ELSE
-        ARRAY(SELECT account_id FROM paperboat.team_members WHERE team_id = d.owner_team_id AND active) END, 'machine_access');
+    IF d.owner_team_id IS NULL THEN
+        PERFORM paperboat.publish_account_topic(ARRAY[d.account_id], 'machine_access');
+    ELSE
+        PERFORM paperboat.publish_team_topics(ARRAY[d.owner_team_id], ARRAY['machine_access']);
+    END IF;
     RETURN NULL;
 END;
 $$;

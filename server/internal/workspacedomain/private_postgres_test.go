@@ -91,7 +91,7 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	workspaces := workspace.New(database)
 	bumps := func() (n int) {
 		t.Helper()
-		must(database.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.account_topic_bumps WHERE account_id=$1 AND topic='machine_access'`, member).Scan(&n))
+		must(database.Pool().QueryRow(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='machine_access'`, member).Scan(&n))
 		return n
 	}
 	// check runs the DNS check and returns what a member's computers are given.
