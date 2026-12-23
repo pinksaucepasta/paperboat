@@ -37,7 +37,8 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
-serves it at a name under your own verified domain too, web, TCP and UDP alike.
+serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
+region and a port, or on your own edges your domain's name for the region, else the server's IP address.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
 port).
 
@@ -185,7 +186,7 @@ Each change may return an operation that is still connecting; see pb tunnel stat
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com`},
 	"pb tunnel route add": {
 		Long: `Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname it answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
+the hostname an http or tls route answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -200,7 +201,7 @@ to 4).
 ` + waitNote,
 		Example: `
   pb tunnel route add web --name app --to http://127.0.0.1:8080 --domain app.example.com
-  pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432 --domain db.example.com
+  pb tunnel route add web --name db --protocol tcp --to tcp://127.0.0.1:5432
   pb tunnel route add game --name voice --to udp://127.0.0.1:9987
   pb tunnel route add web --name docs --to http://127.0.0.1:3000 --domain app.example.com --path /docs --wait`},
 	"pb tunnel route list": {

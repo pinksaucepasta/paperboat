@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"sort"
 	"strconv"
@@ -59,6 +58,8 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		port = publicRoutePort(*result.Route)
 	}
 	switch {
+	case result.Tunnel.StableEndpoint == "" && port != "":
+		fmt.Fprintf(&output, "Public address: %s\n", missingPortAddress(result.Tunnel))
 	case result.Tunnel.StableEndpoint == "":
 		fmt.Fprintln(&output, "Public address: waiting for a hostname under a verified domain (pb domain list)")
 		if len(result.Domains) == 0 {
@@ -73,7 +74,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		if result.UDPRoute != nil {
 			protocol = "TCP and UDP"
 		}
-		fmt.Fprintf(&output, "%s (%s) -> %s\n", net.JoinHostPort(result.Route.HostMatch.Hostname, port), protocol, origin)
+		fmt.Fprintf(&output, "%s (%s) -> %s\n", portEndpoint(*result.Route, port), protocol, origin)
 	default:
 		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
 		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {
@@ -86,10 +87,7 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		fmt.Fprintf(&output, "Status: %s", tunnelOperationHuman(result.Operation))
 	}
 	for _, domain := range result.Domains {
-		if result.UDPRoute != nil && domain.Domain.RouteID == result.UDPRoute.ID {
-			continue // the TCP route's line says it
-		}
-		fmt.Fprintf(&output, "\nAlso at: %s", tunnelDomainText(domain.Domain, port))
+		fmt.Fprintf(&output, "\nAlso at: %s", tunnelDomainText(domain.Domain))
 	}
 	if result.Recovery != "" {
 		fmt.Fprintf(&output, "\nNext: %s", result.Recovery)
@@ -97,17 +95,9 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	return output.String()
 }
 
-// tunnelDomainText is where a hostname of your own is reached: a web link with its certificate, or host:port and the DNS
-// record it needs.
-func tunnelDomainText(domain api.TunnelDomain, port string) string {
-	if port == "" {
-		return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
-	}
-	text := net.JoinHostPort(domain.Hostname, port)
-	if domain.DNS.Target != "" {
-		text += fmt.Sprintf("\nAdd this DNS record for it: %s CNAME %s", domain.Hostname, domain.DNS.Target)
-	}
-	return text
+// tunnelDomainText is where a hostname of your own is reached: a web link with its certificate.
+func tunnelDomainText(domain api.TunnelDomain) string {
+	return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
 }
 
 // publicRoutePort is the public port of a TCP or UDP route, "" for any other.
@@ -273,7 +263,7 @@ func tunnelCreateCommand() *cobra.Command {
 			return localArgumentError("--region is for public TCP and UDP tunnels")
 		}
 		if subdomain != "" && (scheme == "tcp" || scheme == "udp") {
-			return localArgumentError("--subdomain is for web apps; a TCP or UDP tunnel is at its region's address and port. Use --domain for a name of your own")
+			return localArgumentError("--subdomain is for web apps; a TCP or UDP tunnel is at its region's address and port")
 		}
 		if scheme == "udp" || udpAddress != "" {
 			if mode != "" && mode != "public" || len(allowed) > 0 {
@@ -301,8 +291,8 @@ func tunnelCreateCommand() *cobra.Command {
 			expires = &value
 		}
 		domains, _ := command.Flags().GetStringSlice("domain")
-		if len(domains) > 0 && scheme == "tcp" && mode == "private" {
-			return localArgumentError("a private TCP tunnel is opened with pb access and has no address; --domain needs --public")
+		if len(domains) > 0 && (scheme == "tcp" || scheme == "udp") {
+			return localArgumentError("--domain is for web apps; a TCP or UDP tunnel is at its region's address and port")
 		}
 		seenDomains := make(map[string]struct{}, len(domains))
 		for i, hostname := range domains {
@@ -335,7 +325,7 @@ func tunnelCreateCommand() *cobra.Command {
 		if udpAddress != "" {
 			routeCount = 2
 		}
-		workflow, err := tunnelDependenciesOf(ctx).beginWorkflow(ctx, tunnelCreateWorkflowRequest{Name: name, RequestDigest: requestDigest, DomainCount: len(domains) * routeCount, ExpiresAt: expires})
+		workflow, err := tunnelDependenciesOf(ctx).beginWorkflow(ctx, tunnelCreateWorkflowRequest{Name: name, RequestDigest: requestDigest, DomainCount: len(domains), ExpiresAt: expires})
 		if err != nil {
 			return fmt.Errorf("begin tunnel create recovery workflow: %w", err)
 		}
@@ -433,8 +423,8 @@ func tunnelCreateCommand() *cobra.Command {
 				}
 			}
 			journal = workflow.Snapshot()
-			for index := range len(domains) * routeCount {
-				hostname, routeID := domains[index/routeCount], routes.Items[index%routeCount].ID
+			for index, hostname := range domains {
+				routeID := routes.Items[0].ID
 				domainState := journal.Domains[index]
 				var domain api.TunnelDomainMutation
 				var domainErr error
@@ -552,6 +542,9 @@ func waitForCreatedTunnelDomain(command *cobra.Command, client *api.Client, init
 }
 
 func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
+	if result.Route != nil && publicRoutePort(*result.Route) != "" {
+		return "`pb tunnel show " + result.Tunnel.ID + "` has the address once there is one."
+	}
 	if len(result.Domains) == 0 {
 		if result.Route != nil {
 			return fmt.Sprintf("A self-hosted tunnel is served at your own hostname: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (pb domain list), then rerun this create command.", result.Tunnel.ID, result.Route.ID)

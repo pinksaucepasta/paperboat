@@ -893,7 +893,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return ResourceMutationRecord{}, err
 	}
 	var result ResourceMutationRecord
-	portDomain := ""
 	err := r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -918,6 +917,9 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		}
 		if route.DeletedAt.Valid || route.DesiredState == "deleted" {
 			return ErrRouteNotFound
+		}
+		if publicPortProtocol(route.Protocol) {
+			return refusePortNameTx(ctx, tx, route)
 		}
 		var allowed bool
 		if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,owner_team_id)='managed-only' OR paperboat.selfhost_publication_hostname_allowed($3) FROM paperboat.tunnels WHERE id=$1 AND account_id=$2`, input.TunnelID, input.AccountID, input.Hostname).Scan(&allowed); err != nil {
@@ -948,31 +950,17 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, dbsqlc.GetTunnelDomainByHostnameV1Params{
-			Hostname: input.Hostname, PortOnly: publicPortProtocol(route.Protocol), RouteID: input.RouteID, WorkspaceDomainID: workspaceDomain.ID}); lookupErr == nil {
+		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, input.Hostname); lookupErr == nil {
 			if err := domainClaimError(existing, workspaceDomain.ID, input.Now); err != nil {
 				return err
 			}
 		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return translate(lookupErr)
 		}
-		// A domain on a public TCP or UDP port points at the region the port is in.
-		var targets []string
-		if publicPortProtocol(route.Protocol) {
-			var host string
-			if err := tx.QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1),'')`, tunnel.ID).Scan(&host); err != nil {
-				return translate(err)
-			}
-			if host != "" {
-				targets = []string{host}
-			}
+		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
+		if err != nil {
+			return err
 		}
-		if targets == nil {
-			if targets, err = publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint); err != nil {
-				return err
-			}
-		}
-
 		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"
@@ -992,7 +980,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		domain, err := q.CreateTunnelDomainV1(ctx, dbsqlc.CreateTunnelDomainV1Params{ID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, RouteID: input.RouteID,
 			Hostname: input.Hostname, MatchType: input.MatchType, OwnershipChallengeReference: input.ChallengeReference, DnsTarget: input.DNSTarget,
 			ObservedRecords: []byte("[]"), CertificateStrategy: input.CertificateStrategy, DnsProvider: input.DNSProvider, ExpectedRecords: input.ExpectedRecords, Now: input.Now,
-			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}, PortOnly: publicPortProtocol(route.Protocol)})
+			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}})
 		if err != nil {
 			return translate(err)
 		}
@@ -1013,15 +1001,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		result = ResourceMutationRecord{Domain: domain, Operation: op, Changed: true}
-		if domain.PortOnly {
-			portDomain = workspaceDomain.ID
-		}
 		return nil
 	})
-	if err == nil && portDomain != "" {
-		// The name's own DNS record is looked for now. The binding stands without this: the hourly check comes anyway.
-		_, _ = r.db.Queries().CheckWorkspaceDomainNow(ctx, dbsqlc.CheckWorkspaceDomainNowParams{ID: portDomain, Now: input.Now})
-	}
 	return result, translate(err)
 }
 

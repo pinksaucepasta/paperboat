@@ -590,6 +590,10 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_not_verified", "This hostname's domain is not verified yet. Add its DNS records (Domains page or pb domain show <domain>), then check again.", "unchanged", true, "verify_workspace_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrPortHostname):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "hostname_not_available", err.Error(), "unchanged", false, "use_region_address"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionHostname):
+		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", err.Error(), "unchanged", false, "choose_different_hostname"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
