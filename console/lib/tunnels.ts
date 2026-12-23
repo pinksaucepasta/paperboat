@@ -15,7 +15,10 @@ import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 /** One with a tunnel_id was made into that tunnel: it is a preview no more, and in no list of them. */
 export type Preview = Data<"/v1/previews">["items"][number]
-export type Tunnel = Data<"/v1/tunnels">["items"][number]
+export type Tunnel = Data<"/v1/tunnels">["items"][number] & {
+  /** Where a public TCP or UDP one enters. */
+  region?: { id: string; name: string; online: boolean }
+}
 export type TunnelRoute = Data<"/v1/tunnels/{tunnel_id}/routes">["items"][number]
 export type TunnelDomain = Data<"/v1/tunnels/{tunnel_id}/domains">["items"][number]
 export type TunnelHealth = Data<"/v1/tunnels/{tunnel_id}/status">
@@ -24,56 +27,44 @@ const previewPath = (id: string) => `previews/${encodeURIComponent(id)}`
 const tunnelPath = (id: string) => `tunnels/${encodeURIComponent(id)}`
 
 export const tunnelKeys = {
-  previews: (workspace: string) => ["previews", workspace] as const,
-  tunnels: (workspace: string) => ["tunnels", workspace] as const,
   tunnel: queryKeys.tunnel,
   health: (id: string) => ["tunnel", id, "health"] as const,
   routes: queryKeys.tunnelRoutes,
   domains: (id: string) => ["tunnel", id, "domains"] as const,
 }
 
-/** Every page of a cursor collection, bounded so one huge account cannot stall the page. */
+type PublicationPage = Omit<Data<"/v1/publications">, "items"> & { items: (Preview | Tunnel)[] | null }
+export type PublicationFilters = { workspace: string; q: string; page: number; state: string; machine?: string }
+
 /**
- * One page of the workspace's live or ended previews, searched, filtered and counted by the server;
- * `machine` narrows it to the previews one machine serves.
+ * One page of the workspace's tunnels and previews together, what runs first, searched, filtered and counted by the
+ * server. Without a `state` the ended ones are left out; `counts` says how many each state has. `["tunnels"]` is the
+ * prefix of this list: refresh it after any change to either.
  */
-export const previewsPageQuery = (options: {
-  workspace: string
-  ended: boolean
-  q: string
-  page: number
-  machine?: string
-}) =>
+export const publicationsQuery = (options: PublicationFilters) =>
   queryOptions({
-    queryKey: [...tunnelKeys.previews(options.workspace), "page", options],
-    queryFn: ({ signal }) =>
-      cursorPage<Preview>(
-        "previews",
+    queryKey: queryKeys.publications(options.workspace, options),
+    queryFn: async ({ signal }) => {
+      let counts = { live: 0, paused: 0, ended: 0 }
+      const page = await cursorPage<Preview | Tunnel, PublicationPage>(
+        "publications",
         {
           workspace: options.workspace,
-          state: options.ended ? "ended" : "active",
           ...(options.q && { q: options.q }),
+          ...(options.state && { state: options.state }),
           ...(options.machine && { machine_id: options.machine }),
         },
         options.page,
         signal,
-      ),
+        (raw) => {
+          counts = raw.counts
+          return raw
+        },
+      )
+      return { ...page, counts }
+    },
     placeholderData: keepWithinWorkspace(options.workspace),
-    refetchInterval: 10_000,
-  })
-
-/** How many live, or ended, previews there are, from the server's total. */
-export const previewTotalQuery = (workspace: string, ended: boolean, machine?: string) =>
-  queryOptions({
-    queryKey: [...tunnelKeys.previews(workspace), "total", ended, machine ?? ""] as readonly unknown[],
-    queryFn: async ({ signal }) =>
-      (
-        await api<Data<"/v1/previews">>(
-          `previews?${new URLSearchParams({ workspace, state: ended ? "ended" : "active", limit: "1", ...(machine && { machine_id: machine }) })}`,
-          { signal },
-        )
-      ).total,
-    refetchInterval: 30_000,
+    refetchInterval: 15_000,
   })
 
 /** One page of the workspace's tunnels (deleted ones are left out by the server). */
@@ -157,7 +148,7 @@ async function previewEtag(id: string) {
     throw new ApiError(
       response.status,
       "unavailable",
-      "Couldn’t read the preview. Try again.",
+      "Couldn’t read the tunnel. Try again.",
       undefined,
       undefined,
       traceFrom(response),
@@ -252,27 +243,38 @@ export const createTunnel = (input: {
   machineId: string
   workspace: string
   name: string
+  /** The name its address starts with; a random one without. */
+  subdomain?: string
   port: number
   access: Tunnel["access_mode"]
-  udp: boolean
+  scheme: "http" | "tcp" | "udp"
+  /** Which of your own regions a TCP or UDP one enters through; the primary one without. */
+  region?: string
+  /** A TCP one that serves UDP too, on the same port. */
+  alsoUdp?: boolean
   /** Its time limit; 0 for none. */
   hours: number
   /** The person said yes to sharing a service that is often abused (`confirm_abused_service`). */
   acknowledge: boolean
-}) =>
-  change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
+}) => {
+  const origin = (scheme: string) => ({
+    scheme,
+    address: `localhost:${input.port}`,
+    ...(input.acknowledge && { acknowledge_abuse_risk: true }),
+  })
+  return change<Tunnel>(`machines/${encodeURIComponent(input.machineId)}/tunnels`, "POST", {
     body: {
       workspace: input.workspace,
       name: input.name,
+      ...(input.subdomain && { subdomain: input.subdomain }),
       access_mode: input.access,
+      ...(input.region && { region: input.region }),
       ...(input.hours > 0 && { expires_at: new Date(Date.now() + input.hours * 3_600_000).toISOString() }),
-      origin: {
-        scheme: input.udp ? "udp" : "http",
-        address: `localhost:${input.port}`,
-        ...(input.acknowledge && { acknowledge_abuse_risk: true }),
-      },
+      origin: origin(input.scheme),
+      ...(input.alsoUdp && { udp_origin: origin("udp") }),
     },
   })
+}
 
 /** Files that open in the browser from a shared-file preview; anything else downloads. */
 export function opensInBrowser(file: { name: string; type: string }) {
@@ -306,7 +308,7 @@ export const resumeTunnel = (tunnel: Tunnel) => change(`${tunnelPath(tunnel.id)}
 export const deleteTunnel = (tunnel: Tunnel) => change(tunnelPath(tunnel.id), "DELETE", { etag: tunnel.etag })
 export const patchTunnel = (
   tunnel: Tunnel,
-  patch: { name?: string; access_mode?: Tunnel["access_mode"]; subdomain?: string },
+  patch: { name?: string; access_mode?: Tunnel["access_mode"]; subdomain?: string; expires_at?: null },
 ) => change<Tunnel>(tunnelPath(tunnel.id), "PATCH", { etag: tunnel.etag, body: patch })
 
 /** The server's rule for a tunnel address label (tunnelv1 validateSubdomain): 3–63 lowercase letters, digits, hyphens. */
@@ -325,8 +327,40 @@ export const subdomainAvailabilityQuery = (id: string, subdomain: string) =>
     staleTime: 10_000,
   })
 
+/**
+ * The same for a tunnel about to be made in the workspace, and the domain its address will be under; an empty name asks
+ * only for that.
+ */
+export const newSubdomainQuery = (workspace: string, subdomain: string) =>
+  queryOptions({
+    queryKey: ["tunnels", "subdomain", workspace, subdomain] as const,
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/tunnels/subdomain-availability">>(
+        `tunnels/subdomain-availability?${new URLSearchParams({ subdomain, workspace, protocol: "http" })}`,
+        { signal },
+      ),
+    retry: false,
+    staleTime: 10_000,
+  })
+
+/** Your own regions, none for a workspace on Paperboat's edges. */
+export const ownRegionsQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: ["tunnels", "regions", workspace] as const,
+    queryFn: ({ signal }) =>
+      api<{ regions: { id: string; name: string; online: boolean; primary: boolean }[] }>(
+        `regions/own?workspace=${encodeURIComponent(workspace)}`,
+        { signal },
+      ),
+  })
+
+/** Whether a name can start an address: the server's rules, said before asking it. */
+export const wellFormedSubdomain = (name: string) =>
+  subdomainPattern.test(name) && !/^\d+$/.test(name) && !name.startsWith("xn--")
+
 export type RouteInput = {
   name: string
+  protocol: TunnelRoute["protocol"]
   host_match: TunnelRoute["host_match"]
   path_prefix: string | null
   origin: {
@@ -335,6 +369,8 @@ export type RouteInput = {
     preserve_host: boolean
     acknowledge_abuse_risk?: true
   }
+  /** Where a TCP or UDP route enters, of your own regions; the primary one without. */
+  region?: string
 }
 
 /** Creates a route and returns its ID (from the route, or from the operation still applying it). */
@@ -342,12 +378,7 @@ export async function createRoute(tunnelId: string, input: RouteInput) {
   const result = await change<{ kind: string; id: string; resource_id?: string }>(
     `${tunnelPath(tunnelId)}/routes`,
     "POST",
-    {
-      body: {
-        ...input,
-        protocol: input.origin.scheme === "tcp" || input.origin.scheme === "udp" ? input.origin.scheme : "http",
-      },
-    },
+    { body: input },
   )
   return result.kind === "operation" ? result.resource_id! : result.id
 }
@@ -401,6 +432,13 @@ export function addressParts(endpoint: string) {
   const dot = Math.max(host.indexOf("."), 0)
   return { label: host.slice(0, dot), base: host.slice(dot) }
 }
+/**
+ * What leads to a tunnel: its https link, or a TCP or UDP service's host:port. A private TCP tunnel has no address: pb
+ * opens it on one of its owner's machines.
+ */
+export const tunnelAddress = (tunnel: Tunnel) =>
+  isPrivatePort(tunnel) ? `pb access tunnel ${tunnel.name}` : tunnel.stable_endpoint
+export const isPrivatePort = (tunnel: Tunnel) => tunnel.access_mode === "private" && tunnel.target?.scheme === "tcp"
 /** Whether a browser can open a tunnel's address; one that serves only TCP or UDP ports is a host:port. */
 export const isWebAddress = (address: string) => address.startsWith("https://")
 export const urlOf = (host: string) => (/^[a-z]+:\/\//.test(host) ? host : `https://${host}`)
@@ -433,6 +471,28 @@ export const saveIpRules = (kind: "tunnel" | "preview", id: string, rules: IPRul
     headers: { "content-type": "application/json" },
     body: JSON.stringify(rules),
   })
+
+export type AccessKey = Data<"/v1/tunnels/{tunnel_id}/access-keys">["items"][number]
+
+const accessKeysPath = (kind: "tunnel" | "preview", id: string) =>
+  `${kind === "tunnel" ? tunnelPath(id) : previewPath(id)}/access-keys`
+
+export const accessKeysQuery = (kind: "tunnel" | "preview", id: string) =>
+  queryOptions({
+    queryKey: [kind, id, "access-keys"] as const,
+    queryFn: ({ signal }) => api<{ items: AccessKey[] }>(accessKeysPath(kind, id), { signal }),
+  })
+
+/** The answer carries the key itself, which the server never shows again. */
+export const createAccessKey = (kind: "tunnel" | "preview", id: string, name: string) =>
+  api<AccessKey & { secret: string }>(accessKeysPath(kind, id), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  })
+
+export const deleteAccessKey = (kind: "tunnel" | "preview", id: string, key: string) =>
+  api(`${accessKeysPath(kind, id)}/${encodeURIComponent(key)}`, { method: "DELETE" })
 
 export type ViewerPolicy = Data<"/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}">
 /** One route of a preview or tunnel: a viewer policy is kept per route. */

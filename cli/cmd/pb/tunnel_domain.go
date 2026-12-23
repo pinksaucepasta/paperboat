@@ -89,7 +89,7 @@ func domainAddCommand() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Serving https://%s; certificate: %s; status: %s", out.Domain.Hostname, out.Domain.Certificate.State, tunnelOperationHuman(out.Operation)))
+		return tunnelOutput(command, out, fmt.Sprintf("Serving %s; status: %s", tunnelDomainText(out.Domain), tunnelOperationHuman(out.Operation)))
 	})
 	command.Flags().String("route", "", "route to serve at the hostname (default: the tunnel's only route)")
 	tunnelMutationWaitFlags(command)

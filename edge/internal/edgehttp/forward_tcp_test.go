@@ -124,10 +124,13 @@ type directory struct {
 }
 
 func (d *directory) setPorts(ports ...uint16) { d.mu.Lock(); d.ports = ports; d.mu.Unlock() }
-func (d *directory) TCPPorts() []uint16 {
+func (d *directory) TCPPorts() (ports []nodemesh.EntryPort) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return append([]uint16(nil), d.ports...)
+	for _, port := range d.ports {
+		ports = append(ports, testPort(port))
+	}
+	return ports
 }
 func (d *directory) Holders(key string) []string {
 	d.mu.Lock()
@@ -180,6 +183,7 @@ func tcpHolder(t *testing.T, n *tcpNode, port uint16) (*testCarrierClient, conne
 		t.Fatal(err)
 	}
 	decision := publicTCPDecision(time.Now().UTC(), port)
+	decision.Binding.Entry = "test"
 	n.authority.set(decision)
 	return connector, decision
 }
@@ -202,7 +206,7 @@ func startForwarder(t *testing.T, allowed func(host, address string) bool) (port
 		holder := newTCPNode(t, false, allowed)
 		connector, _ = tcpHolder(t, holder, port)
 		forwarder := newTCPNode(t, true, nil)
-		forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
+		forwarder.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(testPort(port)): {holder}}}})
 		return forwarder.reconcileOrClose(t.Context())
 	})
 	return port, connector
@@ -352,14 +356,14 @@ func TestForwardTCPNotHolderTriesNextHolder(t *testing.T) {
 		// A node with a decision but no attached carrier also refuses before the visitor is acknowledged.
 		noCarrier := newTCPNode(t, false, nil)
 		noCarrier.authority.set(publicTCPDecision(time.Now().UTC(), port))
-		if err := stale.p.InjectTCP(nil, port); err == nil || !errors.Is(err, errNoPublicTCPTunnel) {
+		if err := stale.p.InjectTCP(nil, testPort(port)); err == nil || !errors.Is(err, errNoPublicTCPTunnel) {
 			t.Fatalf("a node without the tunnel took the visitor: %v", err)
 		}
-		if err := noCarrier.p.InjectTCP(nil, port); !errors.Is(err, errNoPublicTCPTunnel) {
+		if err := noCarrier.p.InjectTCP(nil, testPort(port)); !errors.Is(err, errNoPublicTCPTunnel) {
 			t.Fatalf("a node without the carrier took the visitor: %v", err)
 		}
 		forwarder := newTCPNode(t, true, nil)
-		dir = &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {stale, noCarrier, holder}}}
+		dir = &directory{t: t, ports: []uint16{port}, holders: map[string][]*tcpNode{nodemesh.TCPKey(testPort(port)): {stale, noCarrier, holder}}}
 		forwarder.p.SetForwarding(ForwardHooks{Forwarder: dir})
 		return forwarder.reconcileOrClose(t.Context())
 	})
@@ -407,11 +411,11 @@ func bindDirectoryPorts(t *testing.T, p1, p2, p3 uint16) error {
 		return err
 	}
 	n.p.mu.Lock()
-	one, three := n.p.listeners["listener_1"], n.p.listeners[nodemesh.TCPKey(p1)]
-	_, forwardedThree := n.p.listeners[nodemesh.TCPKey(p3)]
+	one, three := n.p.listeners["listener_1"], n.p.listeners[nodemesh.TCPKey(testPort(p1))]
+	_, forwardedThree := n.p.listeners[nodemesh.TCPKey(testPort(p3))]
 	count := len(n.p.listeners)
 	n.p.mu.Unlock()
-	if one == nil || one.forwardPort != 0 || three != nil || forwardedThree || count != 2 {
+	if one == nil || one.forward.Port != 0 || three != nil || forwardedThree || count != 2 {
 		t.Fatalf("local decisions did not win: listener_1=%v forwarded p1=%v forwarded p3=%v listeners=%d", one, three, forwardedThree, count)
 	}
 	if !n.listening(int(p1)) || !n.listening(int(p3)) {
@@ -427,6 +431,41 @@ func bindDirectoryPorts(t *testing.T, p1, p2, p3 uint16) error {
 		t.Fatalf("after the decisions went away the directory ports must remain bound: %d listeners", n.listenerCount())
 	}
 	return nil
+}
+
+// An edge listens only on the ports of its own region: the same number in another region is another tunnel, which this
+// edge serves to nobody but that region's edges.
+func TestPublicPortsOfAnotherRegionAreNotBound(t *testing.T) {
+	retryOnPortInUse(t, 2, func(ports []uint16) error {
+		local, forwarded := ports[0], ports[1]
+		n := newTCPNode(t, true, nil)
+		region := "elsewhere"
+		n.p.cfg.Entry = func() string { return region }
+		udp := udpDecision(local)
+		udp.Binding.ListenerID = "listener_udp"
+		n.authority.set(publicTCPListenerDecision(int(local), "listener_1"), udp)
+		n.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, ports: []uint16{forwarded}}})
+		if err := n.reconcileOrClose(t.Context()); err != nil {
+			return err
+		}
+		n.p.udp.mu.Lock()
+		datagrams := len(n.p.udp.ports)
+		n.p.udp.mu.Unlock()
+		if n.listenerCount() != 0 || datagrams != 0 {
+			t.Fatalf("an edge of another region bound %d TCP and %d UDP ports", n.listenerCount(), datagrams)
+		}
+		if err := n.p.InjectTCP(nil, nodemesh.EntryPort{Entry: region, Port: local}); !errors.Is(err, errNoPublicTCPTunnel) {
+			t.Fatalf("the number in another region reached this region's tunnel: %v", err)
+		}
+		region = "test"
+		if err := n.reconcileOrClose(t.Context()); err != nil {
+			return err
+		}
+		if !n.holdsPort(local) || !n.holdsPort(forwarded) {
+			t.Fatal("an edge of the region does not listen on its ports")
+		}
+		return nil
+	})
 }
 
 func TestPublicTCPListenersBindInBatches(t *testing.T) {

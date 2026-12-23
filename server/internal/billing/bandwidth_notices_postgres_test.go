@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -110,6 +111,12 @@ func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {
 	debit(soloWorkspace, 10)
 	if notices(soloWorkspace) != 1 || mails(soloWorkspace, solo) != 1 {
 		t.Fatal("repeated debits in the same period sent the notice again")
+	}
+	// The event stays the one row that tells later debits it was written, however old it gets.
+	audittest.AgeAndPack(t, store)
+	debit(soloWorkspace, 10)
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type=$1 AND resource_id=$2 AND created_at<now()-interval '19 days'`, billing.BandwidthThrottledEvent, solo); n != 1 || notices(soloWorkspace) != 1 {
+		t.Fatalf("after three weeks: %d old rows of %d, want the first one alone", n, notices(soloWorkspace))
 	}
 	var activityWorkspace string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT activity_workspace_id FROM paperboat.audit_events WHERE event_type=$1 AND resource_id=$2`, billing.BandwidthThrottledEvent, solo).Scan(&activityWorkspace); err != nil || activityWorkspace != soloWorkspace {

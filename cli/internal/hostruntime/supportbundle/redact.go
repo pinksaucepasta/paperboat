@@ -18,6 +18,7 @@ var redactionRules = []redact.Rule{
 	{Pattern: lazyre.New(`\bgh[opusr]_[A-Za-z0-9]{20,}\b`), Replacement: RedactedValue},
 	{Pattern: lazyre.New(`\bxox[baprs]-[A-Za-z0-9-]{10,}\b`), Replacement: RedactedValue},
 	{Pattern: lazyre.New(`\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\bpb(?:at|k|r|ce|native|sig|tok)_[A-Za-z0-9_-]{16,}`), Replacement: RedactedValue}, // our own secrets, as in shared/telemetry/safe
 	{Pattern: lazyre.New(`(?i)\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b`), Replacement: RedactedValue},
 	{Pattern: lazyre.New(`(?i)\b[a-z][a-z0-9+.-]*://[^\s]+`), Replacement: RedactedValue},
 	{Pattern: lazyre.New(`(?i)(?:/Users/|/home/|[A-Z]:\\Users\\)[^\s,;]+`), Replacement: RedactedValue},

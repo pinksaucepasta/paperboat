@@ -150,8 +150,8 @@ func (s drainSource) RuntimeCarrierAdmissions(context.Context, string, string, s
 func (drainSource) EndpointAdmissions(context.Context, string, string, string, time.Duration) (control.EndpointUpdate, error) {
 	return control.EndpointUpdate{Complete: true}, nil
 }
-func (drainSource) ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) error {
-	return nil
+func (drainSource) ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) ([]string, error) {
+	return nil, nil
 }
 
 // drainTickets admits each browser connection with the next credential the machine minted for it.

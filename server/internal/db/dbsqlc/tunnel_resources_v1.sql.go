@@ -20,7 +20,7 @@ WHERE id = $2
 RETURNING id, account_id, name, desired_state, access_mode, generation,
           stable_endpoint_id, stable_endpoint, created_by_host_id,
           created_by_actor_id, expires_at, summary_code,
-          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
 type BumpTunnelGenerationForResourceV1Params struct {
@@ -51,6 +51,7 @@ func (q *Queries) BumpTunnelGenerationForResourceV1(ctx context.Context, arg Bum
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -216,18 +217,14 @@ func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLo
 
 const createTunnelRouteV1 = `-- name: CreateTunnelRouteV1 :one
 WITH public_port AS MATERIALIZED (
-  -- The other protocol's number of this tunnel first (one owner per number), else the lowest nobody holds.
+  -- The other protocol's number of this tunnel first (one owner per number), else a free one (free_public_port_v1).
   SELECT coalesce((
     SELECT claim.port FROM tunnel_public_ports claim
-    WHERE claim.tunnel_id = $2 AND NOT EXISTS (
-      SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.protocol = $4::text AND r.desired_state <> 'deleted')
+    WHERE claim.tunnel_id = $2 AND claim.released_at IS NULL AND NOT EXISTS (
+      SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = $4::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
-  ), (
-    SELECT candidate FROM generate_series($30::integer, $31::integer) AS candidate
-    WHERE NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
-    ORDER BY candidate LIMIT 1
-  ))::integer AS port
+  ), paperboat.free_public_port_v1($2::text, $30::integer, $31::integer, $11::text))::integer AS port
   WHERE $4::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes
@@ -664,7 +661,7 @@ const getTunnelForResourceV1 = `-- name: GetTunnelForResourceV1 :one
 SELECT id, account_id, name, desired_state, access_mode, generation,
        stable_endpoint_id, stable_endpoint, created_by_host_id,
        created_by_actor_id, expires_at, summary_code,
-       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 FROM tunnels
 WHERE id = $1 AND account_id = $2
 FOR UPDATE
@@ -697,6 +694,7 @@ func (q *Queries) GetTunnelForResourceV1(ctx context.Context, arg GetTunnelForRe
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }

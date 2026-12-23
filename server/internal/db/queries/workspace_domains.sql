@@ -45,6 +45,14 @@ SET dns_next_check_at = sqlc.arg(now), verification_attempts = 0,
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
+-- Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace. A domain
+-- whose name server did not answer keeps that pace: looking would only wait for it again.
+-- name: WatchWorkspaceDomains :exec
+UPDATE workspace_domains
+SET dns_next_check_at = greatest(sqlc.arg(now)::timestamptz, dns_last_checked_at + make_interval(secs => sqlc.arg(retry_seconds)::float8))
+WHERE id = ANY(sqlc.arg(ids)::text[]) AND ownership_state = 'verified' AND dns_failure_code IS NULL
+  AND dns_next_check_at > greatest(sqlc.arg(now)::timestamptz, dns_last_checked_at + make_interval(secs => sqlc.arg(retry_seconds)::float8));
+
 -- name: ListDueWorkspaceDomainDNS :many
 SELECT * FROM workspace_domains
 WHERE dns_next_check_at <= sqlc.arg(now)
@@ -107,14 +115,14 @@ WHERE id = sqlc.arg(id);
 -- The tunnels and previews that use a workspace domain's hostnames.
 -- name: ListWorkspaceDomainUses :many
 SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_id, d.id AS domain_id, d.hostname,
-       t.id AS resource_id, t.name AS resource_name, d.certificate_state
+       t.id AS resource_id, t.name AS resource_name, d.certificate_state, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY(sqlc.arg(ids)::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
 UNION ALL
-SELECT 'preview', d.workspace_domain_id::text, d.id, d.hostname, p.id, p.endpoint, d.certificate_state
+SELECT 'preview', d.workspace_domain_id::text, d.id, d.hostname, p.id, p.endpoint, d.certificate_state, d.created_at
 FROM preview_domains d JOIN preview_leases p ON p.id = d.preview_id
 WHERE d.workspace_domain_id = ANY(sqlc.arg(ids)::text[]) AND d.deleted_at IS NULL AND p.terminal_state = 'active'
-ORDER BY 2, 4, 3;
+ORDER BY 2, 4, 8, 3;
 
 -- name: ListVerifiedWorkspaceDomainIDs :many
 SELECT id FROM workspace_domains WHERE id = ANY(sqlc.arg(ids)::text[]) AND ownership_state = 'verified';

@@ -337,6 +337,70 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			t.Errorf("%s: host peer_network moved=%v, want %v", what, moved, want)
 		}
 	}
+	// What a role allows ends with the role, and so does what an SSO exemption or optional SSO allowed (821): the host is
+	// told at once and its next document lacks the scope.
+	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,900,false,'role','admin','machine',$2,'files','[1,65536)' FROM paperboat.workspace_policies WHERE team_id=$1`, team, host)
+	setMember := func(assignment string, value any) func() {
+		return func() {
+			exec(`UPDATE paperboat.team_members SET `+assignment+` WHERE team_id=$1 AND account_id=$2`, team, shellMember, value)
+		}
+	}
+	setSSO := func(required bool, seconds int) func() {
+		return func() {
+			exec(`UPDATE paperboat.teams SET sso_required=$2,sso_session_seconds=$3,generation=generation+1 WHERE team_id=$1`, team, required, seconds)
+		}
+	}
+	requireSSO := func(required bool) func() { return setSSO(required, 3600) }
+	organization := "org_offline_" + suffix
+	exec(`UPDATE paperboat.teams SET workos_organization_id=$2 WHERE team_id=$1`, team, organization)
+	signIn := func() {
+		exec(`SELECT paperboat.record_team_sso_signin($1,$2,$2||'@example.test')`, organization, shellMember)
+	}
+	granted := []string{"exec", "managed_ssh"}
+	for _, step := range []struct {
+		what   string
+		change func()
+		want   []string
+	}{
+		{"made an admin", setMember("role=$3", "admin"), []string{"exec", "file_transfer", "managed_ssh"}},
+		{"admin demoted", setMember("role=$3", "member"), granted},
+		{"exempted from SSO", setMember("sso_exempt=$3", true), granted},
+		{"SSO required, exempted", requireSSO(true), granted},
+		{"exemption removed", setMember("sso_exempt=$3", false), nil},
+		{"SSO optional again", requireSSO(false), granted},
+		{"SSO required", requireSSO(true), nil},
+		{"signed in with SSO", signIn, granted},
+		{"sign-in is an hour old", func() {
+			setMember("sso_verified_at=$3", now.Add(-time.Hour))()
+			setSSO(true, 7200)()
+		}, granted},
+		{"SSO session made shorter", setSSO(true, 1800), nil},
+		{"signed in again", signIn, granted},
+		{"SSO optional", requireSSO(false), granted},
+	} {
+		moves(step.what, true, step.change)
+		scopes, _ := read(AuthorityUntilRevoked)
+		if got := scopes["offline_cli_"+shellMember]; !slices.Equal(got, step.want) {
+			t.Errorf("%s: the host's document allows %v, want %v", step.what, got, step.want)
+		}
+	}
+	requireSSO(true)()
+	moves("same SSO sign-in again, SSO required", false, signIn)
+	// An SSO session ends by time, with no write: the machine's next document after it lacks the member, stored or not.
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '1 hour'+interval '3 seconds' WHERE team_id=$1 AND account_id=$2`, team, shellMember)
+	requireSSO(true)()
+	if before, _ := read(AuthorityUntilRevoked); !slices.Equal(before["offline_cli_"+shellMember], granted) {
+		t.Errorf("before the SSO session ends: %v, want %v", before["offline_cli_"+shellMember], granted)
+	}
+	time.Sleep(3500 * time.Millisecond)
+	if ended, _ := read(AuthorityUntilRevoked); len(ended["offline_cli_"+shellMember]) != 0 {
+		t.Errorf("after the SSO session ended: %v, want none", ended["offline_cli_"+shellMember])
+	}
+	requireSSO(false)()
+	moves("same role written again", false, setMember("role=$3", "member"))
+	moves("new owner", true, func() { exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, suspendedMember) })
+	exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, owner)
 	moves("same status written again", false, func() { exec(`UPDATE paperboat.users SET status=status WHERE id=$1`, member) })
 	moves("same suspension written again", false, func() { exec(`UPDATE paperboat.teams SET suspended=suspended WHERE team_id=$1`, team) })
 	// A disabled account has no offline rights (online, its sessions are refused).

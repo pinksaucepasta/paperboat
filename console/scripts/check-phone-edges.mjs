@@ -6,6 +6,7 @@
 //    and phone in one list; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
 //    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
+// 3b. a phone, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
 // 4. a page below a single item (a preview's Requests) keeps its whole path clear of the bell.
 // usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
@@ -45,6 +46,8 @@ const machines = [
 ]
 const phoneMachine = make("Machine", { id: "mach_9", alias: "Pixel 6a", platform: "android", device_type: "phone", device_type_detected: "phone", device_type_override: null, state: "offline", online: false, can_manage: true, owner_account: "usr_1", last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), phone: { model: "Google Pixel 6a", os_version: "16", app_version: "1.4.0", signed_in_at: new Date(Date.now() - 9 * 86400_000).toISOString(), waiting_files: 2, waiting_bytes: 3_400_000, waiting_on: ["apple"] } })
 machines.push(phoneMachine)
+// Seen only through a rule: its details are empty, `reach` says what may be used.
+machines.push(make("Machine", { id: "mach_8", alias: "shared-db", owner_account: "usr_2", state: "online", online: true, can_manage: false, reach: { ports: "5432", services: ["nas"], exit_node: false } }))
 const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
 const fromSpec = (path) => {
   const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
@@ -108,6 +111,8 @@ const check = (step, ok, detail = "") => {
   if (!ok) failed++
   console.log(`${ok ? "PASS" : "FAIL"}  ${step}${detail ? `  (${detail})` : ""}`)
 }
+// Screenshots leave the caret alone: Playwright hides it with a style on every input, and one written before React hydrates
+// is a mismatch, whose badge in the dev server then lies over the phone's row.
 const shots = process.env.SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
 let browser
@@ -126,7 +131,8 @@ try {
       try {
         await page.goto(origin + "/", { timeout: 120_000 })
         await page.waitForSelector("#machines-table tbody tr [data-device-type]", { timeout: 90_000 })
-        const phone = page.locator("#machines-table tbody tr", { hasText: "Pixel 6a" })
+        // The finished page streams in hidden before it replaces the first one: for a moment the row is in the document twice.
+        const phone = page.locator("#machines-table tbody tr", { hasText: "Pixel 6a" }).filter({ visible: true })
         await phone.waitFor()
         // Times are written in UTC until the browser takes over.
         if (size === "desktop") await phone.getByText(/ago/).first().waitFor({ timeout: 30_000 }).catch(() => {})
@@ -135,22 +141,22 @@ try {
         check(`${tag}: the phone row has the phone icon`, icon === "phone", icon)
         check(`${tag}: the phone row has no "Paperboat app" placeholder and no address`, !text.includes("Paperboat app") && !/\d+\.\d+\.\d+\.\d+/.test(text), text)
         if (size === "desktop") check(`${tag}: the phone row says Android and when it was last seen`, text.includes("Android") && /hour/.test(text), text)
-        if (shots) await page.screenshot({ path: `${shots}/machines-list-${tag}.png`, fullPage: true })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/machines-list-${tag}.png`, fullPage: true })
 
         // Send files on the phone's row: the shared dialog with the phone chosen.
         await phone.getByRole("button", { name: "Send files to Pixel 6a" }).click()
         const send = page.getByRole("dialog")
         await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
+        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on until Pixel 6a collects them\s+apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
         await send.getByRole("button", { name: "Add machine" }).click()
         const option = (name) => page.getByRole("option", { name: new RegExp(name) })
         await option("victus").waitFor()
         check(`${tag}: every machine is in the same list, an offline one with when it was seen and not choosable`, (await option("old-laptop").getAttribute("aria-disabled")) === "true" && /Last seen/.test(await option("old-laptop").innerText()) && (await option("victus").getAttribute("aria-disabled")) !== "true")
-        if (shots) await page.screenshot({ path: `${shots}/send-destinations-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-destinations-${tag}.png` })
         await option("victus").click()
         check(`${tag}: a machine and a phone are sent to together`, (await send.locator("[data-destination]").count()) === 2)
-        if (shots) await page.screenshot({ path: `${shots}/send-files-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
         check(`${tag}: a machine's row has New terminal in the same place, off while it is offline`, (await page.getByRole("button", { name: "New terminal on apple" }).isEnabled()) && (await page.getByRole("button", { name: "New terminal on old-laptop" }).isDisabled()))
@@ -161,14 +167,22 @@ try {
         await phonePage.waitFor()
         const phoneText = (await phonePage.innerText()).replace(/\s+/g, " ")
         check(`${tag}: the phone page has its Details and Remove machine, and nothing a phone does not have`, /Model Google Pixel 6a/.test(phoneText) && /OS Android 16/.test(phoneText) && /App version 1\.4\.0/.test(phoneText) && /Files waiting 2 files \(3\.\d MB\) on apple/.test(phoneText) && /Machine ID mach_9/.test(phoneText) && /Remove machine/.test(phoneText) && !/Network|Terminals|Tunnels|Previews|Edge/.test(phoneText), phoneText)
-        if (shots) await page.screenshot({ path: `${shots}/phone-page-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-page-${tag}.png` })
         await page.getByRole("button", { name: "Rename" }).click()
         await page.getByLabel("Name").fill("  Kitchen phone ")
-        if (shots) await page.screenshot({ path: `${shots}/phone-rename-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/phone-rename-${tag}.png` })
         await page.getByLabel("Name").press("Enter")
         await page.getByRole("heading", { name: "Kitchen phone" }).waitFor()
         check(`${tag}: renaming sends the typed name and the page shows the kept one`, renames.at(-1) === "Kitchen phone", JSON.stringify(renames.at(-1)))
         phoneMachine.alias = "Pixel 6a"
+
+        // Read at its first appearance: it must not show as a computer's page while it loads.
+        await page.goto(origin + "/", { timeout: 120_000 })
+        await page.locator("#machines-table tbody tr", { hasText: "shared-db" }).filter({ visible: true }).getByRole("link", { name: "shared-db" }).click()
+        const reachPage = page.getByRole("heading", { name: "shared-db" }).locator("xpath=ancestor::div[contains(@class,'max-w-6xl')]")
+        await reachPage.waitFor()
+        const reachText = (await reachPage.innerText()).replace(/\s+/g, " ")
+        check(`${tag}: a machine open only by a rule shows what you may use, and none of a computer's buttons and tabs`, /You may use Port 5432 · nas/.test(reachText) && !/New terminal|Share|Overview|Logs/.test(reachText), reachText)
 
         // An Inbox is read from its machine over the encrypted channel: the server hears of no file name and no content.
         asked.length = 0
@@ -183,11 +197,11 @@ try {
         await sendTo.getByRole("button", { name: "Choose machine" }).click()
         check(`${tag}: Send to… does not offer the machine the file is on`, (await page.getByRole("option", { name: /apple/ }).count()) === 0)
         await page.getByRole("option", { name: /Pixel 6a/ }).click()
-        if (shots) await page.screenshot({ path: `${shots}/send-inbox-file-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-file-${tag}.png` })
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
         await sendTo.getByText("1 file waiting on apple. Open Paperboat on Pixel 6a to receive it.").waitFor()
         check(`${tag}: the machine is asked to hold the file for that phone`, sends.at(-1) === "mach_9")
-        if (shots) await page.screenshot({ path: `${shots}/send-inbox-done-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-done-${tag}.png` })
         await sendTo.getByRole("button", { name: "Done" }).click()
 
         await page.goto(origin + "/machines/mach_0", { timeout: 120_000 })
@@ -205,12 +219,12 @@ try {
         await page.locator("h3:has-text('Edge regions') + div", { hasText: "38 ms" }).waitFor()
         await page.getByText("http on 8080").first().waitFor().catch(() => {})
         await page.evaluate(() => window.scrollTo(0, 0))
-        if (shots) await page.screenshot({ path: `${shots}/machine-top-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/machine-top-${tag}.png` })
         const tileWords = await tiles.evaluateAll((nodes) => nodes.map((node) => node.innerText.replace(/\s+/g, " ")))
         check(`${tag}: only the two edges in use, fastest first, neither primary nor backup`, tileWords.length === 2 && /India.*38 ms/.test(tileWords[0]) && /US.*340 ms/.test(tileWords[1]) && !/primary|backup/i.test(tileWords.join()) && !tileWords.join().includes("Europe"), tileWords.join(" | "))
         if (shots) {
           await page.getByRole("heading", { name: "Network" }).scrollIntoViewIfNeeded()
-          await page.screenshot({ path: `${shots}/machine-network-${tag}.png` })
+          await page.screenshot({ caret: "initial", path: `${shots}/machine-network-${tag}.png` })
         }
         const [share, terminal] = await Promise.all(["Share", "New terminal"].map((name) => page.locator("main:visible, body").last().getByRole("button", { name, exact: true }).first().boundingBox()))
         check(`${tag}: Share and New terminal stay together on one line`, Boolean(share && terminal) && share.y === terminal.y, `${share?.y} ${terminal?.y}`)
@@ -226,7 +240,7 @@ try {
           return [pen.measureText(input.placeholder).width, input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)]
         }).then((measured) => measured.jsonValue())
         check(`${tag}: Files shows its whole search hint`, needs <= has, `${needs} in ${has}`)
-        if (shots) await page.screenshot({ path: `${shots}/files-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/files-${tag}.png` })
 
         await page.goto(origin + "/previews/preview_1/inspect", { timeout: 120_000 })
         const bar = page.locator("header:visible").first()
@@ -238,10 +252,10 @@ try {
           return last?.width && path.querySelector("a[href*='/previews/preview_1']") && [last.width, last.right, path.nextElementSibling.getBoundingClientRect().x]
         }).then((measured) => measured.jsonValue())
         check(`${tag}: the path of a page below a preview fits beside the bell, its own name whole`, width > 55 && end <= bell, `${end} ${bell}`)
-        if (shots) await page.screenshot({ path: `${shots}/requests-${tag}.png` })
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/requests-${tag}.png` })
       } catch (error) {
         check(`${tag}: steps ran`, false, String(error.message ?? error).split("\n")[0])
-        if (shots) await page.screenshot({ path: `${shots}/failed-${tag}.png` }).catch(() => {})
+        if (shots) await page.screenshot({ caret: "initial", path: `${shots}/failed-${tag}.png` }).catch(() => {})
       }
       await context.close()
     }

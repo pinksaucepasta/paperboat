@@ -117,6 +117,11 @@ func (s *NetworkService) teamHosts(ctx context.Context, account string, entitlem
 			keys = append(keys, h.binding.EndpointID, h.binding.MachineID, "account:"+h.binding.AccountID)
 			ends = append(ends, h.certExpiry)
 		}
+		teams, err := teamKeys(ctx, tx, keys)
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, teams...)
 		slices.Sort(accounts)
 		accounts = slices.Compact(accounts)
 		signal, err := meshSignal(ctx, tx, accounts...) // the snapshot the hosts were read from
@@ -192,6 +197,11 @@ WHERE t>$2`, account, now).Scan(&entitlement); err != nil {
 		return nil, err
 	}
 	b.entitlement = entitlement.Time
+	teams, err := teamKeys(ctx, tx, keys)
+	if err != nil {
+		return nil, err
+	}
+	keys = append(keys, teams...)
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}

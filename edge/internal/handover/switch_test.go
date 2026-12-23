@@ -101,7 +101,7 @@ func TestHandoverServesEveryRequestAcrossTheSwitch(t *testing.T) {
 	}
 	addresses := strings.Fields(line)
 
-	var failures, fromNew atomic.Int64
+	var failures, fromNew, slowest atomic.Int64
 	var answers sync.Map
 	stop := make(chan struct{})
 	var clients sync.WaitGroup
@@ -116,6 +116,7 @@ func TestHandoverServesEveryRequestAcrossTheSwitch(t *testing.T) {
 					return
 				default:
 				}
+				asked := time.Now()
 				response, err := client.Get("http://" + addresses[0] + "/")
 				if err != nil {
 					failures.Add(1)
@@ -125,6 +126,11 @@ func TestHandoverServesEveryRequestAcrossTheSwitch(t *testing.T) {
 				body, _ := io.ReadAll(response.Body)
 				_ = response.Body.Close()
 				answers.Store(string(body), true)
+				for took := int64(time.Since(asked)); ; {
+					if before := slowest.Load(); took <= before || slowest.CompareAndSwap(before, took) {
+						break
+					}
+				}
 				if string(body) == "new" {
 					fromNew.Add(1)
 				}
@@ -190,6 +196,7 @@ func TestHandoverServesEveryRequestAcrossTheSwitch(t *testing.T) {
 	waitUntil(t, "the new process answers after the old one exited", func() bool { return fromNew.Load() > before })
 	close(stop)
 	clients.Wait()
+	t.Logf("slowest answer across the handover: %v", time.Duration(slowest.Load()))
 	if failures.Load() != 0 {
 		t.Fatalf("%d requests failed across the handover", failures.Load())
 	}

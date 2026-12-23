@@ -89,6 +89,7 @@ const nextConfig: NextConfig = {
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/machines", destination: "/", permanent: false }, // the machine list; the menu bar app and the server link here
       { source: "/access/tokens", destination: "/access?tab=tokens", permanent: false }, // the parent of /access/tokens/new
+      { source: "/previews", destination: "/tunnels", permanent: false }, // one list; /previews/<id> stays
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]
@@ -105,6 +106,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
+      // A shared recording's address holds its key behind the "#": nothing of the address goes to anyone.
+      { source: "/r/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // The Ghostty core's URL carries its version, so browsers may keep it for good.
       { source: "/terminal/ghostty-vt-0.6.1.wasm", headers: forGood },
       // Only this build's version: a page from before a deploy must not keep the new files under the old one.

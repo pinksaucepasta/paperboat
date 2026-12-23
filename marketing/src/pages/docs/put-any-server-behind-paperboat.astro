@@ -38,7 +38,7 @@ const origins = [
 ]
 
 const route = [
-  { lines: ["$ pb tunnel create api --from http://localhost:80 --wait"], note: "A tunnel to the proxy's port 80. A preview takes the same target: pb preview http://localhost:80." },
+  { lines: ["$ pb tunnel create api --from http://localhost:80 --wait"], note: "A tunnel to the proxy's port 80. One that ends by itself takes the same target: pb preview http://localhost:80." },
   { lines: ["$ pb tunnel route add api --name web --to https://localhost:443 --tls-ca caddy-root.crt --wait"], note: "Add a second route, or use another origin, with the flags in the table." },
   { lines: ["$ pb preview http://localhost:3000 --host-header localhost"], note: "The app sees Host: localhost; the visitor keeps the public name." },
 ]
@@ -83,7 +83,7 @@ SetEnvIf X-Forwarded-Proto https HTTPS=on
 Proxy100Continue Off`
 
 const frameworks = [
-  ["Vite", "Host allow-list", "server.allowedHosts: [\".example.test\"] (and preview.allowedHosts), or run the preview with --host-header localhost."],
+  ["Vite", "Host allow-list", "server.allowedHosts: [\".example.test\"] (and preview.allowedHosts), or run the tunnel with --host-header localhost."],
   ["Next.js", "Dev origins", "allowedDevOrigins: [\"app.example.test\"] in next.config, so the dev server accepts the public name."],
   ["Django", "Host, scheme, CSRF", "ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS = [\"https://app.example.test\"], SECURE_PROXY_SSL_HEADER = (\"HTTP_X_FORWARDED_PROTO\", \"https\")."],
   ["Rails", "Host, scheme", "config.hosts << \"app.example.test\" and config.assume_ssl = true."],
@@ -109,12 +109,12 @@ const front = [
 
 <Page
   title="Put any server behind Paperboat | Paperboat"
-  description="Settings for Caddy, Traefik, nginx, Apache, Coolify and common frameworks behind a Paperboat preview or tunnel."
+  description="Settings for Caddy, Traefik, nginx, Apache, Coolify and common frameworks behind a Paperboat tunnel."
   schema={[breadcrumbSchema(Astro.site, [["Docs", "/docs/"], ["Put any server behind Paperboat", "/docs/put-any-server-behind-paperboat/"]])]}
 >
   <Head title="Put any server behind Paperboat" eyebrow="Docs" eyebrowHref="/docs/">
     <p>
-      A <a href="/features/previews/">preview</a> or <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most
+      A <a href="/features/tunnels/">tunnel</a> sends each request to a port on your machine. Most
       servers work as they are. These are the settings for the ones that do not: a reverse proxy, a framework that checks the host name, a
       streaming or gRPC service.
     </p>
@@ -194,7 +194,7 @@ const front = [
             same machine). Paperboat sends the public name as the TLS server name, so the proxy picks the right site.
           </p>
           <p>
-            For a preview, or when the app's domain in Coolify is not the public name, send the name Coolify knows:
+            For one that ends by itself, or when the app's domain in Coolify is not the public name, send the name Coolify knows:
             <code>pb preview http://localhost:80 --host-header app.example.test</code>.
           </p>
           <p>For your own machines only, use the <a href="#private">front desk</a>: no public address is needed.</p>

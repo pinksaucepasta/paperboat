@@ -120,6 +120,7 @@ func runWindowsDaemon(ctx context.Context, config DaemonConfig) (runErr error) {
 		ApplyWorkspace:    config.ApplyWorkspace,
 		Events:            config.InventoryEvents,
 		AccessEvents:      config.AccessEvents,
+		PresenceEvents:    config.PresenceEvents,
 		InboxEvents:       config.InboxEvents,
 		WarmPeers:         peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata),
 		Nudge:             config.LocalAccessChanged,

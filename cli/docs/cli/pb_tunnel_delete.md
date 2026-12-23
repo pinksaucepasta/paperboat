@@ -4,7 +4,7 @@ Delete endpoints and routes while preserving user DNS records
 
 ### Synopsis
 
-Delete a durable tunnel with its endpoints, routes and domain bindings. DNS records you keep
+Delete a tunnel with its endpoints, routes and domain bindings. DNS records you keep
 at your own provider are not touched, and audit history stays.
 
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
