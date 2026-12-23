@@ -21,7 +21,8 @@ func TestOverviewCountsWhatTheListsShowOnPostgres(t *testing.T) {
 		exec(`INSERT INTO billing_workspaces(id,team_id,state,quantity) VALUES('team:'||$1::text,'team_'||$1::text,'unpaid',1)`, x)
 		exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias,online,last_seen_at,created_at)
  SELECT 'host_'||n||$1::text,'usr_1'||$1::text,'host_'||n||$1::text,'linux','amd64','/w',CASE WHEN n=3 THEN 'offline' ELSE 'online' END,'occupied','m'||n,n<3,now(),now()-n*interval '3 days' FROM generate_series(1,3) n`, x)
-		exec(`INSERT INTO managed_node_authority(node_id,region_id,runtime_hash,runtime_ciphertext,config) VALUES('node_'||$1::text,'here',sha256($1::text::bytea),'','{}')`, x)
+		exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ SELECT n||'_'||$1::text,n||'_'||$1::text,sha256((n||$1::text)::bytea),sha256((n||$1::text)::bytea),'test',n,'tunnel',scope,'',n||'_'||$1::text,true FROM (VALUES('node','global'),('own','account')) v(n,scope)`, x)
 		exec(`INSERT INTO node_capacity_daily(node_id,day,bytes_in,bytes_out) VALUES('node_'||$1::text,(now() AT TIME ZONE 'UTC')::date,30,12),('node_'||$1::text,(now() AT TIME ZONE 'UTC')::date-40,1000,1000),('own_'||$1::text,(now() AT TIME ZONE 'UTC')::date,500,500)`, x)
 
 		after := read("admin", "overview", "", "", 1).(Overview)

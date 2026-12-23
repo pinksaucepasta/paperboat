@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -21,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 )
@@ -415,24 +415,10 @@ func operatorFeatures(opts Options) []string {
 	return features
 }
 
-// operatorPageLimit is the asked size of a page, 50 without one.
-func operatorPageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
-	raw := r.URL.Query().Get("limit")
-	if raw == "" {
-		return 50, true
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > 100 {
-		writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 100.")
-		return 0, false
-	}
-	return limit, true
-}
-
 // trackerIssues lists what the error tracker has collected, also what no customer was shown.
 func trackerIssues(service *operatorreporting.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r)
+		limit, ok := operatorPageLimit(w, r, 100)
 		if !ok {
 			return
 		}
@@ -452,7 +438,7 @@ func trackerIssues(service *operatorreporting.Service) http.Handler {
 func operatorRead(service *operator.Service, kind, param string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		limit, ok := operatorPageLimit(w, r)
+		limit, ok := operatorPageLimit(w, r, 100)
 		if !ok {
 			return
 		}
@@ -577,7 +563,7 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 	if opts.OperatorBilling != nil {
 		mux.Handle("GET /v1/admin/billing/products", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, _ := principalFromContext(r.Context())
-			limit, ok := operatorPageLimit(w, r)
+			limit, ok := operatorPageLimit(w, r, 100)
 			if !ok {
 				return
 			}

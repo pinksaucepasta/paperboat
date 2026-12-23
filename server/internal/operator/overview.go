@@ -34,7 +34,7 @@ type Overview struct {
 	Machines   OverviewMachines   `json:"machines"`
 	Users      *OverviewCustomers `json:"users,omitempty"`
 	Teams      *OverviewCustomers `json:"teams,omitempty"`
-	// TrafficMonthBytes is what our own servers carried since the first UTC day of this month.
+	// TrafficMonthBytes is what our own servers, also those removed since, carried since the first UTC day of this month.
 	TrafficMonthBytes *int64           `json:"traffic_month_bytes,omitempty"`
 	Release           *OverviewRelease `json:"release,omitempty"`
 }
@@ -64,8 +64,8 @@ func (s *Service) readOverview(ctx context.Context, tx *db.Tx, role auth.Role) (
 		return out, nil
 	}
 	out.TrafficMonthBytes = new(int64)
-	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(d.bytes_in+d.bytes_out),0)::bigint FROM node_capacity_daily d JOIN managed_node_authority m ON m.node_id=d.node_id
- WHERE d.day>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date`, s.now()).Scan(out.TrafficMonthBytes); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(d.bytes_in+d.bytes_out),0)::bigint FROM node_capacity_daily d
+ WHERE d.node_id IN (SELECT node_id FROM selfhost_installations WHERE scope_kind='global') AND d.day>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date`, s.now()).Scan(out.TrafficMonthBytes); err != nil {
 		return out, err
 	}
 	rollouts, err := s.readFleetRollouts(ctx, tx)
