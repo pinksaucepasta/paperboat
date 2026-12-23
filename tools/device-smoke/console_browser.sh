@@ -19,8 +19,9 @@ VERSION=$(node -p "require('$(dirname "$REAL")/package.json').version")
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15)
 die() { echo "console browser: $*" >&2; exit 1; }
 machine() { cat "$DIR/machine" 2>/dev/null || true; }
-# Ours only while it carries our mark: the slot's next machine may be another lane's.
-mine() { local m; m=$(machine); [ -n "$m" ] && [ "$("${SSH[@]}" "$m" 'cat /tmp/console-browser.key' 2>/dev/null </dev/null)" = "$KEY" ]; }
+# Ours only while the slot's last dispatch is the one we made: its next machine may be another checkout's.
+ours() { local m; m=$(machine); [ -n "$m" ] && [ -s "$DIR/run" ] && cmp -s "$DIR/run" "$HOME/.ssh/circlepool-claims/${m#circlepool-}.run"; }
+answers() { "${SSH[@]}" "$(machine)" true </dev/null >/dev/null 2>&1; }
 forward_down() { [ ! -S "$SOCK" ] || ssh -S "$SOCK" -O exit x >/dev/null 2>&1 || true; rm -f "$SOCK" "$URLFILE"; }
 alive() { [ -s "$URLFILE" ] && PW_REAL_MODULE=$REAL PW_REMOTE_FILE=$URLFILE timeout 40 node --input-type=module -e "const {chromium}=await import('$HERE/remote_browser.mjs'); const b=await chromium.launch(); await b.close()" >/dev/null 2>&1; }
 
@@ -28,21 +29,33 @@ down() {
   local m; m=$(machine)
   forward_down
   [ -n "$m" ] || return 0
-  if mine; then POOL_END=1 "$HERE/circlepool.sh" stop "${m#circlepool-}" >&2 || die "could not end $m; it ends by itself within 60 minutes"; fi
+  if ours; then POOL_END=1 "$HERE/circlepool.sh" stop "${m#circlepool-}" >&2 || die "could not end $m; it ends by itself within 60 minutes"; fi
   [ ! -x "$RUNNER" ] || "$RUNNER" free "$m" >&2 || true
   rm -rf "$DIR"
 }
 
+# CircleCI queues the job while other runs hold the plan's machines: the dispatch is noted first, so a caller that stops
+# waiting goes on with the same machine next time, and 'down' cancels it.
+start() {
+  local out n
+  if ! { ours && [ ! -e "$DIR/ready" ]; }; then
+    forward_down; rm -rf "$DIR"; (umask 077; mkdir -p "$DIR")
+    out=$(CIRCLEPOOL_SSH_WAIT=0 "$HERE/circlepool.sh" start 1 2>&1) || die "no CircleCI machine: $out"
+    n=$(sed -n 's/^started machines \([0-9]*\) .*/\1/p' <<<"$out")
+    [ -n "$n" ] || die "no CircleCI machine: $out"
+    echo "circlepool-$n" >"$DIR/machine"
+    cp "$HOME/.ssh/circlepool-claims/$n.run" "$DIR/run"
+  fi
+  echo "console browser: waiting for $(machine) (a minute, or as long as CircleCI queues the job)" >&2
+  for _ in $(seq 270); do answers && break; sleep 10; done
+  answers || die "$(machine) is still queued: run this again to go on waiting, or 'down' to cancel it"
+  touch "$DIR/ready"
+  [ ! -x "$RUNNER" ] || "$RUNNER" guard "$(machine)" "console browser: $ROOT" $$ >/dev/null
+}
+
 up() {
   local m lport ws
-  if ! mine; then
-    forward_down; rm -rf "$DIR"; (umask 077; mkdir -p "$DIR")
-    m=$("$HERE/circlepool.sh" start 1 | tail -n 1) # waits while CircleCI queues the job (up to 45 min)
-    [[ $m =~ ^circlepool-[0-9]+$ ]] || die "no CircleCI machine (see above)"
-    echo "$m" >"$DIR/machine"
-    "${SSH[@]}" "$m" "echo $KEY >/tmp/console-browser.key"
-    [ ! -x "$RUNNER" ] || "$RUNNER" guard "$m" "console browser: $ROOT" $$ >/dev/null
-  fi
+  { ours && answers; } || start
   alive && return
   m=$(machine); forward_down
   lport=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
@@ -81,7 +94,7 @@ mkdir -p "$HOME/.ssh"
 case ${1:-up} in
   down) down ;;
   up | run)
-    { flock -w 1200 9; up; } 9>"$HOME/.ssh/cb-$KEY.lock"
+    { flock -w 2800 9; up; } 9>"$HOME/.ssh/cb-$KEY.lock"
     if [ "${1:-up}" = run ]; then
       [ $# -eq 2 ] || die "usage: console_browser.sh run 'CMD'"
       run "$2"
