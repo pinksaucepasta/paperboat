@@ -221,8 +221,8 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 	}
 	decisions, https, infrastructureHTTPS, authorizedHTTPS, selected := adm.decisions, adm.https, adm.infrastructureHTTPS, adm.authorizedHTTPS, adm.selected
 	// The machine moved: a new visitor goes to the edge it is on now. Until that one serves the name, this one does.
-	if !forwarded && (l.moved != nil && l.moved(host) || selected != nil && l.routes.decisionCarrier(*selected).Moved()) &&
-		hooks != nil && hooks.Forwarder != nil && len(hooks.Forwarder.Holders(host)) != 0 && l.forwardVisitor(hooks, conn, replay, host, true) {
+	if !forwarded && hooks != nil && hooks.Forwarder != nil && len(hooks.Forwarder.Holders(host)) != 0 &&
+		(l.moved != nil && l.moved(host) || selected != nil && l.routes.serverFor(*selected).Moved()) && l.forwardVisitor(hooks, conn, replay, host, true) {
 		owned = false
 		return
 	}

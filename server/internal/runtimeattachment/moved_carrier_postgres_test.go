@@ -128,14 +128,15 @@ func TestDrainingCarrierEndsAtOnceOnPostgres(t *testing.T) {
 		"carrier lost":      `UPDATE runtime_carrier_attachments SET ready=false WHERE machine_id=$1 AND drain_until IS NOT NULL`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, _, runtimeCursor, _ := newMovedFixture(t)
-			carriers, err := f.service.PullSince(f.ctx, f.backupEdge, movedDeltas, runtimeCursor)
-			if err != nil || len(*carriers.Admissions) != 1 {
-				t.Fatalf("while draining = %+v, %v", carriers, err)
+			f, preview, runtimeCursor, endpointCursor := newMovedFixture(t)
+			carriers, routes := f.pulls(t, runtimeCursor, endpointCursor)
+			if len(*carriers.Admissions) != 1 || len(flatten(routes)) != 1 {
+				t.Fatalf("while draining = %+v and %+v", carriers, routes)
 			}
+			f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id=$1`, preview)
 			f.exec(t, query, f.machine)
-			ended, routes := f.pulls(t, carriers.Cursor, "")
-			if !slices.Equal(ended.RemovedRouteIDs, []string{f.route}) || len(*ended.Admissions) != 0 || len(flatten(routes)) != 0 {
+			ended, routes := f.pulls(t, carriers.Cursor, routes.Cursor)
+			if !slices.Equal(ended.RemovedRouteIDs, []string{f.route}) || len(*ended.Admissions) != 0 || !slices.Equal(routes.RemovedRouteIDs, []string{preview}) {
 				t.Fatalf("after %s = %+v and %+v, want the carrier and its routes withdrawn", name, ended, routes)
 			}
 		})

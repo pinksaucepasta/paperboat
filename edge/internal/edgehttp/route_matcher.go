@@ -351,32 +351,21 @@ func (r *DataCarrierRouteRegistry) HeldHosts(assignments *route.Registry) []stri
 	return hosts
 }
 
-// Moved reports whether every ready carrier here of host's tunnel only finishes what it serves: its machine moved.
+// Moved reports whether the carrier here of host's tunnel only finishes what it serves: its machine moved.
 func (r *DataCarrierRouteRegistry) Moved(host string, assignments *route.Registry) bool {
 	if r == nil {
-		return false
-	}
-	moved := false
-	r.mu.RLock()
-	for _, entry := range r.byKey {
-		moved = moved || entry.server.Moved()
-	}
-	r.mu.RUnlock()
-	if !moved { // nearly always: no rule is read for it
 		return false
 	}
 	rules := assignments.HTTPSRules(host)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	moved = false
+	moved := false
 	for _, rule := range rules {
-		for _, entry := range r.byKey {
-			if readyRouteReplica(entry, rule) {
-				if !entry.server.Moved() {
-					return false
-				}
-				moved = true
+		if entry := r.byKey[carrierRouteIdentityKey(assignedCarrier(rule))]; entry != nil {
+			if !entry.server.Moved() {
+				return false
 			}
+			moved = true
 		}
 	}
 	return moved

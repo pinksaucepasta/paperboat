@@ -274,7 +274,7 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 			if err == nil {
 				t.Fatal("the withdrawn websocket still carries data")
 			}
-		case <-time.After(runtimeWaitBound):
+		case <-time.After(5 * time.Second):
 			t.Fatal("the withdrawal left the websocket open")
 		}
 	}

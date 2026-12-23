@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
@@ -72,37 +73,78 @@ func TestSharedTLSNewVisitorOfMovedNameGoesToItsNewEdge(t *testing.T) {
 	}
 }
 
-// A raw TCP visitor of a moved machine's port is passed on too, and the port is no longer announced from here.
+// A raw TCP visitor of a moved machine's port is passed on too, and the port is no longer announced from here. When the
+// new edge does not take the visitor, this one serves them.
 func TestPublicTCPNewVisitorOfMovedMachineGoesToItsNewEdge(t *testing.T) {
-	var port uint16
-	var connector *testCarrierClient
-	retryOnPortInUse(t, 1, func(ports []uint16) error {
-		port = ports[0]
-		holder := newTCPNode(t, false, nil)
-		connector, _ = tcpHolder(t, holder, port)
-		old := newTCPNode(t, true, nil)
-		_, decision := tcpHolder(t, old, port)
-		if held := old.routes.HeldFromDecisions([]connectorprotocol.IngressDecision{decision}); len(held) != 1 {
-			t.Fatalf("held before the move: %v", held)
-		}
-		old.routes.decisionCarrier(decision).SetMoved(true)
-		if held := old.routes.HeldFromDecisions([]connectorprotocol.IngressDecision{decision}); len(held) != 0 {
-			t.Fatalf("held after the move: %v", held)
-		}
-		old.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {holder}}}})
-		return old.reconcileOrClose(t.Context())
-	})
-	visitor, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 5*time.Second)
+	for name, takes := range map[string]bool{"taken": true, "not taken": false} {
+		t.Run(name, func(t *testing.T) {
+			var port uint16
+			var serves *testCarrierClient
+			retryOnPortInUse(t, 1, func(ports []uint16) error {
+				port = ports[0]
+				next, old := newTCPNode(t, false, nil), newTCPNode(t, true, nil)
+				var decision connectorprotocol.IngressDecision
+				serves, decision = tcpHolder(t, old, port)
+				if takes {
+					serves, _ = tcpHolder(t, next, port)
+				}
+				if held := old.routes.HeldFromDecisions([]connectorprotocol.IngressDecision{decision}); len(held) != 1 {
+					t.Fatalf("held before the move: %v", held)
+				}
+				old.routes.serverFor(decision).SetMoved(true)
+				if held := old.routes.HeldFromDecisions([]connectorprotocol.IngressDecision{decision}); len(held) != 0 {
+					t.Fatalf("held after the move: %v", held)
+				}
+				old.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {next}}}})
+				return old.reconcileOrClose(t.Context())
+			})
+			visitor, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer visitor.Close()
+			if _, err := visitor.Write([]byte("hello")); err != nil {
+				t.Fatal(err)
+			}
+			stream, _ := readStreamOpen(t, serves)
+			got := make([]byte, 5)
+			if _, err := io.ReadFull(stream, got); err != nil || string(got) != "hello" {
+				t.Fatalf("bytes at the serving carrier: %q %v", got, err)
+			}
+		})
+	}
+}
+
+// A tunnel is moved when the carrier its rule names is, whatever other machines' carriers here do; it is then announced
+// from here no more.
+func TestDurableTunnelMovesWithItsOwnCarrier(t *testing.T) {
+	rule := replicaRule()
+	rule.Generation, rule.PathPrefix, rule.Target, rule.MatchType, rule.Hostname = 1, "/", rule.RouteID, route.MatchExact, "app.example.test"
+	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer visitor.Close()
-	if _, err := visitor.Write([]byte("hello")); err != nil {
+	defer registry.Close()
+	carrier, _ := testEdgePreviewCarrierPair(t, assignedCarrier(rule))
+	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(rule, rule.ConfigGeneration, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	stream, _ := readStreamOpen(t, connector)
-	got := make([]byte, 5)
-	if _, err := io.ReadFull(stream, got); err != nil || string(got) != "hello" {
-		t.Fatalf("bytes at the new edge's carrier: %q %v", got, err)
+	identity := assignedCarrier(rule)
+	identity.TunnelID = "tunnel_other"
+	other, _ := testEdgePreviewCarrierPair(t, identity)
+	if err := registry.Attach(other); err != nil {
+		t.Fatal(err)
+	}
+	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	if err := routes.ApplyGeneration(t.Context(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	other.SetMoved(true)
+	if held := registry.HeldHosts(routes); registry.Moved(rule.Hostname, routes) || len(held) != 1 {
+		t.Fatalf("another machine's move moved this tunnel (held %v)", held)
+	}
+	carrier.SetMoved(true)
+	if held := registry.HeldHosts(routes); !registry.Moved(rule.Hostname, routes) || len(held) != 0 {
+		t.Fatalf("the tunnel's own machine moved and it is still held here: %v", held)
 	}
 }

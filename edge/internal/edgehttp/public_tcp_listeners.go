@@ -449,9 +449,13 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 				return
 			}
 			current := p.currentDecision(ctx, decision)
-			if port := current.Binding.PublicPort; p.cfg.Routes.decisionCarrier(current).Moved() && hooks != nil && hooks.Forwarder != nil && len(hooks.Forwarder.Holders(nodemesh.TCPKey(port))) != 0 {
-				p.forwardTCP(ctx, connection, port, hooks)
-				return
+			// The machine moved: a new visitor goes to the edge it is on now, or stays here when that one does not take them.
+			if key := nodemesh.TCPKey(current.Binding.PublicPort); hooks != nil && hooks.Forwarder != nil && p.cfg.Routes.serverFor(current).Moved() && len(hooks.Forwarder.Holders(key)) != 0 {
+				keepPublicTCPAlive(connection)
+				if hooks.Forwarder.Forward(ctx, connection, key) == nil {
+					_ = connection.Close()
+					return
+				}
 			}
 			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, current, p.cfg.Authority.ResolveDecision))
 		}()

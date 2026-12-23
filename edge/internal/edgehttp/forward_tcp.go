@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -101,21 +100,7 @@ func (c *forwardedTCPConn) CloseWrite() error {
 
 // carrierFor reports whether the carrier a decision names is attached here: what ForwardPublicTCP looks up.
 func (r *DataCarrierRouteRegistry) carrierFor(d connectorprotocol.IngressDecision) bool {
-	return r.decisionCarrier(d) != nil
-}
-
-func (r *DataCarrierRouteRegistry) decisionCarrier(d connectorprotocol.IngressDecision) *datacarrier.Server {
-	if r == nil {
-		return nil
-	}
-	identity := datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	entry := r.byKey[carrierRouteIdentityKey(identity)]
-	if r.closed || entry == nil {
-		return nil
-	}
-	return entry.server
+	return r.serverFor(d) != nil
 }
 
 // HeldFromDecisions lists the holder keys of the public tunnels this node serves, from its authority snapshot: a raw
@@ -128,7 +113,7 @@ func (r *DataCarrierRouteRegistry) HeldFromDecisions(decisions []connectorprotoc
 		if d.Binding.Audience != "public" || d.Validate(now) != nil {
 			continue
 		}
-		if carrier := r.decisionCarrier(d); carrier == nil || carrier.Moved() {
+		if carrier := r.serverFor(d); carrier == nil || carrier.Moved() {
 			continue
 		}
 		switch {
