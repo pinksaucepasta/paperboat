@@ -458,6 +458,7 @@
   "idempotency_records": 86400000000000,
   "finished_operations": 604800000000000,
   "ended_sessions": 2592000000000000,
+  "ended_access_sessions": 1296000000000000,
   "ended_publications": 2592000000000000,
   "finished_enrollments": 604800000000000,
   "abandoned_enrollments": 2592000000000000,

@@ -250,7 +250,7 @@ var policies = []policy{
   AND n.mesh_seq>peer_mesh_log.mesh_seq)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"user_machine_access_sessions", batchOf("user_machine_access_sessions", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
+		seconds(func(c config.Retention) time.Duration { return c.EndedAccessSessions })},
 	{"sessions", batchOf("sessions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedSessions })},
 	{"device_grants", batchOf("device_grants", `expires_at < now()-make_interval(secs=>$2)`),
