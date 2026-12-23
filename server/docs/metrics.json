@@ -508,30 +508,6 @@
       }
     },
     {
-      "name": "paperboat_server_preview_allocations_total",
-      "kind": "counter",
-      "labels": {
-        "outcome": [
-          "canceled",
-          "expired",
-          "failed",
-          "rejected",
-          "success"
-        ]
-      }
-    },
-    {
-      "name": "paperboat_server_preview_lease_cleanup_total",
-      "kind": "counter",
-      "labels": {
-        "outcome": [
-          "already_clean",
-          "failed",
-          "success"
-        ]
-      }
-    },
-    {
       "name": "paperboat_server_relay_subject_observations_total",
       "kind": "counter",
       "labels": {
@@ -622,6 +598,30 @@
           "failed",
           "healthy",
           "restarted"
+        ]
+      }
+    },
+    {
+      "name": "paperboat_server_tunnel_allocations_total",
+      "kind": "counter",
+      "labels": {
+        "outcome": [
+          "canceled",
+          "expired",
+          "failed",
+          "rejected",
+          "success"
+        ]
+      }
+    },
+    {
+      "name": "paperboat_server_tunnel_lease_cleanup_total",
+      "kind": "counter",
+      "labels": {
+        "outcome": [
+          "already_clean",
+          "failed",
+          "success"
         ]
       }
     },
