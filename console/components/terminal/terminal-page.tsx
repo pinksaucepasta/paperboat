@@ -250,6 +250,9 @@ export function TerminalRoom({
   })
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
   const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
+  // The last recording made here, which the closed terminal offers to play.
+  const [recordingId, setRecordingId] = useState<string>()
+  if (connection.recording && connection.recording.id !== recordingId) setRecordingId(connection.recording.id)
   // One request at a time: the button waits, and stays waiting for a moment after a start, so an impatient second click
   // cannot land on the Stop that takes its place.
   const record = useMutation({
@@ -420,6 +423,7 @@ export function TerminalRoom({
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <TerminalSurface
+            recordingId={isOwner ? recordingId : undefined}
             connection={connection}
             hostRef={hostRef}
             theme={theme}

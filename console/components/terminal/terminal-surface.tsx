@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { CircleNotchIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import type { TerminalConnection } from "@/lib/terminal/use-terminal-connection"
@@ -36,6 +37,7 @@ export function TerminalSurface({
   theme,
   machineName,
   onLeave,
+  recordingId,
   className,
 }: {
   connection: TerminalConnection
@@ -44,6 +46,8 @@ export function TerminalSurface({
   machineName: string
   /** Where "stopped" states send people, such as back to the terminal list. */
   onLeave?: { label: string; action: () => void }
+  /** A recording made in this terminal, to play once it has closed. */
+  recordingId?: string
   className?: string
 }) {
   const { phase, error, upload, role, mobile, paste } = connection
@@ -126,6 +130,11 @@ export function TerminalSurface({
                 {phase === "transport-error" && (
                   <Button size="sm" onClick={connection.reconnect}>
                     Reconnect
+                  </Button>
+                )}
+                {phase === "closed" && recordingId && (
+                  <Button size="sm" nativeButton={false} render={<Link href={`/recordings/${encodeURIComponent(recordingId)}`} />}>
+                    Play recording
                   </Button>
                 )}
                 {onLeave && (
