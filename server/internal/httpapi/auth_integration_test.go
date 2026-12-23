@@ -17,7 +17,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
@@ -164,7 +163,7 @@ func TestWorkOSCallbackRejectsMissingState(t *testing.T) {
 func TestCookieWriteRequiresCSRFButPersonalFreeNeedsNoSubscription(t *testing.T) {
 	store, router := newAuthIntegrationRouter(t)
 	cookies := loginCookies(t, router, "workos_free:free@example.com:Free User")
-	accounts := auth.NewService(store, audit.NewWriter(store), testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, audit.NewWriter(store), testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	protected := authTestOriginHandler{next: requireAuth(accounts, requireCSRF(accounts, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))}
 	for _, withCSRF := range []bool{false, true} {
 		r := httptest.NewRequest(http.MethodPost, "/personal-action", strings.NewReader(`{}`))
@@ -229,14 +228,10 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 	}
 	resetIntegrationTables(t, store)
 	auditWriter := audit.NewWriter(store)
-	service := auth.NewService(store, auditWriter, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	service := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
-	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{PairingLifetime: 10 * time.Minute}, billingService)
+	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{PairingLifetime: 10 * time.Minute}, openSeat{})
 	userMachineService.ConfigureInstallationEncryption("test-enrollment-key")
 	machineService.SetEnroller(usermachines.DeviceEnroller{Service: userMachineService})
 	cfg := config.Default()
@@ -249,7 +244,6 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 		Auth:                 service,
 		DeviceAuth:           machineService,
 		AccountPreferences:   accountprefs.New(store),
-		WorkspaceBilling:     billingService,
 		Machines:             userMachineService,
 		EnvironmentVariables: environment.NewService(store, nil, nil, "http://127.0.0.1:8080"),
 	})}

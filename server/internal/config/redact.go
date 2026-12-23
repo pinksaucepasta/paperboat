@@ -39,22 +39,20 @@ func (c Config) RedactedJSON() string {
 	}
 	redacted.Secrets.SessionKeys = redactSlice(redacted.Secrets.SessionKeys)
 	redacted.Secrets.MintSigningKeys = redactSlice(redacted.Secrets.MintSigningKeys)
-	redacted.Secrets.EncryptionKey = redact(redacted.Secrets.EncryptionKey)
-	redacted.Secrets.WorkOSAPIKey = redact(redacted.Secrets.WorkOSAPIKey)
-	redacted.Secrets.ConsoleClientIPKey = redact(redacted.Secrets.ConsoleClientIPKey)
-	redacted.Secrets.WorkOSClientID = redact(redacted.Secrets.WorkOSClientID)
-	redacted.Secrets.WorkOSActionsSecret = redact(redacted.Secrets.WorkOSActionsSecret)
-	redacted.Secrets.StripeAPIKey = redact(redacted.Secrets.StripeAPIKey)
-	redacted.Secrets.StripeWebhookSecret = redact(redacted.Secrets.StripeWebhookSecret)
-	redacted.Secrets.GitHubClientID = redact(redacted.Secrets.GitHubClientID)
-	redacted.Secrets.GitHubClientSecret = redact(redacted.Secrets.GitHubClientSecret)
-	redacted.Secrets.EdgeControlCredential = redact(redacted.Secrets.EdgeControlCredential)
-	redacted.Secrets.ReceiptEmailToken = redact(redacted.Secrets.ReceiptEmailToken)
+	redacted.Secrets.EncryptionKey = Redact(redacted.Secrets.EncryptionKey)
+	redacted.Secrets.ConsoleClientIPKey = Redact(redacted.Secrets.ConsoleClientIPKey)
+	redacted.Secrets.GitHubClientID = Redact(redacted.Secrets.GitHubClientID)
+	redacted.Secrets.GitHubClientSecret = Redact(redacted.Secrets.GitHubClientSecret)
+	redacted.Secrets.EdgeControlCredential = Redact(redacted.Secrets.EdgeControlCredential)
+	redacted.Secrets.ReceiptEmailToken = Redact(redacted.Secrets.ReceiptEmailToken)
 	if redacted.Secrets.DiagnosticsAccessKey != "" {
 		redacted.Secrets.DiagnosticsAccessKey = "[redacted]"
 	}
 	if redacted.Secrets.DiagnosticsSecretKey != "" {
 		redacted.Secrets.DiagnosticsSecretKey = "[redacted]"
+	}
+	if c.Extension != nil {
+		redacted.Extension = c.Extension.Redacted()
 	}
 	b, err := json.MarshalIndent(redacted, "", "  ")
 	if err != nil {
@@ -66,12 +64,13 @@ func (c Config) RedactedJSON() string {
 func redactSlice(values []string) []string {
 	out := make([]string, len(values))
 	for i, value := range values {
-		out[i] = redact(value)
+		out[i] = Redact(value)
 	}
 	return out
 }
 
-func redact(value string) string {
+// Redact keeps the first and last four characters of a secret, enough to tell two apart.
+func Redact(value string) string {
 	if value == "" {
 		return ""
 	}

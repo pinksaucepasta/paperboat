@@ -4509,7 +4509,6 @@ nonce_mismatch
 none
 noninteractive
 noninteractive_exec
-nonnegative
 nonzero
 nor
 normal
@@ -5781,6 +5780,7 @@ publication_not_granted
 publication_unblock
 publicationdns
 publications
+publicdial
 publish
 publish_denied
 publish_service
@@ -6980,6 +6980,7 @@ server_time
 server_unreachable
 server_url
 serverclock
+servercmd
 serverenv
 servernodes
 servers
@@ -7455,7 +7456,6 @@ string
 stripe
 stripe_api_key
 stripe_cancel_at_period_end
-stripe_configured
 stripe_events
 stripe_subscription
 stripe_tax
@@ -8648,7 +8648,6 @@ workos
 workos_actions_secret
 workos_api_key
 workos_client_id
-workos_configured
 workos_event_poll
 workos_refresh_token_ciphertext
 workos_revoke

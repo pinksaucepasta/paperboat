@@ -39,9 +39,9 @@ github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native TestServer
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet TestNetworkProducedConfiguration
 github.com/pinksaucepasta/paperboat/cli/internal/peertransport/udpsocket TestOpenBindsAvailableFamiliesToSamePort
 github.com/pinksaucepasta/paperboat/cli/internal/splitdns TestBrowserIsolationFixture
-github.com/pinksaucepasta/paperboat/server/internal/billing TestStripeTestModeCheckoutAndSubscriptionContract
-github.com/pinksaucepasta/paperboat/server/internal/billing TestStripeTestModeScopedPortalContract
-github.com/pinksaucepasta/paperboat/server/internal/billing TestStripeTestModeTopupCheckoutContract
+github.com/pinksaucepasta/paperboat/server/ee/billing TestStripeTestModeCheckoutAndSubscriptionContract
+github.com/pinksaucepasta/paperboat/server/ee/billing TestStripeTestModeScopedPortalContract
+github.com/pinksaucepasta/paperboat/server/ee/billing TestStripeTestModeTopupCheckoutContract
 github.com/pinksaucepasta/paperboat/server/internal/config TestOfficialLinkedReportingDefaults
 github.com/pinksaucepasta/paperboat/server/internal/controlplane TestControlPlaneStorm
 github.com/pinksaucepasta/paperboat/server/internal/controlplane TestSelfhostRegisteredRelayProcessOnPostgres

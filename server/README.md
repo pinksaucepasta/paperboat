@@ -11,7 +11,12 @@ Live terminal, upload, and preview traffic does not pass through this service.
 The server is a Go service backed by PostgreSQL. Application SQL is generated with `sqlc` from `internal/db/queries`,
 while Goose owns forward-only Postgres migration execution from `internal/db/migrations`.
 
-The server requires real WorkOS credentials for browser authentication. Configure
+There are two builds. `./ee/cmd/paperboat-server` is the full server we run and release. `./cmd/paperboat-server` is the
+same server without [`ee/`](ee): nothing outside `ee/` may import it, and `tools/check_server_core.py` checks that in CI.
+The core starts and says that it has no sign-in provider. It is not usable yet: nobody can sign in, no new computer gets
+a seat and no tunnel traffic is admitted, because those answers still come from `ee/`.
+
+The full server requires real WorkOS credentials for browser authentication. Configure
 `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or their secret-file
 equivalents) before starting it on the designated remote dev server. Fake WorkOS
 verification is available only in tests.
@@ -27,7 +32,7 @@ sign in with.
 Apply Postgres migrations:
 
 ```sh
-PAPERBOAT_DATABASE_DSN='postgres://...' go run ./cmd/paperboat-server migrate -config config/local.example.json
+PAPERBOAT_DATABASE_DSN='postgres://...' go run ./ee/cmd/paperboat-server migrate -config config/local.example.json
 ```
 
 Useful checks:
@@ -105,7 +110,7 @@ Run the server with:
 PAPERBOAT_DOMAIN='<domain>' \
 PAPERBOAT_GITHUB_CLIENT_ID='...' \
 PAPERBOAT_GITHUB_CLIENT_SECRET='...' \
-go run ./cmd/paperboat-server serve -config config/local.example.json
+go run ./ee/cmd/paperboat-server serve -config config/local.example.json
 ```
 
 ## Configuration
@@ -230,7 +235,8 @@ this migration set.
 
 ## License
 
-MIT. See [LICENSE](../LICENSE).
+AGPL-3.0, see [LICENSE](LICENSE), except [`ee/`](ee): using that folder in production needs a paid Paperboat
+subscription, see [ee/LICENSE](ee/LICENSE).
 
 ### Browser session policy
 

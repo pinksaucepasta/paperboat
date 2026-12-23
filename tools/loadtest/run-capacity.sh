@@ -1,6 +1,6 @@
 #!/bin/bash
 # Do N machines fit on these hosts? PostgreSQL and the server run in containers limited to the CPU and memory of the hosts under
-# test (default: Hetzner CX23 and CX33); the simulated machines and edges run beside them (server/internal/app/load_capacity_test.go).
+# test (default: Hetzner CX23 and CX33); the simulated machines and edges run beside them (server/ee/e2e/load_capacity_test.go).
 #
 #   tools/loadtest/run-capacity.sh <app.load.test> [machines]    default 10000
 #

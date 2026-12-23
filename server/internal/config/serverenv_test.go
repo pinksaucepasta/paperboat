@@ -17,6 +17,11 @@ func TestEveryNameInTheEnvFileAllowlistIsReadByTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	extension, err := filepath.Glob("../../ee/settings/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, extension...)
 	var source strings.Builder
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {

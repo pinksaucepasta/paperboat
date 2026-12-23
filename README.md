@@ -52,4 +52,5 @@ Report bugs in [issues](https://github.com/pinksaucepasta/paperboat/issues). Rep
 
 ## License
 
-`server/` and `console/` are AGPL-3.0; everything else is MIT. See [LICENSE](LICENSE).
+`server/`, `console/` and `admin/` are AGPL-3.0, except `server/ee/`, which needs a paid Paperboat subscription in
+production ([its licence](server/ee/LICENSE)). Everything else is MIT. See [LICENSE](LICENSE).

@@ -47,7 +47,7 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	}
 	cfg := config.Default()
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	cli := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"test-cli-hash-key"})
 	cli.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	service := teams.NewService(store)

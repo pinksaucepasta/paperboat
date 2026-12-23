@@ -120,6 +120,7 @@ lint_steps() {
       apt_install python3-yaml python3-cryptography ripgrep
       check /usr/bin/python3 -m unittest discover -s ../.github/tests -p 'test_*.py'
       check make -k policy-checks static-analysis reproducible-builds binary-size-check vulnerability-check license-check
+      step "server core without server/ee"; check /usr/bin/python3 ../tools/check_server_core.py
     else
       step "source policy and static analysis"
       apt_install ripgrep
@@ -182,7 +183,7 @@ server_extras() {
     if wants Performance; then
       check psql -h localhost -U postgres -qc "drop database if exists lane_perf_test with (force)" -c "create database lane_perf_test"
       PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:postgres@localhost:5432/lane_perf_test?sslmode=disable" \
-        check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./internal/app
+        check run_go perf --verbose -count=1 -timeout 30m -run '^TestPerformanceBudgetsOnSeededPostgres$' ./ee/e2e
     fi
     if wants AHundredMachines; then
       check psql -h localhost -U postgres -qc "drop database if exists lane_inventory_perf_test with (force)" -c "create database lane_inventory_perf_test"
@@ -336,7 +337,7 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   cd server || exit 2
   # TestE2ECore takes 22-29 min and CircleCI's free plan ends a job at 60 min, so a retry cannot fit after a late failure and
   # would be killed before the summary and artifacts are saved: no retries, and a go test -timeout that ends the job in time.
-  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v -run "${RUN:-^TestE2ECore$}" ./internal/app | tee /tmp/core.log
+  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v -run "${RUN:-^TestE2ECore$}" ./ee/e2e | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0
