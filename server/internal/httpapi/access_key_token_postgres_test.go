@@ -8,7 +8,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -41,10 +44,16 @@ func TestAnAPITokenReachesNoAccessKeyOutsideItPostgres(t *testing.T) {
 		for i, of := range [][2]string{{"tunnel", tunnel}, {"preview", preview}} {
 			key := "accesskey_" + uuid.NewString()
 			f.exec(t, `INSERT INTO access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES($1,sha256(convert_to($1,'UTF8')),$2,$3,'hook',$4,now())`, key, of[0], of[1], f.user)
+			if team != "" {
+				f.exec(t, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,$2,$3,$4,true)`, team, of[0], of[1], f.user)
+				f.exec(t, `INSERT INTO team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,$3,$4,'use',1,true)`, team, f.user, of[0], of[1])
+			}
 			links[i] = link{"/v1/" + of[0] + "s/" + of[1] + "/access-keys", key}
 		}
 		return links
 	}
+	// Only a paid team's links are managed at all.
+	f.exec(t, `INSERT INTO billing_workspaces(id,team_id,state,period_start,period_end) VALUES('team:'||$1,$1,'active',now()-interval '1 hour',now()+interval '1 hour')`, f.teams[0])
 	personal, unnamed, team := place("named", ""), place("unnamed", ""), place("shared", f.teams[0])
 
 	// same reports that a request answers like one for a thing nothing has.
@@ -69,7 +78,9 @@ func TestAnAPITokenReachesNoAccessKeyOutsideItPostgres(t *testing.T) {
 		}
 	}
 	mine := f.credentials(t, workspace.Scope{ID: "personal"})
-	outside("a team's token", f.credentials(t, workspace.Scope{ID: f.teams[0], TeamID: f.teams[0]}), team, personal)
+	pinned := workspace.Scope{ID: f.teams[0], TeamID: f.teams[0]}
+	teams := f.credentials(t, pinned)
+	outside("a team's token", teams, team, personal)
 	outside("another team's token", f.credentials(t, workspace.Scope{ID: f.teams[1], TeamID: f.teams[1]}), personal, team)
 	outside("a personal token", mine, personal, team)
 	_, secret, err := f.tokens.Create(t.Context(), f.user, workspace.Scope{ID: "personal"}, apitokens.CreateInput{Name: "scoped",
@@ -81,23 +92,36 @@ func TestAnAPITokenReachesNoAccessKeyOutsideItPostgres(t *testing.T) {
 	outside("a scoped token", scoped, personal, unnamed)
 
 	// The same person's credentials that do cover a link read its keys, so the refusals above are the credential's.
-	for i, l := range personal {
-		for name, bearer := range map[string]string{"token": mine["token"], "pb session": mine["pb session"], "scoped token": scoped["token"], "scoped pb session": scoped["pb session"]} {
+	reads := func(name, bearer string, links [2]link) {
+		t.Helper()
+		for _, l := range links {
 			if status, _, body := f.do(t, http.MethodGet, l.path, bearer, ""); status != http.StatusOK || !strings.Contains(body, l.key) {
 				t.Errorf("%s: GET %s = %d %s", name, l.path, status, body)
 			}
 		}
-		if status, _, body := f.do(t, http.MethodGet, unnamed[i].path, mine["token"], ""); status != http.StatusOK || !strings.Contains(body, unnamed[i].key) {
-			t.Errorf("GET %s = %d %s", unnamed[i].path, status, body)
+	}
+	for as := range mine {
+		reads("personal, "+as, mine[as], personal)
+		reads("personal, "+as, mine[as], unnamed)
+		reads("scoped, "+as, scoped[as], personal)
+		reads("the team's, "+as, teams[as], team)
+	}
+	// By its own id a key is seen with its link.
+	devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+	for key, want := range map[string]bool{team[0].key: true, team[1].key: true, personal[0].key: false, personal[1].key: false, "accesskey_none": false} {
+		if sees, err := devices.CredentialSees(workspace.WithPin(t.Context(), pinned), f.user, "access_key", key); err != nil || sees != want {
+			t.Errorf("a request pinned to the team sees %s = %v %v, want %v", key, sees, err, want)
 		}
 	}
 	var left int
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM access_keys WHERE created_by=$1`, f.user).Scan(&left); err != nil || left != 6 {
 		t.Fatalf("%d of 6 keys left: %v", left, err)
 	}
-	for _, l := range personal {
-		if status, _, body := f.do(t, http.MethodDelete, l.path+"/"+l.key, mine["token"], ""); status != http.StatusNoContent {
-			t.Errorf("DELETE own key = %d %s", status, body)
+	for bearer, links := range map[string][2]link{mine["token"]: personal, teams["token"]: team} {
+		for _, l := range links {
+			if status, _, body := f.do(t, http.MethodDelete, l.path+"/"+l.key, bearer, ""); status != http.StatusNoContent {
+				t.Errorf("DELETE a covered key = %d %s", status, body)
+			}
 		}
 	}
 }
