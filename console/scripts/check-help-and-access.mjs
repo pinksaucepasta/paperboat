@@ -1,4 +1,4 @@
-// Help (Docs, Support, Status) in the sidebar and ⌘K, and API tokens as a tab of Access, against scripts/pages-stub.mjs (its header says how to start the stub and the console).
+// Help (Docs, Support, Status) in the account menu and ⌘K, and API tokens as a tab of Access, against scripts/pages-stub.mjs (its header says how to start the stub and the console).
 // The console is built with NEXT_PUBLIC_PAPERBOAT_DOCS_URL and NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL set.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
 //     node scripts/check-help-and-access.mjs
@@ -40,7 +40,7 @@ async function run(name, options, workspace = "personal") {
   await shot("home")
   const openHelp = async () => {
     if (phone) await page.getByRole("button", { name: /sidebar/i }).first().click()
-    await page.getByRole("button", { name: "Help", exact: true }).click()
+    await page.locator('[data-slot="sidebar-footer"] button').filter({ visible: true }).click()
     await page.getByRole("menuitem").first().waitFor()
   }
   await step("Help has Docs and Support with their addresses", async () => {
@@ -48,7 +48,8 @@ async function run(name, options, workspace = "personal") {
     await page.waitForTimeout(300)
     await shot("help")
     const links = await page.getByRole("menuitem").evaluateAll((list) => list.map((item) => `${item.textContent.trim()} ${item.href}`))
-    return (links[0]?.startsWith("Docs http") && links[1]?.startsWith("Support mailto:")) || JSON.stringify(links)
+    const at = links.findIndex((link) => link.startsWith("Docs http"))
+    return (at > 0 && links[at + 1].startsWith("Support mailto:")) || JSON.stringify(links)
   })
   if (phone) {
     await page.reload()
@@ -79,8 +80,7 @@ async function run(name, options, workspace = "personal") {
     return (await page.locator('header a[href="/access?tab=tokens"]').count()) === 1
   })
   await step("someone who may not see the policy has what they can reach and the API tokens", async () => {
-    await page.route(/\/api\/v1\/workspaces\/[^/]+\/policy$/, (route) =>
-      route.fulfill({ status: 403, json: { error: { code: "policy_read_forbidden", message: "Only owners, admins and auditors can see the policy." } } }))
+    await context.addCookies([{ name: "pb-dev-session", value: "member", url: origin }])
     await page.route(/\/api\/v1\/workspaces\/[^/]+\/policy\/explain$/, (route) =>
       route.fulfill({ json: { data: { what_can: ["terminal", "managed_ssh"].map((action) => ({ subject: "user:ana@example.test", target: "machine:homelab", action, reason: "rule" })) } } }))
     await page.goto(`${origin}/access`)

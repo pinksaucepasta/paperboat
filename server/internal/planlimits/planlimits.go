@@ -23,10 +23,9 @@ const (
 	Machines         Kind = "machines"
 	Publications     Kind = "publications"
 	BrowserTerminals Kind = "browser_terminals"
-	// PublicTCP and PublicUDP are concurrent public TCP and public UDP tunnels, each with its own count (one port number may carry
-	// both); a workspace on a self-hosted edge is exempt.
-	PublicTCP Kind = "public_tcp"
-	PublicUDP Kind = "public_udp"
+	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes; a
+	// workspace on a self-hosted edge has only SelfHostedCeiling.
+	RawTunnels Kind = "raw_tunnels"
 )
 
 // Product limit kinds the billing overview reports from package limits (see limits.Limits). Used is
@@ -76,10 +75,8 @@ func (e *LimitError) Code() string {
 		return "machine_limit_reached"
 	case Publications:
 		return "preview_limit_reached"
-	case PublicTCP:
-		return "public_tcp_limit_reached"
-	case PublicUDP:
-		return "public_udp_limit_reached"
+	case RawTunnels:
+		return "raw_tunnels_limit_reached"
 	default:
 		return "browser_terminal_limit_reached"
 	}
@@ -119,7 +116,7 @@ func (s Scope) workspaceID() string {
 }
 
 // Usage is one kind's count against its limit; Limit is nil for Teams (advertised unlimited) and, for
-// previews and tunnels and public TCP and UDP tunnels, for a workspace on its own (self-hosted) edges.
+// previews and tunnels and for TCP and UDP tunnels, for a workspace on its own (self-hosted) edges.
 type Usage struct {
 	Used  int  `json:"used"`
 	Limit *int `json:"limit"`
@@ -157,19 +154,19 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 	}
 	var limit int
 	switch {
-	case kind == PublicTCP || kind == PublicUDP:
+	case kind == RawTunnels:
 		own, err := ownEdgesTx(ctx, tx, scope)
 		if err != nil {
 			return err
 		}
 		if own {
-			return nil
+			return checkOwnPortsTx(ctx, tx, scope, plan, set)
 		}
 		seats, err := paidSeatsTx(ctx, tx, scope)
 		if err != nil {
 			return err
 		}
-		limit = publicPortLimit(set.limits, kind, plan, seats)
+		limit = rawTunnelLimit(set.limits, plan, seats)
 	case kind == Publications:
 		// A workspace on its own edges has no plan limit here, only the internal ceiling that protects the database. Browser terminals
 		// are not exempt: they always go through Paperboat's edges, so the plan's limit applies to every workspace.
@@ -198,6 +195,43 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 	return nil
 }
 
+// CheckRawTunnelTx admits one more public TCP or UDP route on a tunnel (or its first, on a tunnel not made yet): a tunnel that
+// already has one is counted, so another uses nothing. On the workspace's own edges the ceiling on held ports always applies.
+func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
+	own, err := ownEdgesTx(ctx, tx, scope)
+	if err != nil {
+		return err
+	}
+	if !own {
+		if counted, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || counted {
+			return err
+		}
+	}
+	return CheckTx(ctx, tx, scope, RawTunnels)
+}
+
+// CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
+// of its disabled routes is enabled. None of these is counted, so without this check pausing makes room
+// for more than the plan has. Its numbers were held all along, so the ceiling of a workspace on its own edges does not apply.
+func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {
+	own, err := ownEdgesTx(ctx, tx, scope)
+	if err != nil || own {
+		return err
+	}
+	// Resuming adds the tunnel when it has such a route; enabling one adds it when it has no other.
+	if has, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || has != resumes {
+		return err
+	}
+	return CheckTx(ctx, tx, scope, RawTunnels)
+}
+
+// hasRawRouteTx reports whether a tunnel has an active public TCP or UDP route.
+func hasRawRouteTx(ctx context.Context, tx *db.Tx, tunnelID string) (has bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnel_routes WHERE tunnel_id=$1 AND protocol IN ('tcp','udp')
+ AND deleted_at IS NULL AND desired_state='active')`, tunnelID).Scan(&has)
+	return has, err
+}
+
 // CheckBrowserTerminalTx admits one console browser connection to a terminal session: one
 // already open in a browser (a reconnect, or another viewer of a shared terminal) is always
 // admitted; a newly opened one counts against the plan's open browser terminals.
@@ -215,56 +249,69 @@ func CheckBrowserTerminalTx(ctx context.Context, tx *db.Tx, scope Scope, termina
 
 // UsageTx reports every kind for the scope, for the billing overview.
 func UsageTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, error) {
-	usage, _, err := OverviewTx(ctx, tx, scope)
-	return usage, err
+	overview, err := OverviewTx(ctx, tx, scope)
+	return overview.Usage, err
 }
 
-// OverviewTx is UsageTx and, in the same statement, whether the Free plan's browser sign-in gate applies to the
-// workspace (paperboat.workspace_navigation_gated; the resource arguments name no publication, so this is the
-// workspace's own answer, with no placement exemption). Team workspaces are never gated.
-func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, bool, error) {
+// Overview is what a workspace may use and uses.
+type Overview struct {
+	Usage map[Kind]Usage
+	// Gated says that the Free plan's browser sign-in gate applies to the workspace (paperboat.workspace_navigation_gated;
+	// the resource arguments name no publication, so this is the workspace's own answer, with no placement exemption).
+	// Team workspaces are never gated.
+	Gated bool
+	// Seats is the operator's seat override of a team, when one runs.
+	Seats *int
+	// SSO and SCIM are AddonsTx's answer for a team.
+	SSO, SCIM bool
+}
+
+// OverviewTx reads the scope's Overview in one statement.
+func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (Overview, error) {
 	set := current.Load()
-	kinds := []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP}
-	// One statement for the billing overview: the plan and every count.
+	kinds := []Kind{Machines, Publications, BrowserTerminals, RawTunnels}
 	query := `SELECT CASE WHEN $2::text<>'' THEN '' ELSE coalesce((SELECT w.product_code FROM billing_workspaces w
  WHERE w.user_id=$1 AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') END,
-CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','',$1,NULL) END`
+CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','',$1,NULL) END,
+` + ownEdgesSQL + `,
+(SELECT coalesce(jsonb_object_agg(kind,amount),'{}') FROM (SELECT DISTINCT ON (kind) kind,amount FROM billing_workspace_grants
+ WHERE workspace_id=$3 AND ` + runningGrant + ` ORDER BY kind,created_at DESC) g),
+CASE WHEN $2::text<>'' THEN coalesce((SELECT quantity FROM billing_workspaces WHERE team_id=$2 AND team_paid_entitled($2)),0) ELSE 0 END,
+CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 	for _, kind := range kinds {
 		sub, err := countSQL(kind)
 		if err != nil {
-			return nil, false, err
+			return Overview{}, err
 		}
 		query += ",\n" + sub
 	}
-	var product string
-	var gated bool
+	var out Overview
+	var product, addon string
+	var own bool
+	var overrides map[Kind]int64
+	var seats int
 	used := make([]int, len(kinds))
-	if err := tx.QueryRow(ctx, query, scope.Account, scope.Team, scope.workspaceID()).Scan(&product, &gated, &used[0], &used[1], &used[2], &used[3], &used[4]); err != nil {
-		return nil, false, err
+	if err := tx.QueryRow(ctx, query, scope.Account, scope.Team, scope.workspaceID()).Scan(&product, &out.Gated, &own, &overrides, &seats, &addon, &used[0], &used[1], &used[2], &used[3]); err != nil {
+		return Overview{}, err
 	}
 	plan := planOf(scope, product)
-	own, err := ownEdgesTx(ctx, tx, scope)
-	if err != nil {
-		return nil, false, err
+	if scope.Team != "" {
+		if override, ok := overrides[Seats]; ok {
+			n := seatsOf(override)
+			out.Seats = &n
+		}
+		out.SSO, out.SCIM = addonsOf(addon, overrides)
 	}
-	overrides, err := OverridesTx(ctx, tx, scope.workspaceID(), kinds...)
-	if err != nil {
-		return nil, false, err
-	}
-	seats, err := paidSeatsTx(ctx, tx, scope)
-	if err != nil {
-		return nil, false, err
-	}
-	out := make(map[Kind]Usage, len(kinds))
+	out.Usage = make(map[Kind]Usage, len(kinds))
 	for i, kind := range kinds {
 		u := Usage{Used: used[i]}
 		override, overridden := overrides[kind]
 		switch {
-		case kind == PublicTCP || kind == PublicUDP:
+		case kind == RawTunnels:
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
 			if u.SelfHosted = own; !own {
 				var limit int
-				limit, u.Granted = effective(override, overridden, publicPortLimit(set.limits, kind, plan, seats))
+				limit, u.Granted = effective(override, overridden, rawTunnelLimit(set.limits, plan, seats))
 				u.Limit = &limit
 			}
 		case own && kind == Publications:
@@ -276,16 +323,32 @@ CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','
 			limit := limitFor(set.limits, kind, plan)
 			u.Limit = &limit
 		}
-		out[kind] = u
+		out.Usage[kind] = u
 	}
-	return out, gated, nil
+	return out, nil
 }
+
+const ownEdgesSQL = `paperboat.workspace_edge_mode($1,NULLIF($2,''))='self-hosted-only'`
 
 // ownEdgesTx reports whether every edge of the workspace is self-hosted (its pool policy is self-hosted-only): what goes through its
 // own edges is not Paperboat's to limit.
 func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err error) {
-	err = tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,NULLIF($2,''))='self-hosted-only'`, scope.Account, scope.Team).Scan(&own)
+	err = tx.QueryRow(ctx, `SELECT `+ownEdgesSQL, scope.Account, scope.Team).Scan(&own)
 	return own, err
+}
+
+// checkOwnPortsTx bounds the port numbers a workspace on its own edges holds, TCP and UDP together and stopped tunnels
+// included: no plan limit applies there, but a team's edges share their numbers with its members' personal workspaces.
+func checkOwnPortsTx(ctx context.Context, tx *db.Tx, scope Scope, plan Plan, set *settings) error {
+	var held int
+	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT c.port) FROM paperboat.tunnel_public_ports c JOIN paperboat.tunnels t ON t.id=c.tunnel_id
+ WHERE c.released_at IS NULL AND (($2::text<>'' AND t.owner_team_id=$2) OR ($2::text='' AND t.account_id=$1 AND t.owner_team_id IS NULL))`, scope.Account, scope.Team).Scan(&held); err != nil {
+		return err
+	}
+	if held >= set.limits.SelfHostedCeiling {
+		return &LimitError{Kind: RawTunnels, Plan: plan, Limit: set.limits.SelfHostedCeiling, Used: held, BillingURL: set.billingURL}
+	}
+	return nil
 }
 
 // paidSeatsTx is how many seats a team pays for; 0 for a personal workspace.
@@ -297,13 +360,10 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 	return seats, err
 }
 
-// publicPortLimit is the limit of kind, PublicTCP or PublicUDP: per plan for a personal workspace, per paid seat (pooled)
-// for a team. A workspace whose tunnel edge is self-hosted has none, its listeners are its own.
-func publicPortLimit(limits config.PlanLimits, kind Kind, plan Plan, seats int) int {
-	l := limits.PublicTCP
-	if kind == PublicUDP {
-		l = limits.PublicUDP
-	}
+// rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. A workspace
+// on its own edges has only the internal ceiling (checkOwnPortsTx).
+func rawTunnelLimit(limits config.PlanLimits, plan Plan, seats int) int {
+	l := limits.RawTunnels
 	switch plan {
 	case Team:
 		return seats * l.TeamPerSeat
@@ -313,7 +373,7 @@ func publicPortLimit(limits config.PlanLimits, kind Kind, plan Plan, seats int) 
 	return l.Free
 }
 
-// Advertised is each count limit a workspace has on a product; nil is unlimited. Public TCP and UDP tunnels are per seat for a team.
+// Advertised is each count limit a workspace has on a product; nil is unlimited. RawTunnels is per seat for a team.
 func Advertised(scope Scope, product string) map[Kind]*int {
 	l, plan := current.Load().limits, planOf(scope, product)
 	out := map[Kind]*int{}
@@ -323,9 +383,7 @@ func Advertised(scope Scope, product string) map[Kind]*int {
 			out[kind] = new(limitFor(l, kind, plan))
 		}
 	}
-	for kind, p := range map[Kind]config.PublicPortLimit{PublicTCP: l.PublicTCP, PublicUDP: l.PublicUDP} {
-		out[kind] = new(map[Plan]int{Free: p.Free, Pro: p.Pro, Team: p.TeamPerSeat}[plan])
-	}
+	out[RawTunnels] = new(rawTunnelLimit(l, plan, 1))
 	return out
 }
 
@@ -390,10 +448,10 @@ func countSQL(kind Kind) (string, error) {
   WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
   AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
   CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END))`, nil
-	case PublicTCP, PublicUDP:
-		// A public TCP (or UDP) route of an active tunnel on a live machine (the Publications liveness rule).
-		return `(SELECT count(*) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE r.protocol='` + strings.TrimPrefix(string(kind), "public_") + `' AND r.deleted_at IS NULL AND r.desired_state='active'
+	case RawTunnels:
+		// Active tunnels on a live machine (the Publications liveness rule) with a public TCP or UDP route.
+		return `(SELECT count(DISTINCT t.id) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
   AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
   AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
   CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END)`, nil

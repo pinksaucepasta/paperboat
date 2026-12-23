@@ -37,7 +37,7 @@ try {
   } else {
     await load(page, "/")
     log(Boolean(await until(async () => (await ribbon(page).count()) > 0)), "the ribbon is above the page")
-    for (const path of ["/previews", "/network"]) {
+    for (const path of ["/tunnels", "/network"]) {
       await load(page, path)
       log(Boolean(await until(async () => (await ribbon(page).count()) > 0, 30000)), `the ribbon is above ${path} too`)
     }

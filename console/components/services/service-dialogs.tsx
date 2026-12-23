@@ -7,6 +7,7 @@ import { useWorkspace } from "@/lib/api"
 import {
   changePort,
   openPortUrl,
+  readableName,
   renameService,
   serviceNamePattern,
   validPort,
@@ -123,7 +124,7 @@ export function RenameDialog({ service, onClose }: Props) {
       label="Name"
       initial={service.name}
       problemOf={(name) => (serviceNamePattern.test(name) ? undefined : nameRule)}
-      preview={(name) => service.fqdn.replace(service.name, name).replace(".*.", ".<machine>.")}
+      preview={(name) => readableName(service.fqdn.replace(service.name, name))}
       action="Rename"
       pending="Renaming…"
       save={async (name) => `Renamed to ${(await renameService(ws, service.id, name)).name}`}

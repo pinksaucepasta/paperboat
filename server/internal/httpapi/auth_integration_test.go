@@ -279,7 +279,7 @@ BEGIN
 	INTO tables
 	FROM pg_tables
 	WHERE schemaname = 'paperboat'
-	  AND tablename NOT IN ('schema_migrations', 'goose_db_version');
+	  AND tablename NOT IN ('schema_migrations', 'goose_db_version', 'proof_nonces_since');
 
 	IF tables IS NOT NULL THEN
 		EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';

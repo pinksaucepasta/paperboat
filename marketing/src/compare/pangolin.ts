@@ -33,9 +33,9 @@ export const pangolin: Product = {
   slug: "pangolin",
   label: "Pangolin",
   tagline: "Terminals, files and secrets for your machines, next to Pangolin's access to apps.",
-  description: "Paperboat vs Pangolin: terminals, files and previews for your machines, or SSO-gated access to apps. Features and pricing.",
+  description: "Paperboat vs Pangolin: terminals, files and tunnels for your machines, or SSO-gated access to apps. Features and pricing.",
   verdict:
-    "Pangolin is an open-source platform on WireGuard that gives an organization identity-aware access to apps, servers and desktops. Paperboat is the toolkit for your own machines (terminals, files, secrets and previews), and the two run side by side.",
+    "Pangolin is an open-source platform on WireGuard that gives an organization identity-aware access to apps, servers and desktops. Paperboat is the toolkit for your own machines (terminals, files, secrets and tunnels), and the two run side by side.",
   pickThem: [
     "You want web apps, SSH, RDP and VNC to open in a browser, behind SSO and access rules.",
     "You need an iOS app, or role-based access for contractors and customers.",
@@ -44,7 +44,7 @@ export const pangolin: Product = {
   pickUs: [
     "You work in terminals that keep running when you disconnect, replay what you missed, and can be shared or recorded.",
     "You run commands, send files and pass secrets between your own machines, scripts and agents.",
-    "You want a public preview or a permanent tunnel with a request inspector, on the Free plan.",
+    "You want a public link or a permanent tunnel with a request inspector, on the Free plan.",
     "You want one command to set up any number of Linux, macOS and Windows machines.",
   ],
   glance: [
@@ -71,12 +71,12 @@ export const pangolin: Product = {
     {
       label: "Web apps behind a login",
       them: { text: "Yes, SSO, PINs, expiring links and rules", source: sources.http },
-      us: "Previews and tunnels: public, just you, or your team",
+      us: "Tunnels: public, just you, or your team",
     },
     {
       label: "Tunnel protocols",
       them: { text: "HTTP/S, SSH, RDP, VNC; raw TCP/UDP when self-hosted", source: sources.resources },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP",
     },
     {
       label: "Single sign-on and audit log",
@@ -113,7 +113,7 @@ export const pangolin: Product = {
       body: "Secrets are end-to-end encrypted and delivered to terminals, pb exec, scripts, plain SSH and VS Code.",
     },
     {
-      title: "Previews with a request inspector",
+      title: "Tunnels with a request inspector",
       body: "pb preview 3000 gives a public link in one command. Inspect and replay requests in pb and the console.",
     },
     {
@@ -210,7 +210,7 @@ export const pangolin: Product = {
   faq: [
     {
       q: "Can Paperboat replace Pangolin?",
-      a: "Only for the developer work. Pangolin publishes web apps, RDP and VNC behind SSO, which Paperboat doesn't do. Paperboat covers terminals, files, secrets and previews, so many people use both.",
+      a: "Only for the developer work. Pangolin publishes web apps, RDP and VNC behind SSO, which Paperboat doesn't do. Paperboat covers terminals, files, secrets and tunnels, so many people use both.",
     },
     {
       q: "Does Pangolin have persistent terminals?",
@@ -226,7 +226,7 @@ export const pangolin: Product = {
     },
     {
       q: "How do the free plans compare?",
-      a: "Pangolin Cloud Basic is free for 5 users and 5 sites, and Community Edition is free to self-host. Paperboat Free is one person with 100 machines, 10 previews and tunnels at once, and 5 GB a month of hosted bandwidth.",
+      a: "Pangolin Cloud Basic is free for 5 users and 5 sites, and Community Edition is free to self-host. Paperboat Free is one person with 100 machines, 10 tunnels at once, and 5 GB a month of hosted bandwidth.",
     },
   ],
 }

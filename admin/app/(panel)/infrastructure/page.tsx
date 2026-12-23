@@ -2,6 +2,7 @@
 
 import { ManagedNodes } from "@/components/infra/managed-nodes"
 import { RegionsTab } from "@/components/infra/regions"
+import { NodeNotices } from "@/components/node-notices"
 import { Health } from "@/components/infra/runtime"
 import { SelfhostTab } from "@/components/infra/selfhost"
 import { ServerNodesTab } from "@/components/infra/server-nodes"
@@ -26,7 +27,12 @@ export default function NodesPage() {
           ["tunnels", "Tunnels"],
         ]}
       >
-        {view === "managed" && <ManagedNodes />}
+        {view === "managed" && (
+          <>
+            <ManagedNodes />
+            <NodeNotices />
+          </>
+        )}
         {view === "selfhost" && <SelfhostTab />}
         {view === "servers" && <ServerNodesTab />}
         {view === "regions" && <RegionsTab />}

@@ -27,9 +27,9 @@ def seconds(value):
 
 
 def proxies(caddyfile):
-    """[(upstream, keepalive seconds or None)] for every reverse_proxy block."""
+    """[(upstreams, keepalive seconds or None)] for every reverse_proxy block."""
     out = []
-    for match in re.finditer(r"reverse_proxy (\S+)( \{)?", caddyfile):
+    for match in re.finditer(r"reverse_proxy ([^\s{}]+(?: [^\s{}]+)*)( \{)?", caddyfile):
         if not match.group(2):
             out.append((match.group(1), None))
             continue
@@ -59,7 +59,7 @@ class ProxyKeepAlive(unittest.TestCase):
     def test_console_host_hops(self):
         caddy = (HERE / "console-host/Caddyfile").read_text()
         apps = proxies(caddy)
-        self.assertEqual([u for u, _ in apps], ["172.18.0.1:3100", "172.18.0.1:3101"])
+        self.assertEqual([u for u, _ in apps], ["172.18.0.1:3102 172.18.0.1:3103", "172.18.0.1:3101"])
         for upstream, keepalive in apps:
             self.assertIsNotNone(keepalive, upstream)
             self.assertLess(keepalive, CONSOLE_APP_IDLE, upstream)

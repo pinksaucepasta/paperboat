@@ -265,7 +265,7 @@ export const machineCapabilities = [
   { id: "exec", label: "Run commands", hint: "Run a command and read its output." },
   { id: "managed_ssh", label: "SSH, SCP and SFTP", hint: "Connect with ssh and copy files with scp, sftp and rsync." },
   { id: "files", label: "Files and transfers", hint: "Send files to and receive files from the machine." },
-  { id: "preview_manage", label: "Previews", hint: "Create and stop previews of its ports." },
+  { id: "preview_manage", label: "Temporary tunnels", hint: "Share its ports with tunnels that end by themselves." },
   { id: "tunnel_manage", label: "Tunnels", hint: "Create, change and remove its tunnels." },
   {
     id: "private_access",

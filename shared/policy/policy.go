@@ -6,6 +6,7 @@
 package policy
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,6 +76,7 @@ type Document struct {
 	Schema             string              `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/policy.schema.json\"]"`
 	AllowPrivateAccess *bool               `json:"allow_private_access,omitempty" doc:"Whether rules may give private_access in a team workspace; a personal workspace always has it on and refuses this key." default:"false" examples:"[true]"`
 	DefaultAccess      *DefaultAccess      `json:"default_access,omitempty" doc:"Who can open a new preview or tunnel when the person creating it does not choose; an explicit choice wins, and it changes nothing that exists already." examples:"[{\"previews\": \"private\", \"tunnels\": \"team\"}]"`
+	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of workspace members, used as group:<name> in a rule's src, each listing members as user:<email>." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias>." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"group:platform\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
@@ -87,6 +89,13 @@ const (
 	AccessPublic  = "public"
 	AccessPrivate = "private"
 	AccessTeam    = "team"
+)
+
+// Who a recording may be shared with by link (recording_sharing).
+const (
+	RecordingSharingAnyone = "anyone" // people with the link, or chosen people
+	RecordingSharingEmails = "emails" // chosen people only, by verified email
+	RecordingSharingOff    = "off"
 )
 
 // DefaultAccess is who can open what is created without a choice. Both default to public.
@@ -108,6 +117,9 @@ func (d Document) Defaults() DefaultAccess {
 	}
 	return out
 }
+
+// RecordingShares is who a recording may be shared with; anyone when the file does not say.
+func (d Document) RecordingShares() string { return cmp.Or(d.RecordingSharing, RecordingSharingAnyone) }
 
 // ConfigSyncFor returns the first config_sync rule whose targets include machine:* or one of
 // the machine's tags, and the target that matched.

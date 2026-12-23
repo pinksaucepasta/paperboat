@@ -59,6 +59,49 @@ func TestTunnelCreateUDP(t *testing.T) {
 	}
 }
 
+// --tcp and --udp together are one tunnel: one request, one address with both protocols. It takes no hostname of your own.
+func TestTunnelCreateTCPAndUDP(t *testing.T) {
+	var sent api.TunnelCreateInput
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		tunnel := validCommandTunnel()
+		tunnel.Name, tunnel.AccessMode, tunnel.StableEndpoint = "game", "public", udpAddress
+		tcp := udpCommandRoute("127.0.0.1:25565")
+		tcp.ID, tcp.Name, tcp.Protocol, tcp.Origin.Scheme, tcp.PublicTCPPort, tcp.PublicUDPPort, tcp.ETag = "route_tcp_1", "default", "tcp", "tcp", 24567, 0, `"route:route_tcp_1:1"`
+		switch {
+		case r.Method == http.MethodPost:
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelMutation{Tunnel: tunnel, Operation: validCommandOperation("tunnel", tunnel.ID), Changed: true}})
+		case strings.HasSuffix(r.URL.Path, "/routes"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{udpCommandRoute("127.0.0.1:25565"), tcp}}})
+		default:
+			w.Header().Set("ETag", tunnel.ETag)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": tunnel})
+		}
+	})
+	named := tunnelCobraCommandV1()
+	named.SetOut(io.Discard)
+	named.SetErr(io.Discard)
+	named.SetArgs([]string{"create", "game", "--tcp", "25565", "--domain", "play.example.test"})
+	if err := named.ExecuteContext(deps.context(t.Context())); err == nil || !strings.Contains(err.Error(), "--domain is for web apps") || sent.Name != "" {
+		t.Fatalf("a hostname for a port: %v, sent %+v", err, sent)
+	}
+	command, out := tunnelCobraCommandV1(), &strings.Builder{}
+	command.SetOut(out)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"create", "game", "--tcp", "25565", "--udp", "25565"})
+	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.AccessMode != "public" {
+		t.Fatalf("sent %+v", sent)
+	}
+	if want := udpAddress + " (TCP and UDP) -> tcp://127.0.0.1:25565"; strings.Count(out.String(), want) != 1 {
+		t.Errorf("%q is not there once in:\n%s", want, out)
+	}
+}
+
 const udpAddress = "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test:24567"
 
 // A UDP tunnel is reached at a host and port: list, show and --json print that, and nothing offers to open it.
@@ -87,6 +130,25 @@ func TestUDPTunnelAddressIsHostAndPort(t *testing.T) {
 	}
 	if ids := itemIDs(linkItems(shareLink{kind: "tunnel", url: udpAddress})); slices.Contains(ids, "open") || !slices.Contains(ids, "copy") {
 		t.Errorf("the link menu offers %v", ids)
+	}
+}
+
+// A route whose region is gone has a port but no host: the list says so instead of printing ":24567".
+func TestRouteListSaysWhenAPortHasNoAddress(t *testing.T) {
+	route := udpCommandRoute("127.0.0.1:9000")
+	route.HostMatch.Hostname = ""
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{route}}})
+	})
+	command, out := tunnelCobraCommandV1(), &strings.Builder{}
+	command.SetOut(out)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"route", "list", "tun_1"})
+	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\tNo address (port 24567)\t") {
+		t.Fatalf("printed %q", out)
 	}
 }
 
@@ -142,7 +204,6 @@ func TestUDPTunnelMistakesAreRefusedBeforeTheServerSeesThem(t *testing.T) {
 	}
 	for name, args := range map[string][]string{
 		"a private UDP tunnel":    {"create", "game", "--udp", "19132", "--private"},
-		"a domain":                {"create", "game", "--udp", "19132", "--domain", "game.example.test"},
 		"a UDP and a TCP port":    {"create", "game", "--udp", "19132", "--port", "3000"},
 		"a port out of range":     {"create", "game", "--udp", "70000"},
 		"a tcp origin":            {"route", "add", "tun_1", "--name", "a", "--protocol", "udp", "--to", "tcp://127.0.0.1:1"},

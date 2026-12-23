@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -48,6 +49,7 @@ func (*dataCarrierPeerAuthorityFailure) DiagnosticCode() string  { return "peer_
 // policy such as the endpointidentity package.
 type DataCarrierEndpointConfig struct {
 	Address          string
+	Verified         netip.Addr // where the server verified this edge answers, dialed before Address; TLS verifies the same name
 	TLS              *tls.Config
 	PeerBinding      DataCarrierPeerBinding
 	ExpectedIdentity DataCarrierIdentity

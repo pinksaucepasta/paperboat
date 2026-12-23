@@ -2,8 +2,10 @@ package tunnelv1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
@@ -20,24 +23,61 @@ type AddressCheck struct {
 	Host    string
 	Current bool
 	Free    bool
-	// SelfHosted: the tunnel's workspace serves its tunnels on its own edges and domains, so it has no managed
-	// address to change.
-	SelfHosted bool
+	// Fixed: the tunnel has no managed name to change. Its workspace serves its tunnels on its own edges and domains, or it
+	// has public TCP and UDP ports only, whose address is <region>.<base>:<port>.
+	Fixed bool
 }
+
+// portsOnlySQL reports whether tunnel t has public TCP or UDP ports and nothing at its managed name.
+const portsOnlySQL = `(SELECT bool_and(r.protocol IN ('tcp','udp')) IS TRUE FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.deleted_at IS NULL)`
 
 // CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostname is reserved in managed_hostnames for its
 // whole life (and after deletion), so this covers tunnels, previews and machine hostnames alike; a name another
-// tunnel is moving to or just left (tunnel_address_holds) is not free either.
+// tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's name: DNS has names under it.
 func (r *SQLRepository) CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error) {
 	var check AddressCheck
 	err := r.db.Pool().QueryRow(ctx, `SELECT h.host, h.host=substring(t.stable_endpoint from 9),
  NOT EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=h.host AND NOT (resource_kind='tunnel' AND resource_id=t.id))
  AND NOT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=h.host AND blocked)
+ AND NOT paperboat.tunnel_region_label_reserved_v1($3)
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=h.host AND (kind='incoming' OR (until>now() AND tunnel_id<>t.id))),
- paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only'
+ paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' OR `+portsOnlySQL+`
 FROM paperboat.tunnels t, LATERAL (SELECT $3::text||substring(t.stable_endpoint from position('.' in t.stable_endpoint)) AS host) h
-WHERE t.id=$2 AND t.account_id=$1`, accountID, tunnelID, label).Scan(&check.Host, &check.Current, &check.Free, &check.SelfHosted)
+WHERE t.id=$2 AND t.account_id=$1`, accountID, tunnelID, label).Scan(&check.Host, &check.Current, &check.Free, &check.Fixed)
 	return check, translate(err)
+}
+
+// newAddressSQL answers whether the workspace ($2 account, $3 team or NULL) has no managed addresses, and whether host $1 is
+// held by any resource or move, in its cooldown, blocked by an operator, or a region's name.
+const newAddressSQL = `SELECT paperboat.workspace_edge_mode($2,$3)='self-hosted-only',
+ EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$1) OR EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$1 AND blocked)
+ OR EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=$1 AND (kind='incoming' OR until>now()))
+ OR paperboat.tunnel_region_label_reserved_v1(split_part($1,'.',1))`
+
+// CheckNewAddress is CheckAddress for a tunnel that does not exist yet, in the selected workspace.
+func (r *SQLRepository) CheckNewAddress(ctx context.Context, accountID, host string) (AddressCheck, error) {
+	ws, _ := workspace.FromContext(ctx)
+	check := AddressCheck{Host: host}
+	var taken bool
+	err := r.db.Pool().QueryRow(ctx, newAddressSQL, host, accountID, nullableString(ws.TeamID)).Scan(&check.Fixed, &taken)
+	check.Free = !taken
+	return check, translate(err)
+}
+
+// checkChosenAddressTx refuses a typed address the new tunnel cannot have. Two creations of one name at the same time are
+// told apart by the claim of the hostname itself (claim_managed_hostname).
+func checkChosenAddressTx(ctx context.Context, tx *db.Tx, accountID, teamID, endpoint string) error {
+	var selfHosted, taken bool
+	if err := tx.QueryRow(ctx, newAddressSQL, strings.TrimPrefix(endpoint, "https://"), accountID, nullableString(teamID)).Scan(&selfHosted, &taken); err != nil {
+		return translate(err)
+	}
+	if selfHosted {
+		return ErrAddressUnavailable
+	}
+	if taken {
+		return ErrSubdomainTaken
+	}
+	return nil
 }
 
 // AddressPolicy bounds an address change (configuration: tunnel.address_move_timeout, tunnel.address_cooldown).
@@ -71,7 +111,7 @@ func startAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, ne
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$1 AND blocked),
  EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$2 AND blocked),
  EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE tunnel_id=$3 AND kind='incoming'),
- EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2)`, oldHost, newHost, tunnel.ID).Scan(&blocked, &newBlocked, &pending, &inManagedNames); err != nil {
+ EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2) OR paperboat.tunnel_region_label_reserved_v1(split_part($2,'.',1))`, oldHost, newHost, tunnel.ID).Scan(&blocked, &newBlocked, &pending, &inManagedNames); err != nil {
 		return tunnel, false, translate(err)
 	}
 	switch {
@@ -373,30 +413,52 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // NavigationGated is the public tunnels with an HTTP route whose browser page loads must sign in on the Free plan
 // (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
 //
-// AttachedTeams is the teams the owner attached each tunnel to.
+// AttachedTeams is the teams the owner attached each tunnel to. Targets is each tunnel's first route's origin, with
+// what all its routes are.
+// AllowedViewers is how many people the lists of each tunnel that has one let in.
+//
+// EntryRegions is the region of each tunnel with public TCP or UDP ports.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}, EntryRegions: map[string]EntryRegion{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
-	rows, err := r.db.Pool().Query(ctx, `SELECT h.tunnel_id,'moving',h.hostname,'',h.created_at
+	rows, err := r.db.Pool().Query(ctx, `SELECT h.tunnel_id,'moving',h.hostname,'',h.created_at,0
 FROM paperboat.tunnel_address_holds h JOIN paperboat.tunnels t ON t.id=h.tunnel_id
 WHERE t.account_id=$1 AND h.tunnel_id=ANY($2::text[]) AND h.kind='incoming'
 UNION ALL
-SELECT o.resource_id,'failed',coalesce(o.result_reference,''),o.error_code,o.completed_at
+SELECT o.resource_id,'failed',coalesce(o.result_reference,''),o.error_code,o.completed_at,0
 FROM (SELECT DISTINCT ON (resource_id) resource_id,state,error_code,result_reference,completed_at FROM paperboat.operations
  WHERE account_id=$1 AND resource_kind='tunnel' AND resource_id=ANY($2::text[]) AND operation_type='tunnel.patch'
  ORDER BY resource_id,created_at DESC,id DESC) o
 WHERE o.state='failed' AND o.error_code IN ('tunnel_address_not_ready','subdomain_taken','address_blocked','tunnel_paused','tunnel_deleted')
 UNION ALL
-SELECT t.id,'gated','','',NULL::timestamptz FROM paperboat.tunnels t
+SELECT t.id,'gated','','',NULL::timestamptz,0 FROM paperboat.tunnels t
 WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
  AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)
 UNION ALL
-SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz FROM paperboat.team_resource_bindings b
+SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz,0 FROM paperboat.team_resource_bindings b
 JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
-WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active`, accountID, tunnelIDs)
+WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active
+UNION ALL
+SELECT t.id,'region',e.host,to_jsonb(e)::text,NULL::timestamptz,0 FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e
+WHERE t.account_id=$1 AND t.id=ANY($2::text[])
+UNION ALL
+SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_address,r.origin_scheme,NULL::timestamptz,
+  (count(*) OVER (PARTITION BY r.tunnel_id))::int
+ FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
+ WHERE t.account_id=$1 AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+ ORDER BY r.tunnel_id,r.created_at,r.id) routes
+UNION ALL
+SELECT DISTINCT r.tunnel_id,'protocol',CASE r.protocol WHEN 'private_tcp' THEN 'tcp' ELSE r.protocol END,'',NULL::timestamptz,0
+FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
+WHERE t.account_id=$1 AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+UNION ALL
+SELECT p.resource_id,'viewers','','',NULL::timestamptz,sum(CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END)::int
+FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=$1
+JOIN paperboat.tunnel_routes r ON r.id=p.route_id AND r.deleted_at IS NULL
+WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public' GROUP BY p.resource_id`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -405,11 +467,37 @@ WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_acc
 		var id string
 		var change tunnelshared.AddressChange
 		var at *time.Time
-		if err := rows.Scan(&id, &change.State, &change.Hostname, &change.ReasonCode, &at); err != nil {
+		var routes int
+		if err := rows.Scan(&id, &change.State, &change.Hostname, &change.ReasonCode, &at, &routes); err != nil {
 			return ViewFacts{}, translate(err)
+		}
+		if change.State == "target" {
+			target := facts.Targets[id]
+			target.Target, target.Routes = tunnelshared.Target{Scheme: change.ReasonCode, Address: change.Hostname}, routes
+			facts.Targets[id] = target
+			continue
+		}
+		if change.State == "protocol" {
+			target := facts.Targets[id]
+			target.Protocols = append(target.Protocols, change.Hostname)
+			slices.Sort(target.Protocols)
+			facts.Targets[id] = target
+			continue
+		}
+		if change.State == "viewers" {
+			facts.AllowedViewers[id] = routes
+			continue
 		}
 		if change.State == "gated" {
 			facts.NavigationGated[id] = true
+			continue
+		}
+		if change.State == "region" {
+			region := EntryRegion{host: change.Hostname}
+			if err := json.Unmarshal([]byte(change.ReasonCode), &region.Region); err != nil {
+				return ViewFacts{}, err
+			}
+			facts.EntryRegions[id] = region
 			continue
 		}
 		if change.State == "attached" {
@@ -421,8 +509,5 @@ WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_acc
 		}
 		facts.AddressChanges[id] = change
 	}
-	if err := rows.Err(); err != nil {
-		return ViewFacts{}, translate(err)
-	}
-	return facts, nil
+	return facts, translate(rows.Err())
 }

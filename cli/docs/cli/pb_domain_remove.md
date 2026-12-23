@@ -1,10 +1,10 @@
 ## pb domain remove
 
-Remove a domain no tunnel or preview uses
+Remove a domain no tunnel uses
 
 ### Synopsis
 
-Remove a domain from the workspace. A domain that a tunnel or preview still uses is refused,
+Remove a domain from the workspace. A domain that a tunnel still uses is refused,
 and the message names the hostnames to remove first (pb tunnel domain remove). DNS records at
 your provider are not touched; delete them there.
 
