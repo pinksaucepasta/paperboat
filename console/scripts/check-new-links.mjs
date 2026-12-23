@@ -155,12 +155,20 @@ for (const { name: view, ...device } of views)
       const named = (name) => rows.filter({ has: page.getByRole("link", { name, exact: true }) })
       pass(`${at}: the list has them as one tunnel`, (await rows.filter({ hasText: "TCP + UDP" }).filter({ hasText: game }).count()) === 1)
 
+      const own = rows.filter({ hasText: `${game}.example.test:24567` })
+      const heights = await rows.evaluateAll((all) => [...new Set(all.map((e) => Math.round(e.getBoundingClientRect().height)))])
+      pass(`${at}: without a name of its own it shows its address once, to open and to copy, in a row like the others`, (await own.innerText()).split(game).length === 2 && (await own.getByRole("link", { name: `${game}.example.test:24567`, exact: true }).count()) === 1 && (await own.getByRole("button", { name: `Copy ${game}.example.test:24567` }).count()) === 1 && heights.length === 1, `${heights} ${await own.innerText()}`)
+      await shot("list-no-name")
+
       // On your own edges in several regions, a TCP or UDP tunnel also says where it enters; a web one never does.
       await page.getByRole("link", { name: game }).first().click()
       await page.locator("main").getByText("TCP + UDP localhost:25565").filter({ visible: true }).first().waitFor()
-      await page.locator("main").getByText("Healthy").filter({ visible: true }).waitFor()
       const said = (await page.locator("main").first().innerText()).replace(/\s+/g, " ")
       pass(`${at}: its page has each address in one row (its own also on top), and no DNS record to add`, said.split(`${game}.example.test:24567`).length - 1 === 2 && said.split("eu.tunnel.example.test:24567").length - 1 === 1 && !/CNAME|Missing/.test(said), said)
+      const title = page.locator("main h1").filter({ visible: true })
+      pass(`${at}: called after its address, it says that once, port included`, (await title.innerText()) === `${game}.example.test:24567` && !(await page.locator("[data-address-change]").count()))
+      const cut = await page.locator("main").getByText(/:24567$/).filter({ visible: true }).evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline").map((e) => e.innerText).join())
+      pass(`${at}: no address is cut off before its port`, cut === "", cut)
       pass(`${at}: a port's page has IP rules, and nobody to choose`, said.includes("IP rules") && !said.includes("Who can open it"))
       await shot("port-page")
       // The domain's own wildcard record is what a port needs too: when it is missing, the row says so as a web one does.
@@ -172,6 +180,10 @@ for (const { name: view, ...device } of views)
       await page.reload()
       const missing = page.locator("main").getByRole("link", { name: "DNS records of example.test" }).filter({ visible: true })
       await missing.getByText("Missing").waitFor()
+      if (at.startsWith("phone")) {
+        const [name, badge] = [await page.locator("main").getByText(`${game}.example.test:24567`, { exact: true }).last().boundingBox(), await missing.boundingBox()]
+        pass(`${at}: the badge is below the address`, badge.y >= name.y + name.height, JSON.stringify([name, badge]))
+      }
       pass(`${at}: a missing record of the domain is said once, and leads to the domain`, (await missing.count()) === 1 && (await missing.getAttribute("href")) === "/network/domains#domains")
       await page.unroute("**/api/v1/domains?*")
       // What is done to a row of both protocols is done to both.
@@ -197,6 +209,9 @@ for (const { name: view, ...device } of views)
       await main.getByText("udp://localhost:25565").first().waitFor({ state: "attached" })
       const apart = await main.getByText("eu.tunnel.example.test:24567", { exact: true }).filter({ visible: true }).count()
       pass(`${at}: when only one goes off, each address is two rows and one of them says Off`, apart === 2 && (await merged.count()) === 0 && (await main.getByText("Off", { exact: true }).filter({ visible: true }).count()) === 2)
+      const menus = await page.getByRole("button", { name: /^Actions for eu\.tunnel/ }).filter({ visible: true }).evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")).sort().join())
+      const told = await main.getByText(/^(TCP|UDP)$/).filter({ visible: true }).count()
+      pass(`${at}: the two rows can be told apart, their menus too`, menus === "Actions for eu.tunnel.example.test:24567 (TCP),Actions for eu.tunnel.example.test:24567 (UDP)" && told === (at.startsWith("phone") ? 4 : 0), `${menus} ${told}`)
       await shot("port-page-apart")
       await page.unroute(/\/routes\/u_/)
       await page.getByRole("button", { name: "Actions for eu.tunnel.example.test:24567" }).filter({ visible: true }).first().click()

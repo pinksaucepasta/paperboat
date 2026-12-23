@@ -201,6 +201,8 @@ function HostnameRow({
   const [deleting, setDeleting] = useState(false)
   const off = route.desired_state === "disabled"
   const host = addressOf({ route, domain, alias })
+  // TCP and UDP can be apart at one address (one is off): then this is what tells the two rows from each other.
+  const only = publicPort(route) && !udp ? route.protocol.toUpperCase() : undefined
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: tunnelKeys.routes(tunnel.id) })
     await queryClient.invalidateQueries({ queryKey: tunnelKeys.domains(tunnel.id) })
@@ -233,17 +235,24 @@ function HostnameRow({
 
   return (
     <RowMenus
-      label={`Actions for ${host}${route.path_prefix ?? ""}`}
+      label={`Actions for ${host}${route.path_prefix ?? ""}${only ? ` (${only})` : ""}`}
       entries={entries}
       row={(actions) => (
         <div className="flex flex-col gap-1 border-b border-divider py-2 text-sm data-popup-open:bg-surface">
           {/* A fixed grid, so the arrows and services line up down the list whatever the hostnames. */}
-          <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
-            <span className="flex h-[1lh] min-w-0 items-center gap-2">
-              <span className={`truncate-x min-w-0 font-mono text-code trim-cap ${off ? "text-muted-foreground" : ""}`}>
+          <div className="grid min-h-8 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_10rem]">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              {/* Never cut: a port is at the end. */}
+              <span className={`min-w-0 font-mono text-code trim-cap wrap-anywhere ${off ? "text-muted-foreground" : ""}`}>
                 {host}
                 {route.path_prefix && <span className="text-muted-foreground">{route.path_prefix}</span>}
               </span>
+              {/* A phone has no room for the service, which says it on a wider screen. */}
+              {only && (
+                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap sm:hidden">
+                  {only}
+                </Badge>
+              )}
               {off && (
                 <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
                   Off
@@ -259,20 +268,23 @@ function HostnameRow({
             <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
               {udp ? bothLabel(route) : originLabel(route.origin)}
             </span>
-            <span className="flex items-center justify-end gap-3">
-              {/* One status: a ready hostname shows its DNS alone; the certificate speaks up only while it is not ready. */}
-              {domain && <BindingDns hostname={domain.hostname} hideHealthy={state && state.tone !== "ok"} />}
-              {state && state.tone !== "ok" && (
-                <span
-                  className={cn(
-                    "flex shrink-0 items-center gap-1 text-xs",
-                    state.tone === "bad" ? "text-destructive" : "text-muted-foreground",
-                  )}
-                >
-                  {state.tone === "bad" ? <WarningCircleIcon weight="fill" className="size-3.5" /> : null}
-                  <span className="trim-cap">{state.label}</span>
-                </span>
-              )}
+            {/* On a phone the status goes below the hostname, which needs the width. */}
+            <span className="contents sm:flex sm:items-center sm:justify-end sm:gap-3">
+              <span className="flex items-center gap-3 empty:hidden max-sm:order-last max-sm:col-span-2">
+                {/* Only what is wrong or not ready yet: a working hostname says nothing, whoever's domain it is on. */}
+                {domain && <BindingDns hostname={domain.hostname} />}
+                {state && state.tone !== "ok" && (
+                  <span
+                    className={cn(
+                      "flex shrink-0 items-center gap-1 text-xs",
+                      state.tone === "bad" ? "text-destructive" : "text-muted-foreground",
+                    )}
+                  >
+                    {state.tone === "bad" ? <WarningCircleIcon weight="fill" className="size-3.5" /> : null}
+                    <span className="trim-cap">{state.label}</span>
+                  </span>
+                )}
+              </span>
               {actions}
             </span>
           </div>
