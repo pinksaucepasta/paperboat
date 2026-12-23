@@ -1,7 +1,6 @@
 package tunnelv1
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
