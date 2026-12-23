@@ -56,6 +56,9 @@ func TestE2ECore(t *testing.T) {
 	}
 	e.setupTeam()
 	e.assertAll("first run")
+	if e.previous == "" {
+		e.assertAccessKey()
+	}
 	if e.previous == "" && os.Getenv("PAPERBOAT_E2E_SKIP_UPDATE_FROM") == "" {
 		e.updateFromRollback()
 		e.updateMatrix()

@@ -83,11 +83,11 @@ func applyKeyCreator(ctx context.Context, tx *db.Tx, a authority, account string
 	if err != nil || team == "" {
 		return a, err
 	}
-	if err := teams.LockReads(ctx, tx); err != nil {
+	if err := db.LockTeamReadsFor(ctx, tx, team); err != nil {
 		return a, err
 	}
 	a.team = team
-	a.td, err = teams.AuthorizeTx(ctx, tx, account, team, a.kind, a.id, "use")
+	a.td, err = teams.AuthorizeSharedTx(ctx, tx, account, team, a.kind, a.id, "use")
 	if err == teams.ErrForbidden || err == teams.ErrNotFound {
 		return a, ErrNotAuthorized
 	}

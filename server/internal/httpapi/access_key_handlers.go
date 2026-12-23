@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
@@ -11,7 +12,8 @@ import (
 // registerAccessKeyRoutes serves the access keys of a web tunnel or preview (browseraccess.AccessKey).
 func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 	access := opts.BrowserAccess.Access
-	for kind, path := range map[string]string{"tunnel": "/v1/tunnels/{tunnel_id}/access-keys", "preview": "/v1/previews/{preview_id}/access-keys"} {
+	for kind, one := range map[string]string{"tunnel": "/v1/tunnels/{tunnel_id}/access-keys/{key_id}", "preview": "/v1/previews/{preview_id}/access-keys/{key_id}"} {
+		path := strings.TrimSuffix(one, "/{key_id}")
 		handle := func(route, access string, handler func(w http.ResponseWriter, r *http.Request, p principal, id string)) {
 			var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				noStore(w)
@@ -54,7 +56,7 @@ func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 			}
 			writeJSON(w, http.StatusCreated, SuccessResponse{Data: key})
 		})
-		handle("DELETE "+path+"/{key_id}", "write", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
+		handle("DELETE "+one, "write", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
 			if err := access.DeleteAccessKey(r.Context(), p.User.ID, kind, id, r.PathValue("key_id")); err != nil {
 				accessKeyError(w, r, err)
 				return

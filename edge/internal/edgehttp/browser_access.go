@@ -50,6 +50,9 @@ type BrowserAccess struct {
 	// OnFailure receives the edge's own failures in sign-in (reporting.InternalFailure); control's are reported by
 	// the control client.
 	OnFailure func(context.Context, error)
+	// keyAnswers holds the decisions of access keys for their own life (10 s): a script's requests do not each wait for the
+	// server, and a deleted key stops within that time.
+	keyAnswers runtimeadmission.Kept[connectorprotocol.IngressDecision]
 }
 type browserDecisionKey struct{}
 
@@ -328,7 +331,7 @@ func browserNavigation(r *http.Request) bool {
 
 // pageLoad reports a browser page load: a navigation of a document or a frame. A client that sends no Sec-Fetch
 // headers (older browsers, some embedded views) is a page load when it asks for HTML. A WebSocket upgrade, a fetch/XHR
-// and every subresource are not. An access key never opens one.
+// and every subresource are not.
 func pageLoad(r *http.Request) bool {
 	if isWebSocketUpgrade(r.Header) {
 		return false
@@ -528,9 +531,22 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	if withKey {
 		input.CredentialKind = "access_key"
 	}
-	lookup, stop := context.WithTimeout(r.Context(), 2*time.Second)
-	d, err := b.Authority.Authorize(lookup, input)
-	stop()
+	var d connectorprotocol.IngressDecision
+	var err error
+	answer, kept := "", false
+	if withKey {
+		answer = keptKeyAnswer(input)
+		// A changed route, carrier or access setting reaches this edge with the route: the kept answer no longer matches it.
+		if d, kept = b.keyAnswers.Get(answer); kept && !browserDecisionMatches(d, m) {
+			b.keyAnswers.Drop(answer)
+			kept = false
+		}
+	}
+	if !kept {
+		lookup, stop := context.WithTimeout(r.Context(), 2*time.Second)
+		d, err = b.Authority.Authorize(lookup, input)
+		stop()
+	}
 	// A real session that ended (it ran out, or the console session under it was replaced by a new sign-in) answers
 	// 401: a page load drops the dead cookie and signs in again. Control answers 401 only for a grant it issued, so a
 	// made-up cookie still gets what a missing name gets.
@@ -542,6 +558,10 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	// User decision 2026-12-02: a visitor a live route does not admit (signed out, another account, removed from its
 	// list) gets the no-access page with a sign-in, never "not found": that is how an owner opens it on another device.
 	if errors.Is(err, control.ErrBrowserDenied) || errors.Is(err, control.ErrBrowserUnauthenticated) {
+		if withKey && browserNavigation(r) { // a page load whose key is refused signs in like one without a key
+			none := accessKeys{inLink: requestAccessKeys(r.Context()).inLink}
+			return b.authorize(w, r.WithContext(context.WithValue(r.Context(), accessKeysContextKey{}, none)), m, refusal)
+		}
 		if withKey && refusal == "" { // a wrong key must not tell which private names exist
 			writeErrorPage(w, http.StatusNotFound, "")
 		} else if withKey || !browserNavigation(r) {
@@ -559,6 +579,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		writeErrorPage(w, http.StatusServiceUnavailable, retryMessage)
 		return r, func() {}, false
 	}
+	if withKey && !kept {
+		b.keyAnswers.Put(answer, d, d.ExpiresAt)
+	}
 	lease, err := runtimeadmission.Admit(r.Context(), d.ExpiresAt, nil)
 	if err != nil {
 		browserError(w, r, err)
@@ -566,9 +589,15 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	}
 	ctx := context.WithValue(lease.Context(), browserDecisionKey{}, d)
 	input.GrantID, input.Token = d.GrantID, ""
+	fresh := true
 	stopWatch := lease.Poll(func(check context.Context) error {
+		if fresh { // Poll starts with a check; this request was just admitted
+			fresh = false
+			return nil
+		}
 		next, e := b.Authority.Authorize(check, input)
 		if errors.Is(e, control.ErrBrowserDenied) || errors.Is(e, control.ErrBrowserUnauthenticated) {
+			b.keyAnswers.Drop(answer)
 			return runtimeadmission.ErrRevoked
 		}
 		if e != nil {

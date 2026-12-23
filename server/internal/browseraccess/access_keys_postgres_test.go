@@ -69,9 +69,22 @@ func TestAccessKeysPostgres(t *testing.T) {
 	team := f.paidTeam("keys", f.domain)
 	f.bind(team, "tunnel", id, f.domain)
 	f.exec(`UPDATE paperboat.tunnels SET access_mode='team',generation=generation+1 WHERE id=$1`, id)
-	if grant, err = f.useKey(key.Secret, host, "tunnel", id, route); err != nil || grant.AccessMode != "team" || grant.MembershipGeneration < 1 {
-		t.Fatalf("on a team link: %#v, %v", grant, err)
+	// A check never waits for the team's row, which every signed-in check of the team locks.
+	held, err := f.store.SQL().BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err = held.ExecContext(f.ctx, `SELECT 1 FROM paperboat.teams WHERE team_id=$1 FOR UPDATE`, team); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	for range 100 {
+		if grant, err = f.useKey(key.Secret, host, "tunnel", id, route); err != nil || grant.AccessMode != "team" || grant.MembershipGeneration < 1 {
+			t.Fatalf("on a team link: %#v, %v", grant, err)
+		}
+	}
+	t.Logf("a check of a key on a team link takes %s", (time.Since(started) / 100).Round(10*time.Microsecond))
+	_ = held.Rollback()
 	f.exec(`UPDATE paperboat.tunnels SET access_mode='public',generation=generation+1 WHERE id=$1`, id)
 	if _, err = f.useKey(key.Secret, host, "tunnel", id, route); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a link open to anyone took a key: %v", err)

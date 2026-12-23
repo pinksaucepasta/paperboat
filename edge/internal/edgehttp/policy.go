@@ -829,9 +829,20 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return p.config.RouteListed != nil && p.config.RouteListed(host, ruleRouteID(matched.Rule))
 	}
 	closed := func() bool { return listed() || p.config.NavigationGated != nil && p.config.NavigationGated(host) }
+	refusal := func() string {
+		switch {
+		case !pageLoad(r):
+			return accessKeyMessage
+		case listed():
+			return listedSignInMessage
+		}
+		return freeSignInMessage
+	}
+	admittedOpen := false
 	switch {
 	case !openApp:
 	case !closed():
+		admittedOpen = true
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		endWhenClosed(ctx, cancel, closedLinkRecheck, closed)
@@ -839,20 +850,14 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case corsPreflight(r) && len(requestAccessKeys(r.Context()).values) == 0:
 		r = r.WithContext(context.WithValue(r.Context(), corsPreflightKey{}, true))
 	default:
-		message := freeSignInMessage
-		if !pageLoad(r) {
-			message = accessKeyMessage
-		} else if listed() {
-			message = listedSignInMessage
-		}
 		// Free plan, or a link whose owner chose the people: every request needs a sign-in or an access key, like a private
 		// route's; it then still rides the route's public ingress decision (the check is only a gate).
 		if p.config.BrowserAccess == nil {
-			writeErrorPage(w, http.StatusUnauthorized, message)
+			writeErrorPage(w, http.StatusUnauthorized, refusal())
 			return
 		}
 		if _, hasCookie := browserCookie(r, browserEdgeCookie); !hasCookie && len(requestAccessKeys(r.Context()).values) == 0 && !browserNavigation(r) {
-			writeErrorPage(w, http.StatusUnauthorized, message)
+			writeErrorPage(w, http.StatusUnauthorized, refusal())
 			return
 		}
 		gated := matched
@@ -1053,6 +1058,10 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// native reporter, are accounted here (browser terminal bridge).
 		r = r.WithContext(ctx)
 		go p.cancelWhenAccessRevoked(ctx, cancel, claims)
+	}
+	if admittedOpen && closed() { // closed, or known to be, only while this request waited for its route
+		writeErrorPage(w, http.StatusUnauthorized, refusal())
+		return
 	}
 	p.next.ServeHTTP(w, r)
 }

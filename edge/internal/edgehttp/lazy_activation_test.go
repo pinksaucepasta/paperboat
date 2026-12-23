@@ -265,9 +265,10 @@ func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 		if edit == nil {
 			edit = func(*http.Request) {}
 		}
-		// An anonymous fetch (no session, no page load) is answered before any name is looked up, alike for every name.
-		if w := get(denied, tc.signedIn, edit); w.Code == 404 && name != "anonymous no page" {
-			t.Fatalf("%s: a live private app answered not found", name)
+		// An anonymous fetch (no session, no page load) is answered before any name is looked up, and a wrong key as one: alike
+		// for every name.
+		if w := get(denied, tc.signedIn, edit); (w.Code == 404) != (name == "anonymous no page" || name == "unknown key") {
+			t.Fatalf("%s: a live private app answered %d", name, w.Code)
 		}
 		if got, want := shape(get(lazy, tc.signedIn, edit)), shape(get("nothing.custom.example.test", tc.signedIn, edit)); got != want {
 			t.Fatalf("%s, %s differs from a missing name:\n%s\n%s", name, lazy, got, want)

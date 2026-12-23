@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 const (
@@ -483,7 +484,7 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Authoriza
 	return s.authorize(ctx, in.Host, in.ResourceKind, in.ResourceID, in.RouteID, `token_hash=$1`, h[:], false)
 }
 func (s *Service) AuthorizeGrant(ctx context.Context, grantID, host, kind, id, route string) (Authorization, error) {
-	if strings.HasPrefix(grantID, accessKeyID+"_") {
+	if strings.HasPrefix(grantID, connectorprotocol.AccessKeyGrantPrefix) {
 		return s.authorizeAccessKey(ctx, host, kind, id, route, `id=$1`, grantID)
 	}
 	return s.authorize(ctx, host, kind, id, route, `grant_id=$1`, grantID, true)

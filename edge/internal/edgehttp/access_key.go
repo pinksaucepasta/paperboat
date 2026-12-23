@@ -2,16 +2,19 @@ package edgehttp
 
 import (
 	"context"
+	"crypto/sha256"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 )
 
 /*
  * An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in. It comes
- * in a header, or in the link for senders that cannot set one (prior art: Vercel's protection bypass). It never opens a
- * page load in a browser: that signs in, so a link with a key is no way around a link's people.
+ * in a header, or in the link for senders that cannot set one (prior art: Vercel's protection bypass). A link with a key
+ * never opens a page in a browser: that signs in, so passing the link on is no way around a link's people.
  */
 const (
 	accessKeyHeader    = "Paperboat-Access-Token"
@@ -22,10 +25,10 @@ const (
 
 type accessKeysContextKey struct{}
 
-// accessKeys are the keys a request came with. More than one, or a malformed one, is refused by invalidCredentials.
+// accessKeys are the keys a request may use. More than one, or a malformed one, is refused by invalidCredentials.
 type accessKeys struct {
 	values []string
-	inLink bool
+	inLink bool // its address carried a key, used or not
 }
 
 func requestAccessKeys(ctx context.Context) accessKeys {
@@ -33,30 +36,36 @@ func requestAccessKeys(ctx context.Context) accessKeys {
 	return keys
 }
 
-// takeAccessKeys removes the access keys from the request, for every reader after it, and keeps them in its context. A page
-// load drops them; one whose address carries a key is sent to the clean address, so no page's address or Referer has it.
+// takeAccessKeys removes the access keys from the request, for every reader after it, and keeps them in its context. A key in
+// the link is not used for a browser's page load, which is sent to the address without it, so no page's address or Referer
+// has the key. A client that sends no Sec-Fetch headers is a program, whatever it accepts (Java asks for HTML by default).
 // It reports whether the request goes on.
 func takeAccessKeys(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	keys := accessKeys{values: r.Header.Values(accessKeyHeader)}
 	r.Header.Del(accessKeyHeader)
-	if query, found := cutAccessKeys(r.URL.RawQuery); len(found) > 0 {
+	query, inLink := cutAccessKeys(r.URL.RawQuery)
+	if keys.inLink = len(inLink) > 0; keys.inLink {
 		r.URL.RawQuery = query
 		r.RequestURI = r.URL.RequestURI()
-		keys.values, keys.inLink = append(keys.values, found...), true
-	}
-	if len(keys.values) == 0 {
+	} else if len(keys.values) == 0 {
 		return r, true
 	}
-	if !pageLoad(r) || !readsOnly(r) && r.Header.Get("Sec-Fetch-Mode") == "" && r.Header.Get("Sec-Fetch-Dest") == "" {
-		return r.WithContext(context.WithValue(r.Context(), accessKeysContextKey{}, keys)), true
-	}
-	if target := r.URL.RequestURI(); keys.inLink && readsOnly(r) && safeBrowserReturn(target) {
+	switch target := r.URL.RequestURI(); {
+	case !pageLoad(r) || r.Header.Get("Sec-Fetch-Mode") == "" && r.Header.Get("Sec-Fetch-Dest") == "":
+		keys.values = append(keys.values, inLink...)
+	case keys.inLink && readsOnly(r) && safeBrowserReturn(target):
 		browserSecurityHeaders(w)
 		w.Header().Set("Location", target)
 		w.WriteHeader(http.StatusSeeOther)
 		return r, false
 	}
-	return r, true
+	return r.WithContext(context.WithValue(r.Context(), accessKeysContextKey{}, keys)), true
+}
+
+// keptKeyAnswer names the answer to one key at one route in BrowserAccess.keyAnswers, without holding the key itself.
+func keptKeyAnswer(in control.BrowserAuthorizeRequest) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{in.Token, in.Host, in.ResourceKind, in.ResourceID, in.RouteID}, "\x00")))
+	return string(sum[:])
 }
 
 func readsOnly(r *http.Request) bool {
