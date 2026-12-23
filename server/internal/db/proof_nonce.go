@@ -19,7 +19,8 @@ import (
 // does not sign the key, so letting any key skip the reservation let a captured proof be replayed.
 // A proof without a nonce is refused. Every verifier of a machine or helper proof uses this one
 // implementation (controlplane and the machine-control renewal). The table is unlogged (migration 744): a database crash
-// empties it, and proof_nonces_since with it, so proofs signed before the crash are refused instead of accepted twice.
+// empties it, and proof_nonces_since with it, so proofs signed before the crash are refused instead of accepted twice. A
+// proof from a clock that runs ahead can look newer than the crash; refusing those too would refuse every machine for a minute.
 
 type idempotencyKeyCtx struct{}
 
