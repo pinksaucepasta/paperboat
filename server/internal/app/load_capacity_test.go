@@ -18,6 +18,7 @@ import (
 	"io"
 	"maps"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,6 +36,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
+	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -58,13 +60,14 @@ type capacityCall struct {
 	failures      map[string]int // by status and error code
 }
 
-var capacityErrorCode = regexp.MustCompile(`"code":"[a-z_]+","message":"[^".]*`)
+var capacityErrorCode = regexp.MustCompile(`"code":"[a-z_]+"(,"message":"[^".]*)?`)
 
 type capacity struct {
 	base   string
 	client *http.Client
 	mu     sync.Mutex
 	calls  map[string]*capacityCall
+	fleet  map[string]fleetMachine
 	down   atomic.Bool // the server is stopped on purpose: a refused connection is not a failure
 	backAt []atomic.Int64
 }
@@ -114,8 +117,11 @@ func (c *capacity) do(ctx context.Context, name, method, path string, body []byt
 
 // machine sends one signed request; body gets the operation id the proof names.
 func (c *capacity) machine(ctx context.Context, m fleetMachine, name, method, path string, body func(operation string) any) (int, []byte) {
+	return c.operation(ctx, m, name, method, path, "op-"+m.id+"-"+strconv.FormatInt(rand.Int64(), 36), "", body)
+}
+
+func (c *capacity) operation(ctx context.Context, m fleetMachine, name, method, path, operation, etag string, body func(operation string) any) (int, []byte) {
 	proofBody := []byte(nil)
-	operation := "op-" + m.id + "-" + strconv.FormatInt(rand.Int64(), 36)
 	if body != nil {
 		proofBody, _ = json.Marshal(body(operation))
 	}
@@ -125,7 +131,48 @@ func (c *capacity) machine(ctx context.Context, m fleetMachine, name, method, pa
 		r.Header.Set("X-Paperboat-Machine-Identity", m.token)
 		r.Header.Set("Authorization", "Bearer "+m.token)
 		r.Header.Set("Content-Type", "application/json")
+		if etag != "" {
+			r.Header.Set("If-Match", etag)
+		}
 	})
+}
+
+// launches answers for the edges and the machines behind them: the server sends each new preview there. The machine accepts it
+// and reports it ready as soon as the server has seen every edge serve it (preview/endpoint_carrier.go in cli).
+func (c *capacity) launches(ctx context.Context, t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var launch previewdispatch.Request
+		if err := json.NewDecoder(r.Body).Decode(&launch); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		m, known := c.fleet[launch.OwnerMachineID]
+		if !known || r.URL.Path != "/v1/preview-launches" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(previewdispatch.Outcome{Schema: launch.Schema, Kind: launch.Kind, PreviewID: launch.PreviewID, OperationID: launch.OperationID, State: "accepted", Generation: launch.ExpectedGeneration})
+		go func() {
+			for wait := 250 * time.Millisecond; ctx.Err() == nil; wait = min(2*wait, 2*time.Second) {
+				status, _ := c.operation(ctx, m, "preview ready", http.MethodPost, "/v1/previews/"+launch.PreviewID+"/readiness", launch.OperationID, launch.LeaseETag, func(string) any {
+					return map[string]any{"owner_machine_id": m.id, "owner_session_id": launch.OwnerSessionID, "allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}
+				})
+				if status < 300 && status != 0 {
+					return
+				}
+				sleepFor(ctx, wait)
+			}
+		}()
+	})}
+	go func() { <-ctx.Done(); server.Close() }()
+	go func() {
+		_ = server.ServeTLS(listener, os.Getenv("PAPERBOAT_FLEET_EDGE_CERT"), os.Getenv("PAPERBOAT_FLEET_EDGE_KEY"))
+	}()
 }
 
 func (c *capacity) browser(ctx context.Context, m fleetMachine, name, method, path string, body []byte) (int, []byte) {
@@ -372,7 +419,7 @@ func (c *capacity) edge(ctx context.Context, node string) {
 var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/machine-services", "/v1/terminal-sessions", "/v1/previews", "/v1/tunnels"}
 
 // busy adds a busy hour's actions at its own rate until ctx ends: per machine per hour, 60 list reads (console, app and menu
-// bar), 2 terminals opened and closed, a dev server started and stopped twice, half a preview, and 30 minutes of a metered
+// bar), 2 terminals opened and closed, a dev server started and stopped twice, half a preview, half a lasting tunnel, and 30 minutes of a metered
 // stream (one usage report a minute). only names the one activity to add, empty adds all.
 func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup, only string) {
 	every := func(name string, perMachineHour float64, action func(fleetMachine)) {
@@ -428,6 +475,11 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 				"target": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "expires_at": expires, "domains": []string{}}
 		})
 	})
+	every("tunnel", 0.5, func(m fleetMachine) {
+		c.machine(ctx, m, "tunnel create", http.MethodPost, "/v1/tunnels", func(string) any {
+			return map[string]any{"name": "busy-" + strconv.FormatInt(rand.Int64(), 36), "access_mode": "public", "origin": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}}
+		})
+	})
 	every("stream", 30, func(m fleetMachine) {
 		c.machine(ctx, m, "usage report", http.MethodPost, "/v1/usage/native", func(string) any {
 			start := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
@@ -438,7 +490,7 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 }
 
 // capacityActivities are busy's, each measured alone with PAPERBOAT_CAPACITY_FEATURES=1.
-var capacityActivities = []string{"lists", "terminal", "dev server", "preview", "stream"}
+var capacityActivities = []string{"lists", "terminal", "dev server", "preview", "tunnel", "stream"}
 
 func capacityMemory(container string) string {
 	raw, _ := exec.Command("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container).Output()
@@ -462,6 +514,7 @@ func TestCapacityRun(t *testing.T) {
 	for _, statement := range []string{
 		`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state,desired_version,applied_state,applied_version,created_at,updated_at) SELECT environment_id,environment_id,user_id,'active',1,'ready',1,now(),now() FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
 		`INSERT INTO paperboat.control_routes(id,environment_id,connector_id,kind,public_host,managed_public_host,target_host,target_port,desired_state) SELECT 'route_'||id,environment_id,'runtime','runtime_https_wss',replace(id,'_','-')||'.runtime.example.test',replace(id,'_','-')||'.runtime.example.test','127.0.0.1',38080,'attached' FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
+		`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,connector_id,generation,edge_pool,state) SELECT environment_id,id,'runtime',1,'default','pending' FROM paperboat.user_machines ON CONFLICT DO NOTHING`, // as pairing does
 		`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key) SELECT sha256(convert_to(id,'UTF8')),user_id,id,'machine',1,1,decode(repeat('00',200),'hex'),sha256(convert_to('key'||id,'UTF8')),now()-interval '1 minute',now()+interval '1 day','key',sha256(convert_to('key'||id,'UTF8')) FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
 		`INSERT INTO paperboat.peer_network_identities(user_id,endpoint_id,role,machine_id,endpoint_generation,machine_generation,key_generation,wireguard_public_key,disco_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at) SELECT user_id,id,'machine',id,1,1,1,sha256(convert_to('key'||id,'UTF8')),sha256(convert_to('disco'||id,'UTF8')),sha256(convert_to(id,'UTF8')),('fd7a:115c:a1e0::'::inet+nextval('paperboat.peer_network_virtual_address_seq')),now(),now() FROM paperboat.user_machines ON CONFLICT DO NOTHING`,
 		`SELECT count(*) FROM (SELECT user_id,array_agg(id) ids FROM paperboat.user_machines GROUP BY user_id) u, LATERAL paperboat.ensure_machine_address_leases(u.user_id,u.ids)`,
@@ -475,8 +528,12 @@ func TestCapacityRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fleetEdges(ctx, t, store, capacityEdges)
-	c := &capacity{base: base, calls: map[string]*capacityCall{}, backAt: make([]atomic.Int64, machines),
+	c := &capacity{base: base, calls: map[string]*capacityCall{}, fleet: map[string]fleetMachine{}, backAt: make([]atomic.Int64, machines),
 		client: &http.Client{Transport: &http.Transport{MaxIdleConns: 2 * machines, MaxIdleConnsPerHost: 2 * machines, IdleConnTimeout: 90 * time.Second}}}
+	for _, m := range fleet {
+		c.fleet[m.id] = m
+	}
+	c.launches(ctx, t)
 	var wg sync.WaitGroup
 	attached := time.Now()
 	attachers := make(chan struct{}, 32)
@@ -670,6 +727,12 @@ func TestCapacityRun(t *testing.T) {
 	}
 	measureBusy("busy hour", "")
 	online("after the busy hour")
+	// Created is not enough: the edges must serve it, and a preview's machine must have been believed when it said ready.
+	sleepFor(ctx, 10*time.Second)
+	t.Logf("TUNNELS after the busy hour: %d lasting created, %d served by every edge; %d previews created, %d reported ready",
+		queryInt(t, store, `SELECT count(*) FROM paperboat.endpoints WHERE kind='tunnel'`),
+		queryInt(t, store, `SELECT count(DISTINCT e.id) FROM paperboat.endpoints e JOIN paperboat.endpoint_routes r ON r.endpoint_id=e.id WHERE e.kind='tunnel' AND paperboat.endpoint_route_ready(r.id,now(),true)`),
+		queryInt(t, store, `SELECT count(*) FROM paperboat.preview_leases`), queryInt(t, store, `SELECT count(*) FROM paperboat.preview_leases WHERE edge_state='ready'`))
 	if os.Getenv("PAPERBOAT_CAPACITY_FEATURES") != "" {
 		for _, only := range capacityActivities {
 			measureBusy("only "+only, only)
