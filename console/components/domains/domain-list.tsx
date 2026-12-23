@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { managesWorkspace, useApiQuery, useWorkspace } from "@/lib/api"
 import { useZone } from "@/lib/dns-zone"
 import { cleanDomain, domainPattern } from "@/lib/domains"
 import {
@@ -126,10 +126,12 @@ export function DomainList() {
       <SectionHeading
         title="Your domains"
         action={
-          <Button size="lg" onClick={() => setAdding(true)}>
-            <PlusIcon data-icon="inline-start" />
-            Add domain
-          </Button>
+          managesWorkspace(workspace) && (
+            <Button size="lg" onClick={() => setAdding(true)}>
+              <PlusIcon data-icon="inline-start" />
+              Add domain
+            </Button>
+          )
         }
       />
 
@@ -159,7 +161,9 @@ export function DomainList() {
       {list.isError && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Add your own domain once, then use names under it for your tunnels or your machines.
+          {managesWorkspace(workspace)
+            ? "Add your own domain once, then use names under it for your tunnels or your machines."
+            : "None yet. An owner or admin of the team can add one."}
         </p>
       )}
 
@@ -259,6 +263,7 @@ function RemoveDomain({
 
 /** A domain's panel: the DNS records with live status, the certificate, and what uses it. */
 function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved: () => void }) {
+  const manage = managesWorkspace(useWorkspace())
   const workspace = useWorkspace()
   const queryClient = useQueryClient()
   const [removing, setRemoving] = useState(false)
@@ -310,24 +315,26 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
 
         {domain.purpose === "private" ? <PrivateNames domain={domain} /> : <PublicNames domain={domain} />}
 
-        <div className="flex flex-wrap items-center gap-4 rounded-lg bg-destructive/5 p-4 dark:bg-destructive/10">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm font-medium">Remove domain</p>
-            <p className="text-sm text-muted-foreground">
-              {inUse(domain)
-                ? "Remove the hostnames that use it first."
-                : "Your DNS records stay at your provider."}
-            </p>
+        {manage && (
+          <div className="flex flex-wrap items-center gap-4 rounded-lg bg-destructive/5 p-4 dark:bg-destructive/10">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-sm font-medium">Remove domain</p>
+              <p className="text-sm text-muted-foreground">
+                {inUse(domain)
+                  ? "Remove the hostnames that use it first."
+                  : "Your DNS records stay at your provider."}
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              disabled={inUse(domain)}
+              className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
+              onClick={() => setRemoving(true)}
+            >
+              Remove
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            disabled={inUse(domain)}
-            className="bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
-            onClick={() => setRemoving(true)}
-          >
-            Remove
-          </Button>
-        </div>
+        )}
       </div>
       <RemoveDomain domain={domain} open={removing} onOpenChange={setRemoving} onRemoved={onRemoved} />
     </>

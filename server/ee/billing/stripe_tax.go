@@ -3,7 +3,7 @@ package billing
 import (
 	"net/url"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 )
 
 // businessCheckout also makes Checkout ask for the terms of service with the full wording; its tick is the buyer's consent.

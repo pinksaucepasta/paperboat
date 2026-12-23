@@ -21,7 +21,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 	"github.com/pinksaucepasta/paperboat/shared/clientupdate"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
@@ -30,6 +29,7 @@ const Schema = clientupdate.Schema
 
 var (
 	ErrFloorUnavailable   = errors.New("global floor unavailable on all published platforms")
+	ErrBelowOldest        = errors.New("this server release needs pb " + OldestPB + " or newer")
 	ErrInvalid            = errors.New("invalid client update policy")
 	ErrConflict           = errors.New("client update policy revision conflict")
 	ErrIdempotency        = errors.New("idempotency key reused with different input")
@@ -53,6 +53,7 @@ type Input struct {
 
 type Service struct {
 	component  string
+	version    string // pb's only: the server's own release
 	db         *db.DB
 	audit      *audit.Writer
 	ceiling    func() (string, error)
@@ -63,14 +64,17 @@ type Service struct {
 	checkedAt  time.Time
 }
 
-// New serves pb's floor; the ceiling is the release published for every pb platform.
-func New(store *db.DB, writer *audit.Writer, directory string) *Service {
-	return &Service{component: "pb", db: store, audit: writer, ceiling: func() (string, error) {
-		current, err := releases.ReadCurrent(directory)
-		if err != nil {
-			return "", err
+// New serves pb's floor and names the version pb runs with this server: version, the server's own release. The floor never
+// goes above it. A server that is no release (a test build) names nothing and cannot raise the floor.
+func New(store *db.DB, writer *audit.Writer, version string) *Service {
+	if _, ok := ParseVersion(version); !ok {
+		version = ""
+	}
+	return &Service{component: "pb", db: store, audit: writer, version: version, ceiling: func() (string, error) {
+		if version == "" {
+			return "", ErrReleaseUnavailable
 		}
-		return publishedCeiling(current)
+		return version, nil
 	}}
 }
 
@@ -110,26 +114,6 @@ func publishedSelfhostCeiling(directory string) (string, error) {
 		return "", ErrReleaseUnavailable
 	}
 	return newest, nil
-}
-
-// publishedCeiling requires an installable candidate on every published platform.
-// Current.Version is only the newest asset and cannot establish a global floor.
-func publishedCeiling(current releases.Current) (string, error) {
-	if len(current.Assets) == 0 {
-		return "", ErrReleaseUnavailable
-	}
-	var minimum string
-	var value [4]uint64
-	for _, asset := range current.Assets {
-		version, ok := ParseVersion(asset.Version)
-		if !ok {
-			return "", ErrReleaseUnavailable
-		}
-		if minimum == "" || Compare(version, value) < 0 {
-			minimum, value = asset.Version, version
-		}
-	}
-	return minimum, nil
 }
 
 // ParseVersion compares numeric YYYY.M.D.build versions and rejects invalid
@@ -250,7 +234,7 @@ func (s *Service) cachedPolicy() (p Policy, fresh, ok bool) {
 	if s.cached == nil {
 		return Policy{}, false, false
 	}
-	return clonePolicy(*s.cached), time.Since(s.checkedAt) < PolicyRefreshInterval, true
+	return s.named(*s.cached), time.Since(s.checkedAt) < PolicyRefreshInterval, true
 }
 
 func (s *Service) refresh() {
@@ -274,7 +258,7 @@ func (s *Service) read(ctx context.Context) (Policy, error) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	s.rememberPolicy(p)
-	return clonePolicy(*s.cached), nil
+	return s.named(*s.cached), nil
 }
 func (s *Service) Put(ctx context.Context, actor, key, evidence string, in Input) (Policy, error) {
 	if err := validate(in); err != nil {
@@ -315,6 +299,9 @@ func (s *Service) Put(ctx context.Context, actor, key, evidence string, in Input
 		if p.Revision != in.ExpectedRevision {
 			return ErrConflict
 		}
+		if s.belowOldest(in.MinimumVersion) {
+			return ErrBelowOldest
+		}
 		if in.MinimumVersion != "" {
 			latest, e := s.ceiling()
 			if e != nil {
@@ -349,10 +336,11 @@ func (s *Service) Put(ctx context.Context, actor, key, evidence string, in Input
 		_, e = tx.Exec(ctx, `INSERT INTO paperboat.client_update_policy_requests(actor_id,key_digest,request_digest,response,expires_at) VALUES($1,$2,$3,$4,now()+interval '7 days')`, actor, keyDigest, digest, response)
 		return e
 	})
-	if err == nil {
-		s.cacheMu.Lock()
-		s.rememberPolicy(out)
-		s.cacheMu.Unlock()
+	if err != nil {
+		return out, err
 	}
-	return out, err
+	s.cacheMu.Lock()
+	s.rememberPolicy(out)
+	s.cacheMu.Unlock()
+	return s.named(out), nil
 }

@@ -76,6 +76,8 @@ type mxState struct {
 	after func(m *mx, before, after mxSnap) error
 	// follow is the action the state's user takes next (start, sign in, pair again); nil: the machine is reachable.
 	follow func(m *mx) error
+	// joins: the state is about pairing a computer that belongs nowhere, which is its upgrade (joinByPairing).
+	joins bool
 	// noAutomatic: the automatic updater (P3) leaves this state as it is (user decision 2026-12-07: it acts only on a
 	// running, signed-in machine); `pb install` and `pb update --from` (P1/P2) still update it.
 	noAutomatic bool
@@ -153,6 +155,7 @@ func (e *e2eCore) updateMatrix() {
 		{id: "S4", name: "revoked", setup: (*mx).pairRevoked, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all, noAutomatic: true},
 		{id: "S5", name: "revoked_stopped", setup: (*mx).pairRevokedStopped, after: (*mx).stillRevoked, follow: (*mx).loginAgain, paths: all, noAutomatic: true},
 		{id: "S6", name: "never_paired", setup: (*mx).installOnly, follow: (*mx).pairAgain},
+		{id: "S6j", name: "joins_at_server_version", setup: (*mx).installOnly, joins: true, paths: []string{"P3"}},
 		{id: "S7", name: "host_killed", setup: (*mx).pairHostKilled, paths: all},
 		{id: "S8", name: "interrupted", setup: (*mx).pairRunning, upgrade: (*mx).upgradeInterrupted, paths: all},
 		{id: "S9", name: "two_at_once", setup: (*mx).pairRunning, upgrade: (*mx).upgradeTwoAtOnce},
@@ -225,6 +228,12 @@ func (m *mx) execute() {
 		return m.putBuild(m.name, "pb-cand-ok")
 	})
 	m.mstep("set up "+m.st.id+" "+m.st.name, func() error { return m.st.setup(m) })
+	if m.st.joins { // there is no state before to preserve
+		m.mstep("pb pair takes the server's version, then joins", m.joinByPairing)
+		m.mstep("no process of the old version is left", func() error { return m.noLeftovers(m.fromSHA) })
+		m.child("doctor", "doctor", func(c *mx) { c.mstep("pb doctor shows no setup failure", c.doctor) })
+		return
+	}
 	var before mxSnap
 	m.mstep("state before the upgrade", func() (err error) {
 		before, err = m.snapshot()
@@ -1065,6 +1074,33 @@ func (m *mx) pairAgain() error {
 	return m.reachable()
 }
 
+// joinByPairing: `pb pair` without the guard on a computer that belongs nowhere changes pb to the server's version first
+// and joins as that pb. With a terminal (-t), so that pb asks sudo for the change itself, as a person's pair does.
+func (m *mx) joinByPairing() error {
+	token, err := m.mintToken()
+	if err != nil {
+		return err
+	}
+	out, err := m.runPair(m.name, token, 8*time.Minute, "-t") // the change is confirmed after a one-minute stability window
+	if err != nil {
+		return err
+	}
+	var result struct{ OK bool }
+	if json.Unmarshal([]byte(lastLines(strings.TrimSpace(out), 1)), &result) != nil || !result.OK || !strings.Contains(out, "This server runs "+m.want) {
+		return fmt.Errorf("pair answered: %s", lastBytes(out, 1200))
+	}
+	if v, err := m.pbVersion(m.name); err != nil || v != m.want {
+		return fmt.Errorf("version %q (%v) after pairing, want %q", v, err, m.want)
+	}
+	if err := m.lastUpdate(m.name, "updated", m.want); err != nil {
+		return err
+	}
+	if err := m.adopt(); err != nil {
+		return err
+	}
+	return m.reachable()
+}
+
 // syncBuffer is a writer a command fills while the test reads it.
 type syncBuffer struct {
 	mu  sync.Mutex
@@ -1089,7 +1125,8 @@ var deviceCode = regexp.MustCompile(`Code: (\S+)`)
 func (m *mx) loginWorks() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	base := []string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", m.ctr(m.name), "/usr/local/bin/pb", "login", "--no-browser"}
+	base := append([]string{"exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt"}, keepVersion()...)
+	base = append(base, m.ctr(m.name), "/usr/local/bin/pb", "login", "--no-browser")
 	cmd := exec.CommandContext(ctx, "docker", base...)
 	var out syncBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out

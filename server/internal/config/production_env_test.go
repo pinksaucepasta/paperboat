@@ -120,6 +120,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"/run/secrets/diagnostics_secret_key":             "diagnostics-secret-placeholder",
 		"/run/secrets/paperboat_edge_control_credential":  "edge-control-credential-placeholder-0123456789",
 		"/run/secrets/paperboat_encryption_key":           "encryption-key-placeholder-0123456789abcdef",
+		"/run/secrets/paperboat_github_app_private_key":   "github-app-private-key-placeholder",
 		"/run/secrets/paperboat_github_client_id":         "github-client-id",
 		"/run/secrets/paperboat_github_client_secret":     "github-client-secret",
 		"/run/secrets/paperboat_mint_signing_keys":        "current:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
@@ -168,13 +169,14 @@ var productionDerived = []string{
 	"PAPERBOAT_RUNTIME_BASE_DOMAIN", "PAPERBOAT_CERTIFICATES_CHALLENGE_ZONE",
 	"PAPERBOAT_TEST_FIXTURES_DOMAIN", "PAPERBOAT_TEST_FIXTURES_ZONE_ID",
 	// never read by the server
-	"PAPERBOAT_PROVIDERS_FAKE_MODE", "PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE",
+	"PAPERBOAT_PROVIDERS_FAKE_MODE",
 }
 
 // productionGoldenDropped are golden fields this change deleted or added on purpose.
 var productionGoldenDropped = map[string][]string{
 	"":            {"domain", "state_directory"},
 	"access":      {"route_subdomain_prefix"},
+	"secrets":     {"github_app_private_key"},
 	"config_sync": {"home_override", "shutdown_grace_period", "shutdown_report_timeout"},
 }
 

@@ -23,7 +23,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
@@ -484,7 +486,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	defer cancel()
 	machines, err := client.ListMachines(ctx, nil)
 	if err != nil {
-		return nil, "", nil, apiFailure("Paperboat could not load your machines", err)
+		return nil, "", nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not load your machines", err))
 	}
 	domain := c.pinnedDomain()
 	if domain == "" {
@@ -548,6 +550,22 @@ func (c *Core) pinDomain(s *session, raw string) string {
 	return domain
 }
 
+// tooOld is the answer when the server has no endpoint for something the app cannot work without (sign-in, the list of
+// computers, opening a terminal), else nil. The rest of the app goes on, and each account is judged by its own server.
+func (c *Core) tooOld(err error) error {
+	var refused *api.APIError
+	if !errors.As(err, &refused) || refused.Code != serverfeature.MissingCode {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
+	defer cancel()
+	server := c.issuer
+	if policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http); err == nil && releaseindex.IsVersion(policy.ServerVersion) {
+		server += " (version " + policy.ServerVersion + ")"
+	}
+	return failure("server_too_old", "Update your server. It is missing something this app needs. Server: "+server+".", err)
+}
+
 // apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a
 // 4xx carries the server's own sentence (api.APIError.Message), which is already written for people.
 func apiFailure(step string, err error) error {
@@ -576,6 +594,8 @@ func serverFailure(step string, refused *api.APIError, err error) error {
 		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)
 	case refused.Status == 403:
 		return failure("forbidden", step+": "+refusalText(refused), err)
+	case refused.Code == serverfeature.MissingCode:
+		return failure("not_on_this_server", step+". This Paperboat server does not have this.", err)
 	case refused.Status == 404:
 		return failure("not_found", step+". It was removed or renamed; refresh and try again.", err)
 	case refused.Status == 429 || refused.Status == 503:

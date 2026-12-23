@@ -18,11 +18,12 @@ import {
   enrollmentQuery,
   finishedStates,
   installCommand,
-  installUrlFrom,
+  installerFrom,
   nameProblem,
   nameTakenProblem,
   normalizeName,
   startEnrollment,
+  type Installer,
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
@@ -52,10 +53,10 @@ import { useShellState } from "@/lib/use-shell-state"
 /** The Machines page's Add machine button and its window. */
 export function AddMachineDialog() {
   const { data } = useApiQuery(machineOverviewQuery)
-  const installUrl = installUrlFrom(data?.bootstrap_command)
+  const installer = installerFrom(data?.bootstrap_command)
   const [open, setOpen] = useShellState("add-machine-dialog.tsx:open", false)
   // Loaded without an install command: this workspace can't add machines here.
-  if (data && !installUrl) return null
+  if (data && !installer) return null
 
   // While the install command loads the button looks and works the same; the dialog waits for it.
   return (
@@ -73,7 +74,7 @@ export function AddMachineDialog() {
 export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const workspace = useWorkspace()
   const { data } = useApiQuery({ ...machineOverviewQuery, enabled: open })
-  const installUrl = installUrlFrom(data?.bootstrap_command)
+  const installer = installerFrom(data?.bootstrap_command)
   const [sharing, setSharing] = useShellState("add-machine-dialog.tsx:sharing", false)
   const team = sharing && workspace?.kind === "team" ? workspace : undefined
   return (
@@ -85,9 +86,9 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
         </DialogHeader>
         {team ? (
           <PickMachine team={team} onDone={() => onOpenChange(false)} />
-        ) : installUrl && workspace ? (
+        ) : installer && workspace ? (
           <AddMachineChoices
-            installUrl={installUrl}
+            installer={installer}
             workspace={workspace}
             onShare={() => setSharing(true)}
             onDone={() => onOpenChange(false)}
@@ -104,12 +105,12 @@ export function AddMachineWindow({ open, onOpenChange }: { open: boolean; onOpen
 
 /** Where the machine goes, then its command. Changing the workspace starts a new enrollment. */
 function AddMachineChoices({
-  installUrl,
+  installer,
   workspace,
   onShare,
   onDone,
 }: {
-  installUrl: string
+  installer: Installer
   workspace: Workspace
   onShare: () => void
   onDone: () => void
@@ -129,7 +130,7 @@ function AddMachineChoices({
       )}
       <AddMachine
         key={target}
-        installUrl={installUrl}
+        installer={installer}
         workspace={target}
         workspaceLabel={destination?.name ?? (target === "personal" ? "Personal" : "this workspace")}
         plain={plain}
@@ -165,7 +166,7 @@ function WorkspaceSelect({
   const note = (workspace: Workspace) =>
     workspace.kind !== "team"
       ? undefined
-      : workspace.approve_new_machines && workspace.role === "member"
+      : workspace.approve_new_machines && workspace.role !== "owner" && workspace.role !== "admin"
         ? "Needs an owner or admin to accept"
         : (roleLabels[workspace.role] ?? workspace.role)
   const selected = workspaces.find((workspace) => workspace.id === value)
@@ -192,14 +193,14 @@ function WorkspaceSelect({
 }
 
 function AddMachine({
-  installUrl,
+  installer,
   workspace,
   workspaceLabel,
   plain,
   onTogglePlain,
   onDone,
 }: {
-  installUrl: string
+  installer: Installer
   workspace: string
   workspaceLabel: string
   plain: boolean
@@ -272,8 +273,8 @@ function AddMachine({
   const { data: machines } = useApiQuery({ ...machinesQuery(workspace) })
   const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
-    ? installCommand(installUrl, shell)
-    : enrollment && !problem && installCommand(installUrl, shell, enrollment.bootstrap_token, finalName || undefined)
+    ? installCommand(installer, shell)
+    : enrollment && !problem && installCommand(installer, shell, enrollment.bootstrap_token, finalName || undefined)
 
   if (state === "ready" && machineId) {
     return (

@@ -188,7 +188,7 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true),n.id FROM paperboat.selfhost_pool_policies p
  JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL
- WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL
+ WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id) AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL
   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
 ), serving AS (
  SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
@@ -197,7 +197,7 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
  UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true)||'.'||$1::text FROM paperboat.selfhost_pool_policies p
  JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
- JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only'
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id)
  -- a region somebody gave up, while one of its numbers is in use or held for its last owner: old addresses still name it
  UNION SELECT (CASE WHEN c.pool LIKE '%:%' THEN paperboat.tunnel_region_label_v1(split_part(c.pool,':',1),split_part(c.pool,':',2),split_part(c.pool,':',3),true)
   ELSE replace(c.pool,'_','-') END)||'.'||$1::text FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:')
@@ -281,7 +281,7 @@ func (s *Service) nodeAddresses(ctx context.Context, scope Scope, i Inspection, 
 		}
 	}
 	dialed, err := netip.ParseAddrPort(claimAddress)
-	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressIP(dialed.Addr()) {
+	if err != nil || !dialed.Addr().Unmap().Is4() || !s.ingressFor(scope.Kind)(dialed.Addr()) {
 		return nil, nil, ErrNodeAddress
 	}
 	v4 := dialed.Addr().Unmap()

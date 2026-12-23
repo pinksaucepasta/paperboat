@@ -40,7 +40,7 @@ func (s *Service) Export(ctx context.Context, account string, scope workspace.Sc
 		return ErrExportNeedsTeam
 	}
 	ws := WorkspaceID(account, scope)
-	// Each page re-checks membership, the audit.read permission and the retention class in its own transaction (the
+	// Each page re-checks membership, what the reader may see and the retention class in its own transaction (the
 	// team lock is taken there, never while a download streams), so access ended mid-export ends the export.
 	// Pages of exportPageRows are read by cursor and written after the transaction ends: a slow client never pins a
 	// pool slot or an old snapshot (F21-41).
@@ -53,11 +53,11 @@ func (s *Service) Export(ctx context.Context, account string, scope workspace.Sc
 		var page []Event
 		if err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			page = nil
-			retention, err := s.authorizeTx(ctx, tx, account, scope)
+			retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 			if err != nil {
 				return err
 			}
-			events, err := q.read(ws, retention, before).PageTx(ctx, tx, want)
+			events, err := q.read(ws, own, retention, before).PageTx(ctx, tx, want)
 			if err != nil {
 				return err
 			}

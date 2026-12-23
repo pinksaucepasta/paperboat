@@ -75,6 +75,9 @@ export function BillingPage() {
   return (
     <div className="flex flex-col gap-10">
       <Plan workspace={workspace} billing={billing.data} confirming={confirming} compared={compared} />
+      {subscribed && !offered && !billing.data.can_manage && (
+        <p className="-mt-6 text-sm text-muted-foreground">Only the owner and billing admins can change the plan.</p>
+      )}
       {offered && <Plans workspace={workspace} billing={billing.data} products={products} />}
       {subscribed && workspace.kind === "team" && <Seats workspace={workspace} billing={billing.data} />}
       {subscribed && workspace.kind === "team" && <Addons workspace={workspace} billing={billing.data} />}
@@ -207,7 +210,6 @@ function Plan({
       {!compared && (
         <Row label="Traffic included">
           {formatAllowance(billing)}
-          {billing.allowance_bytes !== null && monthly}
         </Row>
       )}
       {!compared && billing.limits && (
@@ -274,13 +276,9 @@ function Plans({
           (product) =>
             product && (
               <PlanCard key={product.code} {...productCard(product)}>
-                <Buy
-                  workspace={workspace}
-                  product={product}
-                  canManage={billing.can_manage}
-                  terms={terms}
-                  verb={subscribe ? "Subscribe" : "Upgrade"}
-                />
+                {billing.can_manage && (
+                  <Buy workspace={workspace} product={product} terms={terms} verb={subscribe ? "Subscribe" : "Upgrade"} />
+                )}
               </PlanCard>
             ),
         )}
@@ -295,7 +293,7 @@ function Plans({
       {billing.can_manage ? (
         <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
       ) : (
-        <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
+        <p className="py-2 text-sm text-muted-foreground">Only the owner and billing admins can change the plan.</p>
       )}
     </section>
   )
@@ -386,13 +384,11 @@ function usePlanInterval() {
 function Buy({
   workspace,
   product,
-  canManage,
   terms,
   verb,
 }: {
   workspace: Workspace
   product: BillingProduct
-  canManage: boolean
   terms: string | undefined
   verb: string
 }) {
@@ -419,7 +415,7 @@ function Buy({
           <ErrorMessage error={checkout.error} />
         </p>
       )}
-      <Button size="lg" className="w-full" disabled={!canManage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
+      <Button size="lg" className="w-full" disabled={!terms || checkout.isPending} onClick={() => checkout.mutate()}>
         {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
         {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
       </Button>
@@ -483,7 +479,6 @@ function PlansSkeleton({ team }: { team?: boolean }) {
 }
 
 const planValue = (width: string) => <Skeleton className={`my-[4px] ml-auto h-3 ${width}`} />
-const monthly = <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
 const planLimits = planLabels.slice(2)
 
 /** The page of a workspace without a plan before billing is known: Free, and what it can buy. */
@@ -510,7 +505,6 @@ function BillingSkeleton() {
         {["Plan", "Renews", "Traffic included", ...planLimits].map((label) => (
           <Row key={label} label={label}>
             {planValue("w-24")}
-            {label === "Traffic included" && monthly}
           </Row>
         ))}
         <Row label="Billing period">{button("w-40")}</Row>

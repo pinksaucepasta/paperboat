@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 )
 
 // Every Checkout asks for the terms with the wording the console showed, and every invoice Stripe emails carries it.

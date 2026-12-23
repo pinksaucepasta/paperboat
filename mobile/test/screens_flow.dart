@@ -233,6 +233,16 @@ Future<List<String>> screensFlow(
     );
     await shot('08-home-vpn-error');
     core.emit(vpnOn);
+    core.emit(
+      MaintenanceEvent(
+        on: true,
+        text: 'We are moving the database. Nothing is lost.',
+        expectedEnd: DateTime.now().add(const Duration(hours: 2)),
+      ),
+    );
+    await shot('08b-home-maintenance');
+    core.emit(const MaintenanceEvent(on: false));
+    await settle();
     await tap(find.byTooltip('Actions for nas'));
     await shot('09-machine-menu');
     await tap(find.text('Change icon'));

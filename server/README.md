@@ -69,10 +69,10 @@ at an application database; integration tests can change or remove test data.
 
 ## Deployment
 
-The server runs under pbh, for Paperboat's own deployment and for self-hosters alike: `pbh install --server` installs
+The server runs under pbh, for Paperboat's own deployment and for self-hosters alike: `pbh apply` installs
 it with its Caddy proxy against an external PostgreSQL, and `pbh update` (or `deploy/release.py`) upgrades it beside
-the serving one (helper/README.md, deploy/README.md). Its settings are one file, `pbh install --server --env-file`,
-with the names the server reads (`deploy/.env.example` documents them; `shared/serverenv` lists what pbh accepts).
+the serving one (helper/README.md, deploy/README.md). Its settings are one file, `/etc/paperboat/paperboat.env`,
+with the names the server reads (`deploy/.env.example` documents them; `paperboat-server settings` lists them).
 
 Billing products are managed in Postgres through the operator billing API, which
 verifies each Stripe price before writing it. Deployments do not import a billing
@@ -179,7 +179,8 @@ Optional features (each group all or nothing): GitHub OAuth for config sync
 `PAPERBOAT_STRIPE_WEBHOOK_SECRET`, `PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID`,
 `PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID`, `PAPERBOAT_BILLING_STRIPE_TAX`), mail
 (`PAPERBOAT_SMTP_*`, `PAPERBOAT_MAIL_*`, see "Transactional mail" below), the GitHub App
-(`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
+(`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`; with `PAPERBOAT_GITHUB_APP_PRIVATE_KEY`
+teams can connect repositories of their own),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
 (`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes

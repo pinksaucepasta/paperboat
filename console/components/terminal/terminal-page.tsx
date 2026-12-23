@@ -71,6 +71,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorMessage } from "@/components/error-reference"
+import { setWorkspace } from "@/lib/workspace"
 
 /**
  * A terminal on its own page, outside the console's sidebar: a top bar, the terminal and the
@@ -332,13 +333,16 @@ export function TerminalRoom({
     },
     onError: (error) => {
       // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.
-      // Nobody may replay: it links to the team's recording rules.
-      const rules = `/team?team=${encodeURIComponent(recordingWorkspace ?? "")}&tab=recordings`
+      // Nobody may replay: it opens the policy file of the machine's team, where the rules are.
+      const openPolicy = () => {
+        if (recordingWorkspace) setWorkspace(recordingWorkspace)
+        router.push("/access")
+      }
       const fix =
         error.message === recordingNeedsEnv
           ? { label: "Choose password", onClick: () => router.push("/environment") }
           : error.message === recordingNeedsViewer
-            ? { label: "Allow replay", onClick: () => router.push(rules) }
+            ? { label: "Allow replay", onClick: openPolicy }
             : undefined
       toast.error(recordingMessage(error), fix && { action: fix })
     },

@@ -11,10 +11,19 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
+
+// nobodySlowed is an edition's traffic gate with nobody past their included traffic.
+type nobodySlowed struct{}
+
+func (nobodySlowed) Denied(context.Context, string, time.Time) bool { return false }
+
+func (nobodySlowed) DeniedAmong(context.Context, []string, time.Time, int) []string { return nil }
 
 // A server without server/ee has no plans: every workspace has everything, whatever the settings say. The full server's plans
 // apply again on the same database, and the core then refuses it.
@@ -100,7 +109,22 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 		t.Fatalf("the core does not start again: %v", err)
 	}
 	_ = again.db.Close()
-	full, err := start(Edition{Parts: func(Core) (Parts, error) { return Parts{}, nil }})
+	speeds := controlplane.PlanSpeeds{Workspace: nobodySlowed{}, RelayPool: nobodySlowed{}, Plans: func(context.Context, []string) (map[string][]limits.Plan, error) { return nil, nil }}
+	edition := func(speeds controlplane.PlanSpeeds) Edition {
+		return Edition{Parts: func(Core) (Parts, error) { return Parts{PlanSpeeds: speeds}, nil }}
+	}
+	for field, drop := range map[string]func(*controlplane.PlanSpeeds){
+		"Workspace": func(s *controlplane.PlanSpeeds) { s.Workspace = nil },
+		"RelayPool": func(s *controlplane.PlanSpeeds) { s.RelayPool = nil },
+		"Plans":     func(s *controlplane.PlanSpeeds) { s.Plans = nil },
+	} {
+		incomplete := speeds
+		drop(&incomplete)
+		if _, err := start(edition(incomplete)); err == nil || !strings.Contains(err.Error(), "PlanSpeeds."+field+" is not set") {
+			t.Fatalf("an edition without %s: %v", field, err)
+		}
+	}
+	full, err := start(edition(speeds))
 	if err != nil {
 		t.Fatal(err)
 	}

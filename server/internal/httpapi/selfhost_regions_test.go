@@ -41,7 +41,8 @@ func TestSelfhostRegionWritesAreStrict(t *testing.T) {
 	const json = "application/json"
 	for name, tc := range map[string]struct{ method, target, contentType, body, region string }{
 		"unknown field on create":     {"POST", "/v1/selfhost/regions", json, `{"name":"Home lab","slug":"home-lab"}`, ""},
-		"unknown field on rename":     {"PATCH", "/v1/selfhost/regions/home-lab", json, `{"name":"Home lab","id":"x"}`, "home-lab"},
+		"an id on rename":             {"PATCH", "/v1/selfhost/regions/home-lab", json, `{"name":"Home lab","id":"home"}`, "home-lab"},
+		"unknown field on rename":     {"PATCH", "/v1/selfhost/regions/home-lab", json, `{"name":"Home lab","slug":"x"}`, "home-lab"},
 		"unknown scope field":         {"POST", "/v1/selfhost/regions", json, `{"name":"Home lab","scope":{"kind":"account","owner":"x"}}`, ""},
 		"trailing data":               {"POST", "/v1/selfhost/regions", json, `{"name":"Home lab"} {"name":"Again"}`, ""},
 		"not an object":               {"POST", "/v1/selfhost/regions", json, `["Home lab"]`, ""},
@@ -56,6 +57,25 @@ func TestSelfhostRegionWritesAreStrict(t *testing.T) {
 		if response.Code != http.StatusBadRequest || body.Error.Code != "invalid_request" {
 			t.Errorf("%s: status=%d body=%s", name, response.Code, response.Body.String())
 		}
+	}
+}
+
+// The queries are the ones console/lib/network.ts sends (console/lib/inventory-pages.test.ts has the same ones). Every region page
+// was refused while the handler had a second list of parameters without region.
+func TestInstallationsTakeTheConsolesQueries(t *testing.T) {
+	for _, path := range []string{
+		"installations?scope_kind=account&capability=relay&q=edge&limit=200",
+		"installations?scope_kind=team&scope_id=t1&capability=tunnel&limit=200&cursor=abc",
+		"servers?scope_kind=account",
+		"servers?scope_kind=team&scope_id=t1",
+		"regions?scope_kind=account",
+	} {
+		if response, _ := regionRequest(t, "GET", "/v1/selfhost/"+path, "", "", ""); response.Code == http.StatusBadRequest {
+			t.Errorf("%s: %s", path, response.Body.String())
+		}
+	}
+	if response, _ := regionRequest(t, "GET", "/v1/selfhost/installations?owner=x", "", "", ""); response.Code != http.StatusBadRequest {
+		t.Errorf("unknown parameter: %d", response.Code)
 	}
 }
 

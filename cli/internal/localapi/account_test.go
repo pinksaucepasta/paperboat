@@ -24,7 +24,7 @@ func TestAccountStatusValidation(t *testing.T) {
 		"workspace name":   func(a *AccountStatus) { a.Workspaces[0].Name = "" },
 		"machine id":       func(a *AccountStatus) { a.Workspaces[0].Machines = map[string]string{"../x": "studio"} },
 		"machine name": func(a *AccountStatus) {
-			a.Workspaces[0].Machines = map[string]string{"machine_1": strings.Repeat("x", 600)}
+			a.Workspaces[0].Machines = map[string]string{"machine_1": strings.Repeat("x", maximumText+1)}
 		},
 		"negative inbox": func(a *AccountStatus) { a.Workspaces[0].Inbox = -1 },
 		"exit node id":   func(a *AccountStatus) { a.ExitNodes = []ExitNode{{ID: "../x", Name: "nas"}} },

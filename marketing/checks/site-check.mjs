@@ -132,13 +132,11 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 
 // Numbers that have a source in the code are compared with it, when this build runs inside the repository.
 //   Checked here: machine, tunnel, browser-terminal and TCP-and-UDP tunnel limits and shared-terminal viewers
-//   (server/internal/limits/limits.go); the free bandwidth
-//   allowance (server/internal/config/config.go); audit log
+//   and the traffic included (server/internal/limits/limits.go: the values the plans start with; an admin can change them, and
+//   then this page is changed by hand); the prices of the plans (server/ee/billing/catalogue.go, the same); audit log
 //   retention and the SSO and SCIM add-on prices (config/business.go); the top-up size (billing/workspace_topups.go);
 //   the file-send limits (config.go).
-//   NOT checked, because no code holds them (they live in Stripe or the database): the prices ($8, $80,
-//   $15, $150), the 100 GB of Pro and Team, the top-up price ($5), the 7-day grace after a failed payment.
-//   Those follow PLAN.md 1.3 and are only asserted to be on the page.
+//   NOT checked: the 7-day grace after a failed payment. It follows PLAN.md 1.3.
 const source = (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "")
 const serverConfig = source("server/internal/config/config.go")
 const limitsSource = source("server/internal/limits/limits.go")
@@ -150,10 +148,8 @@ if (serverConfig) {
   const expect = (page, wanted, what) => {
     if (wanted.includes("NaN") || !pageText(page).includes(wanted)) fail(page, `${what} differs from the server's (expected "${wanted}")`)
   }
-  // Plan counts live in server/internal/limits (defaults), one assignment line per plan (after any comments).
-  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.RawTunnels = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
-  const fields = ["Machines", "Publications", "BrowserTerminals", "RawTunnels"]
-  const limit = (name) => ["Free", "Pro", "Team"].map((plan) => planLine(plan)[fields.indexOf(name)] ?? NaN)
+  // What a plan starts with is one PlanSet line per plan in server/internal/limits.
+  const limit = (name) => ["Free", "Pro", "Team"].map((plan) => number(limitsSource, new RegExp(`case ${plan}:\\n\\s*l\\.PlanSet = PlanSet\\{.*\\b${name}: ([\\d_]+)`)))
   for (const [row, name] of [["Machines", "Machines"], ["Tunnels running at once", "Publications"], ["Terminals open in the web console at once", "BrowserTerminals"]]) {
     const [free, pro] = limit(name)
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
@@ -161,7 +157,9 @@ if (serverConfig) {
   // Free has none, so the page shows a dash there.
   const [freeRaw, proRaw, teamRaw] = limit("RawTunnels")
   expect("/pricing/", `TCP and UDP tunnels ${freeRaw == 0 ? "– Not included" : freeRaw} ${proRaw} ${teamRaw} per seat`, "TCP and UDP tunnel limits")
-  expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
+  for (const bytes of limit("TrafficBytes")) expect("/pricing/", `${bytes / 1e9} GB`, "traffic included")
+  const catalogue = source("server/ee/billing/catalogue.go")
+  for (const code of ["pro-month", "pro-year", "team-month", "team-year", "topup"]) expect("/pricing/", `$${number(catalogue, new RegExp(`Code: "${code}".* Cents: (\\d+)`)) / 100}`, `the price ${code}`)
   expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
   expect("/pricing/", `Audit log kept for ${days("Free")} days ${days("Pro")} days ${days("Team")} days`, "audit log retention")

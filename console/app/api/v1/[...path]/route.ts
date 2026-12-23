@@ -3,8 +3,10 @@ import {
   controlPlaneFetch,
   csrfCredentials,
   isSameOrigin,
+  RefusedByMaintenance,
   relayCookies,
 } from "@/lib/server/control-plane"
+import { maintenanceFrom } from "@/lib/maintenance"
 import { withDeadline } from "@/lib/deadline"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 
@@ -85,6 +87,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     try {
       csrf = await csrfCredentials(cookie)
     } catch (error) {
+      if (error instanceof RefusedByMaintenance) return answer(error.answer, reference)
       reportOutage("relay-csrf", error, reference)
       return refuse(503, "unavailable", "Paperboat is temporarily unavailable.")
     }
@@ -136,8 +139,17 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
   }
   outageOver("relay-upstream")
-  logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
+  // Maintenance is switched on by us, not a failure.
+  if (!(await maintenanceFrom(upstream))) logFailure(reference, upstream.status, request.method, path, upstream.headers.get("request-id"))
 
+  const response = answer(upstream, reference)
+  if (issued) relayCookies(issued, response)
+  relayCookies(upstream, response)
+  return response
+}
+
+/** The control plane's answer for the browser: its status, its body and the headers a page needs. */
+function answer(upstream: Response, reference: string): Response {
   const responseHeaders = new Headers({ "cache-control": "no-store", "support-reference": reference })
   for (const name of forwardedResponseHeaders) {
     const value = upstream.headers.get(name)
@@ -145,10 +157,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   }
   // fetch() hands over the decoded body; a compressed upstream's length would cut it short.
   if (upstream.headers.get("content-encoding")) responseHeaders.delete("content-length")
-  const response = new Response(upstream.body, { status: upstream.status, headers: responseHeaders })
-  if (issued) relayCookies(issued, response)
-  relayCookies(upstream, response)
-  return response
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders })
 }
 
 function problem(status: number, code: string, message: string, reference: string): Response {

@@ -192,26 +192,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/teams/{team_id}/recording-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set team recording settings
-         * @description Owner or admin. Machines receive the change through their recording policy.
-         */
-        put: operations["team_recording_settings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/recordings/{recording_id}/name": {
         parameters: {
             query?: never;
@@ -338,11 +318,7 @@ export interface paths {
         get: operations["get_v1_selfhost_installation_id"];
         put?: never;
         post?: never;
-        /**
-         * Retire an owned personal or team installation
-         * @description Retires node/runtime authorization; requires owner/admin for a team. Does not stop the external process.
-         */
-        delete: operations["delete_v1_selfhost_installations_installation_id"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1301,44 +1277,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/teams/{team_id}/config-default": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read a team default pull repository */
-        get: operations["get_v1_teams_team_id_config_default"];
-        /** Set a team default pull repository */
-        put: operations["put_v1_teams_team_id_config_default"];
-        post?: never;
-        /** Delete a team default pull repository */
-        delete: operations["delete_v1_teams_team_id_config_default"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/config-sync/team-default-adoption": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the authenticated account's adopted team default */
-        get: operations["get_v1_config_sync_team_default_adoption"];
-        /** Explicitly adopt one team default using personal provider access */
-        put: operations["put_v1_config_sync_team_default_adoption"];
-        post?: never;
-        /** Unadopt the current team default without changing personal targets */
-        delete: operations["delete_v1_config_sync_team_default_adoption"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/machines/{machine_id}/config-assignment/warning": {
         parameters: {
             query?: never;
@@ -1536,7 +1474,7 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed with region ids from GET /v1/edges, or kind self_hosted with regions of your own servers. One region is enough; fallback_region is an optional second one, and both serve. The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of these regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -5269,6 +5207,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many there are of everything now
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/accounts": {
         parameters: {
             query?: never;
@@ -5302,7 +5260,11 @@ export interface paths {
          */
         get: operations["get_v1_admin_teams"];
         put?: never;
-        post?: never;
+        /**
+         * Make a team for someone
+         * @description Error codes: team_name_taken.
+         */
+        post: operations["post_v1_admin_teams"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5362,50 +5324,6 @@ export interface paths {
          */
         get: operations["get_v1_admin_billing_products"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/billing/products/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Operator code
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        put: operations["put_v1_admin_billing_products_code"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/config/billing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator billing
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_config_billing"];
-        /**
-         * Operator billing
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        put: operations["put_v1_admin_config_billing"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5857,26 +5775,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/accounts/{account_id}/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The relay and edge servers a person runs for its own regions
-         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
-         */
-        get: operations["get_v1_admin_accounts_account_id_servers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/teams/{team_id}": {
         parameters: {
             query?: never;
@@ -5889,26 +5787,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams_team_id"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/teams/{team_id}/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The relay and edge servers a team runs for its own regions
-         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
-         */
-        get: operations["get_v1_admin_teams_team_id_servers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6021,7 +5899,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/overview": {
+    "/v1/admin/support": {
         parameters: {
             query?: never;
             header?: never;
@@ -6029,10 +5907,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * How many there are of everything now
+         * The errors customers were shown, newest first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
-        get: operations["get_v1_admin_overview"];
+        get: operations["get_v1_admin_support"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6053,26 +5931,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_issues"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/support": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The errors customers were shown, newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_support"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6572,26 +6430,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/enrollments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Enroll installed capabilities into an authorized personal or team scope
-         * @description Authorize scope before probing the exact address. The code pins the bootstrap certificate, then signed inspection and claim receipt establish enrollment. Team writes require current owner/admin authority. Global enrollment uses separate operator authentication.
-         */
-        post: operations["post_v1_selfhost_enrollments"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/selfhost/regions": {
         parameters: {
             query?: never;
@@ -6607,7 +6445,7 @@ export interface paths {
         put?: never;
         /**
          * Create one of your own regions
-         * @description Derives the slug from the name (NFKD, non-ASCII dropped, lowercase, runs of anything but a-z0-9 become -, a leading letter guaranteed with the prefix r-, at most 40 characters; selfhost, Paperboat's region ids and the scope's existing slugs get -2, -3 ...). 409 region_exists names the region that already has the name (stored, or an implicit region under its slug). 429 selfhost_limit past 64 stored regions.
+         * @description Without an id, derives it from the name (NFKD, non-ASCII dropped, lowercase, runs of anything but a-z0-9 become -, a leading letter guaranteed with the prefix r-, at most 40 characters; selfhost, Paperboat's region ids and the scope's existing slugs get -2, -3 ...). 409 region_exists: the id is taken, or it names the region that already has the name (stored, or an implicit region under its slug). 429 selfhost_limit past 64 stored regions.
          */
         post: operations["post_v1_selfhost_regions"];
         delete?: never;
@@ -6635,66 +6473,9 @@ export interface paths {
         head?: never;
         /**
          * Rename one of your own regions
-         * @description Changes only the display name; the slug, the servers, pairs and pools are untouched. A region that has no stored name yet (it exists only as its servers' region string) is stored by its first rename. 404 region_not_found; 409 region_exists names the region that already has the name.
+         * @description Changes only the display name; the slug, the servers, pairs and pools are untouched. A region that has no stored name yet (it exists only as its servers' region string) is stored by its first rename. 404 region_not_found; 409 region_exists: the id is taken, or it names the region that already has the name.
          */
         patch: operations["patch_v1_selfhost_regions_region_id"];
-        trace?: never;
-    };
-    "/v1/selfhost/installations/{installationID}/verify-ingress": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Verify enrolled tunnel public ingress */
-        post: operations["post_v1_selfhost_installations_installation_id_verify_ingress"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/installations/{installationID}/drain": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Drain one of your own servers
-         * @description Stops new connections to the installation's node. With move=true its machines are also woken to re-attach now and existing connections end after 90 seconds; otherwise they finish within 10 minutes. Servers of the same region keep serving.
-         */
-        post: operations["post_v1_selfhost_installations_installation_id_drain"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/selfhost/installations/{installationID}/resume": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resume a drained server of your own
-         * @description Returns a drained node to service; it becomes ready again on its next heartbeat.
-         */
-        post: operations["post_v1_selfhost_installations_installation_id_resume"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/selfhost/placements/{resourceKind}/{resourceID}": {
@@ -9189,26 +8970,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/audit/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export the audit log
-         * @description Every matching event, newest first, at most business.audit_export_max_rows, as a CSV file or as one OperatorAuditEvent per line. The export is recorded as audit_log.exported.
-         */
-        get: operations["get_v1_admin_audit_export"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/analytics/status": {
         parameters: {
             query?: never;
@@ -9587,23 +9348,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/installations/{installationID}/update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask the node to update to the newest self-host release at its next check-in */
-        post: operations["post_v1_selfhost_installations_installation_id_update"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/selfhost/installations/{installationID}/update": {
         parameters: {
             query?: never;
@@ -9633,7 +9377,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** pbh check-in: report its release and learn a requested update */
+        /** pbh check-in: report its release, learn a requested update and what to run */
         post: operations["selfhost_update_check"];
         delete?: never;
         options?: never;
@@ -9652,6 +9396,26 @@ export interface paths {
         put?: never;
         /** pbh reports one step of its running update */
         post: operations["selfhost_update_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh of a machine of the installation reports once a minute
+         * @description Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.
+         */
+        post: operations["selfhost_installation_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9991,6 +9755,895 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the sign-in page offers */
+        get: operations["get_v1_auth_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a password
+         * @description Error codes: wrong_credentials, sign_in_locked, address_not_allowed, password_sign_in_off.
+         */
+        post: operations["post_v1_auth_password_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password/sign-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make an account
+         * @description An address that already has an account gets the same answer as a new one, and a mail. Error codes: registrations_off, not_on_registration_list, password_common, address_not_allowed.
+         */
+        post: operations["post_v1_auth_password_sign_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a link for a new password
+         * @description The answer never says whether the account exists. Error codes: mail_off.
+         */
+        post: operations["post_v1_auth_password_forgot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the password
+         * @description Error codes: wrong_credentials, password_common.
+         */
+        put: operations["put_v1_auth_password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/links/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a one-time link is for
+         * @description Error codes: link_invalid, link_expired.
+         */
+        post: operations["post_v1_auth_links_inspect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/links/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use a one-time link: first admin, new password, invitation, confirmed address
+         * @description It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, password_common.
+         */
+        post: operations["post_v1_auth_links_use"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/second-factor/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter the second factor
+         * @description Error codes: wrong_code, sign_in_locked, sign_in_expired.
+         */
+        post: operations["post_v1_auth_second_factor_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/second-factor/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start setting up a second factor
+         * @description Error codes: second_factor_on.
+         */
+        post: operations["post_v1_auth_second_factor_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/second-factor/setup/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the second factor
+         * @description Error codes: wrong_code, sign_in_locked.
+         */
+        post: operations["post_v1_auth_second_factor_setup_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/second-factor/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make new recovery codes
+         * @description Error codes: wrong_code, sign_in_locked.
+         */
+        post: operations["post_v1_auth_second_factor_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/second-factor/turn-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn the second factor off
+         * @description Error codes: wrong_code, sign_in_locked, second_factor_required.
+         */
+        post: operations["post_v1_auth_second_factor_turn_off"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/providers/{provider_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a sign-in with a provider
+         * @description Error codes: address_not_allowed.
+         */
+        post: operations["post_v1_auth_providers_provider_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/providers/{provider_id}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a sign-in with a provider
+         * @description email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed.
+         */
+        post: operations["post_v1_auth_providers_provider_id_callback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How you can sign in */
+        get: operations["get_v1_auth_methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/methods/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a provider
+         * @description Error codes: last_sign_in_method.
+         */
+        delete: operations["delete_v1_auth_methods_provider_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where you are signed in */
+        get: operations["get_v1_auth_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End one of your sign-ins */
+        delete: operations["delete_v1_auth_sessions_session_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign out everywhere else */
+        post: operations["post_v1_auth_sessions_revoke_others"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the sign-in rules */
+        get: operations["get_v1_admin_settings_sign_in"];
+        /**
+         * Change the sign-in rules
+         * @description Error codes: would_lock_you_out, last_admin_sign_in, everyone_joins_team, range_is_everyone, team_not_found.
+         */
+        put: operations["put_v1_admin_settings_sign_in"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/sign-in/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the sign-in providers */
+        get: operations["get_v1_admin_settings_sign_in_providers"];
+        put?: never;
+        /**
+         * Add a sign-in provider
+         * @description Error codes: provider_unreachable.
+         */
+        post: operations["post_v1_admin_settings_sign_in_providers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/sign-in/providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a sign-in provider
+         * @description Error codes: provider_unreachable, last_admin_sign_in.
+         */
+        put: operations["put_v1_admin_settings_sign_in_providers_provider_id"];
+        post?: never;
+        /**
+         * Remove a sign-in provider
+         * @description Error codes: last_admin_sign_in.
+         */
+        delete: operations["delete_v1_admin_settings_sign_in_providers_provider_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite a person to the server
+         * @description Error codes: account_exists, team_not_found.
+         */
+        post: operations["post_v1_admin_users_invitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/reset-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a link for a new password */
+        post: operations["post_v1_admin_users_user_id_reset_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/bucket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read your own bucket
+         * @description Error codes: no_bucket.
+         */
+        get: operations["get_v1_me_bucket"];
+        /**
+         * Set your own bucket
+         * @description Checked with a probe object first, as a team's.
+         */
+        put: operations["put_v1_me_bucket"];
+        post?: never;
+        /** Remove your own bucket */
+        delete: operations["delete_v1_me_bucket"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read versions, the running update and its settings */
+        get: operations["get_v1_admin_updates"];
+        put?: never;
+        /**
+         * Update every machine
+         * @description Error codes: update_running, update_not_ready, needs_short_stop.
+         */
+        post: operations["post_v1_admin_updates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/updates/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change when and in which order updates run */
+        put: operations["put_v1_admin_updates_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/updates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check whether an update can start */
+        post: operations["post_v1_admin_updates_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/updates/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try the failed step again
+         * @description Error codes: update_running.
+         */
+        post: operations["post_v1_admin_updates_run_id_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/updates/{run_id}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go on with the other regions
+         * @description Error codes: update_running.
+         */
+        post: operations["post_v1_admin_updates_run_id_continue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/updates/regions/{region}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring one region to the server's version
+         * @description Error codes: update_running.
+         */
+        post: operations["post_v1_admin_updates_regions_region"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}/share-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a code that lets another account use your node
+         * @description One use, 15 minutes.
+         */
+        post: operations["post_v1_selfhost_servers_serverid_share_code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who else uses your node */
+        get: operations["get_v1_selfhost_servers_serverid_accounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}/accounts/{account_ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** End another account's use of your node */
+        delete: operations["delete_v1_selfhost_servers_serverid_accounts_account_ref"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/share-codes/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a share code gives
+         * @description Error codes: share_code_invalid.
+         */
+        post: operations["post_v1_selfhost_share_codes_inspect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/shared-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Nodes of others you use */
+        get: operations["get_v1_selfhost_shared_servers"];
+        put?: never;
+        /**
+         * Use a node with a code
+         * @description Error codes: share_code_invalid, already_shared.
+         */
+        post: operations["post_v1_selfhost_shared_servers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/shared-servers/{serverID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop using this node */
+        delete: operations["delete_v1_selfhost_shared_servers_serverid"];
+        options?: never;
+        head?: never;
+        /** Change your switches or your name for the region */
+        patch: operations["patch_v1_selfhost_shared_servers_serverid"];
+        trace?: never;
+    };
+    "/v1/admin/main-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the machines of this installation */
+        get: operations["get_v1_admin_main_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List what is wrong with this installation */
+        get: operations["get_v1_admin_problems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/problems/{problem_id}/mute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say nothing about a problem for a while */
+        post: operations["post_v1_admin_problems_problem_id_mute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/main-servers/join-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the line that adds a machine
+         * @description Error codes: part_runs_elsewhere.
+         */
+        post: operations["post_v1_admin_main_servers_join_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/main-servers/{machine_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a machine from this installation
+         * @description Error codes: machine_runs_server.
+         */
+        delete: operations["delete_v1_admin_main_servers_machine_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show the settings file, without its secrets */
+        get: operations["get_v1_admin_settings_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/accounts/{account_id}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relay and edge servers a person runs for its own regions
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
+         */
+        get: operations["get_v1_admin_accounts_account_id_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/teams/{team_id}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relay and edge servers a team runs for its own regions
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
+         */
+        get: operations["get_v1_admin_teams_team_id_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the audit log
+         * @description Every matching event, newest first, at most business.audit_export_max_rows, as a CSV file or as one OperatorAuditEvent per line. The export is recorded as audit_log.exported.
+         */
+        get: operations["get_v1_admin_audit_export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/search": {
         parameters: {
             query?: never;
@@ -10159,6 +10812,393 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plans
+         * @description What each plan includes, and what it costs a new customer. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_plans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/plans/{plan}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a plan
+         * @description Counts on every server within half a minute. A lower limit refuses new ones only; less traffic counts from each customer's next month. A new price is made in Stripe and holds for new customers. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
+         */
+        put: operations["put_v1_admin_plans_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/plans/{plan}/above": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Customers above new limits
+         * @description How many customers of the plan use more now than these limits allow. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_plans_plan_above"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/config-repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the GitHub repositories the team connected (owners and admins) */
+        get: operations["get_v1_teams_team_id_config_repositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/config-repositories/{repository_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Connect a GitHub repository for the team, or repair its connection
+         * @description The person must be an owner or admin of the team and an admin of the repository on GitHub, which their own GitHub connection proves. From then on the team's machines read it with the GitHub App's installation.
+         */
+        put: operations["put_v1_teams_team_id_config_repositories_repository_id"];
+        post?: never;
+        /** Remove a GitHub repository from the team */
+        delete: operations["delete_v1_teams_team_id_config_repositories_repository_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your own servers
+         * @description Every server of the workspace by name, with what it runs and what the last port check saw.
+         */
+        get: operations["get_v1_selfhost_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of your own servers
+         * @description An unknown server and one of another workspace answer alike.
+         */
+        get: operations["get_v1_selfhost_servers_server_id"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove one of your own servers
+         * @description Removes the server and both its roles from the workspace at once.
+         */
+        delete: operations["delete_v1_selfhost_servers_server_id"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a server or change what it runs
+         * @description Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.
+         */
+        patch: operations["patch_v1_selfhost_servers_server_id"];
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update a server to the newest release
+         * @description pbh on the server starts it at its next check-in.
+         */
+        post: operations["post_v1_selfhost_servers_server_id_update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}/port-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a server's ports from outside
+         * @description Connects to the server's public address on the ports of what it runs and stores what it saw; pbh does its part (the tunnel port range and the server's own firewall) within about a minute (ports.checking).
+         */
+        post: operations["post_v1_selfhost_servers_server_id_port_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/ports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a server's firewall must let in
+         * @description The ports of a server that runs tunnels and a relay, before there is a server.
+         */
+        get: operations["get_v1_selfhost_ports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/joins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the install line for a new server
+         * @description The line installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the line cannot be read again.
+         */
+        post: operations["post_v1_selfhost_joins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/joins/{joinID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a server that is being added
+         * @description server_id appears once it is added; failure says why the last try failed.
+         */
+        get: operations["get_v1_selfhost_joins_join_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: add this machine to the installation
+         * @description Without a public key: what the code's machine runs, asked before anything is installed. With it: the machine is added; the request is signed with that key. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. Refusals are join_unknown, join_used, join_expired and part_runs_elsewhere. Rate limited per address.
+         */
+        post: operations["selfhost_installation_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/node": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: have the node of this machine claimed for everyone
+         * @description The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.
+         */
+        post: operations["selfhost_installation_node"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: add this server with its install line's token
+         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
+         */
+        post: operations["selfhost_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/port-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: this server's part of a port check
+         * @description Whether test connections from outside reached the tunnel port range, and the host firewall that lacks pbh's rules. The control plane then looks at the other ports.
+         */
+        post: operations["selfhost_port_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read maintenance mode */
+        get: operations["admin_get_maintenance"];
+        /**
+         * Switch maintenance mode on or off
+         * @description While it is on, every other request gets the Maintenance response and background work stops. Putting it on again changes the text and the expected end.
+         */
+        put: operations["admin_put_maintenance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: ask what this machine has to do for an update
+         * @description Every machine of the installation asks once a minute, and every few seconds while it works on a task. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/installation/update/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: start the update of the whole installation
+         * @description Only from the machine that runs the server. The same run_id never starts a second update. Refusals are update_running, update_not_ready and needs_short_stop. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.
+         */
+        post: operations["selfhost_installation_update_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10250,8 +11290,6 @@ export interface components {
         RecordingKeyState: {
             /** @description The current generation; null until an admin sets the key up. */
             key: components["schemas"]["RecordingKey"] | null;
-            /** @enum {string} */
-            manual_start: "anyone" | "admins";
             viewers: components["schemas"]["RecordingViewer"][];
             /** @description The caller may make the first key (a team owner or admin; always in the personal workspace). */
             can_create: boolean;
@@ -10273,11 +11311,6 @@ export interface components {
         RecordingGrantsResult: {
             /** @constant */
             granted: true;
-        };
-        /** @description Who may start a recording by hand. */
-        RecordingSettings: {
-            /** @enum {string} */
-            manual_start: "anyone" | "admins";
         };
         /** @description One recording index row. Content stays encrypted on its machine. */
         Recording: {
@@ -11150,8 +12183,6 @@ export interface components {
             cli_verification_url: string;
             /** Format: uri */
             machines_url: string;
-            /** @description False when this server has no mail server: it sends no invitation, notice or receipt by email, and clients offer another way. */
-            mail_enabled: boolean;
             /**
              * Format: email
              * @description Where abuse is reported by email; absent when the server publishes none.
@@ -11162,8 +12193,10 @@ export interface components {
              * @description The privacy policy page on the server's marketing site; absent when the server has no marketing site address.
              */
             privacy_url?: string;
+            /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
+            features: string[];
             /** @description The no-refund wording a buyer accepts before any purchase, and its version; clients show text and send version as terms_version. */
-            purchase_consent: {
+            purchase_consent?: {
                 version: string;
                 text: string;
             };
@@ -11171,6 +12204,13 @@ export interface components {
             issuer: string;
             /** Format: uri */
             installer_base_url: string;
+            /**
+             * Format: uri
+             * @description The address an install line gives the installer as PB_SERVER; absent on the server pb is built for.
+             */
+            installer_server_url?: string;
+            /** @description The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest. */
+            installer_version?: string;
             /** Format: uri */
             console_url: string;
             /** Format: hostname */
@@ -12061,12 +13101,11 @@ export interface components {
                 automatic_updates: boolean;
                 approved_pull_revision?: string;
                 adopted_team_id?: string;
-                adopted_default_version?: number;
                 /**
                  * @description Who chose the repository: machine (the owner, for this machine), tag_rule (a policy config_sync rule), recipe (the machine's recipe [config]) or team_default (the adopted team default). Absent without an assignment.
                  * @enum {string}
                  */
-                source?: "machine" | "tag_rule" | "recipe" | "team_default";
+                source?: "machine" | "tag_rule" | "recipe" | "team";
                 consent_state?: string;
                 warning_revision?: string;
                 installation_generation?: number;
@@ -12198,6 +13237,7 @@ export interface components {
             os_boot_id: string;
             /** Format: int64 */
             rollback_count: number;
+            /** @description Why a failed or undone update failed, or what a waiting (deferred) one waits for: waiting_ssh, waiting_tunnel, waiting_transfer, automatic_off, below_minimum, version_withdrawn or version_unknown. None: it waits for the computer's nightly window. */
             error_code?: string;
             /** Format: date-time */
             observed_at: string;
@@ -12832,13 +13872,11 @@ export interface components {
             operation_id: string;
             expected_generation: number;
             /** @enum {string} */
-            action: "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names";
+            action: "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "private_access" | "env_names";
             account_id?: string;
             role?: string;
             confirmation?: string;
             name?: string;
-            /** @description With action machine_approval: whether machines members add need an owner or admin to accept them. */
-            approve_new_machines?: boolean;
             /** @description With action private_access: whether members may reach the ports of machines shared into the team (needs a private_access grant too). */
             allow_private_access?: boolean;
             /** @description With action env_names: whether commands on the team's machines may list the names (never values) of the team workspace's ENV. */
@@ -13205,8 +14243,11 @@ export interface components {
             max_quantity?: number | null;
             /** @description What a subscription gives, as this deployment enforces it. Only on subscriptions in the product list. */
             plan?: {
-                /** @description Traffic included each month, per seat for a team. Null when the catalog names none. */
-                allowance_bytes: number | null;
+                /**
+                 * Format: int64
+                 * @description Traffic included each month, per seat for a team.
+                 */
+                allowance_bytes: number;
                 /** @description Relay speed in Mbit/s. */
                 relay_mbit: number;
                 /** @description Speed in Mbit/s once the included traffic is used up. */
@@ -13675,17 +14716,33 @@ export interface components {
             operations: components["schemas"]["OperatorControlOperation"][];
             next_after?: string;
         };
-        AdminBillingProductInput: {
-            /** Format: int64 */
-            version: number;
-            display_name: string;
-            provider_price_id: string;
-            /** @enum {string} */
-            catalog_type: "personal_subscription" | "team_subscription" | "top_up" | "team_addon";
-            active: boolean;
-            allowance_bytes: number | null;
-            /** @description Top-up products only: the bytes one unit adds (must equal the fixed top-up unit). */
-            bytes_amount?: number | null;
+        /** @description A part the role may not read is absent. */
+        OperatorOverview: {
+            /** Format: date-time */
+            observed_at: string;
+            machines: {
+                /** Format: int64 */
+                total: number;
+                /** Format: int64 */
+                online: number;
+                /** Format: int64 */
+                new_week: number;
+            };
+            users?: components["schemas"]["OperatorOverviewCustomers"];
+            teams?: components["schemas"]["OperatorOverviewCustomers"];
+            /**
+             * Format: int64
+             * @description What our own servers carried since the first UTC day of this month.
+             */
+            traffic_month_bytes?: number;
+            /** @description The current release, and how many of its machines run it or a newer one. */
+            release?: {
+                version: string;
+                /** Format: int64 */
+                machines: number;
+                /** Format: int64 */
+                updated: number;
+            };
         };
         AdminBillingProduct: {
             code: string;
@@ -13698,7 +14755,6 @@ export interface components {
             currency: string;
             /** @enum {string} */
             interval: "" | "month" | "year" | "one_time";
-            allowance_bytes: number | null;
             active: boolean;
             /** Format: int64 */
             version: number;
@@ -13710,11 +14766,6 @@ export interface components {
             total: number;
             products: components["schemas"]["AdminBillingProduct"][];
             next?: string;
-        };
-        AdminBillingOperatorPolicy: {
-            personal_allowance_bytes: number | null;
-            /** Format: int64 */
-            revision: number;
         };
         AbuseReportInput: {
             /** @description The http or https address of the link. */
@@ -13809,6 +14860,25 @@ export interface components {
              * @description account ban: the teams suspended along with the account; account unban: the teams restored.
              */
             teams?: number;
+        };
+        SentryIssue: {
+            project: string;
+            id: string;
+            short_id?: string;
+            /** @description The issue in the error tracker. */
+            url: string;
+            level?: string;
+            status: string;
+            /** Format: int64 */
+            count: number;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: date-time */
+            last_seen: string;
+        };
+        SentryIssuePage: {
+            issues: components["schemas"]["SentryIssue"][];
+            next_cursor?: string;
         };
         OperatorRegion: {
             id: string;
@@ -13950,13 +15020,6 @@ export interface components {
             /** @description Expiring one-use certificate-pinned code from pbh selfhost code; generated locally without ownership scope. */
             code: string;
             scope?: components["schemas"]["SelfhostScope"];
-            /** @description Refuse a machine that was not installed for this region (pbh install --region). Checked before anything is reserved; 400 invalid_request names the region the machine reports. On a retry the stored region must equal it too. */
-            expect_region?: string;
-            /**
-             * @description Refuse a machine that was not installed as this role (relay, or tunnel for an edge). When either expectation is given the machine must advertise exactly one component and it must match; a machine running both roles is refused with 400 invalid_request.
-             * @enum {string}
-             */
-            expect_capability?: "relay" | "tunnel";
         };
         SelfhostRegion: {
             /** @description The region's slug: what servers, pbh install --region, workspace pairs and pools carry. It never changes. */
@@ -13971,6 +15034,8 @@ export interface components {
         SelfhostRegionCreate: {
             /** @description Display name, 1 to 48 printable characters (surrounding spaces are trimmed). Unique within the scope without regard to case, counting each region without a stored name under its slug. */
             name: string;
+            /** @description The region's id: a DNS label, unique in the scope and not one of Paperboat's regions. It is part of the addresses of TCP and UDP tunnels (<id>.<domain>:<port>) and never changes. Derived from the name when left out. */
+            id?: string;
             scope?: components["schemas"]["SelfhostScope"];
         };
         SelfhostRegionRename: {
@@ -14222,6 +15287,8 @@ export interface components {
             minimum_version: string;
             /** @description Public nonsecret support reason, bounded to 256 UTF-8 bytes. */
             reason: string;
+            /** @description The version of pb this server names: its own. Absent when the server is no release. */
+            server_version?: string;
             /** Format: date-time */
             enforce_at?: string;
         };
@@ -14246,8 +15313,8 @@ export interface components {
             state: string;
             /** @description Machines whose live config assignment pulls from or pushes to this repository (listed repositories). */
             machine_count?: number;
-            /** @description In a team workspace, whether this repository is the team's config default. */
-            team_default?: boolean;
+            /** @description The team whose GitHub connection reads this repository; absent for the owner's own. */
+            team_id?: string;
         };
         ConfigCompareBinding: {
             assignment_id: string;
@@ -14465,6 +15532,8 @@ export interface components {
             display_name: string;
             /** Format: email */
             created_by_email: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /**
@@ -15115,6 +16184,10 @@ export interface components {
         };
         PolicyNames: {
             users: string[];
+            /** @description What each of users is called, by email; who has no name is left out. */
+            user_names: {
+                [key: string]: string;
+            };
             machines: string[];
             previews: string[];
             tunnels: string[];
@@ -15252,6 +16325,8 @@ export interface components {
             source: string;
             recipe: components["schemas"]["RecipeBody"];
             created_by: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -15311,25 +16386,6 @@ export interface components {
             external_id: string;
             display_name: string;
             default_branch: string;
-        };
-        ConfigTeamDefault: {
-            team_id: string;
-            provider: string;
-            external_repository_id: string;
-            display_name: string;
-            branch: string;
-            version: number;
-        };
-        ConfigTeamDefaultAdoption: {
-            team_id: string;
-            provider: string;
-            external_repository_id: string;
-            display_name: string;
-            branch: string;
-            version: number;
-            repository_id: string;
-            adopted_version: number;
-            update_pending: boolean;
         };
         GitHubStatus: {
             connected: boolean;
@@ -15464,11 +16520,14 @@ export interface components {
             allow: string[];
             ports?: unknown[];
         };
+        /** @description A token with neither scope nor permissions may do what its person may, except buying, sign-in settings, making tokens, and deleting, leaving or giving away a team. */
         ApiToken: {
             id: string;
             name: string;
             workspace: string;
             created_by: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -15478,6 +16537,7 @@ export interface components {
             /** Format: date-time */
             revoked_at?: string;
             scope?: components["schemas"]["ApiTokenScopeEntry"][];
+            permissions?: components["schemas"]["ApiTokenPermissions"];
         };
         EnvVaultWrap: {
             /** @enum {string} */
@@ -15528,13 +16588,17 @@ export interface components {
             /** @description Repository URL or absolute path from the rule. */
             repository?: string;
             branch?: string;
-            /** @description The owner's connected repository with this URL and branch. */
+            /** @description The repository the team connected at this address, or the owner's connected repository with this URL and branch. */
             repository_id?: string;
             /**
              * @description connect_on_apply: pb config sync apply connects the repository for the owner.
              * @enum {string}
              */
             state: "none" | "connected" | "connect_on_apply";
+            /** @description False: the server refuses another repository for this machine. */
+            allow_other_repository: boolean;
+            /** @description The team's GitHub connection reads the repository; nothing is written to it. */
+            read_only: boolean;
         };
         OperatorMachine: {
             id: string;
@@ -15589,8 +16653,8 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
-            /** @description The parts of the panel this server has something for: plans to sell, a status page, releases it publishes, an error tracker. The panel leaves out the others. */
-            features: ("billing" | "status_page" | "releases" | "error_tracker")[];
+            /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
+            features: ("analytics" | "audit_streams" | "billing" | "config_sync" | "error_tracker" | "mail" | "own_accounts" | "personal_bucket" | "releases" | "server_nodes" | "server_storage" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -16011,7 +17075,7 @@ export interface components {
             kind: "price_increase" | "terms_change" | "subprocessor" | "breach";
             /** @enum {string} */
             audience_kind: "all" | "paid" | "plan" | "team" | "user";
-            /** @description A plan code (or free), a team ID or a user ID; empty for all and paid. */
+            /** @description free, pro or team, a team ID or a user ID; empty for all and paid. */
             audience_value?: string;
             dry_run?: boolean;
             /** @description YYYY-MM-DD the change takes effect (price_increase, terms_change, subprocessor). */
@@ -16086,7 +17150,7 @@ export interface components {
             dismissible?: boolean;
             /** @enum {string} */
             audience_kind: "all" | "plan" | "team" | "user";
-            /** @description A plan code (or free), a team id or a user id; empty for all. */
+            /** @description free, pro or team, a team id or a user id; empty for all. */
             audience_value?: string;
             /** Format: date-time */
             starts_at?: string;
@@ -16226,6 +17290,8 @@ export interface components {
         SelfhostInstallOptions: {
             /** Format: uri */
             installer_url: string;
+            /** @description The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest. */
+            version?: string;
             /** @description Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>. */
             node_domain: string;
             /** @description pbh install arguments a Paperboat-run global node needs, in order. */
@@ -16503,6 +17569,265 @@ export interface components {
             /** @description The key itself. Shown only in this answer. */
             secret: string;
         };
+        /** @description What the sign-in page offers. */
+        SignInOptions: {
+            password: boolean;
+            /** @enum {string} */
+            registrations: "off" | "list" | "everyone";
+            providers: {
+                provider_id: string;
+                name: string;
+            }[];
+            /** @description Whether the server can send a forgotten-password link; without it an admin makes one. */
+            mail: boolean;
+        };
+        SignInStep: {
+            /**
+             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one.
+             * @enum {string}
+             */
+            state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email";
+            /** @description The team a new person joined by itself. */
+            joined_team?: {
+                team_id: string;
+                name: string;
+            };
+        };
+        /** @description What a one-time link is for. */
+        SignInLink: {
+            /** @enum {string} */
+            kind: "first_admin" | "reset" | "invitation" | "confirm_email";
+            /** Format: date-time */
+            expires_at: string;
+            email?: string;
+            team_name?: string;
+            needs_name: boolean;
+            needs_password: boolean;
+        };
+        /** @description How the signed-in person can sign in. */
+        SignInMethods: {
+            password: boolean;
+            second_factor: {
+                on: boolean;
+                required: boolean;
+                recovery_codes_left: number;
+            };
+            providers: {
+                provider_id: string;
+                name: string;
+                email?: string;
+                /** Format: date-time */
+                connected_at: string;
+            }[];
+        };
+        SignInSession: {
+            session_id: string;
+            current: boolean;
+            /** @description Browser and system, or pb and the phone app by name. */
+            client: string;
+            address?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        /** @description Who may sign up, and from where. */
+        SignInRules: {
+            /** @enum {string} */
+            registrations: "off" | "list" | "everyone";
+            /** @description Addresses (lisa@example.com), domains (*@company.com) and IP ranges (203.0.113.0/24); one match is enough. */
+            registration_list: string[];
+            /** @description The team new people join as a member; absent: no team. */
+            join_team_id?: string;
+            /** @enum {string} */
+            team_creation: "admins" | "everyone";
+            password: boolean;
+            second_factor_required: boolean;
+            /** @enum {integer} */
+            session_days: 1 | 7 | 30;
+            /** @description IP ranges people may sign in from; empty: everywhere. */
+            sign_in_ranges: string[];
+            /** @description IP ranges the admin panel answers to; empty: everywhere. */
+            admin_ranges: string[];
+        };
+        SignInProvider: {
+            provider_id: string;
+            name: string;
+            /** Format: uri */
+            issuer: string;
+            client_id: string;
+            on: boolean;
+            /** @description It may make new accounts. */
+            registrations: boolean;
+            /** @description An account with the same confirmed address is connected at once. */
+            trusts_email: boolean;
+            /**
+             * Format: uri
+             * @description To enter at the provider.
+             */
+            callback_url: string;
+        };
+        SignInProviderInput: {
+            name: string;
+            /** Format: uri */
+            issuer: string;
+            client_id: string;
+            on: boolean;
+            /** @description It may make new accounts. */
+            registrations: boolean;
+            /** @description An account with the same confirmed address is connected at once. */
+            trusts_email: boolean;
+            /** @description Left out keeps the stored one. Never returned. */
+            client_secret?: string;
+        };
+        UpdateStep: {
+            /** @enum {string} */
+            part: "prepare" | "server" | "region" | "console" | "admin" | "machine";
+            region?: string;
+            name: string;
+            /** @enum {string} */
+            state: "waiting" | "running" | "updated" | "failed" | "skipped";
+            /** @description What runs there now. */
+            version?: string;
+            message?: string;
+        };
+        UpdateRun: {
+            run_id: string;
+            version: string;
+            /** @enum {string} */
+            state: "running" | "failed" | "done" | "stopped";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+            steps: components["schemas"]["UpdateStep"][];
+            can_retry: boolean;
+            /** @description A region failed; the others can go on without it. */
+            can_continue: boolean;
+        };
+        UpdateSettings: {
+            automatic: boolean;
+            /** @description 0 is Sunday. */
+            weekday?: number;
+            /** @description UTC. */
+            hour?: number;
+            region_order: string[];
+        };
+        /** @description The Updates page. run is the running or the last one. */
+        Updates: {
+            version: string;
+            /** @enum {string} */
+            channel: "stable" | "next";
+            available?: {
+                version: string;
+                /** Format: date-time */
+                published_at: string;
+                /** Format: uri */
+                notes_url?: string;
+            };
+            run?: components["schemas"]["UpdateRun"];
+            settings: components["schemas"]["UpdateSettings"];
+            /** @description People's own nodes on an older version. */
+            own_nodes_behind: number;
+        };
+        UpdateCheck: {
+            ready: boolean;
+            /** @description There is no room for a second server beside the old one: the update would stop it for a moment. */
+            short_stop: boolean;
+            checks: {
+                /** @enum {string} */
+                name: "machines" | "images" | "backup" | "room";
+                ok: boolean;
+                message: string;
+            }[];
+        };
+        /** @description A node somebody else added and lets your workspace use. */
+        SharedServer: {
+            server_id: string;
+            name: string;
+            owner_name: string;
+            region: string;
+            region_name: string;
+            address: string;
+            version?: string;
+            ready: boolean;
+            /** @description Your own switch. */
+            tunnels: boolean;
+            /** @description Your own switch. */
+            relay: boolean;
+        };
+        /** @description A machine that runs a part of this installation, as its pbh reports it. */
+        MainServer: {
+            machine_id: string;
+            name: string;
+            parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
+            version: string;
+            address: string;
+            /** Format: date-time */
+            last_report_at?: string;
+            /** @description No report for three minutes. */
+            silent: boolean;
+            cpu_percent?: number;
+            memory_used_bytes?: number;
+            memory_bytes?: number;
+            disks: {
+                path: string;
+                used_bytes: number;
+                bytes: number;
+            }[];
+            certificates: {
+                name: string;
+                /** Format: date-time */
+                expires_at: string;
+            }[];
+            backup?: {
+                /** Format: date-time */
+                last_good_at?: string;
+                /** Format: date-time */
+                failed_at?: string;
+                message?: string;
+            };
+            problems: number;
+        };
+        MainServers: {
+            machines: components["schemas"]["MainServer"][];
+            /** @description What pbh does not run: only what the server sees itself. */
+            elsewhere: {
+                /** @enum {string} */
+                kind: "database" | "storage";
+                address: string;
+                reachable: boolean;
+                answer_ms?: number;
+                version?: string;
+                size_bytes?: number;
+                connections?: number;
+            }[];
+        };
+        InstallationProblem: {
+            problem_id: string;
+            title: string;
+            detail: string;
+            /** @description A page of the admin panel. */
+            link?: string;
+            /** @enum {string} */
+            level: "now" | "today" | "later";
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            ended?: string;
+            /** Format: date-time */
+            muted_until?: string;
+        };
+        InstallationProblems: {
+            /** Format: date-time */
+            checked_at: string;
+            /** @description Whether anybody is told by mail. */
+            mail: boolean;
+            open: components["schemas"]["InstallationProblem"][];
+            fixed: components["schemas"]["InstallationProblem"][];
+        };
         AuditChange: {
             field: string;
             before: unknown;
@@ -16738,52 +18063,208 @@ export interface components {
              */
             unpaid: number;
         };
-        /** @description A part the role may not read is absent. */
-        OperatorOverview: {
-            /** Format: date-time */
-            observed_at: string;
-            machines: {
-                /** Format: int64 */
-                total: number;
-                /** Format: int64 */
-                online: number;
-                /** Format: int64 */
-                new_week: number;
-            };
-            users?: components["schemas"]["OperatorOverviewCustomers"];
-            teams?: components["schemas"]["OperatorOverviewCustomers"];
+        AdminPlanLimits: {
             /**
              * Format: int64
-             * @description What our own servers carried since the first UTC day of this month.
+             * @description Public traffic a month; for Team, for each seat.
              */
-            traffic_month_bytes?: number;
-            /** @description The current release, and how many of its machines run it or a newer one. */
-            release?: {
-                version: string;
-                /** Format: int64 */
-                machines: number;
-                /** Format: int64 */
-                updated: number;
+            traffic_bytes: number;
+            machines: number;
+            /** @description Tunnels running at once. */
+            publications: number;
+            browser_terminals: number;
+            /** @description Tunnels with public TCP or UDP; for Team, for each seat. */
+            raw_tunnels: number;
+            viewers_per_shared_terminal: number;
+            /** @description One account's speed through our relays. */
+            relay_mbit: number;
+            /** @description The speed once the traffic is used up. */
+            slow_mbit: number;
+        };
+        AdminPlanInput: {
+            limits: components["schemas"]["AdminPlanLimits"];
+            /** @description US cents, for new customers; null on Free and before Stripe has a price. */
+            price_month: number | null;
+            /** @description US cents, for new customers; null on Free and before Stripe has a price. */
+            price_year: number | null;
+            /** Format: int64 */
+            revision: number;
+        };
+        AdminPlan: {
+            /** @enum {string} */
+            plan: "free" | "pro" | "team";
+            limits: components["schemas"]["AdminPlanLimits"];
+            /** @description US cents, for new customers; null on Free and before Stripe has a price. */
+            price_month: number | null;
+            /** @description US cents, for new customers; null on Free and before Stripe has a price. */
+            price_year: number | null;
+            /** Format: int64 */
+            revision: number;
+        };
+        /** @description What a limited token may do by area. change includes read; an area left out is closed. The token's person must have the right too, at each request. */
+        ApiTokenPermissions: {
+            /** @enum {string} */
+            machines?: "read" | "change";
+            /** @enum {string} */
+            tunnels?: "read" | "change";
+            /** @enum {string} */
+            recipes?: "read" | "change";
+            /** @enum {string} */
+            config_sync?: "read" | "change";
+            /** @enum {string} */
+            env?: "read" | "change";
+            /** @enum {string} */
+            access_policy?: "read" | "change";
+            /** @enum {string} */
+            members?: "read" | "change";
+            /** @enum {string} */
+            logs?: "read";
+            /** @enum {string} */
+            regions_domains?: "read" | "change";
+        };
+        TeamConfigRepository: {
+            /** @description GitHub's id of the repository. */
+            repository_id: string;
+            display_name: string;
+            /** @description The address a config_sync rule names it by. */
+            url: string;
+            default_branch: string;
+            /** @description The name of the person who connected it. */
+            connected_by?: string;
+            /** Format: date-time */
+            connected_at: string;
+            /**
+             * @description ended: GitHub no longer gives Paperboat access; connecting it again repairs it.
+             * @enum {string}
+             */
+            state: "connected" | "ended";
+            machine_count: number;
+        };
+        SelfhostServerRole: {
+            /** @description What the owner chose. */
+            on: boolean;
+            ready: boolean;
+            /**
+             * Format: date-time
+             * @description A role that was turned off keeps running until then, while its work moves to other servers.
+             */
+            until?: string;
+        };
+        SelfhostServerPort: {
+            /** @enum {string} */
+            protocol: "tcp" | "udp";
+            /** @description A port or a low-high range. */
+            ports: string;
+            /** @enum {string} */
+            use: "pairing" | "https" | "http3" | "http" | "carrier" | "tcp_tunnels" | "udp_tunnels" | "relay" | "relay_address" | "relay_web";
+            /** @description The server works without it. */
+            optional?: boolean;
+            /**
+             * @description What the last check from outside saw; absent while nobody looked.
+             * @enum {string}
+             */
+            state?: "open" | "closed";
+        };
+        SelfhostServerPorts: {
+            rules: components["schemas"]["SelfhostServerPort"][];
+            /** Format: date-time */
+            checked_at?: string;
+            /** @description pbh has not done its part of the check yet. */
+            checking: boolean;
+            /** @description The server's own firewall, when it lacks pbh's rules; absent: closed ports are closed in front of the server, at the cloud provider. */
+            firewall?: string;
+        };
+        SelfhostServer: {
+            /** @description Never changes. */
+            server_id: string;
+            /** @description The ID its owner typed; unique in the workspace, can change at any time. */
+            id: string;
+            name: string;
+            region: string;
+            address: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description false when adding it stopped half way. */
+            paired: boolean;
+            tunnels: components["schemas"]["SelfhostServerRole"];
+            relay: components["schemas"]["SelfhostServerRole"];
+            /** Format: date-time */
+            last_seen_at?: string;
+            version?: string;
+            update_available?: string;
+            update_required?: string;
+            update?: components["schemas"]["SelfhostUpdateStatus"];
+            ports: components["schemas"]["SelfhostServerPorts"];
+        };
+        SelfhostServerChange: {
+            id?: string;
+            name?: string;
+            tunnels?: boolean;
+            relay?: boolean;
+        };
+        SelfhostJoin: {
+            join_id: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The server, once it is added. */
+            server_id?: string;
+            /** @description Why the last try failed; pbh keeps trying while it can. */
+            failure?: string;
+            /** @description The install line. Only in the answer that creates it. */
+            command?: string;
+        };
+        SelfhostJoinCreate: {
+            region: string;
+            id: string;
+            name: string;
+        };
+        SelfhostServerRun: {
+            tunnels: boolean;
+            relay: boolean;
+            check_ports: boolean;
+        };
+        /** @description The details of a request refused with the code maintenance. */
+        MaintenanceDetails: {
+            /** @description What the operator wrote, one line. */
+            text?: string;
+            /** Format: date-time */
+            expected_end?: string;
+        };
+        MaintenanceError: {
+            error: components["schemas"]["APIError"] & {
+                /** @constant */
+                code?: "maintenance";
+                details?: components["schemas"]["MaintenanceDetails"];
             };
         };
-        SentryIssue: {
-            project: string;
-            id: string;
-            short_id?: string;
-            /** @description The issue in the error tracker. */
-            url: string;
-            level?: string;
-            status: string;
-            /** Format: int64 */
-            count: number;
+        MaintenanceStatus: {
+            /** @description Whether the switch every server follows is on. */
+            on: boolean;
+            text: string;
+            /**
+             * Format: date-time
+             * @description When the operator expects it to be over. Only shown: maintenance never ends by itself.
+             */
+            expected_end?: string | null;
             /** Format: date-time */
-            first_seen: string;
-            /** Format: date-time */
-            last_seen: string;
+            since?: string;
+            /** @description The operator's email address, or the machine whose command switched it on. */
+            by?: string;
+            /** @description Servers that answer now. */
+            servers: number;
+            /** @description Of those, how many refuse requests. */
+            servers_on: number;
+            /** @description Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that. */
+            servers_on_by_file: string[];
         };
-        SentryIssuePage: {
-            issues: components["schemas"]["SentryIssue"][];
-            next_cursor?: string;
+        MaintenanceInput: {
+            on: boolean;
+            text?: string;
+            /**
+             * Format: date-time
+             * @description When the operator expects it to be over. Only shown: maintenance never ends by itself.
+             */
+            expected_end?: string | null;
         };
     };
     responses: {
@@ -16794,6 +18275,17 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description The server is in maintenance. Every path except the ones for operators, health, node updates and signed releases may answer this, before it looks at the caller. It says nothing about the caller's account, session or machine. */
+        Maintenance: {
+            headers: {
+                /** @description Seconds to wait before a program asks again, different for each request. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["MaintenanceError"];
             };
         };
     };
@@ -17353,88 +18845,6 @@ export interface operations {
                 };
             };
             /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_unavailable: no key yet. recording_key_conflict: the generation is not current or a viewer's vault changed; reload and retry. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recordings_unavailable: retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    team_recording_settings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingSettings"];
-            };
-        };
-        responses: {
-            /** @description The stored settings. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["RecordingSettings"];
-                    };
-                };
-            };
-            /** @description validation_failed: the body does not match the schema; invalid_request: a value is out of bounds. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description unauthenticated. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recording_not_found: the recording or team is unavailable. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18135,34 +19545,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_installations_installation_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Operation completed in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
         };
     };
     get_v1_selfhost_pools_capability: {
@@ -19709,144 +21091,6 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
-    get_v1_teams_team_id_config_default: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefault"];
-                    };
-                };
-            };
-            404: components["responses"]["Error"];
-        };
-    };
-    put_v1_teams_team_id_config_default: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefault"];
-                    };
-                };
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    delete_v1_teams_team_id_config_default: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Team configuration default deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    get_v1_config_sync_team_default_adoption: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefaultAdoption"];
-                    };
-                };
-            };
-            404: components["responses"]["Error"];
-        };
-    };
-    put_v1_config_sync_team_default_adoption: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefaultAdoption"];
-                    };
-                };
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    delete_v1_config_sync_team_default_adoption: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Team default unadopted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     get_v1_machines_machine_id_config_assignment_warning: {
         parameters: {
             query?: {
@@ -20397,7 +21641,8 @@ export interface operations {
                     /** @enum {string} */
                     kind: "managed" | "self_hosted";
                     primary_region: string;
-                    fallback_region: string;
+                    /** @description The backup region. Without one the workspace is served from primary_region alone; Paperboat adds a second of its own regions by itself while kind is managed. */
+                    fallback_region?: string;
                 };
             };
         };
@@ -29099,6 +30344,64 @@ export interface operations {
             };
         };
     };
+    get_v1_admin_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorOverview"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_v1_admin_accounts: {
         parameters: {
             query?: {
@@ -29224,6 +30527,47 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    post_v1_admin_teams: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    owner_user_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team_id: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_admin_billing_workspace_operations: {
@@ -29394,216 +30738,6 @@ export interface operations {
             };
             /** @description Operator session or capability required */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    put_v1_admin_billing_products_code: {
-        parameters: {
-            query?: never;
-            header: {
-                "Operator-Target": string;
-                "Operator-Reason": string;
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminBillingProductInput"];
-            };
-        };
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["AdminBillingProduct"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_config_billing: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["AdminBillingOperatorPolicy"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    put_v1_admin_config_billing: {
-        parameters: {
-            query?: never;
-            header: {
-                "Operator-Target": string;
-                "Operator-Reason": string;
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminBillingOperatorPolicy"];
-            };
-        };
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["AdminBillingOperatorPolicy"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -31306,47 +32440,6 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_accounts_account_id_servers: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
-                q?: string;
-                /** @description Only this region's installations, by its slug. */
-                region?: string;
-                capability?: "relay" | "tunnel";
-                enrollment_state?: "pending" | "enrolled";
-                /** @description Literal true or false; observed complete claim and live node readiness. */
-                ready?: boolean;
-                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
-                sort?: "name" | "newest";
-                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
-                cursor?: string;
-            };
-            header?: never;
-            path: {
-                account_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     get_v1_admin_teams_team_id: {
         parameters: {
             query?: never;
@@ -31414,47 +32507,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-        };
-    };
-    get_v1_admin_teams_team_id_servers: {
-        parameters: {
-            query?: {
-                limit?: number;
-                offset?: number;
-                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
-                q?: string;
-                /** @description Only this region's installations, by its slug. */
-                region?: string;
-                capability?: "relay" | "tunnel";
-                enrollment_state?: "pending" | "enrolled";
-                /** @description Literal true or false; observed complete claim and live node readiness. */
-                ready?: boolean;
-                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
-                sort?: "name" | "newest";
-                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
-                cursor?: string;
-            };
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
         };
     };
     post_v1_admin_billing_workspaces_workspace_id_grant: {
@@ -31877,23 +32929,32 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_admin_overview: {
+    get_v1_admin_support: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                after?: string;
+                /** @description Only what one account was shown */
+                account?: string;
+                /** @description A whole support reference or request id */
+                q?: string;
+                /** @description The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes */
+                related?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["OperatorOverview"];
+                        data: components["schemas"]["OperatorSupportReferencePage"];
                     };
                 };
             };
@@ -31955,73 +33016,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["SentryIssuePage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_support: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-                /** @description Only what one account was shown */
-                account?: string;
-                /** @description A whole support reference or request id */
-                q?: string;
-                /** @description The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes */
-                related?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorSupportReferencePage"];
                     };
                 };
             };
@@ -33066,38 +34060,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_selfhost_enrollments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SelfhostEnrollment"];
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     get_v1_selfhost_regions: {
         parameters: {
             query?: {
@@ -33235,102 +34197,6 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_selfhost_installations_installation_id_verify_ingress: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Operation completed in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_selfhost_installations_installation_id_drain: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    move?: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description The installation in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostInstallation"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_selfhost_installations_installation_id_resume: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": Record<string, never>;
-            };
-        };
-        responses: {
-            /** @description The installation in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostInstallation"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -36424,7 +37290,13 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    name: string;
+                    expires_in_days?: number;
+                    /** @description Machine actions the token may use, and where. */
+                    scope?: components["schemas"]["ApiTokenScopeEntry"][];
+                    permissions?: components["schemas"]["ApiTokenPermissions"];
+                };
             };
         };
         responses: {
@@ -39225,72 +40097,6 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_audit_export: {
-        parameters: {
-            query: {
-                by?: "staff";
-                actor?: string;
-                action?: string;
-                about?: string;
-                result?: "success" | "denied" | "failed";
-                since?: string;
-                until?: string;
-                format: "csv" | "jsonl";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The export file (Content-Disposition attachment). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/csv": string;
-                    "application/x-ndjson": string;
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_admin_analytics_status: {
         parameters: {
             query?: never;
@@ -40503,36 +41309,6 @@ export interface operations {
             };
         };
     };
-    post_v1_selfhost_installations_installation_id_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The update request in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostUpdateStatus"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     admin_post_selfhost_installation_update: {
         parameters: {
             query?: never;
@@ -40593,7 +41369,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The update request in a data envelope. */
+            /** @description The update request, and on a workspace's own server what to run, in a data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -40602,6 +41378,7 @@ export interface operations {
                     "application/json": {
                         data: {
                             update?: components["schemas"]["SelfhostUpdateStatus"];
+                            run?: components["schemas"]["SelfhostServerRun"];
                         };
                     };
                 };
@@ -40640,6 +41417,82 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    address?: string;
+                    nodes?: string[];
+                    cpu?: number;
+                    files?: number;
+                    memory_used_bytes: number;
+                    memory_bytes: number;
+                    disks?: {
+                        path: string;
+                        used_bytes: number;
+                        bytes: number;
+                    }[];
+                    certificates?: {
+                        name: string;
+                        /** Format: date-time */
+                        issued_at: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    }[];
+                    backup?: {
+                        /** Format: date-time */
+                        checked_at: string;
+                        /** Format: date-time */
+                        last_good_at?: string;
+                        /** Format: date-time */
+                        failed_at?: string;
+                        message?: string;
+                        problems?: {
+                            [key: string]: string;
+                        };
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description What the machine needs to know, in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            watch?: {
+                                mail: {
+                                    host: string;
+                                    port: number;
+                                    username: string;
+                                    password: string;
+                                    idempotency_header?: string;
+                                    from: string;
+                                };
+                                to: string[];
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -41573,6 +42426,1894 @@ export interface operations {
             403: components["responses"]["Error"];
         };
     };
+    get_v1_auth_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInOptions"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_password_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInStep"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_password_sign_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                    name: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInStep"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_password_forgot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_auth_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Left out by someone who has none yet. */
+                    current_password?: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_links_inspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInLink"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_links_use: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    name?: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInStep"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_second_factor_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Six digits, or one recovery code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInStep"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_second_factor_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            secret: string;
+                            otpauth_url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_second_factor_setup_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Six digits, or one recovery code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Shown once. */
+                            recovery_codes: string[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_second_factor_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Six digits, or one recovery code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description Shown once. */
+                            recovery_codes: string[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_second_factor_turn_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Six digits, or one recovery code. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_providers_provider_id_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    purpose: "sign_in" | "connect" | "admin_panel";
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_providers_provider_id_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    state: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInStep"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_auth_methods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInMethods"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_auth_methods_provider_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_auth_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInSession"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_auth_sessions_session_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_sessions_revoke_others: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            rules: components["schemas"]["SignInRules"];
+                            your_address: string;
+                            mail: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_sign_in: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rules: components["schemas"]["SignInRules"];
+                    /** @description Everyone together with a team needs it. */
+                    everyone_joins_confirmed?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            rules: components["schemas"]["SignInRules"];
+                            your_address: string;
+                            mail: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_sign_in_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInProvider"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_settings_sign_in_providers: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInProvider"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_sign_in_providers_provider_id: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInProvider"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_sign_in_providers_provider_id: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_invitations: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                    team_id?: string;
+                    /** @enum {string} */
+                    role?: "admin" | "auditor" | "member";
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /**
+                             * Format: uri
+                             * @description To copy by hand. Absent when it was mailed.
+                             */
+                            url?: string;
+                            mailed: boolean;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_user_id_reset_link: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /**
+                             * Format: uri
+                             * @description To copy by hand. Absent when it was mailed.
+                             */
+                            url?: string;
+                            mailed: boolean;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_me_bucket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamBucket"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_me_bucket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamBucketInput"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamBucket"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_me_bucket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_updates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Updates"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_updates: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    /** @description Accepts a short stop of the server. */
+                    short_stop?: boolean;
+                    stop_after_server?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateRun"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_updates_settings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettings"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateSettings"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_updates_check: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateCheck"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_updates_run_id_retry: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateRun"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_updates_run_id_continue: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateRun"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_updates_regions_region: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                region: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateRun"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_servers_serverid_share_code: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            code: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_servers_serverid_accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            account_ref: string;
+                            name: string;
+                            /** Format: date-time */
+                            since: string;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_selfhost_servers_serverid_accounts_account_ref: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+                account_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_share_codes_inspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            owner_name: string;
+                            node_name: string;
+                            region: string;
+                            /** @description You already have this region: the two back each other up. */
+                            region_in_use: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_shared_servers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SharedServer"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_shared_servers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SharedServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_selfhost_shared_servers_serverid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_selfhost_shared_servers_serverid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    tunnels?: boolean;
+                    relay?: boolean;
+                    region_name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SharedServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_main_servers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MainServers"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_problems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["InstallationProblems"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_problems_problem_id_mute: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 0 ends it. */
+                    hours: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["InstallationProblem"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_main_servers_join_codes: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            command: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_main_servers_machine_id: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                machine_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            settings: {
+                                name: string;
+                                /** @description Absent for a secret. */
+                                value?: string;
+                                secret: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_accounts_account_id_servers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
+                q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
+                capability?: "relay" | "tunnel";
+                enrollment_state?: "pending" | "enrolled";
+                /** @description Literal true or false; observed complete claim and live node readiness. */
+                ready?: boolean;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_teams_team_id_servers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
+                q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
+                capability?: "relay" | "tunnel";
+                enrollment_state?: "pending" | "enrolled";
+                /** @description Literal true or false; observed complete claim and live node readiness. */
+                ready?: boolean;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_audit_export: {
+        parameters: {
+            query: {
+                by?: "staff";
+                actor?: string;
+                action?: string;
+                about?: string;
+                result?: "success" | "denied" | "failed";
+                since?: string;
+                until?: string;
+                format: "csv" | "jsonl";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export file (Content-Disposition attachment). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_v1_admin_search: {
         parameters: {
             query: {
@@ -42143,6 +44884,927 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    get_v1_admin_plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            plans: components["schemas"]["AdminPlan"][];
+                        };
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_v1_admin_plans_plan: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                plan: "free" | "pro" | "team";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPlanInput"];
+            };
+        };
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminPlan"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Stale resource revision or conflicting idempotency request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_plans_plan_above: {
+        parameters: {
+            query: {
+                traffic_bytes: number;
+                machines: number;
+                publications: number;
+                browser_terminals: number;
+                raw_tunnels: number;
+            };
+            header?: never;
+            path: {
+                plan: "free" | "pro" | "team";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: int64 */
+                            traffic: number;
+                            /** Format: int64 */
+                            machines: number;
+                            /** Format: int64 */
+                            publications: number;
+                            /** Format: int64 */
+                            browser_terminals: number;
+                            /** Format: int64 */
+                            raw_tunnels: number;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_teams_team_id_config_repositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["TeamConfigRepository"][];
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    put_v1_teams_team_id_config_repositories_repository_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_teams_team_id_config_repositories_repository_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; machines that used it stop syncing. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_servers: {
+        parameters: {
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_servers_server_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_selfhost_servers_server_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_selfhost_servers_server_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostServerChange"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_servers_server_id_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_servers_server_id_port_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_ports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServerPort"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_joins: {
+        parameters: {
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostJoinCreate"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostJoin"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_joins_join_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                joinID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostJoin"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    public_key?: string;
+                    name?: string;
+                    address?: string;
+                    version?: string;
+                    region?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            machine_id?: string;
+                            parts: string[];
+                            node?: {
+                                region: string;
+                                endpoint_host: string;
+                                preview_domain: string;
+                                tunnel_domain: string;
+                                runtime_domain: string;
+                            };
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_node: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string;
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    address?: string;
+                    code?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            region?: string;
+                            name?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_port_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    tcp_range?: "" | "open" | "closed";
+                    /** @enum {string} */
+                    udp_range?: "" | "open" | "closed";
+                    firewall?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    admin_get_maintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch and how many servers follow it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MaintenanceStatus"];
+                    };
+                };
+            };
+            /** @description Admin operator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    admin_put_maintenance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceInput"];
+            };
+        };
+        responses: {
+            /** @description The switch after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MaintenanceStatus"];
+                    };
+                };
+            };
+            /** @description Invalid text or missing operator confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin operator, CSRF and allowed Origin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    selfhost_installation_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                    /** @description Only from the machine that runs the server. */
+                    server?: {
+                        channel?: string;
+                        available?: string;
+                        images_problem?: string;
+                        hold_seconds?: number;
+                        room?: {
+                            memory_needed?: number;
+                            memory_free?: number;
+                            disk_needed?: number;
+                            disk_free?: number;
+                        };
+                    };
+                    task?: {
+                        id: string;
+                        /** @enum {string} */
+                        state: "running" | "succeeded" | "rolled_back" | "failed";
+                        detail?: string;
+                        support_reference?: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            task?: {
+                                id: string;
+                                /** @enum {string} */
+                                kind: "backup" | "update";
+                                version: string;
+                                short_stop?: boolean;
+                            };
+                            run?: components["schemas"]["UpdateRun"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_installation_update_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    run_id: string;
+                    version: string;
+                    short_stop?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UpdateRun"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
 }

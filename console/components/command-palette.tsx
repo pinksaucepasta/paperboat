@@ -495,8 +495,8 @@ function Palette({
               <CommandGroup heading="Settings">
                 {shownSettings.map((entry) => (
                   <Row
-                    key={entry.href}
-                    value={`setting:${entry.href}`}
+                    key={entry.href + entry.title}
+                    value={`setting:${entry.href}:${entry.title}`}
                     icon={GearSixIcon}
                     onSelect={() => go(entry.href)}
                   >

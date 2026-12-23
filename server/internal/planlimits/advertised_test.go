@@ -3,18 +3,16 @@ package planlimits
 import (
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
-func TestAdvertisedFollowsTheConfiguredLimits(t *testing.T) {
-	was := current.Load()
-	t.Cleanup(func() { current.Store(was) })
-	l := config.Default().Billing.Limits
-	l.Machines.Pro, l.RawTunnels.Pro, l.RawTunnels.TeamPerSeat = 77, 8, 9
-	Configure(l, "")
+func TestAdvertisedFollowsThePlans(t *testing.T) {
+	limits.SetForTest(t, limits.Pro, func(l *limits.Limits) { l.Machines, l.RawTunnels = 77, 8 })
+	limits.SetForTest(t, limits.Team, func(l *limits.Limits) { l.RawTunnels = 9 })
+	now := limits.ForPlan(limits.Pro)
 
 	pro := Advertised(Scope{Account: "a"}, "pro-month")
-	if pro[Machines] == nil || *pro[Machines] != 77 || *pro[Publications] != l.Publications.Pro || *pro[BrowserTerminals] != l.BrowserTerminals.Pro || *pro[RawTunnels] != 8 {
+	if pro[Machines] == nil || *pro[Machines] != 77 || *pro[Publications] != now.Publications || *pro[BrowserTerminals] != now.BrowserTerminals || *pro[RawTunnels] != 8 {
 		t.Fatalf("pro: %v", pro)
 	}
 	team := Advertised(Scope{Account: "a", Team: "acme"}, "team-month")

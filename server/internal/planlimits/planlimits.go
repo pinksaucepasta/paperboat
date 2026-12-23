@@ -14,6 +14,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // Kind names one counted resource.
@@ -23,8 +25,7 @@ const (
 	Machines         Kind = "machines"
 	Publications     Kind = "publications"
 	BrowserTerminals Kind = "browser_terminals"
-	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes; a
-	// workspace on a self-hosted edge has only SelfHostedCeiling.
+	// RawTunnels are concurrent tunnels with at least one public TCP or UDP route, each counted once whatever its routes.
 	RawTunnels Kind = "raw_tunnels"
 )
 
@@ -85,6 +86,7 @@ func (e *LimitError) Code() string {
 	}
 }
 
+// settings are what the deployment configures; the plans' own limits are package limits'.
 type settings struct {
 	limits     config.PlanLimits
 	billingURL string
@@ -105,11 +107,8 @@ func Configure(limits config.PlanLimits, billingURL string) {
 // BillingURL is the console Billing page to upgrade from ("" when not configured).
 func BillingURL() string { return current.Load().billingURL }
 
-// TeamCeiling is the configured team plan limit of kind (config.PlanLimits.<kind>.TeamCeiling).
-func TeamCeiling(kind Kind) int { return limitFor(current.Load().limits, kind, Team) }
-
-// ViewersPerSharedTerminal is the viewer cap of one shared terminal session.
-func ViewersPerSharedTerminal() int { return current.Load().limits.ViewersPerSharedTerminal }
+// TeamCeiling is a team's safety ceiling of kind.
+func TeamCeiling(kind Kind) int { return limitFor(kind, Team) }
 
 // Scope is the workspace a resource belongs to: a team, or the account's personal workspace.
 type Scope struct{ Account, Team string }
@@ -166,25 +165,23 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 			return err
 		}
 		if own {
-			return checkOwnPortsTx(ctx, tx, scope, plan, set)
+			return nil // the region's port numbers are the only bound
 		}
 		seats, err := paidSeatsTx(ctx, tx, scope)
 		if err != nil {
 			return err
 		}
-		limit = rawTunnelLimit(set.limits, plan, seats)
+		limit = rawTunnelLimit(plan, seats)
 	case kind == Publications:
-		// A workspace on its own edges has no plan limit here, only the internal ceiling that protects the database. Browser terminals
-		// are not exempt: they always go through Paperboat's edges, so the plan's limit applies to every workspace.
+		// A workspace on its own edges has no limit here, on any plan. Browser terminals are not exempt: they always go through
+		// Paperboat's edges, so the plan's limit applies to every workspace.
 		own, err := ownEdgesTx(ctx, tx, scope)
-		if err != nil {
+		if err != nil || own {
 			return err
 		}
-		if limit = limitFor(set.limits, kind, plan); own {
-			limit = set.limits.SelfHostedCeiling
-		}
+		limit = limitFor(kind, plan)
 	default:
-		limit = limitFor(set.limits, kind, plan)
+		limit = limitFor(kind, plan)
 	}
 	override, overridden, err := OverrideTx(ctx, tx, scope.workspaceID(), kind)
 	if err != nil {
@@ -202,23 +199,17 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 }
 
 // CheckRawTunnelTx admits one more public TCP or UDP route on a tunnel (or its first, on a tunnel not made yet): a tunnel that
-// already has one is counted, so another uses nothing. On the workspace's own edges the ceiling on held ports always applies.
+// already has one is counted, so another uses nothing. A workspace on its own edges has no limit.
 func CheckRawTunnelTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string) error {
-	own, err := ownEdgesTx(ctx, tx, scope)
-	if err != nil {
+	if counted, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || counted {
 		return err
-	}
-	if !own {
-		if counted, err := hasRawRouteTx(ctx, tx, tunnelID); err != nil || counted {
-			return err
-		}
 	}
 	return CheckTx(ctx, tx, scope, RawTunnels)
 }
 
 // CheckRawTunnelBackTx admits a tunnel's public TCP and UDP ports coming back: the paused or expired tunnel runs again, or (resumes false) one
 // of its disabled routes is enabled. None of these is counted, so without this check pausing makes room
-// for more than the plan has. Its numbers were held all along, so the ceiling of a workspace on its own edges does not apply.
+// for more than the plan has.
 func CheckRawTunnelBackTx(ctx context.Context, tx *db.Tx, scope Scope, tunnelID string, resumes bool) error {
 	own, err := ownEdgesTx(ctx, tx, scope)
 	if err != nil || own {
@@ -274,7 +265,6 @@ type Overview struct {
 
 // OverviewTx reads the scope's Overview in one statement.
 func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (Overview, error) {
-	set := current.Load()
 	kinds := []Kind{Machines, Publications, BrowserTerminals, RawTunnels}
 	query := `SELECT CASE WHEN $2::text<>'' THEN '' ELSE coalesce((SELECT w.product_code FROM billing_workspaces w
  WHERE w.user_id=$1 AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') END,
@@ -318,7 +308,7 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
 			if u.SelfHosted = own; !own {
 				var limit int
-				limit, u.Granted = effective(override, overridden, rawTunnelLimit(set.limits, plan, seats))
+				limit, u.Granted = effective(override, overridden, rawTunnelLimit(plan, seats))
 				u.Limit = &limit
 			}
 		case own && kind == Publications:
@@ -327,7 +317,7 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 			limit, _ := effective(override, overridden, 0)
 			u.Limit, u.Granted = &limit, true
 		case plan != Team:
-			limit := limitFor(set.limits, kind, plan)
+			limit := limitFor(kind, plan)
 			u.Limit = &limit
 		}
 		out.Usage[kind] = u
@@ -344,20 +334,6 @@ func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err erro
 	return own, err
 }
 
-// checkOwnPortsTx bounds the port numbers a workspace on its own edges holds, TCP and UDP together and stopped tunnels
-// included: no plan limit applies there, but a team's edges share their numbers with its members' personal workspaces.
-func checkOwnPortsTx(ctx context.Context, tx *db.Tx, scope Scope, plan Plan, set *settings) error {
-	var held int
-	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT c.port) FROM paperboat.tunnel_public_ports c JOIN paperboat.tunnels t ON t.id=c.tunnel_id
- WHERE c.released_at IS NULL AND (($2::text<>'' AND t.owner_team_id=$2) OR ($2::text='' AND t.account_id=$1 AND t.owner_team_id IS NULL))`, scope.Account, scope.Team).Scan(&held); err != nil {
-		return err
-	}
-	if held >= set.limits.SelfHostedCeiling {
-		return &LimitError{Kind: RawTunnels, Plan: plan, Limit: set.limits.SelfHostedCeiling, Used: held, BillingURL: set.billingURL}
-	}
-	return nil
-}
-
 // paidSeatsTx is how many seats a team pays for; 0 for a personal workspace.
 func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err error) {
 	if scope.Team == "" {
@@ -367,55 +343,55 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 	return seats, err
 }
 
-// rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. A workspace
-// on its own edges has only the internal ceiling (checkOwnPortsTx).
-func rawTunnelLimit(limits config.PlanLimits, plan Plan, seats int) int {
-	l := limits.RawTunnels
-	switch plan {
-	case None:
-		return limits.SelfHostedCeiling
-	case Team:
-		return seats * l.TeamPerSeat
-	case Pro:
-		return l.Pro
+// rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. On a
+// server without plans it is as many as a region has port numbers.
+func rawTunnelLimit(plan Plan, seats int) int {
+	if plan == None {
+		return edgeports.PublicTCPMax - edgeports.PublicTCPMin + 1
 	}
-	return l.Free
+	limit := included(plan).RawTunnels
+	if plan == Team {
+		return seats * limit
+	}
+	return limit
 }
 
 // Advertised is each count limit a workspace has on a product; nil is unlimited. RawTunnels is per seat for a team.
 func Advertised(scope Scope, product string) map[Kind]*int {
-	l, plan := current.Load().limits, planOf(scope, product)
+	plan := planOf(scope, product)
 	out := map[Kind]*int{}
 	for _, kind := range []Kind{Machines, Publications, BrowserTerminals} {
 		out[kind] = nil
 		if plan != Team {
-			out[kind] = new(limitFor(l, kind, plan))
+			out[kind] = new(limitFor(kind, plan))
 		}
 	}
-	out[RawTunnels] = new(rawTunnelLimit(l, plan, 1))
+	out[RawTunnels] = new(rawTunnelLimit(plan, 1))
 	return out
 }
 
-func limitFor(l config.PlanLimits, kind Kind, plan Plan) int {
-	p := l.Machines
+// included is what the plan includes now.
+func included(plan Plan) limits.PlanSet {
+	if plan == None {
+		plan = Team // the safety ceilings
+	}
+	return limits.ForPlan(limits.Plan(plan)).PlanSet
+}
+
+func limitFor(kind Kind, plan Plan) int {
+	l := included(plan)
 	switch kind {
 	case Publications:
-		p = l.Publications
+		return l.Publications
 	case BrowserTerminals:
-		p = l.BrowserTerminals
+		return l.BrowserTerminals
 	}
-	switch plan {
-	case Pro:
-		return p.Pro
-	case Team, None:
-		return p.TeamCeiling
-	}
-	return p.Free
+	return l.Machines
 }
 
 // planTx is Team for a team scope, Pro while the personal workspace has a paid Pro period
 // (including a renewal grace), Free otherwise; None on a server without billing.
-func planTx(ctx context.Context, tx *db.Tx, scope Scope) (Plan, error) {
+func planTx(ctx context.Context, tx queryer, scope Scope) (Plan, error) {
 	if scope.Team != "" || NoPlans() {
 		return planOf(scope, ""), nil
 	}
@@ -441,6 +417,26 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
+// What counts, as a FROM clause with its WHERE. Live only (user rule): a preview or tunnel counts while it serves from a live
+// machine. A stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
+const (
+	liveMachine   = `m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
+	countPreviews = `preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
+  WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
+  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
+  AND ` + liveMachine
+	countTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + liveMachine
+	// Active tunnels with a public TCP or UDP route.
+	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
+  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + liveMachine
+	// Open console terminals: distinct terminal sessions with a live edge admission, so a reconnect or a shared terminal's viewers
+	// never count twice. Attached right now: the edge's control connection renews attached_until and ends it on close.
+	countTerminals = `native_usage_authorities WHERE resource_kind='terminal' AND edge_node_id IS NOT NULL AND coalesce(attached_until,expires_at)>now()`
+	ownTunnel      = ` AND CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END`
+)
+
 // countSQL is one kind's live count as a scalar subquery over $1 account, $2 team, $3 workspace id.
 func countSQL(kind Kind) (string, error) {
 	switch kind {
@@ -448,30 +444,12 @@ func countSQL(kind Kind) (string, error) {
 		return `(SELECT count(*) FROM live_user_machines WHERE
  CASE WHEN $2<>'' THEN owner_team_id=$2 ELSE user_id=$1 AND owner_team_id IS NULL AND seat_state='occupied' END)`, nil
 	case Publications:
-		// Live only (user rule): a preview or tunnel counts while it serves from a live machine. A
-		// stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
-		return `((SELECT count(*) FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
-  WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
-  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
- (SELECT count(*) FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END))`, nil
+		return `((SELECT count(*) FROM ` + countPreviews + ` AND CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
+ (SELECT count(*) FROM ` + countTunnels + ownTunnel + `))`, nil
 	case RawTunnels:
-		// Active tunnels on a live machine (the Publications liveness rule) with a public TCP or UDP route.
-		return `(SELECT count(DISTINCT t.id) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
-  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END)`, nil
+		return `(SELECT count(DISTINCT t.id) FROM ` + countRawTunnels + ownTunnel + `)`, nil
 	case BrowserTerminals:
-		// Open console terminals: distinct terminal sessions with a live edge admission, so a
-		// reconnect or a shared terminal's viewers never count twice.
-		// Attached right now: the edge's control connection renews attached_until and ends it on close.
-		return `(SELECT count(DISTINCT resource_id) FROM native_usage_authorities WHERE workspace_id=$3
- AND resource_kind='terminal' AND edge_node_id IS NOT NULL AND coalesce(attached_until,expires_at)>now())`, nil
+		return `(SELECT count(DISTINCT resource_id) FROM ` + countTerminals + ` AND workspace_id=$3)`, nil
 	default:
 		return "", fmt.Errorf("unknown plan limit kind %q", kind)
 	}

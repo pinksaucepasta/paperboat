@@ -319,6 +319,27 @@ void main() {
     expect(find.text('You are offline.'), findsNothing);
   });
 
+  testWidgets('maintenance is said across the top and the machines stay', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+
+    core.emit(
+      const MaintenanceEvent(on: true, text: 'We are moving the database.'),
+    );
+    await settle(tester);
+    expect(find.text('Paperboat is under maintenance.'), findsOneWidget);
+    expect(find.text('We are moving the database.'), findsOneWidget);
+    expect(find.text('nas'), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+
+    core.emit(const MaintenanceEvent(on: false));
+    await settle(tester);
+    expect(find.text('Paperboat is under maintenance.'), findsNothing);
+  });
+
   testWidgets('search filters by name and says when nothing matches', (
     tester,
   ) async {

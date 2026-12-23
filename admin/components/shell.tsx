@@ -9,6 +9,7 @@ import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
 import { operatorName } from "@/components/links"
+import { MaintenanceBar } from "@/components/settings/maintenance"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -42,7 +43,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         navigation={<Navigation role={me.data.role} pathname={pathname} />}
         userMenu={<OperatorMenu operator={me.data} />}
       />
-      <SidebarInset className="min-w-0">{children}</SidebarInset>
+      <SidebarInset className="min-w-0">
+        <MaintenanceBar />
+        {children}
+      </SidebarInset>
     </SidebarProvider>
   )
 }

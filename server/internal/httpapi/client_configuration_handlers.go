@@ -5,12 +5,14 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 )
 
 type clientConfigurationResponse struct {
-	Issuer                string `json:"issuer"`
-	InstallerBaseURL      string `json:"installer_base_url"`
+	Issuer           string `json:"issuer"`
+	InstallerBaseURL string `json:"installer_base_url"`
+	// InstallerServerURL and InstallerVersion go to the installer as PB_SERVER and PB_VERSION (config.InstallerSelection).
+	InstallerServerURL    string `json:"installer_server_url,omitempty"`
+	InstallerVersion      string `json:"installer_version,omitempty"`
 	ConsoleURL            string `json:"console_url"`
 	LocalAccessBaseDomain string `json:"local_access_base_domain"`
 	// SSHEndings are the endings a machine's SSH name works under, the one to show first (config.PublishedSSHEndings).
@@ -21,17 +23,17 @@ type clientConfigurationResponse struct {
 	Version            string   `json:"version"`
 	CLIVerificationURL string   `json:"cli_verification_url"`
 	MachinesURL        string   `json:"machines_url"`
-	// MailEnabled is false when this server has no mail server: nothing it would mail goes out, so clients offer another way.
-	MailEnabled bool `json:"mail_enabled"`
 	// AbuseMailbox is where abuse is reported by email (the marketing abuse page shows it).
 	AbuseMailbox string `json:"abuse_mailbox,omitempty"`
 	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
 	PrivacyURL string `json:"privacy_url,omitempty"`
+	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
+	Features []string `json:"features"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
-	PurchaseConsent purchaseConsent `json:"purchase_consent"`
+	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
 }
 
-type purchaseConsent struct {
+type PurchaseConsent struct {
 	Version string `json:"version"`
 	Text    string `json:"text"`
 }
@@ -44,11 +46,15 @@ func privacyURL(siteURL string) string {
 	return strings.TrimRight(siteURL, "/") + "/legal/privacy/"
 }
 
-func clientConfiguration(cfg config.Config) http.HandlerFunc {
+func clientConfiguration(opts Options) http.HandlerFunc {
+	cfg := opts.Config
+	installerServer, installerVersion := cfg.InstallerSelection()
 	response := clientConfigurationResponse{
 		Version:               "1",
 		Issuer:                config.NormalizeIssuer(cfg.HTTP.PublicBaseURL),
 		InstallerBaseURL:      cfg.ReleaseBaseURL,
+		InstallerServerURL:    installerServer,
+		InstallerVersion:      installerVersion,
 		ConsoleURL:            cfg.HTTP.BrowserLoginOrigin,
 		LocalAccessBaseDomain: cfg.LocalAccessBaseDomain,
 		SSHEndings:            cfg.PublishedSSHEndings(),
@@ -57,10 +63,10 @@ func clientConfiguration(cfg config.Config) http.HandlerFunc {
 		RuntimeBaseDomain:     cfg.RuntimeBaseDomain,
 		CLIVerificationURL:    cfg.CLIAuth.VerificationURL,
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
-		MailEnabled:           cfg.Mail.Enabled(),
 		AbuseMailbox:          cfg.Mail.AbuseMailbox,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
-		PurchaseConsent:       purchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
+		Features:              opts.Features,
+		PurchaseConsent:       opts.PurchaseConsent,
 	}
 	configurationErr := cfg.ValidateClientDiscovery()
 	return func(w http.ResponseWriter, r *http.Request) {

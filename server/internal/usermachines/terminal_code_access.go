@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -372,7 +373,7 @@ func terminalJoinCodeHash(key, sessionID, code string) []byte {
 	return mac.Sum(nil)
 }
 
-// terminalViewerCap is the viewer cap of the shared terminal: the configured one, or the override of the workspace the
+// terminalViewerCap is the viewer cap of the shared terminal: the plan's, or the override of the workspace the
 // terminal's machine belongs to (its team, else its owner's personal workspace).
 func terminalViewerCap(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -380,7 +381,7 @@ func terminalViewerCap(ctx context.Context, q interface {
 	var owner, team string
 	if err := q.QueryRow(ctx, `SELECT t.owner_account,coalesce(m.owner_team_id,'') FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$1`, sessionID).Scan(&owner, &team); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return planlimits.ViewersPerSharedTerminal(), nil
+			return limits.ForPlan(limits.Free).ViewersPerSharedTerminal, nil
 		}
 		return 0, err
 	}

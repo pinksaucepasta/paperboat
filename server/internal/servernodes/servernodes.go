@@ -24,6 +24,10 @@ const (
 type Node struct {
 	ID, Region, Version, Commit string
 	StartedAt                   time.Time
+	// Maintenance, when set, is what this node says about maintenance mode (maintenance.State.Mark), and MaintenanceChanged
+	// closes when that changes: the node then beats at once.
+	Maintenance        func() string
+	MaintenanceChanged func() <-chan struct{}
 }
 
 // Status is one node as any node's panel sees it.
@@ -49,14 +53,17 @@ var ErrDraining = errors.New("this server node is draining")
 // node's beat does not advance last_seen_at: the drain is then dated by the last beat before it, which is what
 // Resume measures (a node that has beaten since the drain has seen it and is shutting down).
 func Heartbeat(ctx context.Context, d *db.DB, n Node) error {
-	var state string
-	err := d.Pool().QueryRow(ctx, `INSERT INTO paperboat.control_server_nodes (id, region, version, commit, started_at, last_seen_at)
-VALUES ($1,$2,$3,$4,$5,now())
+	var state, maintenance string
+	if n.Maintenance != nil {
+		maintenance = n.Maintenance()
+	}
+	err := d.Pool().QueryRow(ctx, `INSERT INTO paperboat.control_server_nodes (id, region, version, commit, started_at, maintenance, last_seen_at)
+VALUES ($1,$2,$3,$4,$5,$6,now())
 ON CONFLICT (id) DO UPDATE SET region=excluded.region, version=excluded.version, commit=excluded.commit,
-  started_at=excluded.started_at,
+  started_at=excluded.started_at, maintenance=excluded.maintenance,
   last_seen_at=CASE WHEN control_server_nodes.state='draining' THEN control_server_nodes.last_seen_at ELSE now() END
 WHERE control_server_nodes.state <> 'removed'
-RETURNING state`, n.ID, n.Region, n.Version, n.Commit, n.StartedAt).Scan(&state)
+RETURNING state`, n.ID, n.Region, n.Version, n.Commit, n.StartedAt, maintenance).Scan(&state)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return ErrRemoved
@@ -117,6 +124,10 @@ func Run(ctx context.Context, d *db.DB, n Node, result func(error), drained func
 	defer ticker.Stop()
 	var drainOnce sync.Once
 	for {
+		var changed <-chan struct{}
+		if n.MaintenanceChanged != nil {
+			changed = n.MaintenanceChanged()
+		}
 		beat, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := Heartbeat(beat, d, n)
 		cancel()
@@ -134,6 +145,7 @@ func Run(ctx context.Context, d *db.DB, n Node, result func(error), drained func
 		select {
 		case <-ctx.Done():
 			return
+		case <-changed:
 		case <-ticker.C:
 		}
 	}

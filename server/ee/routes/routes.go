@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
+	"github.com/pinksaucepasta/paperboat/server/ee/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 )
 
@@ -30,6 +31,8 @@ var (
 	requireScope         = httpapi.RequireScope
 	requireCSRF          = httpapi.RequireCSRF
 	operatorRoute        = httpapi.OperatorRoute
+	operatorMutation     = httpapi.OperatorMutation
+	operatorRead         = httpapi.OperatorRead
 )
 
 // SuccessResponse is the core's success envelope.
@@ -42,6 +45,8 @@ type Services struct {
 	OperatorBilling *billing.OperatorService
 	TeamIdentity    *teamidentity.Service
 	AuditStreams    *auditstream.Service
+	// TestFixtures is nil without a fixtures token; its routes are then absent.
+	TestFixtures *testfixtures.Service
 	// StripeWebhookSecret and WorkOSActionsSecret verify the providers' calls.
 	StripeWebhookSecret string
 	WorkOSActionsSecret string
@@ -85,4 +90,6 @@ func Register(mux *http.ServeMux, opts httpapi.Options, s Services) {
 	mux.Handle("POST /v1/admin/billing/workspace-operations/{operation_id}/reconcile-checkout", operatorRoute(opts, adminReconcileWorkspaceCheckout(s.BillingRecovery)))
 	mux.Handle("POST /v1/admin/billing/workspace-operations/{operation_id}/supersede-portal", operatorRoute(opts, adminSupersedeWorkspacePortal(s.BillingRecovery)))
 	registerOperatorBilling(mux, opts, s.OperatorBilling)
+	registerOperatorRecords(mux, opts)
+	registerTestFixtureRoutes(mux, s.TestFixtures)
 }

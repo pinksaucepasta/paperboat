@@ -50,9 +50,12 @@ type NodeUpdateState func(ctx context.Context, component, version string) (avail
 // NotifyNodeUpdates tells each self-hosted node's owner, once per release, that it is outdated or below the update
 // floor.
 func (s *Service) NotifyNodeUpdates(ctx context.Context, state NodeUpdateState) error {
-	rows, err := s.database.SQL().QueryContext(ctx, `SELECT DISTINCT ON (i.node_id,i.capability) i.node_id,i.capability,i.name,c.version
+	// One notice a machine: pbh updates both of its roles at once, and a role that is off reports no version.
+	rows, err := s.database.SQL().QueryContext(ctx, `SELECT DISTINCT ON (i.installation_public_key) i.node_id,i.capability,i.name,c.version
 FROM paperboat.selfhost_installations i JOIN paperboat.node_capacity c ON c.node_id=i.node_id
-WHERE i.state='active' AND i.claim_complete AND c.version<>'' ORDER BY i.node_id,i.capability,i.created_at`)
+LEFT JOIN paperboat.selfhost_servers v ON v.server_id=i.server_id
+WHERE i.state='active' AND i.claim_complete AND c.version<>'' AND CASE i.capability WHEN 'tunnel' THEN v.server_id IS NULL OR `+serverRunsTunnelsSQL+` ELSE v.server_id IS NULL OR `+serverRunsRelaySQL+` END
+ORDER BY i.installation_public_key,i.capability DESC`)
 	if err != nil {
 		return err
 	}
@@ -77,7 +80,7 @@ WHERE i.state='active' AND i.claim_complete AND c.version<>'' ORDER BY i.node_id
 			err = s.notify(ctx, n.id, "node-update-required:"+n.id+":"+component+":"+n.version, "warning", "Update required: "+n.name, required)
 		case available != "":
 			err = s.notify(ctx, n.id, "node-update-available:"+n.id+":"+component+":"+available, "info", "Update available: "+n.name,
-				fmt.Sprintf("The %s on %s runs %s; %s is published. Run the pbh install command on the host again to update it.", component, n.name, n.version, available))
+				fmt.Sprintf("%s runs %s. Press Update on it to get %s.", n.name, n.version, available))
 		}
 		if err != nil {
 			return err
