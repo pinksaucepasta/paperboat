@@ -354,7 +354,7 @@ func TestWorkspaceServicePersonalCheckoutReplayScopeAndWebhook(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_workspaces SET scheduled_quantity=quantity,scheduled_quantity_at=period_end WHERE id=$1`, w.ID); err != nil {
 		t.Fatal(err)
 	}
-	cancelEvent, err := billing.ParseStripeWebhook([]byte(fmt.Sprintf(`{"id":%q,"type":"customer.subscription.updated","created":%d,"data":{"object":{"id":%q,"object":"subscription","cancel_at_period_end":false,"cancel_at":%d,"items":{"data":[{"current_period_end":%d}]}}}}`, "evt_cancel_"+suffix, time.Now().Unix(), fake.sub.ID, fake.sub.PeriodEnd.Unix(), fake.sub.PeriodEnd.Unix())))
+	cancelEvent, err := billing.ParseStripeWebhook([]byte(fmt.Sprintf(`{"id":%q,"type":"customer.subscription.updated","created":%d,"data":{"object":{"id":%q,"object":"subscription","cancel_at_period_end":false,"cancel_at":%d,"items":{"data":[{"current_period_end":%d}]}},"previous_attributes":{"cancel_at":null}}}`, "evt_cancel_"+suffix, time.Now().Unix(), fake.sub.ID, fake.sub.PeriodEnd.Unix(), fake.sub.PeriodEnd.Unix())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,6 +364,15 @@ func TestWorkspaceServicePersonalCheckoutReplayScopeAndWebhook(t *testing.T) {
 	fake.sub.CancelAtPeriodEnd = true
 	if processed, err = service.HandleWebhook(ctx, cancelEvent); err != nil || !processed {
 		t.Fatalf("cancellation retry processed=%v err=%v", processed, err)
+	}
+	// Cancelling with a scheduled seat reduction first releases the schedule: that event is not cancelling while Stripe
+	// already is, and no retry changes that. It is acknowledged and the cancellation stays.
+	released, err := billing.ParseStripeWebhook([]byte(fmt.Sprintf(`{"id":%q,"type":"customer.subscription.updated","created":%d,"data":{"object":{"id":%q,"object":"subscription","cancel_at_period_end":false,"schedule":null},"previous_attributes":{"schedule":"sub_sched_1"}}}`, "evt_released_"+suffix, time.Now().Unix(), fake.sub.ID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if processed, err = service.HandleWebhook(ctx, released); err != nil || !processed {
+		t.Fatalf("schedule release during a cancellation processed=%v err=%v", processed, err)
 	}
 	var scheduled sql.NullInt64
 	if w, err = service.Overview(ctx, user, ""); err != nil || !w.CancelAtPeriodEnd {
