@@ -214,6 +214,9 @@ After a payment ends a lapsed grace, the webhook opens the paid usage window in 
 ### Billing: Stripe moves period_start during a lapse (B2 follow-up, 28 Nov)
 If Stripe starts a new period while the workspace is still unpaid, the Free row is split at the new period start, not at the payment, and late reports between the two use the paid allowance. Fix: when the workspace was past_due/unpaid with its grace expired, the webhook splits at the payment time instead of period_start.
 
+### Drop browser_machine_credentials
+Access keys replaced it (migration 804) and nothing reads or writes it any more, but the server before that deploy still prunes it. Only one deploy after access keys ship: `SET LOCAL lock_timeout = '5s'; DROP TABLE paperboat.browser_machine_credentials;` (forward-only Down, `-- contract-after:` the newest migration in that deploy), take it out of `retention_postgres_test.go`, then `make generate`.
+
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
 

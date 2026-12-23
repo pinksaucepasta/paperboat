@@ -29,6 +29,7 @@ import {
 import { Detail } from "@/components/machine-overview"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
+import { AccessKeys } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
 import { isPort } from "@/components/tunnels/free-browser-gate"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
@@ -141,6 +142,8 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           <TunnelViewers tunnel={tunnel} />
         </Section>
       )}
+
+      <AccessKeys link={tunnel} />
 
       <IpRules kind="tunnel" id={tunnel.id} />
 

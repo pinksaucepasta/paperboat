@@ -192,6 +192,16 @@ func mapTeamReadNotFound(err error) error {
 // AuthorizeTx requires Lock first. Decisions describe current authoritative state;
 // consumers must revalidate generations before forwarding or using cached access.
 func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission string) (Decision, error) {
+	return authorizeTx(ctx, tx, account, team, kind, id, permission, " FOR UPDATE OF t")
+}
+
+// AuthorizeSharedTx is AuthorizeTx without the team's row lock, for a check that runs at a script's request rate: such checks
+// of one team do not queue behind each other. The read fence still orders it against the team's writers.
+func AuthorizeSharedTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission string) (Decision, error) {
+	return authorizeTx(ctx, tx, account, team, kind, id, permission, "")
+}
+
+func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permission, lock string) (Decision, error) {
 	var accountActive bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active')`, account).Scan(&accountActive); err != nil {
 		return Decision{}, err
@@ -210,12 +220,12 @@ func AuthorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if !paid {
 		return d, ErrForbidden
 	}
-	// Only the caller's membership and this resource's rows decide; the team row is locked as ReadTx locks it.
+	// Only the caller's membership and this resource's rows decide.
 	d = Decision{TeamID: team, AccountID: account, ResourceKind: kind, ResourceID: id, Permission: permission}
 	var member bool
 	err := tx.QueryRow(ctx, `SELECT t.generation,coalesce(m.membership_generation,0),coalesce(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,''),
  t.deleted_at IS NULL AND NOT t.suspended AND coalesce(m.active,false)
- FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 WHERE t.team_id=$1 FOR UPDATE OF t`, team, account).Scan(&d.TeamGeneration, &d.MembershipGeneration, &d.Role, &member)
+ FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 WHERE t.team_id=$1`+lock, team, account).Scan(&d.TeamGeneration, &d.MembershipGeneration, &d.Role, &member)
 	if err != nil {
 		return Decision{}, mapTeamReadNotFound(err)
 	}

@@ -339,6 +339,9 @@ func (d IngressDecision) Revalidate(authority IngressDecision, open StreamOpen, 
 	return d.authorize(authority, open, edgeNodeID, edgeEpoch, now, true)
 }
 
+// AccessKeyGrantPrefix starts the GrantID of a decision an access key was admitted with.
+const AccessKeyGrantPrefix = "accesskey_"
+
 // SameAccess reports whether next admits exactly what d admits (route, binding, audience, policy, edge, viewer
 // grant) and differs at most in the carrier that serves it: the same machine's successor carrier after a handover,
 // while d's carrier drains its open streams. Never for native authority, whose signature names one carrier session.

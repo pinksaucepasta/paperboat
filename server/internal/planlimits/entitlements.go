@@ -27,8 +27,8 @@ const (
 	// SSO and SCIM grant a team the SAML single sign-on or directory sync add-on without a subscription item (amount 1).
 	SSO  Kind = "sso"
 	SCIM Kind = "scim"
-	// PublicBrowser lifts the Free plan's browser sign-in gate (amount 1): browser page loads of the workspace's public
-	// previews and HTTP tunnels no longer need sign-in (SQL workspace_navigation_gated).
+	// PublicBrowser lets a Free workspace open its previews and HTTP tunnels to anyone (amount 1): no visitor or script
+	// needs a sign-in or an access key (SQL workspace_navigation_gated).
 	PublicBrowser Kind = "public_browser"
 )
 
