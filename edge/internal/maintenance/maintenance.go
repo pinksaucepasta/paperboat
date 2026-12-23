@@ -113,6 +113,9 @@ func (s *State) Serving(ctx context.Context) (context.Context, context.CancelFun
 	s.mu.Lock()
 	serving := s.serving
 	s.mu.Unlock()
+	if serving.Err() != nil {
+		cancel() // AfterFunc would end it a moment later
+	}
 	unhook := context.AfterFunc(serving, cancel)
 	return ctx, func() { unhook(); cancel() }
 }

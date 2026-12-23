@@ -24,8 +24,9 @@ func TestStateSurvivesARestartAndEndsWhatIsUnderWay(t *testing.T) {
 	refusal := []byte(`{"error":{"code":"maintenance"}}`)
 	s.Answered(503, refusal)
 	s.Answered(503, refusal)
-	if !s.On() || under.Err() == nil || changes != 1 {
-		t.Fatalf("on %t, ended %v, changes %d", s.On(), under.Err(), changes)
+	<-under.Done()
+	if !s.On() || changes != 1 {
+		t.Fatalf("on %t, changes %d", s.On(), changes)
 	}
 	again, err := Open(path)
 	if err != nil || !again.On() {
