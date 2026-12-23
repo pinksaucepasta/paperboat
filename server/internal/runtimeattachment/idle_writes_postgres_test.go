@@ -83,7 +83,16 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 		t.Fatal("a changed latency sample was not written")
 	}
 
-	// Age the stored admissions to two minutes remaining: past the default half-life.
+	// The machine's first check after a renewal comes with 5 to 6 of the 10 minutes left: it renews, so no second one follows.
+	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=now()+interval '5 minutes 55 seconds' WHERE route_id=$1`, f.route)
+	before = time.Now()
+	early, err := f.service.Attach(f.ctx, f.proof, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLifetime(early.Admission, before)
+
+	// Age the stored admissions to two minutes remaining.
 	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=date_trunc('second',now())+interval '2 minutes',
  admission=jsonb_set(admission,'{expires_at}',to_jsonb(date_trunc('second',now())+interval '2 minutes')) WHERE route_id=$1`, f.route)
 	renewable := xmins()
