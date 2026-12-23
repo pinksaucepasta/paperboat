@@ -19,20 +19,21 @@ import (
 
 const maintenanceSentence = "Paperboat is under maintenance."
 
-// serverTransport is base behind pb's maintenance brake, with every answer the server really gave read on the way.
+// serverTransport is base behind pb's maintenance brake. What the app is told is read from what the brake returns, so that
+// it holds already when the app hears of it.
 func (c *Core) serverTransport(base http.RoundTripper, host string) http.RoundTripper {
-	c.brake = &controlbackoff.Transport{Base: maintenanceWatch{c, base, host}, Host: host}
-	return c.brake
+	c.brake = &controlbackoff.Transport{Base: base, Host: host}
+	return maintenanceWatch{c, c.brake, host}
 }
 
 type maintenanceWatch struct {
-	c    *Core
-	base http.RoundTripper
-	host string
+	c     *Core
+	brake http.RoundTripper
+	host  string
 }
 
 func (w maintenanceWatch) RoundTrip(request *http.Request) (*http.Response, error) {
-	response, err := w.base.RoundTrip(request)
+	response, err := w.brake.RoundTrip(request)
 	// Only the API says: release files and the like are served during maintenance too.
 	if err != nil || request.URL.Host != w.host || !strings.HasPrefix(request.URL.Path, "/v1/") || response.Body == nil {
 		return response, err // a silent server has not said that it is over
@@ -46,11 +47,12 @@ func (w maintenanceWatch) RoundTrip(request *http.Request) (*http.Response, erro
 		if notice, on := maintenance.FromResponse(response.StatusCode, body); on {
 			seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
 			w.c.maintenanceOn(notice, time.Duration(seconds)*time.Second)
+			return response, nil
 		}
-	} else if response.StatusCode < http.StatusInternalServerError {
-		w.c.maintenanceOver()
 	}
-	return response, err
+	// Whether it is over is the brake's to say, never an answer's status.
+	w.c.askMaintenance(request.Context())
+	return response, nil
 }
 
 // maintenanceState is what the server last said while it is in maintenance.
@@ -127,7 +129,10 @@ func (c *Core) askUntilOver() {
 
 // askMaintenance asks the server now whether it is over (the brake joins a question under way).
 func (c *Core) askMaintenance(ctx context.Context) {
-	if c.brake != nil && c.brake.Maintenance(ctx) == nil {
+	c.mu.Lock()
+	on := c.maintenance != nil
+	c.mu.Unlock()
+	if on && c.brake.Maintenance(ctx) == nil {
 		c.maintenanceOver()
 	}
 }

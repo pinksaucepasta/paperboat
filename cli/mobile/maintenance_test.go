@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -52,6 +53,36 @@ func TestMaintenanceIsTheAppsState(t *testing.T) {
 	c.askMaintenance(c.lifetime) // what opening the app does
 	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "maintenance" && e["on"] == false })
 	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool { return e["type"] == "data.changed" })
+}
+
+// heardPlatform notes whether the brake already held when the app was told that maintenance is on.
+type heardPlatform struct {
+	Platform
+	heard func(string)
+}
+
+func (p heardPlatform) Event(line string) {
+	p.heard(line)
+	p.Platform.Event(line)
+}
+
+// The app hears "on" only once requests are held, so opening it then cannot find nothing held and say it is over.
+func TestMaintenanceIsHeldWhenTheAppHearsOfIt(t *testing.T) {
+	c, _ := apiCore(t, func(w http.ResponseWriter, _ *http.Request) { refuseForMaintenance(w) })
+	c.http.Transport = c.serverTransport(c.http.Transport, "api.example.test")
+	var told, held atomic.Int32
+	c.platform = heardPlatform{c.platform, func(line string) {
+		if strings.Contains(line, `"type":"maintenance"`) {
+			told.Add(1)
+			if c.brake.Maintenance(c.lifetime) != nil {
+				held.Add(1)
+			}
+		}
+	}}
+	callCode(c, "workspaces.list", "{}")
+	if told.Load() == 0 || held.Load() != told.Load() {
+		t.Fatalf("told %d times, held %d of them", told.Load(), held.Load())
+	}
 }
 
 // A renewal of the sign-in refused for maintenance says nothing about the sign-in: it stays.
