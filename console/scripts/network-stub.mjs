@@ -153,6 +153,8 @@ export async function startNetworkStub() {
     // For screenshots: the pair on your own regions, or no region at all.
     ownPair: false,
     noRegions: false,
+    // The workspace's own domain for private access, once added (check-private-domain.mjs).
+    own: null,
   }
   const machine = () =>
     filled("machines/x", {
@@ -182,6 +184,27 @@ export async function startNetworkStub() {
       shadowed: s.scope === "top_level" && s.name === state.alias,
       ...(s.kind === "subnet" && { host_count: state.hosts.length }),
     }
+  }
+  const ownDomain = () => {
+    const record = (name, type, value, purpose, ready) => ({
+      name, type, value, purpose, required: true, observed_values: ready ? [value] : [], record_status: ready ? "verified" : "missing",
+    })
+    const { hostname, ready } = state.own
+    return filled("domains/x", {
+      id: "d2",
+      hostname,
+      purpose: "private",
+      state: ready ? "verified" : "pending_dns",
+      dns_health: ready ? "healthy" : "missing",
+      records: [
+        record(`_paperboat.${hostname}`, "CNAME", "token.challenge.example.test", "verification", ready),
+        record(`*.${hostname}`, "A", "127.100.0.1", "private_access", ready),
+      ],
+      certificate: { state: "not_applicable" },
+      last_checked_at: iso(),
+      used_by: [],
+      used_by_others: 0,
+    })
   }
   const refuse = (response, status, code, message) => json(response, status, { error: { code, message } })
   const discovery = () => {
@@ -241,7 +264,10 @@ export async function startNetworkStub() {
       if (path === "workspaces")
         return ok(response, {
           items: [
-            { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            {
+              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" },
+              ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
+            },
             { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
           ],
         })
@@ -282,11 +308,15 @@ export async function startNetworkStub() {
       }
       if (path === "domains")
         return ok(response, {
-          items: [filled("domains/x", { id: "d1", hostname: "dev.example.test", state: "verified", used_by: [], used_by_others: 0 })].map(
-            (d) => d,
-          ),
+          items: [
+            filled("domains/x", { id: "d1", hostname: "dev.example.test", purpose: "tunnels", state: "verified", used_by: [], used_by_others: 0 }),
+            ...(state.own ? [ownDomain()] : []),
+          ],
           pagination: page(1),
         })
+      // victus stands for a name with a DNS record of its own, which leads elsewhere.
+      if (path.startsWith("private-names/"))
+        return ok(response, { private_domain: true, points_to_computer: !path.startsWith("private-names/victus.") })
       if (path === "services") {
         const [q, only] = [url.searchParams.get("q")?.toLowerCase() ?? "", url.searchParams.get("machine_id")]
         const items = state.services
@@ -347,6 +377,16 @@ export async function startNetworkStub() {
             { region: "fsn1", role: "relay", name: "Falkenstein", rtt_ms: 25, self_hosted: false },
           ],
         })
+    }
+    if (method === "POST" && path === "domains") {
+      const { hostname, purpose } = await read(request)
+      if (purpose !== "private") return refuse(response, 400, "invalid_domain", "The stub adds private domains only.")
+      state.own = { hostname, ready: false }
+      return ok(response, ownDomain(), 201)
+    }
+    if (method === "DELETE" && path === "domains/d2") {
+      state.own = null
+      return ok(response, {})
     }
     if (method === "POST" && path === "services") {
       const body = await read(request)

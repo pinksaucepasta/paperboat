@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
@@ -35,13 +36,17 @@ func workspaceDomainHandler(service *workspacedomain.Service, action string) htt
 		case "add":
 			var body struct {
 				Hostname string `json:"hostname"`
+				Purpose  string `json:"purpose"`
 			}
 			decoder := json.NewDecoder(io.LimitReader(r.Body, 4096))
 			if decoder.Decode(&body) != nil {
 				writeError(w, r, http.StatusBadRequest, "invalid_request", `Send {"hostname": "dev.example.com"}.`)
 				return
 			}
-			if view, err = service.Add(ctx, account, p.User.ID, body.Hostname); err == nil {
+			if body.Purpose == "" {
+				body.Purpose = workspacedomain.PurposeTunnels
+			}
+			if view, err = service.Add(ctx, account, p.User.ID, body.Hostname, body.Purpose); err == nil {
 				writeJSON(w, http.StatusCreated, SuccessResponse{Data: view})
 				return
 			}
@@ -65,7 +70,14 @@ func workspaceDomainHandler(service *workspacedomain.Service, action string) htt
 
 func writeWorkspaceDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	var inUse *workspacedomain.InUseError
+	var held *workspacedomain.PrivateExistsError
 	switch {
+	case errors.As(err, &held):
+		writeError(w, r, http.StatusConflict, "private_domain_exists", "This workspace already uses "+held.Hostname+" for private access. Remove it first.")
+	case errors.Is(err, workspacedomain.ErrOtherPurpose):
+		writeError(w, r, http.StatusConflict, "domain_other_purpose", "This domain is already added for the other use. Remove it first, or add a subdomain of it.")
+	case errors.Is(err, workspacedomain.ErrInvalidPurpose):
+		writeError(w, r, http.StatusBadRequest, "invalid_domain_purpose", `Choose what the domain is for: "tunnels" or "private".`)
 	case errors.As(err, &inUse):
 		writeErrorDetails(w, r, http.StatusConflict, "domain_in_use", "Tunnels use names under this domain. Remove those hostnames first.", map[string]any{"used_by": inUse.Uses})
 	case errors.Is(err, workspacedomain.ErrInvalidHostname):
@@ -84,5 +96,21 @@ func writeWorkspaceDomainError(w http.ResponseWriter, r *http.Request, err error
 		writeWorkspaceError(w, r, err)
 	default:
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "The domain request failed.", err)
+	}
+}
+
+// privateNameCheck answers a computer's machine guard, which holds no credential (GET /v1/private-names/{name}).
+func privateNameCheck(service *workspacedomain.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ok, wait := limiter.Allow("private-name:" + limitedAddress(r)); !ok {
+			writeRateLimited(w, r, wait)
+			return
+		}
+		here, err := service.CheckPrivateName(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "private_name_unavailable", "The name could not be checked. Try again.", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]bool{"points_to_computer": here}})
 	}
 }

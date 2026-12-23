@@ -5,9 +5,14 @@ var accessHelpTexts = map[string]helpText{
 		Long: `Add a domain you control to the active workspace and print the DNS records to create at your
 DNS provider: a CNAME that proves you control it, and the records that point names at
 Paperboat. Then run pb domain verify. Once the domain is verified, any name one level under it
-works with --domain on tunnels.`,
+works with --domain on tunnels.
+
+With --for private the domain names your machines: homelab.home.example.com, 3000.homelab.home.example.com
+and the services on them open on every computer and phone of the workspace, and nowhere else. A workspace has
+one such domain, and nothing has to be set up on the computers.`,
 		Example: `
   pb domain add dev.example.com
+  pb domain add home.example.com --for private
   pb domain add dev.example.com --json`},
 	"pb domain list": {
 		Long: `List the workspace's domains with their DNS verification state, certificate state and how many

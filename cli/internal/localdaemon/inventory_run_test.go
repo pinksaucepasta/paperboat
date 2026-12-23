@@ -282,3 +282,46 @@ func TestPeersAreWarmedUntilReady(t *testing.T) {
 		t.Fatal("a warm-up right after a failure counted")
 	}
 }
+
+// A Team Inbox read that failed (its request fell into a server restart) is repeated on the timer while the change
+// stream is healthy: no event announces the same request again.
+func TestAFailedInboxReadIsRepeated(t *testing.T) {
+	source := &accountMachineSource{scriptedMachineSource: &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}}
+	source.set(nil, errors.New("control plane is restarting"))
+	store, err := localapi.NewSnapshotStore(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := machineevents.NewPushed()
+	var passes atomic.Int32
+	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Second, RequestTimeout: time.Second,
+		Events: hub.Subscribe(machineevents.TopicInventory), EventRefreshSpacing: time.Hour, OnRefresh: func(error) { passes.Add(1) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.Push(nil, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- inventory.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	waitFor("the failed read was not repeated", func() bool { return passes.Load() >= 3 })
+	source.set(&localapi.AccountStatus{Email: "dev@example.test"}, nil)
+	waitFor("the account never came", func() bool {
+		snapshot, err := store.Snapshot(t.Context())
+		return err == nil && snapshot.Account != nil
+	})
+	time.Sleep(200 * time.Millisecond)
+	settled := passes.Load()
+	time.Sleep(6 * time.Second) // past the backoff of the failed reads
+	if got := passes.Load(); got != settled {
+		t.Fatalf("%d more passes after the read succeeded", got-settled)
+	}
+}
