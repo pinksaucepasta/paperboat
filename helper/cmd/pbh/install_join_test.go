@@ -184,7 +184,7 @@ func TestCompleteJoinTriesUntilThePortIsOpen(t *testing.T) {
 	}
 
 	other := filepath.Join(t.TempDir(), "state")
-	initialize(t, other, "europe", "Frankfurt")
+	initialize(t, joinFlags(t, s), other, "europe", "Frankfurt")
 	s.refusals = []string{"join_used"}
 	if err := completeJoin(t.Context(), joinerFor(t, joinFlags(t, s)), other, &out); err == nil || err.Error() != "say join_used." {
 		t.Fatalf("a used line: %v", err)

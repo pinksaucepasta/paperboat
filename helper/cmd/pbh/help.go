@@ -106,8 +106,8 @@ join token that the line can still be used. Changes nothing.`,
 	"uninstall": `Stop the service and remove its containers, host firewall rules and the pbh
 executables. Protected identity,
 credentials and configuration are kept for a reinstall unless both --remove-data and
---confirm-remove-data are given, which deletes them permanently. Remove the node from
-Dashboard > Network to revoke its registration. Needs root (it re-runs itself with sudo).`,
+--confirm-remove-data are given, which deletes them permanently. Remove the server in the console too
+(Network, its region, the server). Needs root (it re-runs itself with sudo).`,
 	"serve": `Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
 the address chosen at install, and supervise the relay and edge containers until SIGINT or
 SIGTERM. The paperboat-selfhost systemd unit runs this; run it by hand only to debug.`,
