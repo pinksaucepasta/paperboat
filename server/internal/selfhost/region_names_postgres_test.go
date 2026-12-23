@@ -33,7 +33,7 @@ VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'fixt
 		f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,drain_deadline=NULL,last_heartbeat_at=now()+interval '10 minutes',public_ingress_verified_at=now() WHERE id=$1`, id)
 	}
 	policy := func(mode string, ids ...string) {
-		f.exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel',$2,$3)
+		f.exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel',$2,coalesce($3::text[],'{}'))
 ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode=excluded.mode,installation_ids=excluded.installation_ids`, owner, mode, ids)
 	}
 	t.Cleanup(func() {
