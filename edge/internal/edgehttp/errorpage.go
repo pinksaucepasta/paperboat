@@ -237,10 +237,16 @@ func writeRefusalLink(w http.ResponseWriter, r *http.Request, status int, code, 
 	seconds := 0
 	if retryAfter > 0 {
 		seconds = int((retryAfter + time.Second - 1) / time.Second)
+	}
+	writeRefusalBody(w, r, status, code, title, message, seconds, linkText, linkURL, noteErrorPageRef(w, status))
+}
+
+// writeRefusalBody writes a refusal under the reference ref; seconds is its Retry-After, 0 for none.
+func writeRefusalBody(w http.ResponseWriter, r *http.Request, status int, code, title, message string, seconds int, linkText, linkURL, ref string) {
+	if seconds > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 	}
 	w.Header().Set("X-Paperboat-Error", code)
-	ref := noteErrorPageRef(w, status)
 	if r != nil && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		if linkURL == "" && seconds > 0 {
 			linkText = "Try again"

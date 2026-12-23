@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -30,7 +31,8 @@ type SharedTLSListener struct {
 	admittedHTTPSHostname  func(string) bool
 	previewHTTPSAuthority  func(context.Context, string) error
 	infrastructureHostname string
-	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
+	maintenance            *maintenance.State // PublicTCPListenerConfig.Maintenance
+	carrierTunnelHostname  string             // set before Accept runs (WrapTLSListener)
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	// hello bounds reading a ClientHello; Close ends it at once, so a client that sent nothing is not waited for.
@@ -213,6 +215,12 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	host := info.host
+	if l.maintenance.On() {
+		// Every name, also one this node knows nothing about since it restarted: the HTTP layer answers with the page.
+		owned = false
+		l.handOver(replay)
+		return
+	}
 	began := time.Now()
 	adm, ok := l.resolveHost(host)
 	if !ok {
@@ -235,7 +243,9 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 			defer safego.Report()
 			defer l.workers.Done()
 			defer conn.Close()
-			l.observe("public_tcp_stream", l.forward(l.ctx, replay, decision, l.authority.ResolveDecision))
+			ctx, cancel := l.maintenance.Serving(l.ctx)
+			defer cancel()
+			l.observe("public_tcp_stream", l.forward(ctx, replay, decision, l.authority.ResolveDecision))
 		}()
 		return
 	}
@@ -269,10 +279,15 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		}
 	}
 	owned = false
+	l.handOver(replay)
+}
+
+// handOver gives the connection to the HTTPS server.
+func (l *SharedTLSListener) handOver(conn net.Conn) {
 	select {
-	case l.ready <- replay:
+	case l.ready <- conn:
 	case <-l.ctx.Done():
-		_ = replay.Close()
+		_ = conn.Close()
 	}
 }
 

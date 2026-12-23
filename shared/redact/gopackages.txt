@@ -297,6 +297,7 @@ github.com/pinksaucepasta/paperboat/server/internal/machinealias
 github.com/pinksaucepasta/paperboat/server/internal/machineevents
 github.com/pinksaucepasta/paperboat/server/internal/machinelatency
 github.com/pinksaucepasta/paperboat/server/internal/machineservices
+github.com/pinksaucepasta/paperboat/server/internal/maintenance
 github.com/pinksaucepasta/paperboat/server/internal/managedssh
 github.com/pinksaucepasta/paperboat/server/internal/mcpauth
 github.com/pinksaucepasta/paperboat/server/internal/metering

@@ -166,9 +166,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		return err
 	}
 	defer control.Close()
-	startup, stopStartup := context.WithTimeout(processCtx, 5*time.Second)
-	lease, err := control.Start(startup)
-	stopStartup()
+	lease, err := control.StartWhenServing(processCtx)
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_start"}
 	}

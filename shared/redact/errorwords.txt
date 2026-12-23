@@ -236,6 +236,7 @@ agent_refused
 agent_skill
 agents
 agentskill
+ahead
 ai
 ai_agent
 alert
@@ -832,6 +833,7 @@ busy
 but
 buy
 by
+by_file
 by_path
 by_platform
 by_state
@@ -1750,6 +1752,7 @@ delivery_client_id
 delivery_generation
 delivery_id
 delivery_state
+delivery_success
 delivery_timeout
 delivery_timeout_seconds
 denied
@@ -3653,6 +3656,7 @@ letters
 level
 levels
 licensed
+lies
 lifecycle
 lifecycle_event
 lifecycle_log
@@ -4020,6 +4024,7 @@ maintenance_approval_not_actionable
 maintenance_approval_not_found
 maintenance_approval_unavailable
 maintenance_busy
+maintenance_unavailable
 make
 make-permanent
 makes
@@ -5010,6 +5015,7 @@ paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
 paperboat_mail_record_only
+paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
@@ -7001,6 +7007,8 @@ serverclock
 serverenv
 servernodes
 servers
+servers_on
+servers_on_by_file
 serves
 serves_detached
 serves_foreground
@@ -7365,6 +7373,7 @@ started_at
 started_in
 starter
 starting
+starting_after
 starts
 starts_at
 startup
@@ -8147,6 +8156,7 @@ uncertainty
 unchanged
 unclassified_log
 unconfirmed
+undelivered
 undelivered_create
 under
 under_14d
