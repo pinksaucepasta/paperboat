@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// giveTeamConfigRepository connects a repository for the team, shares the member's machines with it and gives every
+// giveTeamConfigRepository connects a repository for the team, which has a plan, shares the member's machines with it and gives every
 // machine that repository in the policy; ruleExtra is more of the rule, like `,"allow_other_repository":false`.
 func giveTeamConfigRepository(t *testing.T, store *db.DB, team, connectedBy, member, url, ruleExtra string, machines ...string) {
 	t.Helper()
@@ -28,6 +28,7 @@ func giveTeamConfigRepository(t *testing.T, store *db.DB, team, connectedBy, mem
 	}{
 		{`INSERT INTO paperboat.team_config_repositories(team_id,external_repository_id,installation_id,display_name,clone_url,default_branch,connected_by) VALUES($1,'4242',77,'acme/config',$2,'main',$3)
  ON CONFLICT DO NOTHING`, []any{team, url, connectedBy}},
+		{`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',9,now()-interval '1 hour',now()+interval '1 hour') ON CONFLICT DO NOTHING`, []any{team}},
 		{`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, []any{team}},
 		{`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,$2,'sha256:x')`, []any{team, `{"config_sync":[{"dst":["machine:*"],"repository":"` + url + `"` + ruleExtra + `}]}`}},
 		{`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) SELECT $1,'machine',unnest($2::text[]),$3 ON CONFLICT DO NOTHING`, []any{team, machines, member}},

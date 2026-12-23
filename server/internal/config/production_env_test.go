@@ -118,6 +118,7 @@ func productionEnv() (map[string]string, map[string]string) {
 		"/run/secrets/diagnostics_secret_key":             "diagnostics-secret-placeholder",
 		"/run/secrets/paperboat_edge_control_credential":  "edge-control-credential-placeholder-0123456789",
 		"/run/secrets/paperboat_encryption_key":           "encryption-key-placeholder-0123456789abcdef",
+		"/run/secrets/paperboat_github_app_private_key":   "github-app-private-key-placeholder",
 		"/run/secrets/paperboat_github_client_id":         "github-client-id",
 		"/run/secrets/paperboat_github_client_secret":     "github-client-secret",
 		"/run/secrets/paperboat_mint_signing_keys":        "current:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
