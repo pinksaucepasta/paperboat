@@ -1,3 +1,5 @@
+import type { PublicationFilters } from "@/lib/tunnels"
+
 /**
  * Query keys shared by browser queries (`lib/api.ts`) and the server prefetch
  * (`lib/server/prefetch.ts`), so data fetched on the server lands where the browser looks for it.
@@ -31,7 +33,7 @@ export const queryKeys = {
   /** A tunnels page; `options` as tunnelsPageQuery takes them (lib/tunnels.ts). */
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
   /** A page of tunnels and previews; `options` as publicationsQuery takes them (lib/tunnels.ts). */
-  publications: (workspace: string, options: object) => ["tunnels", workspace, "all", options],
+  publications: (workspace: string, options: PublicationFilters) => ["tunnels", workspace, "all", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
   configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,
