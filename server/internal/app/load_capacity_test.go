@@ -365,9 +365,12 @@ var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/mac
 
 // busy adds a busy hour's actions at its own rate until ctx ends: per machine per hour, 60 list reads (console, app and menu
 // bar), 2 terminals opened and closed, a dev server started and stopped twice, half a preview, and 30 minutes of a metered
-// stream (one usage report a minute).
-func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup) {
-	every := func(perMachineHour float64, action func(fleetMachine)) {
+// stream (one usage report a minute). only names the one activity to add, empty adds all.
+func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup, only string) {
+	every := func(name string, perMachineHour float64, action func(fleetMachine)) {
+		if only != "" && only != name {
+			return
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -386,11 +389,11 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 			}
 		}()
 	}
-	every(60, func(m fleetMachine) {
+	every("lists", 60, func(m fleetMachine) {
 		path := capacityPages[rand.IntN(len(capacityPages))]
 		c.browser(ctx, m, "GET "+strings.Split(path, "?")[0], http.MethodGet, path, nil)
 	})
-	every(2, func(m fleetMachine) {
+	every("terminal", 2, func(m fleetMachine) {
 		status, raw := c.browser(ctx, m, "terminal create", http.MethodPost, "/v1/machines/"+m.id+"/terminal-sessions", []byte(`{"name":"busy"}`))
 		var created struct {
 			Data struct {
@@ -403,21 +406,21 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 			c.observe(ctx, m)
 		}
 	})
-	every(4, func(m fleetMachine) {
+	every("dev server", 4, func(m fleetMachine) {
 		ports := []machineservices.Port{}
 		if rand.IntN(2) == 0 {
 			ports = append(ports, machineservices.Port{Port: 3000 + rand.IntN(1000), AddressFamily: "ipv4"})
 		}
 		c.observePorts(ctx, m, ports)
 	})
-	every(0.5, func(m fleetMachine) {
+	every("preview", 0.5, func(m fleetMachine) {
 		expires := time.Now().UTC().Add(time.Hour)
 		c.machine(ctx, m, "preview create", http.MethodPost, "/v1/previews", func(string) any {
 			return map[string]any{"owner_machine_id": m.id, "owner_session_id": "busy_" + strconv.FormatInt(rand.Int64(), 36), "owner_session_kind": "local_lease",
 				"target": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "expires_at": expires, "domains": []string{}}
 		})
 	})
-	every(30, func(m fleetMachine) {
+	every("stream", 30, func(m fleetMachine) {
 		c.machine(ctx, m, "usage report", http.MethodPost, "/v1/usage/native", func(string) any {
 			start := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
 			return map[string]any{"reports": []map[string]any{{"access_session_id": m.id, "stream_id": "stream_" + strconv.FormatInt(rand.Int64(), 36), "consumer": "ssh", "mode": "direct", "node_id": "",
@@ -425,6 +428,9 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 		})
 	})
 }
+
+// capacityActivities are busy's, each measured alone with PAPERBOAT_CAPACITY_FEATURES=1.
+var capacityActivities = []string{"lists", "terminal", "dev server", "preview", "stream"}
 
 func capacityMemory(container string) string {
 	raw, _ := exec.Command("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container).Output()
@@ -543,6 +549,7 @@ func TestCapacityRun(t *testing.T) {
 		c.report(t, name, elapsed, (cgroupCores(t, postgres)-pg)/elapsed.Seconds(), (cgroupCores(t, server)-srv)/elapsed.Seconds(), machines)
 		t.Logf("CAPACITY %s: database connections peak %d (%d busy, this test's own included), WAL %.0f KB/s, memory server %s, postgres %s",
 			name, peak, busyPeak, float64(queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)-wal)/1024/elapsed.Seconds(), capacityMemory(server), capacityMemory(postgres))
+		t.Logf("CAPACITY %s: statements took %d ms of database time per second", name, queryInt(t, store, `SELECT round(sum(total_exec_time)/$1)::bigint FROM public.pg_stat_statements`, elapsed.Seconds()))
 		c.walReport(t, store, name, postgres, wal, elapsed)
 		// The database is what runs out first: its costliest statements of this phase, per second.
 		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s per machine-hour %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round((calls/$1*3600/$2)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),160)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 40`, elapsed.Seconds(), float64(machines))
@@ -611,13 +618,21 @@ func TestCapacityRun(t *testing.T) {
 			t.Logf("CAPACITY restart: %d of %d machines back; half within %v, 99%% within %v, last %v after the server was ready", len(back), machines, back[len(back)/2].Round(time.Millisecond), back[len(back)*99/100].Round(time.Millisecond), back[len(back)-1].Round(time.Millisecond))
 		}
 	}
-	busyCtx, stopBusy := context.WithCancel(ctx)
-	var busy sync.WaitGroup
-	c.busy(busyCtx, fleet, &busy)
-	sleepFor(ctx, 10*time.Second)
-	measure("busy hour", window, nil)
-	stopBusy()
-	busy.Wait()
+	measureBusy := func(name, only string) {
+		busyCtx, stopBusy := context.WithCancel(ctx)
+		var busy sync.WaitGroup
+		c.busy(busyCtx, fleet, &busy, only)
+		sleepFor(ctx, 10*time.Second)
+		measure(name, window, nil)
+		stopBusy()
+		busy.Wait()
+	}
+	measureBusy("busy hour", "")
+	if os.Getenv("PAPERBOAT_CAPACITY_FEATURES") != "" {
+		for _, only := range capacityActivities {
+			measureBusy("only "+only, only)
+		}
+	}
 	cancel()
 	wg.Wait()
 	if os.Getenv("PAPERBOAT_CAPACITY_PLANS") == "" {
@@ -670,8 +685,8 @@ func (c *capacity) walReport(t *testing.T, store *db.DB, name, postgres string, 
 	t.Logf("CAPACITY %s: WAL sample %s %v", name, strings.TrimSpace(string(out)), err)
 }
 
-func queryInt(t *testing.T, store *db.DB, query string) (n int64) {
-	if err := store.SQL().QueryRow(query).Scan(&n); err != nil {
+func queryInt(t *testing.T, store *db.DB, query string, args ...any) (n int64) {
+	if err := store.SQL().QueryRow(query, args...).Scan(&n); err != nil {
 		t.Error(err)
 	}
 	return n
