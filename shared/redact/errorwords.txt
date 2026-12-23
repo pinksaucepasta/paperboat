@@ -185,6 +185,7 @@ address_family
 address_in_use
 address_move_timeout
 address_not_available
+address_pending
 addresses
 addrlimit
 adds
@@ -3028,6 +3029,7 @@ hosted_relay
 hosthealth
 hostinstall
 hostname
+hostname_not_available
 hostruntimecmd
 hostruntimeentry
 hosts
@@ -5791,7 +5793,6 @@ public_key_sha256
 public_keys
 public_listener_capacity
 public_port
-public_port_taken
 public_refused
 public_tcp_idle_timeout
 public_tcp_listener
@@ -8109,8 +8110,7 @@ tunnel_delete
 tunnel_deleted
 tunnel_disable
 tunnel_domains
-tunnel_domains_live_route_hostname_unique
-tunnel_domains_live_web_hostname_unique
+tunnel_domains_live_hostname_unique
 tunnel_enable
 tunnel_endpoints
 tunnel_enrollment
@@ -8139,7 +8139,6 @@ tunnel_paused
 tunnel_pending
 tunnel_private_tcp
 tunnel_public_ports
-tunnel_public_ports_every_region
 tunnel_public_ports_owner
 tunnel_routes
 tunnel_routes_id_tunnel_unique
@@ -8406,6 +8405,7 @@ use_authorized_credential
 use_authorized_host
 use_custom_domain
 use_files
+use_region_address
 use_target_local_owner
 used
 used_by
@@ -8597,6 +8597,7 @@ watcher
 way
 web
 webhook
+websites
 websocket
 websocket_ticket
 weekly_active

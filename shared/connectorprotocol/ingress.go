@@ -188,7 +188,7 @@ type IngressBinding struct {
 	PublicationGeneration   uint64 `json:"publication_generation"`
 	ListenerID              string `json:"listener_id"`
 	PublicPort              uint16 `json:"public_port"`
-	// Entry names the region whose edges listen on PublicPort, or every one (nodemesh.EntryPort).
+	// Entry names the region whose edges listen on PublicPort (nodemesh.EntryPort).
 	Entry         string `json:"entry,omitempty"`
 	IdleTimeoutMS int32  `json:"idle_timeout_ms,omitempty"` // udp: how long a silent client keeps its flow
 }

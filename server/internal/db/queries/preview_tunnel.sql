@@ -66,7 +66,7 @@ WITH allocator AS MATERIALIZED (
   WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
   -- FROM allocator: the lock is held before a number is chosen.
-  SELECT paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text, sqlc.arg(every_region)::boolean)::integer AS port
+  SELECT paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text)::integer AS port
   FROM allocator
 )
 INSERT INTO tunnel_routes

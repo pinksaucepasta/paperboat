@@ -299,10 +299,6 @@ func TestTCPKeys(t *testing.T) {
 	if ValidKey("tcp:eu-west:10001") != nil || ValidKey("a.example.test") != nil {
 		t.Fatal("valid key refused")
 	}
-	every := EntryPort{Entry: EveryEntry, Port: 10001}
-	if port, ok := ParseUDPKey(UDPKey(every)); !ok || port != every || ValidKey(TCPKey(every)) != nil {
-		t.Fatalf("the key of a port of every region: %v %v", port, ok)
-	}
 	open := Open{V: 1, Name: TCPKey(eu), Visitor: "192.0.2.1:5000", From: "n1", Hop: ForwardHop}
 	if open.Validate() != nil || (Watch{Kind: WatchAdd, Names: []string{TCPKey(eu)}}).Validate() != nil || (Holder{Name: TCPKey(eu), NodeIDs: []string{"n1"}}).Validate() != nil {
 		t.Fatal("tcp key refused in a message")

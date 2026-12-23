@@ -301,7 +301,7 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 		t.Fatalf("the default region announced: %q, %v", byDefault, err)
 	}
 	lab, garage := entry(p.tteam), entry(other)
-	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.host == garage.host || !strings.HasPrefix(lab.host, "own-ports-lab-") {
+	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.host != "192.0.2.1" || garage.host != "192.0.2.1" {
 		t.Fatalf("own regions: %+v and %+v", lab, garage)
 	}
 	if err := choose(p.tteam, "Lab"); err != nil {
