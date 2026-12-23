@@ -7,146 +7,100 @@ import { apiBaseUrl, selfhostInstallUrl } from "../../site"
 const faq = [
   {
     q: "What do I need?",
-    a: "A Linux server with a public IP address: Ubuntu 22.04, 24.04 or 26.04, or Debian 12 or 13, on amd64 or arm64. The install line adds Docker if it is missing.",
+    a: "A Linux machine, a domain or a part of one, the account at the company that runs your domain's DNS, and an e-mail address for the first admin. A mail server is optional.",
   },
   {
-    q: "Is one server enough?",
-    a: "Yes. If it is down, tunnels that come in on it are down too. Add a second region if you want a backup: when one is down, the other takes over.",
+    q: "Do I need a public IP address?",
+    a: "Not if everyone is on your own network. On a private address everything works inside it only.",
   },
   {
-    q: "Do I need a domain?",
-    a: "For websites, yes: add your domain in the console and make the DNS records it shows. TCP and UDP tunnels also work without one, at the server's IP address and a port.",
+    q: "What is not in it?",
+    a: "Company sign-in set up per team and SCIM, seats and payments, sending the audit log to your own storage, running the server on several machines, billing pages and a public status page.",
   },
   {
-    q: "What still goes through Paperboat?",
-    a: "Sign-in, the console and its browser terminals. When a direct path fails, your machines may also use our relays, which only see encrypted traffic. In a personal workspace you can turn on <b>Use only my relays</b>.",
+    q: "What does the backup hold?",
+    a: "Your database: accounts, machines and settings. Recordings and other files are not in it, so copy the file storage yourself.",
   },
   {
-    q: "What can the server see?",
-    a: "As a relay, only encrypted traffic. As a tunnel server it ends the HTTPS of your websites, so whoever runs it can read those requests. That is the reason to run it yourself.",
+    q: "How do I update it?",
+    a: "Press Update on the Updates page, or run <code>pbh update</code>. Automatic updates are off until you turn them on.",
   },
   {
-    q: "Are there limits in my own region?",
-    a: "No plan limit on tunnels, TCP and UDP ones included, and traffic through it is never counted. Files sent through your relay have no size cap. Machines and browser terminals keep your plan's limits.",
+    q: "What does it cost?",
+    a: "Nothing. There are no plan limits, and teams and people are unlimited. The <code>server/ee</code> folder has a commercial licence and you don't need it for this.",
   },
   {
-    q: "How do I upgrade?",
-    a: "Press Update in the console, or run <code>pbh update</code> on the server. It keeps its data.",
-  },
-  {
-    q: "Which plans include it?",
-    a: "Every plan, Free included.",
+    q: "Can I only run a region and keep using your service?",
+    a: "Yes. Add a server in the console and your tunnels and relayed traffic go through it, on every plan.",
   },
 ]
 
 const uses = [
-  { title: "Close to your people", text: "Put a server in your city and your tunnels come in there, not half a continent away." },
-  { title: "HTTPS ends with you", text: "Visitors connect to your server, on your domain, and nobody else reads the requests." },
-  { title: "A busy game server", text: "Traffic through your own region never counts, however many friends join." },
-  { title: "Files of any size", text: "When there is no direct path, unlimited sends go through your own relay." },
+  { title: "Your data stays home", text: "Accounts, logs and settings live on your machine, and so do the recordings you keep there." },
+  { title: "A closed company network", text: "Run it on a private address, reachable from inside only." },
+  { title: "A homelab", text: "One machine runs everything, and you can move parts to others later." },
+  { title: "Sign in your way", text: "A password and a second factor, or any OpenID Connect provider." },
 ]
 
 const commands: [string, string][] = [
-  ["pbh status", "See what runs on the server"],
-  ["pbh doctor", "Check the server when something looks wrong"],
-  ["pbh update", "Update it, and keep its data"],
-  ["pb edge list", "See the regions your tunnels come in on"],
-  ["pb tunnel create play --tcp 25565 --region home", "Choose one of your regions for a tunnel"],
+  ["pbh status", "See what runs on the machine"],
+  ["pbh doctor", "Check it when something looks wrong"],
+  ["pbh apply", "Apply your changes to the settings file"],
+  ["pbh update", "Update every machine"],
+  ["pbh admin link", "Make a new one-time link for the first admin"],
 ]
 ---
 
 <Feature
   slug="self-hosting"
-  title="Run your own region for tunnels and relay | Paperboat"
-  description="Add a server of your own with one line. Your tunnels and relayed traffic go through it and never count on your plan."
-  headline="Your own region, on your own server"
+  title="Run your own Paperboat | Paperboat"
+  description="Run all of Paperboat on your own machine with one line: server, console, database, file storage, tunnels and relay."
+  headline="Run the whole of Paperboat yourself"
   faq={faq}
-  related={["tunnels", "private-access", "files"]}
-  compare={["tailscale", "ngrok", "netbird"]}
+  related={["tunnels", "private-access", "teams"]}
+  compare={["tailscale", "netbird", "pangolin"]}
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">Add a Linux server with one line. Your tunnels come in on it and your relayed traffic passes through it. No tunnel limit, no bandwidth counted.</p>
+  <p slot="lede">One line, a few questions, and your machine runs all of it. No plan limits.</p>
 
-  <div slot="visual" class="stage hv">
-    <div class="map">
-      <div class="d-float m m-a"><span class="ic mach" aria-hidden="true">▣</span><b>laptop</b></div>
-      <div class="d-float m m-b"><span class="ic mach" aria-hidden="true">▣</span><b>studio</b></div>
-      <div class="d-float m m-own">
-        <span class="ic own" aria-hidden="true">◇</span>
-        <div><b>your server</b><em>your region</em></div>
-      </div>
-      <div class="d-float m m-out"><span class="ic visit" aria-hidden="true">◎</span><b>visitors</b></div>
-      <svg class="lines" viewBox="0 0 400 220" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M70 40 C 140 40, 150 110, 200 110" />
-        <path d="M70 180 C 140 180, 150 110, 200 110" />
-        <path d="M200 110 C 260 110, 270 60, 330 60" />
-      </svg>
-    </div>
-    <div class="d-float card">
-      <div class="fhead"><b>This month</b><span>your region</span></div>
-      <ul class="kv">
-        <li><span>Relayed</span><code>182 GB</code></li>
-        <li><span>Tunnel traffic</span><code>64 GB</code></li>
-        <li><span>Counted on your plan</span><code class="zero">0 GB</code></li>
-      </ul>
+  <div slot="visual" class="stage">
+    <div class="solo">
+      <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} | sh`, "What do you want to do?", "> Set up my own Paperboat", "  Add this machine to my Paperboat", "  Restore from a backup"]} />
     </div>
   </div>
 
-  <Row id="setup-title" title="One line adds a server" points={["The line is good for one server, for one hour", "Docker is added if it is missing", "The console checks from outside that its ports are open"]}>
-    <p>Pick a region in the console, press Add server and paste the line it gives you. The server joins your region by itself.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} \\`, "    | sh -s -- \\", `    --api ${apiBaseUrl} \\`, "    --join $TOKEN"]} />
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row id="runs-title" title="One region is enough" flip points={["Tunnels and relay on one server", "Turn either off in the console", "Add a second region when you want a backup"]}>
-    <p>A small server at one place does it all. You choose in the console what it runs, and change it whenever you like.</p>
+  <Row id="get-title" title="What you get" points={["Server, web console and admin panel", "Database and file storage", "Tunnels and relay", "A watcher that checks the rest"]}>
+    <p>Everything runs on one machine. Say no to a part and give the address of one you already have, or put it on another machine.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
-          <div class="fhead"><b>home</b><span>your region</span></div>
+          <div class="fhead"><b>your server</b><span>one machine</span></div>
           <ul class="kv small">
-            <li><span>Tunnels</span><code class="zero">on</code></li>
-            <li><span>Relay</span><code class="zero">on</code></li>
-            <li><span>Ports checked from outside</span><code class="zero">open</code></li>
-            <li><span>Backup region</span><code>none</code></li>
+            <li><span>Server and console</span><code class="zero">on</code></li>
+            <li><span>Database</span><code>PostgreSQL</code></li>
+            <li><span>File storage</span><code>S3</code></li>
+            <li><span>Tunnels and relay</span><code class="zero">on</code></li>
           </ul>
         </div>
       </div>
     </Fragment>
   </Row>
 
-  <Row id="edge-title" title="Your addresses" points={["Websites on your own domain", "A game server at <code>home.acme.com:25565</code>, with one DNS record", "Or at the server's IP address, with none"]}>
-    <p>Visitors connect to your server, on your domain. Their HTTPS ends there and never touches ours.</p>
-    <Fragment slot="stage">
-      <div class="back d-float">
-        <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>api.dev.acme.com</span></div>
-        <div class="page" aria-hidden="true"><span></span><span></span><span class="short"></span></div>
-      </div>
-      <div class="front d-float">
-        <div class="fhead"><b>Served by</b><span>yours</span></div>
-        <ul class="kv">
-          <li><span>Region</span><code>home</code></li>
-          <li><span>HTTPS ends</span><code>on your server</code></li>
-        </ul>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row id="relay-title" title="Your relay" flip points={["It only sees encrypted traffic", "Files of any size in Unlimited mode", "Use only your own relays, if you want"]}>
-    <p>When two of your machines can't connect directly, they meet at your server. Your machines pick the relay that is closest.</p>
+  <Row id="need-title" title="What you need" flip points={["A Linux machine", "A domain, and its DNS account", "An e-mail address for the first admin"]}>
+    <p>Setup makes the DNS records and certificates itself. At the end it prints a one-time link to create the first admin.</p>
     <Fragment slot="stage">
       <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>Relays</b><span>for your machines</span></div>
-          <ul class="relays">
-            <li><span class="ic own" aria-hidden="true">◇</span><div><b>home</b><em>yours</em></div><code class="d-mono">12 ms</code></li>
-            <li><span class="ic hosted" aria-hidden="true">◇</span><div><b>eu-central</b><em>Paperboat</em></div><code class="d-mono">31 ms</code></li>
-          </ul>
-        </div>
+        <Term title="your server" lines={["This is what you get", "  Domain    boat.example.com", "  Admin     you@example.com", "> Set it up", "  Change a line"]} />
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="run-title" title="Look after it" points={["Settings in one file", "One press updates every machine", "Database backups you can restore with the same line"]}>
+    <p>Settings live in <code>/etc/paperboat/paperboat.env</code>. Audit events are kept for a year and network logs for 90 days. The Android app works with your server.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <Term title="your server" lines={["$ pbh apply", "$ pbh update"]} />
       </div>
     </Fragment>
   </Row>
