@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/jwks"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/managedssh"
@@ -476,14 +477,13 @@ var credentialPolicies = map[string]struct {
 
 // private_access grants use the audience for the concrete edge protocol. The
 // class remains one policy so its scope and lifetime cannot drift, while the
-// exact audience prevents an HTTP grant from being replayed for raw TCP (or a
-// preview grant for a durable tunnel).
+// exact audience prevents an HTTP grant from being replayed for raw TCP.
 func credentialAudienceAllowed(class, audience, defaultAudience string) bool {
 	if class != "private_access" {
 		return audience == defaultAudience
 	}
 	switch audience {
-	case "paperboat-preview-http", "paperboat-tunnel-http", "paperboat-tunnel-tcp":
+	case "paperboat-tunnel-http", "paperboat-tunnel-tcp":
 		return true
 	default:
 		return false
@@ -1239,20 +1239,21 @@ func validatePrivateAccessInput(input CredentialInput) error {
 	if !validCredentialBindingID(input.AccountID) || !validCredentialBindingID(input.UserID) || !validCredentialBindingID(input.MachineID) || !validCredentialBindingID(input.SessionID) || !validCredentialBindingID(input.ResourceID) || !validCredentialBindingID(input.RouteID) || !validCredentialBindingID(input.CarrierSessionID) || !validCredentialBindingID(input.EdgeNodeID) || !validPrivateAccessEpoch(input.EdgeProcessEpoch) || input.JTI == "" || input.AccessMode != "private" || input.InstallationGeneration < 1 || input.RouteGeneration < 1 || input.SessionGeneration < 1 || input.ProcessGeneration < 1 || input.ConfigGeneration < 1 || input.AssignmentGeneration < 1 {
 		return errors.New("private access identity bindings are incomplete")
 	}
-	if input.ResourceKind != "preview" && input.ResourceKind != "tunnel" {
+	leased := connectorprotocol.LeasedRoute(input.ResourceID, input.RouteID)
+	if input.ResourceKind != "tunnel" {
 		return errors.New("private access resource kind is invalid")
 	}
 	if input.Protocol != "http" && input.Protocol != "tcp" {
 		return errors.New("private access protocol is invalid")
 	}
-	if input.ResourceKind == "preview" && !ValidOperationID(input.OperationID) {
-		return errors.New("private preview operation binding is invalid")
+	if leased && !ValidOperationID(input.OperationID) {
+		return errors.New("private temporary tunnel operation binding is invalid")
 	}
-	if input.ResourceKind == "tunnel" && !validCredentialBindingID(input.ConnectorID) {
+	if !leased && !validCredentialBindingID(input.ConnectorID) {
 		return errors.New("private tunnel connector binding is invalid")
 	}
-	if input.Protocol == "tcp" && input.ResourceKind != "tunnel" {
-		return errors.New("private TCP is only supported for tunnels")
+	if input.Protocol == "tcp" && leased {
+		return errors.New("a temporary tunnel has no private TCP")
 	}
 	if !validPreviewLaunchHash(input.RequestHash) {
 		return errors.New("private access request hash is invalid")
@@ -1274,20 +1275,21 @@ func validatePrivateAccessClaims(claims CredentialClaims) error {
 	if !validCredentialBindingID(claims.AccountID) || !validCredentialBindingID(claims.UserID) || !validCredentialBindingID(claims.MachineID) || !validCredentialBindingID(claims.SessionID) || !validCredentialBindingID(claims.ResourceID) || !validCredentialBindingID(claims.RouteID) || !validCredentialBindingID(claims.CarrierSessionID) || !validCredentialBindingID(claims.EdgeNodeID) || !validPrivateAccessEpoch(claims.EdgeProcessEpoch) || claims.JTI == "" || claims.AccessMode != "private" || claims.InstallationGeneration < 1 || claims.RouteGeneration < 1 || claims.SessionGeneration < 1 || claims.ProcessGeneration < 1 || claims.ConfigGeneration < 1 || claims.AssignmentGeneration < 1 {
 		return errors.New("private access identity bindings are incomplete")
 	}
-	if claims.ResourceKind != "preview" && claims.ResourceKind != "tunnel" {
+	leased := connectorprotocol.LeasedRoute(claims.ResourceID, claims.RouteID)
+	if claims.ResourceKind != "tunnel" {
 		return errors.New("private access resource kind is invalid")
 	}
 	if claims.Protocol != "http" && claims.Protocol != "tcp" {
 		return errors.New("private access protocol is invalid")
 	}
-	if claims.ResourceKind == "preview" && !ValidOperationID(claims.OperationID) {
-		return errors.New("private preview operation binding is invalid")
+	if leased && !ValidOperationID(claims.OperationID) {
+		return errors.New("private temporary tunnel operation binding is invalid")
 	}
-	if claims.ResourceKind == "tunnel" && !validCredentialBindingID(claims.ConnectorID) {
+	if !leased && !validCredentialBindingID(claims.ConnectorID) {
 		return errors.New("private tunnel connector binding is invalid")
 	}
-	if claims.Protocol == "tcp" && claims.ResourceKind != "tunnel" {
-		return errors.New("private TCP is only supported for tunnels")
+	if claims.Protocol == "tcp" && leased {
+		return errors.New("a temporary tunnel has no private TCP")
 	}
 	if !validPreviewLaunchHash(claims.RequestHash) {
 		return errors.New("private access request hash is invalid")
@@ -1384,7 +1386,7 @@ func validPreviewLaunchETag(value, previewID string, expectedGeneration int64) b
 		return false
 	}
 	parts := strings.Split(strings.Trim(value, `"`), ":")
-	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "preview_lease" {
+	if len(parts) != 4 || parts[0] != "ptv1" || parts[1] != "tunnel" {
 		return false
 	}
 	decoded, err := base64url.Decode(parts[2])

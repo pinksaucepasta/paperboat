@@ -317,7 +317,7 @@ func TestCreateDefaultsPublicAndAllocatesRandomEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Preview.AccessMode != "public" || result.Preview.Persistent {
+	if result.Preview.AccessMode != "public" {
 		t.Fatalf("default preview policy = %#v", result.Preview)
 	}
 	if !regexp.MustCompile(`^https://[a-z]+-[a-z]+-[a-z]+-[0-9]{4}[.]preview[.]example[.]test$`).MatchString(result.Preview.Endpoint) {
@@ -1181,6 +1181,11 @@ type previewOwnerFailureRepository struct {
 
 func (r *previewOwnerFailureRepository) ResolvePreviewLeaseMachineAccountV1(context.Context, string, string, string) (string, error) {
 	return "", r.err
+}
+
+func (f *previewLeaseFake) TunnelTemporary(_ context.Context, id string) (bool, error) {
+	_, ok := f.leases[id]
+	return ok, nil
 }
 
 func TestPreviewOwnerDenialRetainsOriginalAndMixedFailure(t *testing.T) {

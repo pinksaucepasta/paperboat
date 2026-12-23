@@ -22,10 +22,12 @@ $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- One target: the tunnel for a preview made permanent (stored as #<id>, in an API token as <id>), NULL for another preview.
+-- One target: the tunnel for a preview made permanent, NULL for another preview. A policy file names both by #<id>, an API
+-- token's scope a preview by its id and a tunnel by its name.
 CREATE FUNCTION paperboat.policy_target_840(target text) RETURNS text LANGUAGE sql STABLE AS $$
 SELECT CASE WHEN target NOT LIKE 'preview:%' THEN target
- ELSE (SELECT 'tunnel:#' || h.tunnel_id FROM paperboat.preview_handovers h WHERE h.preview_id = ltrim(substr(target, 9), '#')) END
+ ELSE (SELECT 'tunnel:' || CASE WHEN target LIKE 'preview:#%' THEN '#' || t.id ELSE t.name END
+  FROM paperboat.preview_handovers h JOIN paperboat.tunnels t ON t.id = h.tunnel_id WHERE h.preview_id = ltrim(substr(target, 9), '#')) END
 $$;
 -- +goose StatementEnd
 

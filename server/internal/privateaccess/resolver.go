@@ -44,7 +44,7 @@ func (r *PreviewRouteResolver) ResolvePrivate(ctx context.Context, lookup Lookup
 	if r == nil || r.db == nil || ctx == nil {
 		return Binding{}, ErrIdentityUnavailable
 	}
-	if lookup.Request.ResourceKind != ResourcePreview || lookup.Request.OperationID == "" {
+	if lookup.Request.ResourceKind != ResourceTunnel || lookup.Request.OperationID == "" {
 		return Binding{}, ErrResourceNotFound
 	}
 	var b Binding
@@ -74,7 +74,7 @@ func (r *PreviewRouteResolver) ResolvePrivate(ctx context.Context, lookup Lookup
 	if !b.ExpiresAt.After(now) {
 		return Binding{}, newDenied(ReasonExpired)
 	}
-	b.ResourceKind, b.Protocol, b.Hostname = ResourcePreview, ProtocolHTTP, hostFromEndpoint(endpoint)
+	b.ResourceKind, b.Protocol, b.Hostname = ResourceTunnel, ProtocolHTTP, hostFromEndpoint(endpoint)
 	b.RouteGeneration, b.SessionGeneration, b.ProcessGeneration, b.ConfigGeneration, b.AssignmentGeneration =
 		uint64(routeGeneration), uint64(leaseGeneration), uint64(processGeneration), uint64(configGeneration), uint64(leaseGeneration)
 	return b, nil

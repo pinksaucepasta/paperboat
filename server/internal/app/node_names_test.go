@@ -11,10 +11,10 @@ import (
 func TestInfrastructureDomainIsTheAPIHostsDomain(t *testing.T) {
 	for url, want := range map[string]string{
 		"https://api.infra.test": "infra.test", "https://API.infra.test:8443": "infra.test", "https://infra.test": "",
-		"https://127.0.0.1": "", "https://localhost:1": "", "https://api.previews.test": "", "https://api.runtime.test": "",
+		"https://127.0.0.1": "", "https://localhost:1": "", "https://api.tunnels.test": "", "https://api.runtime.test": "",
 	} {
 		cfg := config.Config{RuntimeBaseDomain: "runtime.test"}
-		cfg.HTTP.PublicBaseURL, cfg.Preview.BaseDomain = url, "previews.test"
+		cfg.HTTP.PublicBaseURL, cfg.Tunnel.BaseDomain = url, "tunnels.test"
 		if got := infrastructureDomain(cfg); got != want {
 			t.Errorf("%s: %q, want %q", url, got, want)
 		}
@@ -30,7 +30,7 @@ func TestInfrastructureDomainIsTheAPIHostsDomain(t *testing.T) {
 }
 
 // A one-domain install (only PAPERBOAT_DOMAIN) names its global nodes beside the API host, under the domain itself:
-// previews and runtimes live under preview.D and runtime.D, so D is free of users' names.
+// tunnels and runtimes live under tunnel.D and runtime.D, so D is free of users' names.
 func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	env := map[string]string{"PAPERBOAT_DOMAIN": "example.test", "PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS": "true", "PAPERBOAT_CERTIFICATES_DNS_ZONE_ID": "zone"}
 	cfg, err := config.Load(context.Background(), config.LoadOptions{LookupEnv: func(k string) (string, bool) { v, ok := env[k]; return v, ok }})
@@ -38,7 +38,7 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := infrastructureDomain(cfg); got != "example.test" {
-		t.Fatalf("infrastructure domain %q, want example.test (previews %q, runtime %q)", got, cfg.Preview.BaseDomain, cfg.RuntimeBaseDomain)
+		t.Fatalf("infrastructure domain %q, want example.test (tunnels %q, runtime %q)", got, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain)
 	}
 	names := newNodeNames(nil, cfg, nil, nil)
 	if names == nil || names.Domain != "example.test" {

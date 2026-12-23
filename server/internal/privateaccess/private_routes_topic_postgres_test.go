@@ -112,8 +112,8 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 	// Nobody opens a public tunnel through a machine: its changes wake the app's wait, never the account's machines.
 	exec(`UPDATE paperboat.tunnels SET access_mode='public' WHERE id=$1`, f.leaseID)
 	before := generation(f.accountID)
-	app, err := hub.WaitAccount(ctx, f.accountID, map[string]int64{machineevents.TopicPreviewRoutes: 0}, time.Second)
-	if err != nil || app[machineevents.TopicPreviewRoutes] == 0 {
+	app, err := hub.WaitAccount(ctx, f.accountID, map[string]int64{machineevents.TopicTunnelRoutes: 0}, time.Second)
+	if err != nil || app[machineevents.TopicTunnelRoutes] == 0 {
 		t.Fatalf("app baseline = %v, %v", app, err)
 	}
 	for _, change := range []string{
@@ -131,7 +131,7 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 		exec(change, f.leaseID)
 		select {
 		case got := <-changed:
-			if got[machineevents.TopicPreviewRoutes] <= app[machineevents.TopicPreviewRoutes] {
+			if got[machineevents.TopicTunnelRoutes] <= app[machineevents.TopicTunnelRoutes] {
 				t.Fatalf("%s: the app's wait answered %v", change, got)
 			}
 			app = got

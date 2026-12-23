@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/access"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -15,8 +18,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
-	"slices"
-	"strings"
 )
 
 func (s *Service) fileTransferDescriptor(ctx context.Context, userID, sourceMachineID, destinationMachineID, cliClientSessionID, sessionID, requestID, manifestDigest string, intent TransferIntent) (FileTransferDescriptor, error) {
@@ -193,7 +194,7 @@ func machineConnectionState(connectable bool, state string) string {
 func setCanonicalMachineIdentity(response *ConnectionDescriptor, row dbsqlc.UserMachine) {
 	response.MachineGeneration = row.InstallationGeneration
 	response.Schema = terminalprotocol.DescriptorSchemaV1
-	response.Capabilities = []string{terminalprotocol.CapabilityTerminal, terminalprotocol.CapabilityFileTransfer, terminalprotocol.CapabilityPreview}
+	response.Capabilities = []string{terminalprotocol.CapabilityTerminal, terminalprotocol.CapabilityFileTransfer, terminalprotocol.CapabilityTunnel}
 	response.Environment = terminalprotocol.Environment{ID: row.EnvironmentID, Kind: terminalprotocol.EnvironmentMachine, ResourceID: row.ID, Alias: row.Alias, State: machineConnectionState(response.Connectable, row.State), Root: row.WorkspaceRoot}
 }
 

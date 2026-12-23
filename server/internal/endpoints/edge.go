@@ -144,10 +144,7 @@ func scanEdgeAdmissionsWithRemovals(rows pgx.Rows, expiresAt time.Time) ([]runti
 		a.Binding.RouteID, a.Binding.RouteGeneration = route, uint64(revision)
 		a.RouteRevision, a.AttachmentGeneration = uint64(revision), uint64(generation)
 		a.Hostname, a.EndpointID, a.AccessMode = hostname, endpoint, access
-		a.RouteKind = runtimewire.EndpointPublicRouteKind
-		if access != "public" {
-			a.RouteKind = runtimewire.EndpointRestrictedRouteKind
-		}
+		a.RouteKind = runtimewire.TunnelRouteKind
 		a.ExpiresAt = expiresAt
 		out = append(out, a)
 	}

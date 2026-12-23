@@ -168,7 +168,7 @@ func NewCertificateRuntime(config CertificateRuntimeConfig) (*CertificateRuntime
 		return nil, fmt.Errorf("%w: certificate worker: %w", ErrCertificateRuntimeUnavailable, err)
 	}
 	var platformWorker *PlatformCertificateWorker
-	if config.PlatformBases.PreviewBaseDomain != "" || config.PlatformBases.TunnelBaseDomain != "" || config.PlatformEdgeTargets != nil {
+	if config.PlatformBases.TunnelBaseDomain != "" || config.PlatformEdgeTargets != nil {
 		platformWorker, err = NewPlatformCertificateWorker(PlatformCertificateWorkerConfig{
 			Database: config.Database, Bases: config.PlatformBases, EdgeTargets: config.PlatformEdgeTargets,
 			Issuer: config.Issuer, CAA: config.CAA, Keys: config.Keys,

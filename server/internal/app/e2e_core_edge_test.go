@@ -125,7 +125,7 @@ func (e *e2eCore) startEdge() error {
 			{"capability": "tunnel", "tcp_port": atoi(e.ports.tunnelTCP), "quic_port": atoi(e.ports.tunnelQUIC), "region": "e2e", "failure_domain": "e2e"},
 			{"capability": "relay", "tcp_port": atoi(e.ports.relayTCP), "quic_port": atoi(e.ports.relayQUIC), "region": "e2e", "failure_domain": "e2e"},
 		},
-		"preview_domain": "public.example.test", "tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
+		"tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
 		"browser_access": true, // pbh install's default: sign-ins and access keys
 		"control_ca":     filepath.Join(e.work, "ca.pem"),
 	})

@@ -991,14 +991,14 @@ SELECT r.id AS route_id, r.desired_revision AS route_revision, r.environment_id,
           AND r.applied_generation = c.generation
          THEN 'ready'::text
          ELSE 'pending'::text
-       END AS preview_state,
+       END AS route_state,
        CASE
          WHEN r.applied_revision = r.desired_revision
           AND r.applied_node_id = c.edge_node_id
           AND r.applied_generation = c.generation
          THEN ''::text
          ELSE 'route_not_applied'::text
-       END AS preview_reason
+       END AS route_reason
 FROM control_routes r
 JOIN control_connector_generations c ON c.environment_id = r.environment_id AND c.connector_id = r.connector_id
 JOIN user_machines m ON m.id = c.machine_id AND m.environment_id = c.environment_id

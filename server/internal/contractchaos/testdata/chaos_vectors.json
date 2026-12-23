@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "schema": "paperboat.preview-tunnel/v1",
+  "schema": "paperboat.tunnel/v1",
   "cases": [
     {
       "id": "resources-config-snapshot-truncated",

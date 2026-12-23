@@ -27,7 +27,7 @@ func TestPreviewAttachmentAdapterPreservesVerifierOutageCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/previews/preview_1/attachment", nil)
+	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels/preview_1/attachment", nil)
 	request.Header.Set("Authorization", "Bearer machine_credential")
 	request.Header.Set("X-Paperboat-Machine-Identity", "machine_credential")
 	request.Header.Set("X-Paperboat-Machine-Proof", "cHJvb2Y")

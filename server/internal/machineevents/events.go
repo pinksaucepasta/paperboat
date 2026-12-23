@@ -22,7 +22,6 @@ import (
 const (
 	TopicMachineAccess = "machine_access"
 	TopicPeerNetwork   = "peer_network"
-	TopicPreviews      = "previews"
 	TopicTunnels       = "tunnels"
 	TopicConfig        = "config"
 	TopicInventory     = "inventory"
@@ -35,9 +34,9 @@ const (
 	// TopicPrivateRoutes moves when the private-access routes a machine can open change (a route becoming
 	// ready, stopping, moving edge or changing audience). Time-only expiry does not move it.
 	TopicPrivateRoutes = "private_routes"
-	// TopicPreviewRoutes moves when the route of any preview of the account changes, a public one's too. Only the app's
-	// account wait has it: no machine opens a public preview through us (migration 733).
-	TopicPreviewRoutes = "preview_routes"
+	// TopicTunnelRoutes moves when the route of any tunnel of the account changes, a public one's too. Only the app's
+	// account wait has it: no machine opens a public tunnel through us (migrations 733 and 843).
+	TopicTunnelRoutes = "tunnel_routes"
 	// TopicMachineUpdates moves when the update state of a machine the account lists changes. Only WaitInventory (an open
 	// console) hears it: daemons do not show it, and a fleet update would make each of them list its machines at every step.
 	TopicMachineUpdates = "machine_updates"
@@ -60,7 +59,7 @@ const (
 	TopicEdges = "edges"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
@@ -448,7 +447,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicTunnelRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -599,7 +598,7 @@ func (h *Hub) changedAccount(ctx context.Context, account string, known map[stri
 	return changed, rows.Err()
 }
 
-// appKey is the key of the account topics no daemon hears (publish_preview_routes, PublishMachineUpdate).
+// appKey is the key of the account topics no daemon hears (publish_tunnel_routes, PublishMachineUpdate).
 func appKey(account string) string { return "app:" + account }
 
 // accountKey is the subscription key, and the notification payload, of an account's topics.

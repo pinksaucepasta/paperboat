@@ -16,7 +16,6 @@ var auditEvents = map[string]Event{
 	"machine.setup":                    {Name: "machine_enrolled", Props: map[string]string{"via": "cli"}},
 	"user_machine.enrollment_approved": {Name: "machine_enrolled", Props: map[string]string{"via": "console"}},
 	"team.create":                      {Name: "team_created"},
-	"preview.created":                  {Name: "feature_used", Props: map[string]string{"feature": "preview"}},
 	"tunnel.created":                   {Name: "feature_used", Props: map[string]string{"feature": "tunnel"}},
 	"environment.vault.created":        {Name: "feature_used", Props: map[string]string{"feature": "env"}},
 	"recipe.created":                   {Name: "feature_used", Props: map[string]string{"feature": "recipe"}},

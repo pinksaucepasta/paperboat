@@ -37,8 +37,8 @@ import (
 )
 
 const (
-	Schema       = "paperboat.preview-tunnel/v1"
-	Kind         = "preview_lease"
+	Schema       = tunnelshared.Schema
+	Kind         = tunnelshared.Kind
 	DefaultLease = 30 * time.Minute
 	// DefaultMaxLease is the host runtime's BackgroundPreviewMaximumTTL: a background
 	// preview without a TTL runs until stopped; the ceiling only bounds the lease row (+1h clock-skew headroom).
@@ -52,6 +52,7 @@ const (
 	maxPreviewCursorPayload     = 1024
 	maxPreviewCursorEncoded     = 2048
 	maximumCreateTries          = 8
+	cursorKind                  = "temporary_tunnel" // its cursors are not the lasting tunnels'
 )
 
 var (
@@ -77,6 +78,7 @@ type Repository interface {
 	VerifyPreviewLeaseOwnerV1(context.Context, string, string, string) (bool, error)
 	VerifyPreviewLeaseRenewOwnerV1(context.Context, string, string, string) (bool, error)
 	ResolvePreviewLeaseMachineAccountV1(context.Context, string, string, string) (string, error)
+	TunnelTemporary(context.Context, string) (bool, error)
 	GetPreviewLeaseV1(context.Context, string, string) (previewtunnelstore.PreviewLeaseRecord, error)
 	GetPreviewLeaseCreateOperationV1(context.Context, string, string) (dbsqlc.Operation, error)
 	ListPreviewLeasesV1(context.Context, previewtunnelstore.ListPreviewLeasesV1Input) ([]previewtunnelstore.PreviewLeaseRecord, error)
@@ -151,50 +153,15 @@ type MutationRequest struct {
 	RequestHash        [sha256.Size]byte
 }
 
-type EndpointState string
-
 const (
-	EndpointReady                EndpointState = "ready"
-	EndpointCustomDomainNotReady EndpointState = "custom_domain_not_ready"
+	EndpointReady                = "ready"
+	EndpointCustomDomainNotReady = "custom_domain_not_ready"
 	// EndpointEnded is a lease that ended (stopped, expired or its owner disconnected): it has no endpoint.
-	EndpointEnded EndpointState = "ended"
+	EndpointEnded = "ended"
 )
 
-type Preview struct {
-	RouteID          string                `json:"route_id,omitempty"`
-	Schema           string                `json:"schema"`
-	Kind             string                `json:"kind"`
-	ID               string                `json:"id"`
-	AccountID        string                `json:"account_id"`
-	ActorID          string                `json:"actor_id"`
-	OwnerMachineID   string                `json:"owner_machine_id"`
-	OwnerSessionID   string                `json:"owner_session_id"`
-	OwnerSessionKind string                `json:"owner_session_kind"`
-	Target           Target                `json:"target"`
-	AccessMode       string                `json:"access_mode"`
-	Persistent       bool                  `json:"persistent"`
-	Endpoint         string                `json:"endpoint"`
-	EndpointState    EndpointState         `json:"endpoint_state"`
-	LeaseDeadline    time.Time             `json:"lease_deadline"`
-	UserDeadline     *time.Time            `json:"user_deadline"`
-	State            string                `json:"state"`
-	AllocationState  string                `json:"allocation_state"`
-	EdgeState        string                `json:"edge_state"`
-	OriginState      string                `json:"origin_state"`
-	CreatedAt        time.Time             `json:"created_at"`
-	LastRenewedAt    time.Time             `json:"last_renewed_at"`
-	Domains          []tunnelv1.DomainView `json:"domains"`
-	// EffectiveAccess and UpgradeURL: see tunnelv1.Tunnel (shared). A public preview on the Free plan is
-	// signin_required_free.
-	EffectiveAccess string `json:"effective_access,omitempty"`
-	UpgradeURL      string `json:"upgrade_url,omitempty"`
-	// AllowedViewers: see tunnelv1.Tunnel (shared).
-	AllowedViewers *int `json:"allowed_viewers,omitempty"`
-	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
-	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
-	// Permanent: the tunnel was made lasting. It has the same id and address and is in the list of tunnels.
-	Permanent bool `json:"permanent,omitempty"`
-}
+// Preview is a temporary tunnel; its JSON is the tunnel with its lease.
+type Preview = tunnelshared.Leased
 
 type PreviewResult struct {
 	Preview Preview
@@ -340,7 +307,7 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 		requestHash = hashCreateRequest(input)
 	}
 	for attempt := 0; attempt < maximumCreateTries; attempt++ {
-		leaseID, err := s.newID("preview")
+		leaseID, err := s.newID("tunnel")
 		if err != nil {
 			return CreateResult{}, fmt.Errorf("allocate preview lease ID: %w", err)
 		}
@@ -609,6 +576,11 @@ func (s *Service) Get(ctx context.Context, request previewtunnelapi.RequestConte
 		}
 	}
 	return PreviewResult{Preview: view, ETag: previewtunnelapi.ETag(Kind, lease.ID, lease.Generation)}, nil
+}
+
+// Temporary reports whether only a lease keeps this tunnel; false for one that does not exist.
+func (s *Service) Temporary(ctx context.Context, tunnelID string) (bool, error) {
+	return s.repository.TunnelTemporary(ctx, tunnelID)
 }
 
 func (s *Service) List(ctx context.Context, request previewtunnelapi.RequestContext, rawCursor string, limit int) (PreviewPage, error) {
@@ -1011,22 +983,9 @@ func (s *Service) previewView(ctx context.Context, row previewtunnelstore.Previe
 	return views[0], nil
 }
 
-// previewViews describes a page of previews with one query for their routes and one for their domains (a list
+// previewViews describes a page of previews with one query for their domains (a list
 // ran two queries per preview, 104 for a 50-preview page).
 func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.PreviewLeaseRecord) ([]Preview, error) {
-	previews := make(map[string]string, len(rows))
-	for _, row := range rows {
-		previews[row.ID] = row.AccountID
-	}
-	routes := map[string]string{}
-	if reader, ok := s.repository.(interface {
-		CurrentPreviewRoutes(context.Context, map[string]string) (map[string]string, error)
-	}); ok {
-		var err error
-		if routes, err = reader.CurrentPreviewRoutes(ctx, previews); err != nil {
-			return nil, err
-		}
-	}
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
 		ids = append(ids, row.ID)
@@ -1051,7 +1010,6 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 	out := make([]Preview, 0, len(rows))
 	for _, row := range rows {
 		view := previewView(row)
-		view.RouteID = routes[row.ID]
 		if gated != nil {
 			view.EffectiveAccess = view.AccessMode
 		}
@@ -1071,7 +1029,7 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 
 func (s *Service) authorize(request previewtunnelapi.RequestContext, action string) error {
 	return previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{
-		AccountID: request.Actor.AccountID, Resource: "previews", Action: action,
+		AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action,
 	})
 }
 
@@ -1168,13 +1126,13 @@ func previewView(row previewtunnelstore.PreviewLeaseRecord) Preview {
 		endpoint, endpointState = "", EndpointEnded
 	}
 	view := Preview{
-		Schema: Schema, Kind: Kind, ID: row.ID, AccountID: row.AccountID, ActorID: row.ActorID,
+		ID: row.ID, Name: row.Name, AccountID: row.AccountID, ActorID: row.ActorID, Generation: row.Generation, ETag: previewtunnelapi.ETag(Kind, row.ID, row.Generation),
 		OwnerMachineID: row.OwnerMachineID, OwnerSessionID: row.OwnerSessionID, OwnerSessionKind: row.OwnerSessionKind,
 		Target: Target{Scheme: row.TargetScheme, Address: row.TargetAddress, HostHeader: row.HostHeader.String}, AccessMode: row.AccessMode,
-		Persistent: false, Endpoint: endpoint, EndpointState: endpointState, LeaseDeadline: row.LeaseDeadline.UTC(), UserDeadline: nil,
+		Endpoint: endpoint, EndpointState: endpointState, LeaseDeadline: row.LeaseDeadline.UTC(), UserDeadline: nil,
 		State: state, AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
 		CreatedAt: row.CreatedAt.UTC(), LastRenewedAt: row.LastRenewedAt.UTC(), Domains: make([]tunnelv1.DomainView, 0),
-		Permanent: row.Converted,
+		RouteID: row.TunnelRouteID, Permanent: row.Converted,
 	}
 	if row.UserDeadline.Valid {
 		deadline := row.UserDeadline.Time.UTC()
@@ -1396,7 +1354,7 @@ func (c *cursorCodec) Encode(value previewCursor) (string, error) {
 		return "", previewtunnelapi.ErrInvalidCursor
 	}
 	value.Version = previewCursorVersion
-	value.Kind = Kind
+	value.Kind = cursorKind
 	payload, err := json.Marshal(value)
 	if err != nil {
 		return "", err
@@ -1437,7 +1395,7 @@ func (c *cursorCodec) Decode(raw, accountID string) (previewCursor, error) {
 	var value previewCursor
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil || decoder.Decode(&struct{}{}) != io.EOF || value.Version != previewCursorVersion || value.Kind != Kind || value.AccountID != accountID || value.ID == "" || value.CreatedAt.IsZero() {
+	if err := decoder.Decode(&value); err != nil || decoder.Decode(&struct{}{}) != io.EOF || value.Version != previewCursorVersion || value.Kind != cursorKind || value.AccountID != accountID || value.ID == "" || value.CreatedAt.IsZero() {
 		return previewCursor{}, previewtunnelapi.ErrInvalidCursor
 	}
 	return value, nil

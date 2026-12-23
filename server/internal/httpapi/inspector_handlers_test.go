@@ -41,7 +41,6 @@ func inspectorHTTPFixture(t *testing.T, ctx context.Context, database *db.DB, no
 	owner, mate = "usr_ih_owner_"+suffix, "usr_ih_mate_"+suffix
 	teamID := "team_ih_" + suffix
 	lease = "prv_ih_" + suffix
-	operation := "op_ih_" + suffix
 	session := "owner-session-ih-" + suffix
 	machine := "mch_ih_" + suffix
 	node = "edge-ih-" + suffix
@@ -60,19 +59,16 @@ func inspectorHTTPFixture(t *testing.T, ctx context.Context, database *db.DB, no
 	publicKey := base64.RawURLEncoding.EncodeToString(machinePublic)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,public_identity_key,installation_generation,worker_generation,worker_service_scope,connector_state) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,$4,1,1,'system','ready')`, machine, owner, "env_ih_"+suffix, publicKey)
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',$3)`, node, "epoch-ih-"+suffix, now)
-	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,allocation_state,edge_state,origin_state,terminal_state,created_at,last_renewed_at) VALUES('foreground',$1,$2,$3,$3,$4,$5,'http','127.0.0.1:3000','team',$6,'ready','ready','ready','active',$7,$7)`, lease, "https://ih-"+suffix+".preview.example.test", owner, machine, session, now.Add(time.Hour), now)
-	operationHash := sha256.Sum256([]byte("ih-operation:" + operation))
-	exec(`INSERT INTO paperboat.operations(id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,retrying,outcome,correlation_id,created_at,updated_at) VALUES($1,$2,$1,$3,'preview.create','preview_lease',$4,'connecting','running',60,false,'changed',$5,$6,$6)`, operation, owner, operationHash[:], lease, "cor_"+operation, now)
-	exec(`INSERT INTO paperboat.preview_lease_create_operations(account_id,preview_id,operation_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, owner, lease, operation)
-	testutil.EnginePreview{Suffix: suffix, Lease: lease, Account: owner, Machine: machine, Node: node, Epoch: "epoch-ih-" + suffix, PublicKey: publicKey, RouteRevision: 4, Now: now}.Serve(t, exec)
+	testutil.LeasedTunnel{ID: lease, Host: "ih-" + suffix + ".tunnel.example.test", Account: owner, Machine: machine, Session: session, AccessMode: "team", Created: now, Deadline: now.Add(time.Hour), Ready: true}.Insert(t, database.SQL())
+	testutil.ServedLease{Suffix: suffix, Tunnel: lease, Account: owner, Machine: machine, Node: node, Epoch: "epoch-ih-" + suffix, PublicKey: publicKey, RouteRevision: 4, Now: now}.Serve(t, exec)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,created_at,updated_at) VALUES($1,$2,$1,'active','team',3,$3,$4,$6,$2,$5,$5)`, tunnel, owner, "endpoint_00000000-0000-4000-8000-"+suffix[len(suffix)-12:], "https://00000000-0000-8000-8000-"+suffix[len(suffix)-12:]+".tunnels.example.test", now, machine)
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,origin_scheme,origin_address,generation,desired_state,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,'web','http','catch_all','http','127.0.0.1:3000',7,'active',$3,$3,$4,$4)`, route, tunnel, owner, now)
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, teamID, owner)
 	// Team grants authorize only on a paid team.
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,$3,$4)`, "bw_"+teamID, teamID, now.Add(-time.Hour), now.Add(time.Hour))
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, teamID, owner, mate)
-	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'preview',$2,$3,true,1)`, teamID, lease, owner)
-	teamstest.SetResourceAccess(t, database, teamID, mate, "preview", lease, "inspect", true)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'tunnel',$2,$3,true,1)`, teamID, lease, owner)
+	teamstest.SetResourceAccess(t, database, teamID, mate, "tunnel", lease, "inspect", true)
 	t.Cleanup(func() {
 		c := context.Background()
 		del := func(q string, args ...any) {
@@ -83,8 +79,7 @@ func inspectorHTTPFixture(t *testing.T, ctx context.Context, database *db.DB, no
 		del(`DELETE FROM paperboat.inspector_credentials WHERE account_id IN($1,$2)`, owner, mate)
 		del(`DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, teamID)
 		del(`DELETE FROM paperboat.teams WHERE team_id=$1`, teamID)
-		del(`DELETE FROM paperboat.preview_leases WHERE id=$1`, lease)
-		del(`DELETE FROM paperboat.operations WHERE id=$1`, operation)
+		del(`DELETE FROM paperboat.tunnels WHERE id=$1`, lease)
 		del(`DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel)
 		del(`DELETE FROM paperboat.control_environments WHERE id IN (SELECT environment_id FROM paperboat.user_machines WHERE id=$1)`, machine)
 		del(`DELETE FROM paperboat.user_machines WHERE id=$1`, machine)

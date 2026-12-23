@@ -19,7 +19,7 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"PAPERBOAT_ENV":                      "test",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": "local.example.test",
 		"PAPERBOAT_DOMAIN":                   "preview.example.test",
-		"PAPERBOAT_PREVIEW_BASE_DOMAIN":      "preview.example.test",
+		"PAPERBOAT_TUNNEL_BASE_DOMAIN":       "links.example.test",
 		"PAPERBOAT_HTTP_ADDRESS":             "127.0.0.1:9090",
 		"PAPERBOAT_ENCRYPTION_KEY_FILE":      "/run/secrets/encryption",
 		"PAPERBOAT_SESSION_KEYS":             "one,two",
@@ -46,8 +46,8 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	if cfg.LocalAccessBaseDomain != "local.example.test" {
 		t.Fatalf("local access domain = %q", cfg.LocalAccessBaseDomain)
 	}
-	if cfg.Preview.BaseDomain != "preview.example.test" {
-		t.Fatalf("preview base domain = %q", cfg.Preview.BaseDomain)
+	if cfg.Tunnel.BaseDomain != "links.example.test" {
+		t.Fatalf("tunnel base domain = %q", cfg.Tunnel.BaseDomain)
 	}
 	if cfg.HTTP.Address != "127.0.0.1:9090" {
 		t.Fatalf("address = %q", cfg.HTTP.Address)
@@ -71,13 +71,13 @@ func TestValidationRejectsInvalidRuntimeBaseDomain(t *testing.T) {
 	}
 }
 
-func TestValidationRejectsInvalidPreviewAndTunnelBaseDomains(t *testing.T) {
+func TestValidationRejectsInvalidTunnelBaseDomains(t *testing.T) {
 	for _, test := range []struct {
 		name   string
 		mutate func(*Config)
 		want   string
 	}{
-		{name: "preview URL", mutate: func(cfg *Config) { cfg.Preview.BaseDomain = "https://preview.example.test" }, want: "preview.base_domain"},
+		{name: "tunnel URL", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "https://tunnel.example.test" }, want: "tunnel.base_domain"},
 		{name: "tunnel port", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "tunnels.example.test:443" }, want: "tunnel.base_domain"},
 		{name: "tunnel single label", mutate: func(cfg *Config) { cfg.Tunnel.BaseDomain = "localhost" }, want: "tunnel.base_domain"},
 	} {
@@ -171,8 +171,7 @@ func validProductionConfig() Config {
 	cfg.LocalAccessBaseDomain = "local.example.test"
 	cfg.ReleaseDirectory = "/srv/paperboat-releases"
 	cfg.ReleaseBaseURL = "https://get.example.test"
-	cfg.Preview.BaseDomain = "preview.example.test"
-	cfg.Tunnel.BaseDomain = "preview.example.test"
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
 	cfg.CLIAuth.MintActiveKeyID = "current"
 	cfg.Secrets.MintSigningKeys = []string{"current:" + base64.RawURLEncoding.EncodeToString(make([]byte, 32))}
 	cfg.Diagnostics.ObjectEndpoint = "https://diagnostics.example.test"
@@ -311,10 +310,9 @@ func TestValidationRejectsInvalidCLIAuthURLAndTrustedProxyCIDR(t *testing.T) {
 	}
 }
 
-func TestValidationRequiresCLIAndPreviewTunnelScopes(t *testing.T) {
+func TestValidationRequiresCLIScopes(t *testing.T) {
 	for _, missing := range []string{
-		"machines:read", "machines:connect", "previews:read", "previews:write",
-		"tunnels:read", "tunnels:write", "operations:read", "operations:write",
+		"machines:read", "machines:connect", "tunnels:read", "tunnels:write", "operations:read", "operations:write",
 	} {
 		t.Run(missing, func(t *testing.T) {
 			cfg := Default()
@@ -522,18 +520,18 @@ func TestValidationRejectsAnAutomaticBoundOver2GB(t *testing.T) {
 	}
 }
 
-func TestBrowserLoginOriginMustStayOutOfPreviewAndTunnelDomains(t *testing.T) {
-	for _, origin := range []string{"https://customer.preview.example.test", "https://a.app.preview.example.test", "https://preview.example.test", "https://x.tunnels.example.test"} {
+func TestBrowserLoginOriginMustStayOutOfTheTunnelDomain(t *testing.T) {
+	for _, origin := range []string{"https://customer.tunnel.example.test", "https://a.app.tunnel.example.test", "https://tunnel.example.test"} {
 		cfg := Default()
-		cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnels.example.test"
+		cfg.Tunnel.BaseDomain = "tunnel.example.test"
 		cfg.HTTP.BrowserLoginOrigin = origin
-		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "inside a preview or tunnel domain") {
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "inside the tunnel domain") {
 			t.Fatalf("login origin %q: %v, want refusal", origin, err)
 		}
 	}
 	cfg := Default()
-	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnels.example.test"
-	for _, origin := range []string{"https://app.example.test", "https://app.preview.example.test"} { // app. is a reserved label
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
+	for _, origin := range []string{"https://app.example.test", "https://app.tunnel.example.test"} { // app. is a reserved label
 		cfg.HTTP.BrowserLoginOrigin = origin
 		if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
 			t.Fatalf("console %q refused: %v", origin, err)
@@ -542,9 +540,9 @@ func TestBrowserLoginOriginMustStayOutOfPreviewAndTunnelDomains(t *testing.T) {
 }
 
 func TestBrowserLoginOriginMustBeWrittenAsABrowserSendsIt(t *testing.T) {
-	for _, origin := range []string{"https://App.Example.Test", "https://app.example.test:443", "https://app.example.test.", "https://APP.PREVIEW.EXAMPLE.TEST"} {
+	for _, origin := range []string{"https://App.Example.Test", "https://app.example.test:443", "https://app.example.test.", "https://APP.TUNNEL.EXAMPLE.TEST"} {
 		cfg := Default()
-		cfg.Preview.BaseDomain = "preview.example.test"
+		cfg.Tunnel.BaseDomain = "tunnel.example.test"
 		cfg.HTTP.BrowserLoginOrigin = origin
 		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "as a browser sends it") {
 			t.Fatalf("login origin %q: %v, want refusal", origin, err)
@@ -627,8 +625,8 @@ func TestProductionRequiresReleaseBaseURL(t *testing.T) {
 	}
 }
 
-func TestProductionRefusesARuntimeDomainOverlappingThePreviewOrTunnelDomain(t *testing.T) {
-	for _, overlap := range []string{"preview.example.test", "runtime.preview.example.test", "example.test"} {
+func TestProductionRefusesARuntimeDomainOverlappingTheTunnelDomain(t *testing.T) {
+	for _, overlap := range []string{"tunnel.example.test", "runtime.tunnel.example.test", "example.test"} {
 		cfg := validProductionConfig()
 		cfg.RuntimeBaseDomain = overlap
 		err := cfg.Validate()
@@ -639,19 +637,7 @@ func TestProductionRefusesARuntimeDomainOverlappingThePreviewOrTunnelDomain(t *t
 	cfg := validProductionConfig()
 	cfg.RuntimeBaseDomain = "runtime.other.test"
 	if err := cfg.Validate(); err != nil {
-		t.Fatalf("a runtime domain outside the preview and tunnel domains: %v", err)
-	}
-}
-
-func TestProductionRefusesASeparateTunnelDomain(t *testing.T) {
-	cfg := validProductionConfig()
-	cfg.Tunnel.BaseDomain = "tunnel.example.test"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "separate tunnel domain not supported yet") {
-		t.Fatalf("validation error = %v", err)
-	}
-	cfg.Tunnel.BaseDomain = cfg.Preview.BaseDomain
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("equal preview and tunnel domains: %v", err)
+		t.Fatalf("a runtime domain outside the tunnel domain: %v", err)
 	}
 }
 

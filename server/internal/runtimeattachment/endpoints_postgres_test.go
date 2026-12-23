@@ -271,7 +271,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 			endpointRoute = v
 		}
 	}
-	if endpointRoute.EndpointID != lease || endpointRoute.Hostname != host || endpointRoute.AccessMode != "team" || endpointRoute.RouteKind != runtimewire.EndpointRestrictedRouteKind {
+	if endpointRoute.EndpointID != lease || endpointRoute.Hostname != host || endpointRoute.AccessMode != "team" || endpointRoute.RouteKind != runtimewire.TunnelRouteKind {
 		t.Fatalf("endpoint admission = %+v", endpointRoute)
 	}
 	// Same carrier identity as the runtime route on this edge, its own route id.
@@ -466,7 +466,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	for _, edge := range []previewattachment.PreviewEdgeIdentity{f.edge, f.backupEdge} {
 		for attempt := 0; attempt < 20; attempt++ { // the pair has no row order; repeat so a wrong pick shows
 			binding, err := resolver.ResolvePrivate(ctx, privateaccess.Lookup{AccountID: account, Edge: privateaccess.EdgeIdentity{NodeID: edge.NodeID, ProcessEpoch: edge.ProcessEpoch},
-				Request: privateaccess.Request{ResourceKind: privateaccess.ResourcePreview, ResourceID: lease, OperationID: lease}})
+				Request: privateaccess.Request{ResourceKind: privateaccess.ResourceTunnel, ResourceID: lease, RouteID: lease, OperationID: lease}})
 			if err != nil || binding.EdgeNodeID != edge.NodeID || binding.EdgeProcessEpoch != edge.ProcessEpoch {
 				t.Fatalf("private preview binding for edge %s = %+v, %v; want that edge's own route", edge.NodeID, binding, err)
 			}

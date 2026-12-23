@@ -146,7 +146,7 @@ func tunnelList(service tunnelv1.API) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		filters, valid := readCursorInventoryQuery(w, r, []string{tunnelv1.DesiredActive, tunnelv1.DesiredPaused, tunnelv1.DesiredDeleted}, "machine_id")
+		filters, valid := readCursorInventoryQuery(w, r, []string{tunnelv1.DesiredActive, tunnelv1.DesiredPaused, tunnelv1.DesiredDeleted}, "machine_id", "lifetime")
 		if !valid {
 			return
 		}
@@ -215,8 +215,8 @@ func tunnelMakeLasting(service tunnelv1.API) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		hash := sha256.Sum256([]byte(r.PathValue("preview_id") + "\n" + document.Name))
-		result, err := service.MakeLasting(r.Context(), request, r.PathValue("preview_id"), document.Name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: hash})
+		hash := sha256.Sum256([]byte(tunnelIDFromPath(r) + "\n" + document.Name))
+		result, err := service.MakeLasting(r.Context(), request, tunnelIDFromPath(r), document.Name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: hash})
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return

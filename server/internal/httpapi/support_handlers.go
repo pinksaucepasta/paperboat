@@ -317,8 +317,6 @@ func supportOperation(path string) string {
 		return "http_files"
 	case "tunnels", "tunnel", "browser-access", "routes":
 		return "http_tunnels"
-	case "previews", "preview":
-		return "http_previews"
 	case "releases", "helper-releases":
 		return "http_releases"
 	case "edge", "nodes", "control":

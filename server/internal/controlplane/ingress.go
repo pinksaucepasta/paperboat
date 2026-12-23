@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
-	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"net/http"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
+	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 
@@ -462,7 +464,7 @@ func bannedOwnerHostnames(ctx context.Context, store *db.DB) ([]string, error) {
 // tunnelRoute is the tunnel route a decision is for: that of a temporary tunnel has the tunnel's id on the edge.
 func tunnelRoute(d wire.IngressDecision) string {
 	if d.Binding.Lifecycle == wire.TunnelEphemeral {
-		return "rte_" + d.Binding.PublicationID + "_default"
+		return tunnelv1.DefaultRouteID(d.Binding.PublicationID)
 	}
 	return d.Binding.RouteID
 }

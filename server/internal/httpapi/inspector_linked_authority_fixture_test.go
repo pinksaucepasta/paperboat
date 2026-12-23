@@ -69,7 +69,7 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
 		t.Fatal("linked origin must be literal loopback")
 	}
-	exec(`UPDATE paperboat.preview_leases SET target_address=$1 WHERE id=$2`, origin, lease)
+	exec(`UPDATE paperboat.tunnel_routes SET origin_address=$1 WHERE tunnel_id=$2`, origin, lease)
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=$1 WHERE machine_id=$2 AND edge_node_id=$3`, now.Add(time.Hour), machine, node)
 	exec(`UPDATE paperboat.tunnel_routes SET origin_address=$1 WHERE id=$2`, origin, route)
 	exec(`UPDATE paperboat.tunnels SET created_by_host_id=$1 WHERE id=$2`, machine, tunnel)
@@ -96,7 +96,7 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 	}
 	insertEngineTunnelCarrier(t, database, owner, machine, tunnel, route, node, epoch, suffix)
 	var previewEndpoint, tunnelEndpoint string
-	if err = database.SQL().QueryRowContext(ctx, `SELECT p.endpoint,t.stable_endpoint FROM paperboat.preview_leases p CROSS JOIN paperboat.tunnels t WHERE p.id=$1 AND t.id=$2`, lease, tunnel).Scan(&previewEndpoint, &tunnelEndpoint); err != nil {
+	if err = database.SQL().QueryRowContext(ctx, `SELECT p.stable_endpoint,t.stable_endpoint FROM paperboat.tunnels p CROSS JOIN paperboat.tunnels t WHERE p.id=$1 AND t.id=$2`, lease, tunnel).Scan(&previewEndpoint, &tunnelEndpoint); err != nil {
 		t.Fatal(err)
 	}
 	previewURL, _ := url.Parse(previewEndpoint)

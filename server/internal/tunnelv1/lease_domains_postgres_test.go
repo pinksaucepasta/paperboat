@@ -3,6 +3,7 @@ package tunnelv1
 import (
 	"crypto/sha256"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 	f := newTRK07PostgresFixture(t)
 	account, machine := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	base := "leased-" + f.suffix + ".example.test"
-	if _, err := f.database.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_leased_"+f.suffix, account, base); err != nil {
+	if _, err := f.database.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_leased"+strings.ReplaceAll(f.suffix, "_", ""), account, base); err != nil {
 		t.Fatal(err)
 	}
 	store, err := previewtunnelstore.New(f.database)

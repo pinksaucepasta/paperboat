@@ -21,15 +21,15 @@ const MaxPreviewLeaseRenewals = 100
 const previewLeaseRenewalWorkers = 8
 
 type previewLeaseRenewalItem struct {
-	PreviewID      string `json:"preview_id"`
+	PreviewID      string `json:"tunnel_id"`
 	OwnerSessionID string `json:"owner_session_id"`
 }
 
 type previewLeaseRenewalResult struct {
-	PreviewID string          `json:"preview_id"`
+	PreviewID string          `json:"tunnel_id"`
 	Status    int             `json:"status"`
 	ETag      string          `json:"etag,omitempty"`
-	Preview   any             `json:"preview,omitempty"`
+	Tunnel    any             `json:"tunnel,omitempty"`
 	Error     json.RawMessage `json:"error,omitempty"`
 }
 
@@ -114,7 +114,7 @@ func renewPreviewLeaseItem(r *http.Request, service PreviewLeaseAPI, requestCont
 	if err != nil {
 		return fail(err)
 	}
-	return previewLeaseRenewalResult{PreviewID: item.PreviewID, Status: http.StatusOK, ETag: result.ETag, Preview: result.Preview}
+	return previewLeaseRenewalResult{PreviewID: item.PreviewID, Status: http.StatusOK, ETag: result.ETag, Tunnel: result.Preview}
 }
 
 // bufferedResponse captures the error body writePreviewLeaseError would send for one item.

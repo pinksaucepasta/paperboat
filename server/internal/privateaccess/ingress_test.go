@@ -3,11 +3,12 @@ package privateaccess
 import (
 	"context"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 type nativeRouteSource struct {
@@ -34,21 +35,18 @@ func TestNativePreviewIngressRechecksAccessorAndPublisher(t *testing.T) { testNa
 func testNativeIngress(t *testing.T, preview bool) {
 	now := testClock()
 	q := testRequest(now)
-	q.ResourceKind, q.ResourceID, q.ConnectorID, q.Audience = ResourceTunnel, "tunnel_1", "connector_1", "paperboat-tunnel-http"
+	q.ResourceKind, q.ResourceID, q.RouteID, q.ConnectorID = ResourceTunnel, "tunnel_1", "route_1", "connector_1"
 	q.EdgeProcessEpoch = "epoch_12345678901234567890"
 	b := testBinding(now)
-	b.ResourceKind, b.ResourceID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch
+	b.ResourceKind, b.ResourceID, b.RouteID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.RouteID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch
 	d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: q.AccountID, TunnelID: q.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: q.RouteGeneration, TargetID: q.RouteID, TargetGeneration: q.RouteGeneration, HostID: b.OwnerMachineID, InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/api", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: q.RouteGeneration}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: q.ProcessGeneration, ConfigGeneration: q.ConfigGeneration, AssignmentGeneration: q.AssignmentGeneration, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	if preview {
-		q.ResourceKind = ResourcePreview
-		q.ResourceID = "preview_1"
+		q.RouteID = q.ResourceID
 		q.ConnectorID = ""
-		q.Audience = "paperboat-preview-http"
-		b.ResourceKind = ResourcePreview
-		b.ResourceID = q.ResourceID
+		b.RouteID = q.ResourceID
 		b.ConnectorID = ""
 		d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
-		d.Binding.PublicationID = q.ResourceID
+		d.Binding.PublicationID, d.Binding.RouteID = q.ResourceID, q.RouteID
 		d.ConnectorID = "publisher_connector"
 	}
 	source := &nativeRouteSource{decision: d}
@@ -149,10 +147,10 @@ func newNativeIngressErrorFixture(t *testing.T, sourceErr error) nativeIngressEr
 	t.Helper()
 	now := testClock()
 	q := testRequest(now)
-	q.ResourceKind, q.ResourceID, q.ConnectorID, q.Audience = ResourceTunnel, "tunnel_1", "connector_1", "paperboat-tunnel-http"
+	q.ResourceKind, q.ResourceID, q.RouteID, q.ConnectorID = ResourceTunnel, "tunnel_1", "route_1", "connector_1"
 	q.EdgeProcessEpoch = "epoch_12345678901234567890"
 	b := testBinding(now)
-	b.ResourceKind, b.ResourceID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch
+	b.ResourceKind, b.ResourceID, b.RouteID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.RouteID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch
 	d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: q.AccountID, TunnelID: q.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: q.RouteGeneration, TargetID: q.RouteID, TargetGeneration: q.RouteGeneration, HostID: b.OwnerMachineID, InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/api", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: q.RouteGeneration}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: q.ProcessGeneration, ConfigGeneration: q.ConfigGeneration, AssignmentGeneration: q.AssignmentGeneration, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	grants := &fakeGrant{request: q, token: "signed_grant"}
 	state := &fakeMachineState{}

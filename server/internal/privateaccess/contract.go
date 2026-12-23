@@ -22,8 +22,7 @@ const (
 	Schema = connectorprotocol.PrivateAccessSchema
 	Kind   = connectorprotocol.PrivateAccessGrantKind
 
-	ResourcePreview = "preview"
-	ResourceTunnel  = "tunnel"
+	ResourceTunnel = "tunnel"
 
 	ProtocolHTTP    = "http"
 	ProtocolTCP     = "tcp"
@@ -230,7 +229,7 @@ type Binding struct {
 }
 
 func (b Binding) Validate(now time.Time) error {
-	if b.ResourceKind != ResourcePreview && b.ResourceKind != ResourceTunnel {
+	if b.ResourceKind != ResourceTunnel {
 		return fmt.Errorf("%w: binding resource kind is invalid", ErrInvalid)
 	}
 	for name, value := range map[string]string{
@@ -241,10 +240,11 @@ func (b Binding) Validate(now time.Time) error {
 			return fmt.Errorf("%w: binding %s is invalid", ErrInvalid, name)
 		}
 	}
-	if b.ResourceKind == ResourcePreview && (!validID(b.OperationID) || !validID(b.OwnerMachineID) || !validID(b.OwnerSessionID)) {
-		return fmt.Errorf("%w: preview binding owner or operation is invalid", ErrInvalid)
+	leased := connectorprotocol.LeasedRoute(b.ResourceID, b.RouteID)
+	if leased && (!validID(b.OperationID) || !validID(b.OwnerMachineID) || !validID(b.OwnerSessionID)) {
+		return fmt.Errorf("%w: temporary tunnel binding owner or operation is invalid", ErrInvalid)
 	}
-	if b.ResourceKind == ResourceTunnel && !validID(b.ConnectorID) {
+	if !leased && !validID(b.ConnectorID) {
 		return fmt.Errorf("%w: tunnel binding connector is invalid", ErrInvalid)
 	}
 	if b.Protocol != ProtocolHTTP && b.Protocol != ProtocolTCP {

@@ -63,7 +63,7 @@ func fleetConfig(t *testing.T, dsn string) config.Config {
 	cfg.HTTP.PublicBaseURL, cfg.ReleaseBaseURL = fleetIssuer, "https://api.example.test"
 	cfg.CLIAuth.VerificationURL, cfg.CLIAuth.MachinesURL = loadOrigin+"/cli", loadOrigin+"/machines"
 	cfg.LocalAccessBaseDomain, cfg.RuntimeBaseDomain = "local.example.test", "runtime.example.test"
-	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnel.example.test"
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
 	cfg.Secrets.MintSigningKeys = []string{fleetKeyID + ":" + base64.RawURLEncoding.EncodeToString(fleetSeed[:])}
 	cfg.CLIAuth.MintActiveKeyID = fleetKeyID
 	cfg.Secrets.EdgeControlCredential = capacityEdgeCredential // the capacity run's edges (load_capacity_test.go)

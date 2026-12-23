@@ -27,7 +27,7 @@ func previewLeaseReadinessGet(service PreviewReadinessReadAPI, identities machin
 		if !ok {
 			return
 		}
-		result, err := service.GetMachineReadiness(r.Context(), request, r.PathValue("preview_id"))
+		result, err := service.GetMachineReadiness(r.Context(), request, tunnelIDFromPath(r))
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return

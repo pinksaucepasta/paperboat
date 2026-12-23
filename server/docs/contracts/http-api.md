@@ -381,7 +381,7 @@ never replaces exact-resource authorization, revocation or readiness.
   The request always includes `domains`, which may be an empty array and may
   contain at most eight normalized exact, apex, or one-label wildcard hostnames.
   An account selecting a self-hosted-only tunnel pool must supply a custom domain;
-  an empty domain list returns `400 preview_domain_required`, changes no state,
+  an empty domain list returns `400 tunnel_domain_required`, changes no state,
   and directs the caller to `configure_preview_domain_or_pool`.
   Domain rows are created in the same transaction as the lease. The managed
   Paperboat preview endpoint remains immediately usable while DNS and TLS for
@@ -531,7 +531,7 @@ CLI APIs:
   bound to the active machine assignment, installation generation, and warning revision. Exact operation
   replays return the original credential; conflicting replays return `operation_conflict`.
 - `POST /v1/preview-launches` is the existing helper route used by the server's
-  canonical dispatcher. The request is a strict `paperboat.preview-tunnel/v1`
+  canonical dispatcher. The request is a strict `paperboat.tunnel/v1`
   `preview_dispatch` projection containing the already-created preview lease,
   operation ID, owner machine/session, typed target, lifecycle snapshot, lease ETag,
   expected generation, and non-secret idempotency/request/correlation identifiers.

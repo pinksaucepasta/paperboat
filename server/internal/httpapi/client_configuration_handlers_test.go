@@ -2,10 +2,11 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
@@ -54,7 +55,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.CLIAuth.MachinesURL = "https://console." + base + "/machines"
 			cfg.LocalAccessBaseDomain = "local." + base
 			cfg.SSHEndings = []string{"box." + base}
-			cfg.Preview.BaseDomain = "public." + base
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
 			cfg.Mail.AbuseMailbox = "abuse@mail." + base
@@ -72,7 +72,6 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 				"installer_base_url":       "https://get." + base,
 				"console_url":              "https://console." + base,
 				"local_access_base_domain": "local." + base,
-				"preview_base_domain":      "public." + base,
 				"tunnel_base_domain":       "public." + base,
 				"runtime_base_domain":      "runtime." + base,
 				"abuse_mailbox":            "abuse@mail." + base,
@@ -111,7 +110,7 @@ func TestClientConfigurationRejectsMissingOrInvalidDeployment(t *testing.T) {
 		"unsafe ssh ending":       func(c *config.Config) { c.SSHEndings = []string{"com"} },
 		"missing installer":       func(c *config.Config) { c.ReleaseBaseURL = "" },
 		"credential in installer": func(c *config.Config) { c.ReleaseBaseURL = "https://private:secret@get.example.test" },
-		"invalid preview":         func(c *config.Config) { c.Preview.BaseDomain = "*.public.example.test" },
+		"invalid tunnel domain":   func(c *config.Config) { c.Tunnel.BaseDomain = "*.public.example.test" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := config.Default()

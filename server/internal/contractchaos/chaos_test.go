@@ -18,7 +18,7 @@ import (
 	"github.com/xeipuuv/gojsonschema"
 )
 
-const previewTunnelSchemaV1 = "paperboat.preview-tunnel/v1"
+const previewTunnelSchemaV1 = "paperboat.tunnel/v1"
 
 type familyDefinition struct {
 	schemaPath  string
@@ -371,7 +371,7 @@ func duplicateRootKey(raw []byte, key, value string) []byte {
 }
 
 func mixedVersion(raw []byte) []byte {
-	return bytes.Replace(raw, []byte(`"`+previewTunnelSchemaV1+`"`), []byte(`"paperboat.preview-tunnel/v2"`), 1)
+	return bytes.Replace(raw, []byte(`"`+previewTunnelSchemaV1+`"`), []byte(`"paperboat.tunnel/v2"`), 1)
 }
 
 func corruptJSON(t *testing.T, family string, raw []byte) []byte {

@@ -8,8 +8,7 @@ import (
 
 func TestPlatformCertificateTargetDefinitionsAreDeterministic(t *testing.T) {
 	definitions, err := PlatformCertificateTargetDefinitions(PlatformCertificateBases{
-		PreviewBaseDomain: "Public.Example.test.",
-		TunnelBaseDomain:  "public.example.test",
+		TunnelBaseDomain:  "Public.Example.test.",
 		RuntimeBaseDomain: "Runtime.Example.test.",
 	})
 	if err != nil {
@@ -28,10 +27,11 @@ func TestPlatformCertificateTargetDefinitionsAreDeterministic(t *testing.T) {
 		}
 	}
 	for _, bases := range []PlatformCertificateBases{
-		{PreviewBaseDomain: "*.preview.example.test", TunnelBaseDomain: "tunnels.example.test"},
-		{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "127.0.0.1"},
-		{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "*.runtime.example.test"},
-		{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test"},
+		{TunnelBaseDomain: "*.tunnel.example.test", RuntimeBaseDomain: "runtime.example.test"},
+		{TunnelBaseDomain: "127.0.0.1", RuntimeBaseDomain: "runtime.example.test"},
+		{TunnelBaseDomain: "tunnel.example.test", RuntimeBaseDomain: "*.runtime.example.test"},
+		{TunnelBaseDomain: "tunnel.example.test"},
+		{TunnelBaseDomain: "shared.example.test", RuntimeBaseDomain: "shared.example.test"},
 	} {
 		if _, err := PlatformCertificateTargetDefinitions(bases); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("invalid platform bases %+v error = %v", bases, err)
@@ -42,7 +42,7 @@ func TestPlatformCertificateTargetDefinitionsAreDeterministic(t *testing.T) {
 func TestPlatformCertificateTargetGenerationFitsPostgresBigint(t *testing.T) {
 	definition := PlatformCertificateTargetDefinition{
 		ID: PlatformPublicTargetID, Kind: PlatformPublicWildcardTarget,
-		Hostname: "*.preview.example.test", AccountID: PlatformAccountID,
+		Hostname: "*.tunnel.example.test", AccountID: PlatformAccountID,
 		ChallengeReference: PlatformPublicChallengeReference, Generation: maxPlatformGeneration + 1,
 	}
 	if err := definition.Validate(); !errors.Is(err, ErrInvalid) {
@@ -57,7 +57,7 @@ func TestPlatformCertificateTargetGenerationFitsPostgresBigint(t *testing.T) {
 func TestPlatformCertificateTargetDefinitionFencesBuiltInIdentity(t *testing.T) {
 	definition := PlatformCertificateTargetDefinition{
 		ID: PlatformPublicTargetID, Kind: PlatformPublicWildcardTarget,
-		Hostname: "*.preview.example.test", AccountID: PlatformAccountID,
+		Hostname: "*.tunnel.example.test", AccountID: PlatformAccountID,
 		ChallengeReference: PlatformPublicChallengeReference, Generation: 1,
 	}
 	for name, mutate := range map[string]func(*PlatformCertificateTargetDefinition){
@@ -76,30 +76,10 @@ func TestPlatformCertificateTargetDefinitionFencesBuiltInIdentity(t *testing.T) 
 	}
 }
 
-func TestPlatformCertificateTargetDefinitionsRejectUnsharedOrRuntimeBases(t *testing.T) {
-	for name, bases := range map[string]PlatformCertificateBases{
-		"preview and tunnel": {
-			PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnel.example.test", RuntimeBaseDomain: "runtime.example.test",
-		},
-		"preview and runtime": {
-			PreviewBaseDomain: "shared.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "shared.example.test",
-		},
-		"tunnel and runtime": {
-			PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "shared.example.test", RuntimeBaseDomain: "shared.example.test",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := PlatformCertificateTargetDefinitions(bases); !errors.Is(err, ErrInvalid) {
-				t.Fatalf("duplicate platform bases error = %v", err)
-			}
-		})
-	}
-}
-
 func TestPlatformCertificateTargetValidationFencesRetryAndRevocationState(t *testing.T) {
 	definition := PlatformCertificateTargetDefinition{
 		ID: PlatformPublicTargetID, Kind: PlatformPublicWildcardTarget,
-		Hostname: "*.preview.example.test", AccountID: PlatformAccountID,
+		Hostname: "*.tunnel.example.test", AccountID: PlatformAccountID,
 		ChallengeReference: PlatformPublicChallengeReference, Generation: 1,
 	}
 	for name, mutate := range map[string]func(*PlatformCertificateTarget){
@@ -118,7 +98,7 @@ func TestPlatformStoredCertificateRejectsPEMMaterial(t *testing.T) {
 	now := time.Date(2026, time.September, 1, 12, 0, 0, 0, time.UTC)
 	value := StoredCertificate{
 		ID: "tcert-platform-test", DomainID: PlatformPublicTargetID, AccountID: PlatformAccountID,
-		TargetKind: TargetPlatformWildcard, Hostname: "*.preview.example.test", DomainGeneration: 1,
+		TargetKind: TargetPlatformWildcard, Hostname: "*.tunnel.example.test", DomainGeneration: 1,
 		CertificateGeneration: 1, Strategy: StrategyPlatformDNS01, State: StateStaged,
 		CertificateReference: "tcert_platform_test", MasterKeyReference: "master/current",
 		CertificateCiphertext: []byte("-----BEGIN CERTIFICATE----- plaintext material -----END CERTIFICATE-----"),
@@ -141,12 +121,12 @@ func TestPlatformDNSChallengeTargetWritesAuthorizationNameDirectly(t *testing.T)
 		// check to prevent silently accepting a mixed-case platform projection.
 		t.Fatalf("mixed-case platform hostname error = %v", err)
 	}
-	domain.Hostname = "*.preview.example.test"
+	domain.Hostname = "*.tunnel.example.test"
 	target, err := PlatformDNSChallengeTargetForDomain(domain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target != "_acme-challenge.preview.example.test" {
+	if target != "_acme-challenge.tunnel.example.test" {
 		t.Fatalf("direct platform challenge target = %q", target)
 	}
 	delegated, err := DelegatedChallengeTargetForDomain(domain, "not-a-valid-zone")
@@ -189,7 +169,7 @@ func TestPlatformWildcardDomainRejectsRouteAndTunnelIdentity(t *testing.T) {
 
 func TestSharedPublicBaseHasOneCertificateOwner(t *testing.T) {
 	definitions, err := PlatformCertificateTargetDefinitions(PlatformCertificateBases{
-		PreviewBaseDomain: "public.example.test", TunnelBaseDomain: "public.example.test", RuntimeBaseDomain: "runtime.example.test",
+		TunnelBaseDomain: "public.example.test", RuntimeBaseDomain: "runtime.example.test",
 	})
 	if err != nil {
 		t.Fatal(err)

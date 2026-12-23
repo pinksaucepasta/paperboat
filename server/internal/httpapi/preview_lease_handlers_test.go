@@ -30,7 +30,9 @@ type fakePreviewLeaseAPI struct {
 	create        previewv1.CreateResult
 	get           previewv1.PreviewResult
 	list          previewv1.PreviewPage
-	renew         previewv1.RenewResult
+	renew         previewv1.PreviewResult
+	renewOwner    string
+	temporary     bool
 	stop          previewv1.StopResult
 	err           error
 	createRequest previewv1.CreateRequest
@@ -62,8 +64,12 @@ func (f *fakePreviewLeaseAPI) CursorAfter(context.Context, previewtunnelapi.Requ
 	return "", f.err
 }
 
-func (f *fakePreviewLeaseAPI) Renew(_ context.Context, _ previewtunnelapi.RequestContext, _ string, mutation previewv1.MutationRequest) (previewv1.RenewResult, error) {
-	f.mutation = mutation
+func (f *fakePreviewLeaseAPI) Temporary(context.Context, string) (bool, error) {
+	return f.temporary, f.err
+}
+
+func (f *fakePreviewLeaseAPI) Renew(_ context.Context, _ previewtunnelapi.RequestContext, _, ownerSessionID string) (previewv1.PreviewResult, error) {
+	f.renewOwner = ownerSessionID
 	return f.renew, f.err
 }
 
@@ -108,10 +114,10 @@ func (f *fakePreviewMachineVerifier) VerifyMachineRequest(_ context.Context, _ s
 
 func previewLeaseHandlerRequest(method, target, body string) *http.Request {
 	request := httptest.NewRequest(method, target, strings.NewReader(body))
-	request.SetPathValue("preview_id", "prv_1")
+	request.SetPathValue("tunnel_id", "prv_1")
 	ctx := context.WithValue(request.Context(), authContextKey{}, principal{
 		User:   auth.User{ID: "acct_1", Role: auth.Role("user")},
-		Client: &auth.ClientPrincipal{SessionID: "machine_1", Scopes: []string{"previews:read", "previews:write"}},
+		Client: &auth.ClientPrincipal{SessionID: "machine_1", Scopes: []string{"tunnels:read", "tunnels:write"}},
 	})
 	ctx = serverdiagnostics.WithRequestID(ctx, "req_1")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "cor_1")
@@ -119,13 +125,13 @@ func previewLeaseHandlerRequest(method, target, body string) *http.Request {
 }
 
 func previewReadinessHandlerRequest(body string) *http.Request {
-	request := httptest.NewRequest(http.MethodPost, "/v1/previews/prv_1/readiness", strings.NewReader(body))
-	request.SetPathValue("preview_id", "prv_1")
+	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels/prv_1/readiness", strings.NewReader(body))
+	request.SetPathValue("tunnel_id", "prv_1")
 	request.Header.Set("Authorization", "Bearer machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Identity", "machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))
 	request.Header.Set("Idempotency-Key", "op_1")
-	request.Header.Set("If-Match", previewtunnelapi.ETag(previewv1.Kind, "prv_1", 1))
+	request.Header.Set("If-Match", previewtunnelapi.ETag("tunnel", "prv_1", 1))
 	ctx := serverdiagnostics.WithRequestID(request.Context(), "req_1")
 	ctx = serverdiagnostics.WithCorrelationID(ctx, "cor_1")
 	return request.WithContext(ctx)
@@ -140,10 +146,10 @@ func validPreviewMachineVerifier() *fakePreviewMachineVerifier {
 func TestPreviewLeaseCreateHandlerReturnsCanonicalOperationForPendingWork(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	service := &fakePreviewLeaseAPI{create: previewv1.CreateResult{
-		Preview:   previewv1.Preview{Schema: previewv1.Schema, Kind: previewv1.Kind, ID: "prv_1", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: previewv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Persistent: false, Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), State: "allocating", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now},
-		Operation: previewtunnelapi.Operation{Schema: previewv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "preview_lease", ResourceID: "prv_1", Phase: "connecting", State: "running", Progress: 60, CorrelationID: "cor_1", CreatedAt: now, UpdatedAt: now}, ETag: `"ptv1:preview_lease:prHZMQ:1"`,
+		Preview:   previewv1.Preview{ID: "prv_1", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: previewv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), State: "allocating", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now},
+		Operation: previewtunnelapi.Operation{Schema: previewv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "tunnel", ResourceID: "prv_1", Phase: "connecting", State: "running", Progress: 60, CorrelationID: "cor_1", CreatedAt: now, UpdatedAt: now}, ETag: `"ptv1:tunnel:prHZMQ:1"`,
 	}}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", `{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground","target":{"scheme":"http","address":"127.0.0.1:3000"},"domains":[]}`)
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", `{"origin":{"scheme":"http","address":"127.0.0.1:3000"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground"}}`)
 	request.Header.Set("Idempotency-Key", "create_1")
 	recorder := httptest.NewRecorder()
 	previewLeaseCreate(service).ServeHTTP(recorder, request)
@@ -168,7 +174,7 @@ func TestPreviewLeaseCreateHandlerReturnsCanonicalOperationForPendingWork(t *tes
 	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil {
 		t.Fatal(err)
 	}
-	if envelope.Data["kind"] != "operation" || envelope.Data["resource_kind"] != "preview_lease" || envelope.Data["preview"] != nil {
+	if envelope.Data["kind"] != "operation" || envelope.Data["resource_kind"] != "tunnel" || envelope.Data["lease"] != nil {
 		t.Fatalf("non-canonical pending response = %#v", envelope.Data)
 	}
 	if service.createRequest.AccessMode != "" || service.createRequest.RequestHash == ([32]byte{}) {
@@ -176,24 +182,41 @@ func TestPreviewLeaseCreateHandlerReturnsCanonicalOperationForPendingWork(t *tes
 	}
 }
 
-func TestPreviewLeaseCreateHandlerRequiresExplicitDomainsArray(t *testing.T) {
-	service := &fakePreviewLeaseAPI{}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", `{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground","target":{"scheme":"http","address":"127.0.0.1:3000"}}`)
-	request.Header.Set("Idempotency-Key", "create_1")
-	recorder := httptest.NewRecorder()
-	previewLeaseCreate(service).ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
-	if service.createRequest.OwnerMachineID != "" {
-		t.Fatal("service was called without the canonical domains array")
+// A temporary tunnel serves one web address that Paperboat picks: what only a lasting one has is refused, not dropped.
+func TestTemporaryTunnelCreateRefusesWhatOnlyALastingOneHas(t *testing.T) {
+	for _, field := range []string{`"name":"web"`, `"subdomain":"web"`, `"region":"eu"`, `"udp_origin":{"scheme":"udp","address":"127.0.0.1:53"}`} {
+		service := &fakePreviewLeaseAPI{}
+		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", `{`+field+`,"origin":{"scheme":"http","address":"127.0.0.1:3000"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground"}}`)
+		request.Header.Set("Idempotency-Key", "create_1")
+		recorder := httptest.NewRecorder()
+		previewLeaseCreate(service).ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusBadRequest || service.createRequest.OwnerMachineID != "" {
+			t.Fatalf("%s: status = %d, body = %s", field, recorder.Code, recorder.Body.String())
+		}
 	}
 }
 
-// File previews come only from sharing an Inbox file, which checks the file's size.
+// The one create route makes a temporary tunnel for a document with a lease and a lasting one for any other.
+func TestTunnelCreateGoesByTheLease(t *testing.T) {
+	answer := func(name string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			fmt.Fprintf(w, "%s %s", name, body)
+		})
+	}
+	for body, want := range map[string]string{`{"lease":{"owner_machine_id":"m"}}`: "temporary", `{"name":"web"}`: "lasting", `{"lease":`: "lasting", "": "lasting"} {
+		recorder := httptest.NewRecorder()
+		tunnelCreateByLifetime(answer("temporary"), answer("lasting")).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/tunnels", strings.NewReader(body)))
+		if recorder.Body.String() != want+" "+body {
+			t.Errorf("%q reached %q, want %s with the exact body", body, recorder.Body.String(), want)
+		}
+	}
+}
+
+// File tunnels come only from sharing an Inbox file, which checks the file's size.
 func TestPreviewLeaseCreateHandlerRefusesFileTargets(t *testing.T) {
 	service := &fakePreviewLeaseAPI{}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", `{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground","target":{"scheme":"file","address":"0123456789abcdef"},"domains":[]}`)
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", `{"origin":{"scheme":"file","address":"0123456789abcdef"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground"}}`)
 	request.Header.Set("Idempotency-Key", "create_1")
 	recorder := httptest.NewRecorder()
 	previewLeaseCreate(service).ServeHTTP(recorder, request)
@@ -205,10 +228,10 @@ func TestPreviewLeaseCreateHandlerRefusesFileTargets(t *testing.T) {
 func TestPreviewLeaseCreateHandlerReturnsOperationHeaderForReadyReplay(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	service := &fakePreviewLeaseAPI{create: previewv1.CreateResult{
-		Preview:   previewv1.Preview{Schema: previewv1.Schema, Kind: previewv1.Kind, ID: "prv_1", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: previewv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Persistent: false, Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now},
-		Operation: previewtunnelapi.Operation{Schema: previewv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "preview_lease", ResourceID: "prv_1", Phase: "ready", State: "succeeded", Progress: 100, CorrelationID: "cor_1", CreatedAt: now, UpdatedAt: now}, ETag: `"ptv1:preview_lease:prHZMQ:2"`,
+		Preview:   previewv1.Preview{ID: "prv_1", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", Target: previewv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public", Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now},
+		Operation: previewtunnelapi.Operation{Schema: previewv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "tunnel", ResourceID: "prv_1", Phase: "ready", State: "succeeded", Progress: 100, CorrelationID: "cor_1", CreatedAt: now, UpdatedAt: now}, ETag: `"ptv1:tunnel:prHZMQ:2"`,
 	}}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", `{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground","target":{"scheme":"http","address":"127.0.0.1:3000"},"domains":[]}`)
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", `{"origin":{"scheme":"http","address":"127.0.0.1:3000"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground"}}`)
 	request.Header.Set("Idempotency-Key", "create_1")
 	recorder := httptest.NewRecorder()
 	previewLeaseCreate(service).ServeHTTP(recorder, request)
@@ -219,13 +242,13 @@ func TestPreviewLeaseCreateHandlerReturnsOperationHeaderForReadyReplay(t *testin
 		t.Fatalf("operation header = %q", recorder.Header().Get("X-Paperboat-Operation-ID"))
 	}
 	if strings.Contains(recorder.Body.String(), `"operation_id"`) {
-		t.Fatal("ready preview response leaked operation_id into the resource")
+		t.Fatal("ready response leaked operation_id into the resource")
 	}
 }
 
 func TestPreviewLeaseReadinessRequiresMachineProofAndBindsOwner(t *testing.T) {
 	body := `{"owner_machine_id":"machine_1","owner_session_id":"session_1","allocation_state":"ready","edge_state":"ready","origin_state":"ready"}`
-	service := &fakePreviewReadinessAPI{result: previewv1.PreviewResult{Preview: previewv1.Preview{ID: "prv_1", State: "ready"}, ETag: previewtunnelapi.ETag(previewv1.Kind, "prv_1", 2)}}
+	service := &fakePreviewReadinessAPI{result: previewv1.PreviewResult{Preview: previewv1.Preview{ID: "prv_1", State: "ready"}, ETag: previewtunnelapi.ETag("tunnel", "prv_1", 2)}}
 	verifier := validPreviewMachineVerifier()
 	recorder := httptest.NewRecorder()
 	previewLeaseReadiness(service, verifier).ServeHTTP(recorder, previewReadinessHandlerRequest(body))
@@ -235,10 +258,10 @@ func TestPreviewLeaseReadinessRequiresMachineProofAndBindsOwner(t *testing.T) {
 	if service.request.Actor.AccountID != "acct_1" || service.request.Actor.ActorID != "acct_1" || service.request.Actor.MachineID != "machine_1" || service.request.Actor.HostID != "machine_1" {
 		t.Fatalf("readiness actor = %#v", service.request.Actor)
 	}
-	if service.previewID != "prv_1" || service.operationID != "op_1" || service.ownerMachineID != "machine_1" || service.ownerSessionID != "session_1" || service.expectedGeneration != 1 || service.leaseETag != previewtunnelapi.ETag(previewv1.Kind, "prv_1", 1) {
+	if service.previewID != "prv_1" || service.operationID != "op_1" || service.ownerMachineID != "machine_1" || service.ownerSessionID != "session_1" || service.expectedGeneration != 1 || service.leaseETag != previewtunnelapi.ETag("tunnel", "prv_1", 1) {
 		t.Fatalf("readiness binding = preview=%q operation=%q machine=%q session=%q generation=%d etag=%q", service.previewID, service.operationID, service.ownerMachineID, service.ownerSessionID, service.expectedGeneration, service.leaseETag)
 	}
-	if verifier.method != http.MethodPost || verifier.path != "/v1/previews/prv_1/readiness" || string(verifier.body) != body {
+	if verifier.method != http.MethodPost || verifier.path != "/v1/tunnels/prv_1/readiness" || string(verifier.body) != body {
 		t.Fatalf("proof binding = method=%q path=%q body=%q", verifier.method, verifier.path, verifier.body)
 	}
 }
@@ -248,10 +271,10 @@ func TestPreviewLeaseReadinessRejectsBrowserAndMachineBindingMismatches(t *testi
 	t.Run("browser", func(t *testing.T) {
 		service := &fakePreviewReadinessAPI{}
 		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/v1/previews/prv_1/readiness", strings.NewReader(body))
-		request.SetPathValue("preview_id", "prv_1")
+		request := httptest.NewRequest(http.MethodPost, "/v1/tunnels/prv_1/readiness", strings.NewReader(body))
+		request.SetPathValue("tunnel_id", "prv_1")
 		request.Header.Set("Idempotency-Key", "op_1")
-		request.Header.Set("If-Match", previewtunnelapi.ETag(previewv1.Kind, "prv_1", 1))
+		request.Header.Set("If-Match", previewtunnelapi.ETag("tunnel", "prv_1", 1))
 		previewLeaseReadiness(service, validPreviewMachineVerifier()).ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusUnauthorized || service.called {
 			t.Fatalf("browser status=%d called=%v body=%s", recorder.Code, service.called, recorder.Body.String())
@@ -326,19 +349,19 @@ func TestPreviewLeaseReadinessMapsGenerationAndSessionFailures(t *testing.T) {
 // A requested vanity endpoint is not a field of the request: it is ignored, never honoured.
 func TestPreviewLeaseCreateHandlerIgnoresVanityEndpoint(t *testing.T) {
 	service := &fakePreviewLeaseAPI{}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", `{"owner_machine_id":"machine_1","owner_session_id":"session_1","endpoint":"https://custom.preview.example.test","owner_session_kind":"foreground","target":{"scheme":"http","address":"127.0.0.1:3000"},"domains":[]}`)
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", `{"endpoint":"https://custom.tunnel.example.test","origin":{"scheme":"http","address":"127.0.0.1:3000"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground"}}`)
 	request.Header.Set("Idempotency-Key", "create_1")
 	recorder := httptest.NewRecorder()
 	previewLeaseCreate(service).ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusAccepted || strings.Contains(recorder.Body.String(), "custom.preview") {
+	if recorder.Code != http.StatusAccepted || strings.Contains(recorder.Body.String(), "custom.tunnel") {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if service.createRequest.OwnerMachineID != "machine_1" || strings.Contains(fmt.Sprintf("%+v", service.createRequest), "custom.preview") {
+	if service.createRequest.OwnerMachineID != "machine_1" || strings.Contains(fmt.Sprintf("%+v", service.createRequest), "custom.tunnel") {
 		t.Fatal("vanity endpoint reached the service")
 	}
 	for _, body := range []string{"null", `{} {}`} {
 		service = &fakePreviewLeaseAPI{}
-		request = previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", body)
+		request = previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", body)
 		request.Header.Set("Idempotency-Key", "create_1")
 		recorder = httptest.NewRecorder()
 		previewLeaseCreate(service).ServeHTTP(recorder, request)
@@ -348,66 +371,29 @@ func TestPreviewLeaseCreateHandlerIgnoresVanityEndpoint(t *testing.T) {
 	}
 }
 
-func TestPreviewLeaseMutationHandlerParsesStrongETagAndIdempotency(t *testing.T) {
-	service := &fakePreviewLeaseAPI{renew: previewv1.RenewResult{Preview: previewv1.Preview{ID: "prv_1"}, ETag: `"ptv1:preview_lease:prHZMQ:2"`}}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews/prv_1/lease/renew", `{}`)
-	request.Header.Set("If-Match", `"ptv1:preview_lease: cHJ2XzE:1"`)
-	request.Header.Set("Idempotency-Key", "renew_1")
-	// The value above intentionally contains a space and must be rejected.
-	recorder := httptest.NewRecorder()
-	previewLeaseRenew(service).ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusBadRequest || service.mutation.ExpectedGeneration != 0 {
-		t.Fatalf("invalid ETag status=%d mutation=%#v", recorder.Code, service.mutation)
-	}
-
-	request = previewLeaseHandlerRequest(http.MethodPost, "/v1/previews/prv_1/lease/renew", `{"owner_session_id":"session_1"}`)
-	request.Header.Set("If-Match", `"ptv1:preview_lease:cHJ2XzE:1"`)
-	request.Header.Set("Idempotency-Key", "renew_1")
-	recorder = httptest.NewRecorder()
-	previewLeaseRenew(service).ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK || service.mutation.ExpectedGeneration != 1 || service.mutation.OwnerSessionID != "session_1" || recorder.Header().Get("ETag") == "" {
-		t.Fatalf("valid ETag status=%d mutation=%#v body=%s", recorder.Code, service.mutation, recorder.Body.String())
-	}
-}
-
 func machinePreviewMutationRequest(method, target, body string) *http.Request {
 	request := previewLeaseHandlerRequest(method, target, body)
 	request.Header.Set("Authorization", "Bearer machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Identity", "machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("proof")))
-	request.Header.Set("If-Match", `"ptv1:preview_lease:cHJ2XzE:1"`)
+	request.Header.Set("If-Match", `"ptv1:tunnel:cHJ2XzE:1"`)
 	request.Header.Set("Idempotency-Key", "op_1")
 	return request
 }
 
-func TestPreviewLeaseRenewAndStopAcceptMachineProof(t *testing.T) {
+func TestPreviewLeaseStopAcceptsMachineProof(t *testing.T) {
 	service := &fakePreviewLeaseAPI{
-		renew: previewv1.RenewResult{Preview: previewv1.Preview{ID: "prv_1"}, ETag: `"ptv1:preview_lease:cHJ2XzE:2"`},
-		stop:  previewv1.StopResult{Preview: previewv1.Preview{ID: "prv_1"}, ETag: `"ptv1:preview_lease:cHJ2XzE:2"`},
+		stop: previewv1.StopResult{Preview: previewv1.Preview{ID: "prv_1"}, ETag: `"ptv1:tunnel:cHJ2XzE:2"`},
 	}
 	verifier := validPreviewMachineVerifier()
 
-	renewRequest := machinePreviewMutationRequest(http.MethodPost, "/v1/previews/prv_1/lease/renew", `{"owner_session_id":"session_1"}`)
-	renewResponse := httptest.NewRecorder()
-	previewLeaseRenew(service, verifier).ServeHTTP(renewResponse, renewRequest)
-	if renewResponse.Code != http.StatusOK {
-		t.Fatalf("machine renew status = %d, body = %s", renewResponse.Code, renewResponse.Body.String())
-	}
-	if verifier.method != http.MethodPost || verifier.path != "/v1/previews/prv_1/lease/renew" || string(verifier.body) != `{"owner_session_id":"session_1"}` {
-		t.Fatalf("machine renew proof binding = method %q path %q body %q", verifier.method, verifier.path, verifier.body)
-	}
-	if service.mutation.ExpectedGeneration != 1 || service.mutation.OwnerSessionID != "session_1" {
-		t.Fatalf("machine renew mutation = %#v", service.mutation)
-	}
-
-	verifier.method, verifier.path, verifier.body = "", "", nil
-	stopRequest := machinePreviewMutationRequest(http.MethodDelete, "/v1/previews/prv_1", "")
+	stopRequest := machinePreviewMutationRequest(http.MethodDelete, "/v1/tunnels/prv_1", "")
 	stopResponse := httptest.NewRecorder()
 	previewLeaseStop(service, verifier).ServeHTTP(stopResponse, stopRequest)
 	if stopResponse.Code != http.StatusOK {
 		t.Fatalf("machine stop status = %d, body = %s", stopResponse.Code, stopResponse.Body.String())
 	}
-	if verifier.method != http.MethodDelete || verifier.path != "/v1/previews/prv_1" || len(verifier.body) != 0 {
+	if verifier.method != http.MethodDelete || verifier.path != "/v1/tunnels/prv_1" || len(verifier.body) != 0 {
 		t.Fatalf("machine stop proof binding = method %q path %q body %q", verifier.method, verifier.path, verifier.body)
 	}
 }
@@ -421,11 +407,11 @@ func TestPreviewLeaseMachineMutationRejectsInvalidProofBeforeService(t *testing.
 		body    string
 	}{
 		{name: "renew", method: http.MethodPost, handler: func(service *fakePreviewLeaseAPI, verifier machineRequestVerifier) http.Handler {
-			return previewLeaseRenew(service, verifier)
-		}, target: "/v1/previews/prv_1/lease/renew", body: `{"owner_session_id":"session_1"}`},
+			return previewLeaseRenewBatch(service, verifier)
+		}, target: "/v1/tunnel-lease-renewals", body: `{"renewals":[{"tunnel_id":"prv_1","owner_session_id":"session_1"}]}`},
 		{name: "stop", method: http.MethodDelete, handler: func(service *fakePreviewLeaseAPI, verifier machineRequestVerifier) http.Handler {
 			return previewLeaseStop(service, verifier)
-		}, target: "/v1/previews/prv_1", body: ""},
+		}, target: "/v1/tunnels/prv_1", body: ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, invalid := range []struct {
@@ -458,27 +444,27 @@ func TestPreviewLeaseMachineMutationRejectsInvalidProofBeforeService(t *testing.
 	}
 }
 
-func TestPreviewLeaseMutationAuthBypassesClientAuthForMachineProof(t *testing.T) {
+func TestTunnelMachineAuthBypassesClientAuthForMachineProof(t *testing.T) {
 	called := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusNoContent)
 	})
-	request := httptest.NewRequest(http.MethodDelete, "/v1/previews/prv_1", strings.NewReader("{}"))
+	request := httptest.NewRequest(http.MethodDelete, "/v1/tunnels/prv_1", strings.NewReader("{}"))
 	request.Header.Set("X-Paperboat-Machine-Identity", "machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", "proof")
 	recorder := httptest.NewRecorder()
-	previewLeaseMutationAuth(nil, nil, nil, next).ServeHTTP(recorder, request)
+	tunnelMachineAuth(nil, nil, next).ServeHTTP(recorder, request)
 	if !called || recorder.Code != http.StatusNoContent {
 		t.Fatalf("machine mutation wrapper status=%d called=%v", recorder.Code, called)
 	}
 }
 
 func TestPreviewLeaseStopEmptyAndObjectBodiesShareRequestHash(t *testing.T) {
-	service := &fakePreviewLeaseAPI{stop: previewv1.StopResult{Preview: previewv1.Preview{ID: "prv_1"}, ETag: `"ptv1:preview_lease:cHJ2XzE:2"`}}
+	service := &fakePreviewLeaseAPI{stop: previewv1.StopResult{Preview: previewv1.Preview{ID: "prv_1"}, ETag: `"ptv1:tunnel:cHJ2XzE:2"`}}
 	newRequest := func(body string) *http.Request {
-		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews/prv_1/lease/stop", body)
-		request.Header.Set("If-Match", `"ptv1:preview_lease:cHJ2XzE:1"`)
+		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels/prv_1/lease/stop", body)
+		request.Header.Set("If-Match", `"ptv1:tunnel:cHJ2XzE:1"`)
 		request.Header.Set("Idempotency-Key", "stop_1")
 		return request
 	}
@@ -500,7 +486,7 @@ func TestPreviewLeaseStopEmptyAndObjectBodiesShareRequestHash(t *testing.T) {
 
 func TestPreviewLeaseListMapsInvalidCursorSeparatelyFromPrecondition(t *testing.T) {
 	service := &fakePreviewLeaseAPI{err: previewtunnelapi.ErrInvalidCursor}
-	request := previewLeaseHandlerRequest(http.MethodGet, "/v1/previews?cursor=bad", "")
+	request := previewLeaseHandlerRequest(http.MethodGet, "/v1/tunnels?cursor=bad", "")
 	recorder := httptest.NewRecorder()
 	previewLeaseList(service).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), `"code":"invalid_cursor"`) || !strings.Contains(recorder.Body.String(), `"repair_action":"restart_pagination"`) {
@@ -509,16 +495,16 @@ func TestPreviewLeaseListMapsInvalidCursorSeparatelyFromPrecondition(t *testing.
 }
 
 func TestPreviewLeaseReadinessMapsAttachmentGateAsRetryable(t *testing.T) {
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews/prv_1/readiness", "{}")
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels/prv_1/readiness", "{}")
 	recorder := httptest.NewRecorder()
 	writePreviewLeaseError(recorder, request, previewv1.ErrAttachmentNotReady)
-	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), `"code":"preview_attachment_not_ready"`) || !strings.Contains(recorder.Body.String(), `"retryable":true`) || !strings.Contains(recorder.Body.String(), `"repair_action":"retry_readiness"`) {
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), `"code":"tunnel_not_ready"`) || !strings.Contains(recorder.Body.String(), `"retryable":true`) || !strings.Contains(recorder.Body.String(), `"repair_action":"retry_readiness"`) {
 		t.Fatalf("attachment readiness response = %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 
 func TestPreviewLeasePureOwnerDenialRemainsForbidden(t *testing.T) {
-	request := previewLeaseHandlerRequest(http.MethodGet, "/v1/previews/prv_1", "")
+	request := previewLeaseHandlerRequest(http.MethodGet, "/v1/tunnels/prv_1", "")
 	recorder := httptest.NewRecorder()
 	writePreviewLeaseError(recorder, request, previewtunnelstore.ErrOwnerNotFound)
 	var response ErrorResponse
@@ -541,7 +527,7 @@ func TestPreviewLeaseMixedOwnerDenialAndOperationalCauseStaysUnavailable(t *test
 	go func() { _ = reports.Run(runCtx); close(done) }()
 	defer func() { cancel(); <-done }()
 
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews/prv_1/readiness", "{}")
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels/prv_1/readiness", "{}")
 	reference := supportreport.NewReference()
 	request.Header.Set("Support-Reference", reference)
 	recorder := httptest.NewRecorder()
@@ -590,7 +576,7 @@ func TestPreviewLeaseUnrecordedDispatchTimeoutKeepsItsCode(t *testing.T) {
 		"dispatched": fmt.Errorf("create: %w", dispatch),
 	} {
 		recorder := httptest.NewRecorder()
-		writePreviewLeaseError(recorder, previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", "{}"), err)
+		writePreviewLeaseError(recorder, previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", "{}"), err)
 		var response ErrorResponse
 		if decodeErr := json.Unmarshal(recorder.Body.Bytes(), &response); decodeErr != nil {
 			t.Fatal(decodeErr)
@@ -607,7 +593,7 @@ func TestPreviewLeaseUnrecordedDispatchTimeoutKeepsItsCode(t *testing.T) {
 func TestPreviewLeaseCreateProjectsDispatchFailureWithRecoveryGuidance(t *testing.T) {
 	t.Run("uncertain response read reuses operation key", func(t *testing.T) {
 		cause := fmt.Errorf("remote URL SECRET_REMOTE: %w", syscall.ECONNRESET)
-		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", "{}")
+		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", "{}")
 		request.Header.Set("Idempotency-Key", "create_existing")
 		recorder := httptest.NewRecorder()
 		writePreviewLeaseError(recorder, request, &previewdispatch.DispatchError{Code: "remote_response_read_failed", Uncertain: true, Retryable: true, Cause: cause})
@@ -629,7 +615,7 @@ func TestPreviewLeaseCreateProjectsDispatchFailureWithRecoveryGuidance(t *testin
 	})
 
 	t.Run("explicit remote rejection creates failed attempt", func(t *testing.T) {
-		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", "{}")
+		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", "{}")
 		recorder := httptest.NewRecorder()
 		writePreviewLeaseError(recorder, request, &previewdispatch.DispatchError{Code: "remote_rejected", Cause: errors.New("machine response SECRET_RESPONSE")})
 		var envelope struct {
@@ -650,7 +636,7 @@ func TestPreviewLeaseCreateProjectsDispatchFailureWithRecoveryGuidance(t *testin
 	})
 
 	t.Run("unknown dispatch code is not reflected", func(t *testing.T) {
-		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", "{}")
+		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", "{}")
 		recorder := httptest.NewRecorder()
 		writePreviewLeaseError(recorder, request, &previewdispatch.DispatchError{Code: "secret_dynamic_code"})
 		if recorder.Code != http.StatusInternalServerError || !strings.Contains(recorder.Body.String(), `"code":"internal_error"`) || strings.Contains(recorder.Body.String(), "secret_dynamic_code") {
@@ -661,12 +647,12 @@ func TestPreviewLeaseCreateProjectsDispatchFailureWithRecoveryGuidance(t *testin
 
 func TestPreviewLeaseCreateExplainsSelfhostDomainRequirement(t *testing.T) {
 	service := &fakePreviewLeaseAPI{err: previewtunnelstore.ErrSelfhostPreviewDomainRequired}
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", `{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground","target":{"scheme":"http","address":"127.0.0.1:3000"},"domains":[]}`)
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", `{"origin":{"scheme":"http","address":"127.0.0.1:3000"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1","owner_session_kind":"foreground"}}`)
 	request.Header.Set("Idempotency-Key", "preview-domain-required")
 	recorder := httptest.NewRecorder()
 	previewLeaseCreate(service).ServeHTTP(recorder, request)
 	body := recorder.Body.String()
-	if recorder.Code != http.StatusBadRequest || !strings.Contains(body, `"code":"preview_domain_required"`) || !strings.Contains(body, `"retryable":false`) || !strings.Contains(body, `"outcome":"unchanged"`) || !strings.Contains(body, `"repair_action":"configure_preview_domain_or_pool"`) {
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(body, `"code":"tunnel_domain_required"`) || !strings.Contains(body, `"retryable":false`) || !strings.Contains(body, `"outcome":"unchanged"`) || !strings.Contains(body, `"repair_action":"configure_tunnel_domain_or_pool"`) {
 		t.Fatalf("domain requirement response = %d %s", recorder.Code, body)
 	}
 }
@@ -674,11 +660,11 @@ func TestPreviewLeaseCreateExplainsSelfhostDomainRequirement(t *testing.T) {
 func TestPreviewCreateRequiresPublicOwnerSessionKind(t *testing.T) {
 	for _, kind := range []string{"", "unknown", "lazy_runtime"} {
 		service := &fakePreviewLeaseAPI{}
-		body := `{"owner_machine_id":"machine_1","owner_session_id":"session_1","target":{"scheme":"http","address":"127.0.0.1:3000"},"domains":[]}`
+		body := `{"origin":{"scheme":"http","address":"127.0.0.1:3000"},"lease":{"owner_machine_id":"machine_1","owner_session_id":"session_1"}}`
 		if kind != "" {
-			body = strings.Replace(body, `"target":`, `"owner_session_kind":"`+kind+`","target":`, 1)
+			body = strings.Replace(body, `"owner_session_id":`, `"owner_session_kind":"`+kind+`","owner_session_id":`, 1)
 		}
-		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/previews", body)
+		request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnels", body)
 		request.Header.Set("Idempotency-Key", "create-kind")
 		recorder := httptest.NewRecorder()
 		previewLeaseCreate(service).ServeHTTP(recorder, request)
@@ -694,7 +680,7 @@ func TestPreviewDispatchUnreachedMachineIsNotAServerError(t *testing.T) {
 	for code, retryAfter := range map[string]string{"machine_route_moving": "2", "machine_unavailable": "", "machine_unreachable": "2"} {
 		dispatch := &previewdispatch.DispatchError{Code: code, Retryable: true, Cause: previewdispatch.ErrRouteUnavailable}
 		w := httptest.NewRecorder()
-		writePreviewDispatchError(w, httptest.NewRequest(http.MethodPost, "/v1/previews", nil), dispatch, dispatch)
+		writePreviewDispatchError(w, httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil), dispatch, dispatch)
 		if w.Code != http.StatusConflict || w.Header().Get("Retry-After") != retryAfter || !strings.Contains(w.Body.String(), `"`+code+`"`) {
 			t.Fatalf("%s: status=%d Retry-After=%q body=%s", code, w.Code, w.Header().Get("Retry-After"), w.Body.String())
 		}
@@ -707,7 +693,7 @@ func TestPreviewDispatchUnreachedMachineIsNotAServerError(t *testing.T) {
 // L41: a 409 machine_unreachable is still logged (warn) with its cause chain
 // and target host, so a broken edge ingress or TLS config is not silent.
 func TestPreviewDispatchUnreachableIsLoggedAtWarn(t *testing.T) {
-	request, logs, _ := diagnosticRequest("/v1/previews")
+	request, logs, _ := diagnosticRequest("/v1/tunnels")
 	cause := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
 	dispatch := &previewdispatch.DispatchError{Code: "machine_unreachable", Retryable: true, Cause: cause, TargetHost: "machine-1.rt.example.test"}
 	w := httptest.NewRecorder()

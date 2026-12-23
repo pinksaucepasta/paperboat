@@ -252,7 +252,7 @@ func assertAccessorBindings(t *testing.T, routes []AccessorAdmission, f accessor
 			t.Fatalf("binding mismatch: %#v", v)
 		}
 	}
-	p := byKind["preview\x00http"]
+	p := byKind["tunnel\x00http"]
 	if p.RouteGeneration != 7 || p.SessionGeneration != 1 || p.ProcessGeneration != 2 || p.ConfigGeneration != 3 || p.AssignmentGeneration != 1 || p.AssignmentID != f.leaseID || p.ConfigContentHash != "sha256:"+strings.Repeat("a", 64) || p.MatchType != "exact" {
 		t.Fatalf("route generations=%#v", p)
 	}

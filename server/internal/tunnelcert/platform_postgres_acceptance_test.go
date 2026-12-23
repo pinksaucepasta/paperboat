@@ -84,7 +84,6 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 	}
 
 	definitions, err := tunnelcert.PlatformCertificateTargetDefinitions(tunnelcert.PlatformCertificateBases{
-		PreviewBaseDomain: fixture.previewBase,
 		TunnelBaseDomain:  fixture.tunnelBase,
 		RuntimeBaseDomain: fixture.runtimeBase,
 	})
@@ -107,7 +106,7 @@ func TestPlatformCertificateLifecycleOnPostgres(t *testing.T) {
 
 	worker, err := tunnelv1.NewPlatformCertificateWorker(tunnelv1.PlatformCertificateWorkerConfig{
 		Database:            database,
-		Bases:               tunnelcert.PlatformCertificateBases{PreviewBaseDomain: fixture.previewBase, TunnelBaseDomain: fixture.tunnelBase, RuntimeBaseDomain: fixture.runtimeBase},
+		Bases:               tunnelcert.PlatformCertificateBases{TunnelBaseDomain: fixture.tunnelBase, RuntimeBaseDomain: fixture.runtimeBase},
 		EdgeTargets:         resolver.Resolve,
 		Issuer:              issuer,
 		CAA:                 platformAcceptanceCAA{},
@@ -572,7 +571,6 @@ type platformAcceptanceEdge struct {
 type platformAcceptanceFixture struct {
 	suffix string
 
-	previewBase string
 	tunnelBase  string
 	runtimeBase string
 	edgeA       string
@@ -590,8 +588,7 @@ type platformAcceptanceFixture struct {
 func newPlatformAcceptanceFixture(suffix string) platformAcceptanceFixture {
 	return platformAcceptanceFixture{
 		suffix:      suffix,
-		previewBase: "preview-" + suffix + ".platform.example.test",
-		tunnelBase:  "preview-" + suffix + ".platform.example.test",
+		tunnelBase:  "tunnel-" + suffix + ".platform.example.test",
 		runtimeBase: "runtime-" + suffix + ".platform.example.test",
 		edgeA:       "edge-platform-a-" + suffix, edgeB: "edge-platform-b-" + suffix,
 		epochA: "epoch-platform-a-" + suffix, epochB: "epoch-platform-b-" + suffix,
@@ -640,7 +637,7 @@ func (f platformAcceptanceFixture) insertUserDomain(t *testing.T, database *db.D
 func assertPlatformDefinitions(t *testing.T, definitions []tunnelcert.PlatformCertificateTargetDefinition, f platformAcceptanceFixture) {
 	t.Helper()
 	want := []tunnelcert.PlatformCertificateTargetDefinition{
-		{ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.previewBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
+		{ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.tunnelBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
 		{ID: tunnelcert.PlatformRuntimeTargetID, Kind: tunnelcert.PlatformRuntimeWildcardTarget, Hostname: "*." + f.runtimeBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformRuntimeChallengeReference, Generation: 1},
 	}
 	if fmt.Sprintf("%+v", definitions) != fmt.Sprintf("%+v", want) {
@@ -687,7 +684,7 @@ func assertPlatformTargetsReady(t *testing.T, ctx context.Context, store *tunnel
 		t.Fatalf("platform targets=%d, want 2", len(rows))
 	}
 	want := map[string]tunnelcert.PlatformCertificateTargetDefinition{
-		tunnelcert.PlatformPublicTargetID:  {ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.previewBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
+		tunnelcert.PlatformPublicTargetID:  {ID: tunnelcert.PlatformPublicTargetID, Kind: tunnelcert.PlatformPublicWildcardTarget, Hostname: "*." + f.tunnelBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformPublicChallengeReference, Generation: 1},
 		tunnelcert.PlatformRuntimeTargetID: {ID: tunnelcert.PlatformRuntimeTargetID, Kind: tunnelcert.PlatformRuntimeWildcardTarget, Hostname: "*." + f.runtimeBase, AccountID: tunnelcert.PlatformAccountID, ChallengeReference: tunnelcert.PlatformRuntimeChallengeReference, Generation: 1},
 	}
 	for index, row := range rows {

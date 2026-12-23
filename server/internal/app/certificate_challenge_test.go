@@ -43,7 +43,7 @@ func TestCertificateChallengeComposition(t *testing.T) {
 // Under http-01 the platform wildcard worker has no inputs, so the runtime does
 // not start it; dns-01 keeps the server-owned wildcard bases.
 func TestPlatformWildcardsNeedDNS01(t *testing.T) {
-	bases := tunnelcert.PlatformCertificateBases{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "preview.example.test", RuntimeBaseDomain: "runtime.example.test"}
+	bases := tunnelcert.PlatformCertificateBases{TunnelBaseDomain: "tunnel.example.test", RuntimeBaseDomain: "runtime.example.test"}
 	var resolver tunnelv1.PlatformEdgeTargetResolver = func(context.Context) ([]tunnelcert.EdgeTarget, error) { return nil, nil }
 	gotBases, gotResolver := platformWildcardInputs(config.CertificateChallengeHTTP01, bases, resolver)
 	if gotBases != (tunnelcert.PlatformCertificateBases{}) || gotResolver != nil {

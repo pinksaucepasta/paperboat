@@ -117,10 +117,8 @@ func Wake(ctx context.Context, pool *db.Pool, node string) error {
 		if err != nil {
 			return fmt.Errorf("list machines to wake: %w", err)
 		}
-		for _, topic := range []string{machineevents.TopicTunnels, machineevents.TopicPreviews} {
-			if err = machineevents.Publish(ctx, pool, machines, topic); err != nil {
-				return fmt.Errorf("wake machines on %s: %w", topic, err)
-			}
+		if err = machineevents.Publish(ctx, pool, machines, machineevents.TopicTunnels); err != nil {
+			return fmt.Errorf("wake machines: %w", err)
 		}
 		if len(machines) < wakeBatch {
 			return nil

@@ -5,12 +5,13 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
-	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
 	"net"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -67,7 +68,6 @@ func newCertificateRuntime(ctx context.Context, database *db.DB, cfg config.Conf
 		return nil, fmt.Errorf("%w: platform edge targets: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
 	}
 	platformBases, platformTargets := platformWildcardInputs(certificateConfig.ChallengeType(), tunnelcert.PlatformCertificateBases{
-		PreviewBaseDomain: cfg.Preview.BaseDomain,
 		TunnelBaseDomain:  cfg.Tunnel.BaseDomain,
 		RuntimeBaseDomain: cfg.RuntimeBaseDomain,
 	}, platformEdges.Resolve)
@@ -183,7 +183,7 @@ func newCloudflareDNSZones(cfg config.Config, secrets tunnelcert.EnvironmentRefe
 		return nil, fmt.Errorf("%w: public DNS provider configuration: %w", tunnelv1.ErrCertificateRuntimeUnavailable, err)
 	}
 	zones := map[string]tunnelcert.DNS01Provider{
-		cfg.Preview.BaseDomain:          publicDNS,
+		cfg.Tunnel.BaseDomain:           publicDNS,
 		cfg.RuntimeBaseDomain:           dnsProvider,
 		certificateConfig.ChallengeZone: dnsProvider,
 	}

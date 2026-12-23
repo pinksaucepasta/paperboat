@@ -274,8 +274,7 @@ func trk35DistributionAck(message DistributionMessage) distributionAck {
 	return distributionAck{
 		Version: message.Version, Action: message.Action, CertificateID: message.CertificateID,
 		AccountID: message.AccountID, TunnelID: message.TunnelID, DomainID: message.DomainID,
-		TargetKind: message.TargetKind, RouteID: message.RouteID, PreviewID: message.PreviewID,
-		PreviewGeneration: message.PreviewGeneration, PreviewState: message.PreviewState, PreviewExpiresAt: message.PreviewExpiresAt,
+		TargetKind: message.TargetKind, RouteID: message.RouteID,
 		Hostname: message.Hostname, DomainGeneration: message.DomainGeneration, CertificateGeneration: message.CertificateGeneration,
 		EdgeNodeID: message.EdgeNodeID, EdgeProcessEpoch: message.EdgeProcessEpoch, AssignmentGeneration: message.AssignmentGeneration,
 		Fingerprint: message.Fingerprint, Status: "ready",

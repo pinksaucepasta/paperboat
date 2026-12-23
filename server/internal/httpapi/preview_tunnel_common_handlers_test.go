@@ -47,7 +47,7 @@ func (f *fakePreviewTunnelAPI) ListEvents(_ context.Context, request previewtunn
 func TestPreviewTunnelOperationHandlerPropagatesIdentity(t *testing.T) {
 	now := time.Date(2026, 8, 30, 1, 2, 3, 0, time.UTC)
 	service := &fakePreviewTunnelAPI{operation: previewtunnelapi.Operation{
-		Schema: "paperboat.preview-tunnel/v1", Kind: "operation", ID: "op_1", ResourceKind: "tunnel",
+		Schema: "paperboat.tunnel/v1", Kind: "operation", ID: "op_1", ResourceKind: "tunnel",
 		ResourceID: "tun_1", Phase: "ready", State: "succeeded", Progress: 100,
 		CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now,
 	}}
@@ -175,7 +175,7 @@ func TestPreviewTunnelEventErrorPreservesPureExpectedResponses(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			req, logs, _ := diagnosticRequest("/v1/previews/prv_1/events")
+			req, logs, _ := diagnosticRequest("/v1/tunnels/prv_1/events")
 			response := httptest.NewRecorder()
 			writePreviewTunnelEventError(response, req, test.err)
 			if response.Code != test.status {
@@ -207,7 +207,7 @@ func TestPreviewTunnelMixedEventFailuresUseOneSafeFinalOwner(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			req, logs, reference := diagnosticRequest("/v1/previews/prv_1/events")
+			req, logs, reference := diagnosticRequest("/v1/tunnels/prv_1/events")
 			private := errors.New("PREVIEW_EVENT_PRIVATE_STORAGE_DETAIL")
 			err := errors.Join(test.err, private)
 			response := httptest.NewRecorder()
@@ -288,17 +288,17 @@ func TestPreviewTunnelServiceErrorDoesNotExposeCause(t *testing.T) {
 
 func TestPreviewTunnelEventsReturnsJSONPage(t *testing.T) {
 	service := &fakePreviewTunnelAPI{events: previewtunnelapi.EventPage{Items: []previewtunnelapi.Event{{
-		Schema: "paperboat.preview-tunnel/v1", Kind: "event", ID: "evt_1", Cursor: "cur_1",
-		EventType: "preview.created", ResourceKind: "preview_lease", ResourceID: "prv_1",
+		Schema: "paperboat.tunnel/v1", Kind: "event", ID: "evt_1", Cursor: "cur_1",
+		EventType: "tunnel.created", ResourceKind: "tunnel", ResourceID: "prv_1",
 		OccurredAt: time.Date(2026, 8, 30, 1, 2, 3, 0, time.UTC),
 		Actor:      previewtunnelapi.EventActor{Type: "user", ID: "acct_1"}, CorrelationID: "corr_1",
 		SafeMetadata: map[string]any{"generation": 1},
 	}}}}
-	req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events?limit=10", nil)
-	req.SetPathValue("preview_id", "prv_1")
+	req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events?limit=10", nil)
+	req.SetPathValue("tunnel_id", "prv_1")
 	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
-	previewTunnelEvents(service, "preview_lease", "preview_id").ServeHTTP(rec, req.WithContext(ctx))
+	previewTunnelEvents(service, "tunnel", "tunnel_id").ServeHTTP(rec, req.WithContext(ctx))
 	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"event_type":"preview.created"`)) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -307,7 +307,7 @@ func TestPreviewTunnelEventsReturnsJSONPage(t *testing.T) {
 func TestPreviewTunnelEventsStreamsAndResumes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	service := &fakePreviewTunnelAPI{cancel: cancel, events: previewtunnelapi.EventPage{Items: []previewtunnelapi.Event{{
-		Schema: "paperboat.preview-tunnel/v1", Kind: "event", ID: "evt_1", Cursor: "cur_2",
+		Schema: "paperboat.tunnel/v1", Kind: "event", ID: "evt_1", Cursor: "cur_2",
 		EventType: "tunnel.paused", ResourceKind: "tunnel", ResourceID: "tun_1",
 		OccurredAt: time.Date(2026, 8, 30, 1, 2, 3, 0, time.UTC),
 		Actor:      previewtunnelapi.EventActor{Type: "host", ID: "host_1"}, CorrelationID: "corr_1",

@@ -252,12 +252,9 @@
   "max_attempts_before_alert": 10,
   "operation_max_age": 2592000000000000
  },
- "preview": {
-  "base_domain": "apps-example.test",
-  "shared_file_max_bytes": 2147483648
- },
  "tunnel": {
   "base_domain": "apps-example.test",
+  "shared_file_max_bytes": 2147483648,
   "reserved_subdomains": [
    "www",
    "api",
@@ -396,8 +393,6 @@
    "machines:connect",
    "session:refresh",
    "diagnostics:upload",
-   "previews:read",
-   "previews:write",
    "tunnels:read",
    "tunnels:write",
    "operations:read",

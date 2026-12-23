@@ -23,7 +23,6 @@ func (c Config) PublishedSSHEndings() []string {
 func (c Config) ValidateClientDiscovery() error {
 	for name, value := range map[string]string{
 		"local_access_base_domain": c.LocalAccessBaseDomain,
-		"preview.base_domain":      c.Preview.BaseDomain,
 		"tunnel.base_domain":       c.Tunnel.BaseDomain,
 		"runtime_base_domain":      c.RuntimeBaseDomain,
 	} {

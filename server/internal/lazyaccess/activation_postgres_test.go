@@ -339,7 +339,7 @@ func TestActivationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	leases.ConfigureDispatcher(acceptedLazyDispatch{})
-	authority := previewtunnelapi.RequestContext{Actor: previewtunnelapi.Actor{AccountID: owner, ActorID: owner, Role: "user", Scopes: []string{"previews:read", "previews:write"}}, RequestID: "reconcile_" + suffix, CorrelationID: "reconcile_" + suffix}
+	authority := previewtunnelapi.RequestContext{Actor: previewtunnelapi.Actor{AccountID: owner, ActorID: owner, Role: "user", Scopes: []string{"tunnels:read", "tunnels:write"}}, RequestID: "reconcile_" + suffix, CorrelationID: "reconcile_" + suffix}
 	exec(`UPDATE lazy_activations SET cooldown_until=now()-interval '1 second' WHERE policy_id=$1`, p.ID)
 	reconcileClaim, err := first.claim(ctx, req, "reconcile_waiter_"+suffix)
 	if err != nil {

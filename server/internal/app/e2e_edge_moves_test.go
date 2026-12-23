@@ -50,7 +50,7 @@ func TestE2EEdgeMoves(t *testing.T) {
 				{"capability": "tunnel", "tcp_port": 7272, "quic_port": 7273, "region": "home", "failure_domain": "home"},
 				{"capability": "relay", "tcp_port": 7274, "quic_port": 7275, "region": "home", "failure_domain": "home"},
 			},
-			"preview_domain": "public.example.test", "tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
+			"tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
 			"control_ca": "/e2e/ca.pem",
 		})
 		_, err := e.run(time.Minute, "docker", "run", "-d", "--name", e.ctr(own), "--hostname", own, "--cap-add", "NET_ADMIN", "--add-host", e.host+":"+e.gateway,

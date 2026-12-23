@@ -12,10 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 )
 
-// userMachineInboxShare shares one Inbox file as a preview: the machine serves the file itself at the
-// preview's address (target scheme "file", address the Inbox file id), so the server never carries its
-// bytes. It needs both the Inbox authority (404 otherwise, as the listing) and the preview authority
-// of POST /v1/previews, and answers like it. The file must be at most maxBytes: the machine answers its size, not its name.
+// userMachineInboxShare shares one Inbox file as a temporary tunnel: the machine serves the file itself at the
+// tunnel's address (target scheme "file", address the Inbox file id), so the server never carries its
+// bytes. It needs both the Inbox authority (404 otherwise, as the listing) and the tunnel authority
+// of POST /v1/tunnels, and answers like it. The file must be at most maxBytes: the machine answers its size, not its name.
 func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, previews PreviewLeaseAPI, maxBytes int64) http.HandlerFunc {
 	type request struct {
 		AccessMode string     `json:"access_mode"`
@@ -54,10 +54,10 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, previews Pre
 			writeError(w, r, http.StatusRequestEntityTooLarge, "file_too_large", fmt.Sprintf("Files up to %d MB can be shared as a link. Send larger files with pb send.", maxBytes>>20))
 			return
 		}
-		// inbox:share (the app's narrow scope, admitted on this route only) stands for previews:write in this one
+		// inbox:share (the app's narrow scope, admitted on this route only) stands for tunnels:write in this one
 		// create, whose target is the authorized Inbox file and nothing else.
-		if scopes := requestContext.Actor.Scopes; slices.Contains(scopes, "inbox:share") && !slices.Contains(scopes, "previews:write") {
-			requestContext.Actor.Scopes = append(scopes, "previews:write")
+		if scopes := requestContext.Actor.Scopes; slices.Contains(scopes, "inbox:share") && !slices.Contains(scopes, "tunnels:write") {
+			requestContext.Actor.Scopes = append(scopes, "tunnels:write")
 		}
 		// The owner session is derived from the Idempotency-Key, so a retry with the same key replays the
 		// same create instead of conflicting with it.

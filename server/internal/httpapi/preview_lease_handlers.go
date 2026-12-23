@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
+
 	"github.com/getsentry/sentry-go"
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
@@ -28,6 +29,8 @@ import (
 // route wiring can be added without changing the shared router contract.
 type PreviewLeaseAPI interface {
 	Create(context.Context, previewtunnelapi.RequestContext, previewv1.CreateRequest) (previewv1.CreateResult, error)
+	// Temporary reports whether only a lease keeps this tunnel; false for one that does not exist.
+	Temporary(ctx context.Context, tunnelID string) (bool, error)
 	Get(context.Context, previewtunnelapi.RequestContext, string) (previewv1.PreviewResult, error)
 	List(context.Context, previewtunnelapi.RequestContext, string, int) (previewv1.PreviewPage, error)
 	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
@@ -45,14 +48,13 @@ type PreviewReadinessAPI interface {
 
 func previewLeaseCreate(service PreviewLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
 	type request struct {
-		Workspace        *string          `json:"workspace,omitempty"`
-		OwnerMachineID   string           `json:"owner_machine_id"`
-		OwnerSessionID   string           `json:"owner_session_id"`
-		OwnerSessionKind string           `json:"owner_session_kind"`
-		Target           previewv1.Target `json:"target"`
-		AccessMode       string           `json:"access_mode,omitempty"`
-		ExpiresAt        *time.Time       `json:"expires_at"`
-		Domains          *[]string        `json:"domains"`
+		tunnelCreateDocument
+		Domains []string `json:"domains,omitempty"`
+		Lease   struct {
+			OwnerMachineID   string `json:"owner_machine_id"`
+			OwnerSessionID   string `json:"owner_session_id"`
+			OwnerSessionKind string `json:"owner_session_kind"`
+		} `json:"lease"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		raw, hash, err := readPreviewLeaseJSON(r, true)
@@ -75,16 +77,20 @@ func previewLeaseCreate(service PreviewLeaseAPI, machineIdentities ...machineReq
 			writePreviewLeaseError(w, r, fmt.Errorf("%w: workspace must be a string", previewv1.ErrInvalidInput))
 			return
 		}
-		if body.OwnerSessionKind != "local_lease" && body.OwnerSessionKind != "foreground" {
+		if body.Lease.OwnerSessionKind != "local_lease" && body.Lease.OwnerSessionKind != "foreground" {
 			writePreviewLeaseError(w, r, fmt.Errorf("%w: owner_session_kind must be local_lease or foreground", previewv1.ErrInvalidInput))
 			return
 		}
-		if body.Domains == nil {
-			writePreviewLeaseError(w, r, fmt.Errorf("%w: domains is required and may be an empty array", previewv1.ErrInvalidInput))
+		if body.Name != "" || body.Subdomain != "" || body.Region != "" || body.UDPOrigin != nil || body.Origin.PreserveHost != nil {
+			writePreviewLeaseError(w, r, fmt.Errorf("%w: a temporary tunnel serves one web address that Paperboat picks: it takes no name, subdomain, region, udp_origin or preserve_host", previewv1.ErrInvalidInput))
 			return
 		}
-		// A file preview is made only by sharing an Inbox file, which checks the file and its size.
-		if body.Target.Scheme == "file" {
+		target := previewv1.Target{Scheme: body.Origin.Scheme, Address: body.Origin.Address}
+		if body.Origin.HostOverride != nil {
+			target.HostHeader = *body.Origin.HostOverride
+		}
+		// A file tunnel is made only by sharing an Inbox file, which checks the file and its size.
+		if target.Scheme == "file" {
 			writePreviewLeaseError(w, r, fmt.Errorf("%w: share an Inbox file with POST /v1/machines/{id}/inbox/{file_id}/share", previewv1.ErrInvalidInput))
 			return
 		}
@@ -99,8 +105,8 @@ func previewLeaseCreate(service PreviewLeaseAPI, machineIdentities ...machineReq
 		}
 		r = bound
 		result, err := service.Create(r.Context(), requestContext, previewv1.CreateRequest{
-			OwnerMachineID: body.OwnerMachineID, OwnerSessionID: body.OwnerSessionID, OwnerSessionKind: body.OwnerSessionKind, Target: body.Target,
-			AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt, Domains: *body.Domains, IdempotencyKey: key, RequestHash: hash,
+			OwnerMachineID: body.Lease.OwnerMachineID, OwnerSessionID: body.Lease.OwnerSessionID, OwnerSessionKind: body.Lease.OwnerSessionKind, Target: target,
+			AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt, Domains: body.Domains, IdempotencyKey: key, RequestHash: hash,
 		})
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
@@ -127,28 +133,6 @@ func writePreviewCreateResult(w http.ResponseWriter, result previewv1.CreateResu
 		w.Header().Set("Location", "/v1/operations/"+result.Operation.ID)
 	}
 	writeJSON(w, status, SuccessResponse{Data: data})
-}
-
-// previewLeaseMutationAuth keeps the browser/CLI mutation contract while
-// allowing a host with only its renewable machine identity to mutate its own
-// lease. Machine-authenticated requests are verified by the handler after it
-// has read the exact bounded body; this wrapper only avoids forcing them
-// through DeviceService, which has no production host session to authenticate.
-func previewLeaseMutationAuth(user *auth.Service, machines *auth.DeviceService, identities machineRequestVerifier, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Identity")) != "" || strings.TrimSpace(r.Header.Get("X-Paperboat-Machine-Proof")) != "" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		requireAnyAuth(user, machines, requireScope("previews:write", requireCSRF(user, next))).ServeHTTP(w, r)
-	})
-}
-
-// previewLeaseCreateAuth is retained as the named create wrapper used by
-// focused handler tests and callers; all preview mutations share the same
-// machine-auth bypass and ordinary-auth fallback.
-func previewLeaseCreateAuth(user *auth.Service, machines *auth.DeviceService, identities machineRequestVerifier, next http.Handler) http.Handler {
-	return previewLeaseMutationAuth(user, machines, identities, next)
 }
 
 // previewLeaseRequestContext derives a host actor only from a verified proof.
@@ -200,9 +184,9 @@ func previewLeaseRequestContext(w http.ResponseWriter, r *http.Request, body []b
 		return previewtunnelapi.RequestContext{}, false
 	}
 	bindSupportOwner(r.Context(), claims.UserID)
-	scopes := []string{"previews:write"}
+	scopes := []string{"tunnels:write"}
 	if r.Method == http.MethodGet {
-		scopes = []string{"previews:read"}
+		scopes = []string{"tunnels:read"}
 	}
 	return previewtunnelapi.RequestContext{
 		Actor: previewtunnelapi.Actor{
@@ -220,7 +204,7 @@ func previewLeaseList(service PreviewLeaseAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		filters, valid := readCursorInventoryQuery(w, r, []string{"allocating", "connecting", "ready", "owner_disconnected", "expired", "stopped", "active", "ended"}, "machine_id")
+		filters, valid := readCursorInventoryQuery(w, r, []string{"allocating", "connecting", "ready", "owner_disconnected", "expired", "stopped", "active", "ended"}, "machine_id", "lifetime")
 		if !valid {
 			return
 		}
@@ -254,7 +238,7 @@ func previewLeaseGet(service PreviewLeaseAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		result, err := service.Get(r.Context(), requestContext, r.PathValue("preview_id"))
+		result, err := service.Get(r.Context(), requestContext, tunnelIDFromPath(r))
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
@@ -333,54 +317,17 @@ func previewLeaseReadiness(service PreviewReadinessAPI, identities machineReques
 		requestContext := previewtunnelapi.RequestContext{
 			Actor: previewtunnelapi.Actor{
 				AccountID: claims.UserID, ActorID: claims.UserID, MachineID: claims.MachineID, HostID: claims.MachineID,
-				Role: "user", Scopes: []string{"previews:write"},
+				Role: "user", Scopes: []string{"tunnels:write"},
 			},
 			RequestID: requestIDFromContext(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 		}
-		previewID := r.PathValue("preview_id")
-		expectedGeneration, err := previewtunnelapi.ParseIfMatch(r.Header, "preview_lease", previewID)
+		previewID := tunnelIDFromPath(r)
+		expectedGeneration, err := previewtunnelapi.ParseIfMatch(r.Header, "tunnel", previewID)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
 		}
 		result, err := service.ObserveMachineReadiness(r.Context(), requestContext, previewID, idempotencyKey, body.OwnerMachineID, body.OwnerSessionID, strings.TrimSpace(r.Header.Get(previewtunnelapi.IfMatchHeader)), expectedGeneration, body.AllocationState, body.EdgeState, body.OriginState)
-		if err != nil {
-			writePreviewLeaseError(w, r, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store, no-transform")
-		w.Header().Set("ETag", result.ETag)
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: result.Preview})
-	}
-}
-
-func previewLeaseRenew(service PreviewLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		previewID := r.PathValue("preview_id")
-		key, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
-		if err != nil {
-			writePreviewLeaseError(w, r, err)
-			return
-		}
-		raw, _, err := readPreviewLeaseMutationJSON(r)
-		if err != nil {
-			writePreviewLeaseError(w, r, err)
-			return
-		}
-		var body struct {
-			OwnerSessionID string `json:"owner_session_id"`
-		}
-		if len(bytes.TrimSpace(raw)) > 0 {
-			if err := decodePreviewLeaseBody(raw, &body); err != nil {
-				writePreviewLeaseError(w, r, err)
-				return
-			}
-		}
-		requestContext, ok := previewLeaseRequestContext(w, r, raw, key, machineIdentities...)
-		if !ok {
-			return
-		}
-		result, err := service.Renew(r.Context(), requestContext, previewID, body.OwnerSessionID)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
@@ -402,15 +349,21 @@ func previewLeaseSetAccess(service PreviewLeaseAPI) http.HandlerFunc {
 		var body struct {
 			AccessMode string `json:"access_mode"`
 		}
-		if err := decodePreviewLeaseBody(raw, &body); err != nil {
+		var fields map[string]json.RawMessage
+		if err := errors.Join(decodePreviewLeaseBody(raw, &body), decodePreviewLeaseBody(raw, &fields)); err != nil {
 			writePreviewLeaseError(w, r, err)
+			return
+		}
+		delete(fields, "access_mode")
+		if len(fields) > 0 { // its name, address and end time go with its lease
+			writeTunnelError(w, r, tunnelv1.ErrTemporary)
 			return
 		}
 		requestContext, ok := previewTunnelRequestContext(w, r)
 		if !ok {
 			return
 		}
-		result, err := service.SetAccess(r.Context(), requestContext, r.PathValue("preview_id"), body.AccessMode)
+		result, err := service.SetAccess(r.Context(), requestContext, tunnelIDFromPath(r), body.AccessMode)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
@@ -423,8 +376,8 @@ func previewLeaseSetAccess(service PreviewLeaseAPI) http.HandlerFunc {
 
 func previewLeaseStop(service PreviewLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		previewID := r.PathValue("preview_id")
-		generation, err := previewtunnelapi.ParseIfMatch(r.Header, "preview_lease", previewID)
+		previewID := tunnelIDFromPath(r)
+		generation, err := previewtunnelapi.ParseIfMatch(r.Header, "tunnel", previewID)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
@@ -545,11 +498,11 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrTeamSubscriptionRequired):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "team_subscription_required", "An active team subscription is required to publish in this workspace. Ask a team owner or admin to manage team billing, or select Personal and retry. No resource was created.", "unchanged", false, "manage_team_billing"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrSelfhostPreviewDomainRequired):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "preview_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_preview_domain_or_pool"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "tunnel_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_tunnel_domain_or_pool"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIfMatchRequired):
-		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "refresh_tunnel"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidETag):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_precondition", "The tunnel precondition is invalid.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_precondition", "The tunnel precondition is invalid.", "unchanged", false, "refresh_tunnel"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidCursor):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_cursor", "The tunnel pagination cursor is invalid.", "unchanged", false, "restart_pagination"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIdempotencyRequired, previewtunnelapi.ErrInvalidIdempotency):
@@ -561,19 +514,19 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden, previewtunnelapi.ErrHostActorRequired, previewv1.ErrOwnerDenied, previewtunnelstore.ErrOwnerNotFound):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel.", "unchanged", false, "authenticate_with_required_scope"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrNotFound):
-		status, code, message, outcome, retryable, action = http.StatusNotFound, "preview_not_found", "The tunnel was not found.", "unchanged", false, "refresh"
+		status, code, message, outcome, retryable, action = http.StatusNotFound, "tunnel_not_found", "The tunnel was not found.", "unchanged", false, "refresh"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrGenerationConflict):
-		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The tunnel changed; refresh it and retry.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The tunnel changed; refresh it and retry.", "unchanged", false, "refresh_tunnel"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrIdempotencyConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "idempotency_conflict", "Idempotency-Key conflicts with an earlier tunnel operation.", "unchanged", false, "retry_with_new_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrHostnameModeConflict):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_conflict", "This hostname already uses TLS pass-through on port 443. Remove the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_hostname"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_conflict", "This hostname already uses TLS pass-through on port 443. Remove the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_hostname"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrConflict):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_conflict", "The tunnel could not be allocated without a conflict.", "unchanged", true, "retry"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_conflict", "The tunnel could not be allocated without a conflict.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, previewv1.ErrAttachmentNotReady, endpoints.ErrNotServing):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_attachment_not_ready", "The authenticated tunnel carrier is not ready yet.", "unchanged", true, "retry_readiness"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_not_ready", "The authenticated tunnel carrier is not ready yet.", "unchanged", true, "retry_readiness"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrPreviewLeaseTerminal, previewtunnelstore.ErrPreviewLeaseExpired, previewtunnelstore.ErrPreviewLeaseDeadlineExceeded):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_not_active", "The tunnel lease is no longer renewable.", "unchanged", false, "create_new_preview"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_ended", "The tunnel has ended.", "unchanged", false, "create_new_tunnel"
 	case expectedHTTPErrorOnly(err, previewv1.ErrInvalidInput):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "validation_failed", "Tunnel request details are invalid.", "unchanged", false, "correct_request"
 	}
@@ -651,7 +604,7 @@ func writePreviewDispatchError(w http.ResponseWriter, r *http.Request, err error
 	case "route_unavailable":
 		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusServiceUnavailable, dispatch.Code, "control_unavailable", "The selected machine route is unavailable. Refresh the machine connection, then create a new tunnel with a new Idempotency-Key.", "changed", false, "refresh_machine", err)
 	case "lease_expired":
-		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The tunnel lease expired before dispatch. Create a new tunnel with a new Idempotency-Key.", "changed", false, "create_new_preview", err)
+		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusConflict, dispatch.Code, "control_unavailable", "The tunnel lease expired before dispatch. Create a new tunnel with a new Idempotency-Key.", "changed", false, "create_new_tunnel", err)
 	case "remote_rejected":
 		writePreviewTunnelErrorWithDiagnosticCode(w, r, http.StatusBadGateway, dispatch.Code, "control_unavailable", "The machine rejected this tunnel request and the attempt is marked failed. Correct the machine-side issue, then create a new tunnel.", "changed", false, "check_machine", err)
 	case "credential_mint_failed", "request_encoding_failed":

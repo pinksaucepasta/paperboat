@@ -227,9 +227,9 @@ func TestWakePublishesToAttachedMachinesOnly(t *testing.T) {
 	if err := Wake(t.Context(), f.store.Pool(), node); err != nil {
 		t.Fatal(err)
 	}
-	for machine, want := range map[string]int{attached: 2, expired: 0, elsewhere: 0, idle: 0} {
+	for machine, want := range map[string]int{attached: 1, expired: 0, elsewhere: 0, idle: 0} {
 		var got int
-		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&got); err != nil || got != want {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&got); err != nil || got != want {
 			t.Fatalf("machine %s woke on %d topics, want %d (err %v)", machine, got, want, err)
 		}
 	}

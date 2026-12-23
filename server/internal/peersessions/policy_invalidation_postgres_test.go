@@ -139,7 +139,7 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
  SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'machine_services') FROM m`, []any{host}, []string{host}, false},
 		// A busy account's route, preview and service topics wake daemons but name nothing a document reads (migration 453).
 		{"private routes topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'private_routes')`, []any{owner}, []string{"account:" + owner}, true},
-		{"previews topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'previews')`, []any{owner}, []string{"account:" + owner}, true},
+		{"machine services topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'machine_services')`, []any{owner}, []string{"account:" + owner}, true},
 		{"peer network topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'peer_network')`, []any{owner}, []string{"account:" + owner}, false},
 		{"machine peer network topic", `SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'peer_network')`, []any{host}, []string{host}, false},
 		{"member role", `UPDATE paperboat.team_members SET role='auditor' WHERE team_id=$1 AND account_id=$2`, []any{team, member}, []string{"team:" + team, "account:" + member}, false},

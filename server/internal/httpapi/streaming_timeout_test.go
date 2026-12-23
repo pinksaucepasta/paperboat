@@ -97,7 +97,7 @@ func TestEventRouteJSONKeepsTheRequestTimeout(t *testing.T) {
 		accept    string
 		streaming bool
 	}{{"", false}, {"application/json", false}, {"text/event-stream", true}} {
-		req := httptest.NewRequest(http.MethodGet, "/v1/previews/prv_1/events", nil)
+		req := httptest.NewRequest(http.MethodGet, "/v1/tunnels/prv_1/events", nil)
 		if c.accept != "" {
 			req.Header.Set("Accept", c.accept)
 		}

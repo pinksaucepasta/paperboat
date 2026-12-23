@@ -10,7 +10,7 @@ import (
 )
 
 // Schema is the public preview/tunnel resource family identifier.
-const Schema = "paperboat.preview-tunnel/v1"
+const Schema = "paperboat.tunnel/v1"
 
 const (
 	DesiredActive  = "active"

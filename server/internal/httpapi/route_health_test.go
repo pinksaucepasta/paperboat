@@ -138,7 +138,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}
 	mux.HandleFunc("GET /v1/machines/{id}", wait)
-	mux.HandleFunc("GET /v1/previews/{preview_id}/events", wait)
+	mux.HandleFunc("GET /v1/tunnels/{preview_id}/events", wait)
 	mux.HandleFunc("POST /v1/machine-events/wait", wait)
 	mux.HandleFunc("GET /v1/socket", func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := http.NewResponseController(w).Hijack()
@@ -179,7 +179,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 	for i := range 12 {
 		id := string(rune('a' + i))
 		send("GET", "/v1/machines/machine_"+id, "")
-		send("GET", "/v1/previews/preview_"+id+"/events", "text/event-stream")
+		send("GET", "/v1/tunnels/preview_"+id+"/events", "text/event-stream")
 		send("POST", "/v1/machine-events/wait", "")
 		send("GET", "/v1/socket", "")
 		send("GET", "/nothing/"+id, "")

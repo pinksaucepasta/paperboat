@@ -264,11 +264,11 @@ func TestPrivateAccessCredentialUsesOnlyProtocolAudiences(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := CredentialInput{
-		Issuer: "https://api.example.test", Audience: "paperboat-preview-http", Subject: "acct_1",
+		Issuer: "https://api.example.test", Audience: "paperboat-tunnel-http", Subject: "acct_1",
 		JTI: "nonce_1", IssuedAt: now, ExpiresAt: now.Add(time.Minute), CredentialClass: "private_access",
 		Scopes: []string{"private:access"}, EnvironmentID: "paperboat-private-access", AccountID: "acct_1",
-		UserID: "user_1", MachineID: "machine_1", SessionID: "session_1", ResourceKind: "preview",
-		ResourceID: "preview_1", RouteID: "route_1", OperationID: "operation_1", Protocol: "http",
+		UserID: "user_1", MachineID: "machine_1", SessionID: "session_1", ResourceKind: "tunnel",
+		ResourceID: "tunnel_1", RouteID: "tunnel_1", OperationID: "operation_1", Protocol: "http",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 1, ProcessGeneration: 1, ConfigGeneration: 1,
 		InstallationGeneration: 2, SessionGeneration: 3, AssignmentGeneration: 4, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001",
 		Method: "GET", Host: "preview.example.test", Path: "/api", AccessMode: "private", RequestHash: strings.Repeat("a", 64),
@@ -455,7 +455,7 @@ func TestPreviewLaunchCredentialBindsLeaseAndTraceFields(t *testing.T) {
 		EnvironmentID: "env_1", AccountID: "acct_1", MachineID: "machine_1", UserID: "user_1", ActorID: "user_1",
 		OperationID: "operation_1", PreviewID: "prv_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", IdempotencyKey: "create_1",
 		RequestID: "request_1", CorrelationID: "correlation_1", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "public",
-		Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), LeaseETag: `"ptv1:preview_lease:cHJ2XzE:1"`,
+		Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), LeaseETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 		State: "allocating", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
 		ExpectedGeneration: 1, RequestHash: strings.Repeat("a", 64),
 	}

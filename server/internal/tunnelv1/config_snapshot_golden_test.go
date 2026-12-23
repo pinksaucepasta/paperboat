@@ -21,12 +21,12 @@ func TestInitialConfigSnapshotBytesAreStable(t *testing.T) {
 		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", PreserveHost: true, TlsVerification: "not_applicable",
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: 300000, MaxConcurrentStreams: 1024, DesiredState: "active"}
 	got, err := resourceConfigSnapshot(tunnel, []dbsqlc.TunnelRoute{route})
-	want := `{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"demo","routes":[{"connect_timeout_ms":10000,"desired_state":"active","host_override":null,"id":"route_1","idle_timeout_ms":300000,"match_hostname":"demo.example.test","match_type":"managed_exact","max_concurrent_streams":1024,"mtls_credential_reference":null,"name":"main","origin_address":"127.0.0.1:3000","origin_scheme":"http","path_prefix":null,"preserve_host":true,"protocol":"http","tls_pin":null,"tls_server_name":null,"tls_verification":"not_applicable"}],"schema":"paperboat.preview-tunnel/v1","stable_endpoint":"https://demo.example.test","stable_endpoint_id":"endpoint_11111111-2222-4333-8444-555555555555","tunnel_id":"tunnel_1"}`
+	want := `{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"demo","routes":[{"connect_timeout_ms":10000,"desired_state":"active","host_override":null,"id":"route_1","idle_timeout_ms":300000,"match_hostname":"demo.example.test","match_type":"managed_exact","max_concurrent_streams":1024,"mtls_credential_reference":null,"name":"main","origin_address":"127.0.0.1:3000","origin_scheme":"http","path_prefix":null,"preserve_host":true,"protocol":"http","tls_pin":null,"tls_server_name":null,"tls_verification":"not_applicable"}],"schema":"paperboat.tunnel/v1","stable_endpoint":"https://demo.example.test","stable_endpoint_id":"endpoint_11111111-2222-4333-8444-555555555555","tunnel_id":"tunnel_1"}`
 	if err != nil || string(got) != want {
 		t.Fatalf("snapshot = %s, %v", got, err)
 	}
 	digest := sha256.Sum256(got)
-	if hex.EncodeToString(digest[:]) != "28cb82301c0471416a85fff2a166ad886a5e19405af15951eac92a4678179f3c" {
+	if hex.EncodeToString(digest[:]) != "bf553ade0f1498770108137382032b13c7daffc32823e6c86b888b65ca5302af" {
 		t.Fatalf("content hash moved: %x", digest)
 	}
 }

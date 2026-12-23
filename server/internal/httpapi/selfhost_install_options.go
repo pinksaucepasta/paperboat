@@ -25,7 +25,7 @@ func selfhostInstallOptionsGet(cfg config.Config, nodeDomain string) http.Handle
 	response := selfhostInstallOptions{
 		NodeDomain:   nodeDomain,
 		InstallerURL: strings.TrimRight(cfg.ReleaseBaseURL, "/") + "/selfhost",
-		ServerFlags: []string{"--preview-domain", cfg.Preview.BaseDomain, "--tunnel-domain", cfg.Tunnel.BaseDomain,
+		ServerFlags: []string{"--tunnel-domain", cfg.Tunnel.BaseDomain,
 			"--runtime-domain", cfg.RuntimeBaseDomain, "--browser-access"},
 		ClaimPort: edgeports.Claim,
 		Inbound: map[string][]edgeports.Rule{

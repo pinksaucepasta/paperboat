@@ -95,7 +95,7 @@ func TestDecodeOutcomeRejectsOversizedWhitespace(t *testing.T) {
 
 func TestDecodeOutcomeRejectsDuplicateOperationID(t *testing.T) {
 	request := testDispatchRequest()
-	body := `{"schema":"paperboat.preview-tunnel/v1","kind":"preview_dispatch","preview_id":"prv_1","operation_id":"operation_1","operation_id":"operation_other","state":"accepted","generation":1}`
+	body := `{"schema":"paperboat.tunnel/v1","kind":"preview_dispatch","preview_id":"prv_1","operation_id":"operation_1","operation_id":"operation_other","state":"accepted","generation":1}`
 	_, err := decodeOutcome(strings.NewReader(body), request, 200)
 	var dispatchErr *DispatchError
 	if !errors.As(err, &dispatchErr) || dispatchErr.Code != "remote_invalid_response" || !dispatchErr.Uncertain || !dispatchErr.Retryable {

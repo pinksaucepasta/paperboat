@@ -107,7 +107,7 @@ func TestEndpointAdmissionDeltasOnPostgres(t *testing.T) {
 	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE edge_node_id IN ($1,$2)`, f.node, f.backupNode)
 	f.exec(t, `UPDATE endpoints SET access_mode='private' WHERE tunnel_id=$1`, second)
 	access, err := f.service.PullEndpoints(ctx, f.edge, deltas, changed.Cursor, "", 0)
-	if err != nil || len(flatten(access)) != 1 || flatten(access)[0].RouteKind != runtimewire.EndpointRestrictedRouteKind {
+	if err != nil || len(flatten(access)) != 1 || flatten(access)[0].AccessMode != "private" {
 		t.Fatalf("delta after an access change = %+v, %v", access, err)
 	}
 	writeEndpointPullGolden(t, full, changed)

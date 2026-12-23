@@ -75,7 +75,7 @@ func infrastructureDomain(cfg config.Config) string {
 		return ""
 	}
 	_, domain, _ := strings.Cut(strings.ToLower(base.Hostname()), ".")
-	if !strings.Contains(domain, ".") || domain == cfg.Preview.BaseDomain || domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
+	if !strings.Contains(domain, ".") || domain == cfg.Tunnel.BaseDomain || domain == cfg.RuntimeBaseDomain {
 		return ""
 	}
 	return domain

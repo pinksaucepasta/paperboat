@@ -66,7 +66,7 @@ func (s *tunnelAPIStub) CheckSubdomain(_ context.Context, _ previewtunnelapi.Req
 	return s.check, s.checkErr
 }
 
-func (s *tunnelAPIStub) MakePreviewPermanent(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
+func (s *tunnelAPIStub) MakeLasting(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.MutationInput) (tunnelv1.MutationResult, error) {
 	return s.createResult, s.createErr
 }
 

@@ -75,7 +75,7 @@ func (e *LimitError) Code() string {
 	case Machines:
 		return "machine_limit_reached"
 	case Publications:
-		return "preview_limit_reached"
+		return "tunnel_limit_reached"
 	case RawTunnels:
 		return "raw_tunnels_limit_reached"
 	default:

@@ -591,43 +591,46 @@ func (q *Queries) MarkPreviewLeaseCreateOperationUncertainV1(ctx context.Context
 	return i, err
 }
 
-const observeTunnelLeaseV1 = `-- name: ObserveTunnelLeaseV1 :execrows
+const observeTunnelLeaseV1 = `-- name: ObserveTunnelLeaseV1 :one
 WITH observed AS (
   UPDATE tunnel_leases
-  SET allocation_state = $2::text, edge_state = $3::text, origin_state = $4::text,
-      ready_at = CASE WHEN $2::text = 'ready' AND $3::text = 'ready' AND $4::text = 'ready'
-        THEN COALESCE(ready_at, $5::timestamptz) ELSE ready_at END
-  WHERE tunnel_id = $6 AND end_reason IS NULL
+  SET allocation_state = $1::text, edge_state = $2::text, origin_state = $3::text,
+      ready_at = CASE WHEN $1::text = 'ready' AND $2::text = 'ready' AND $3::text = 'ready'
+        THEN COALESCE(ready_at, $4::timestamptz) ELSE ready_at END
+  WHERE tunnel_id = $5 AND end_reason IS NULL
   RETURNING tunnel_id, converted_at
+), moved AS (
+  UPDATE tunnels t SET generation = t.generation + 1
+  FROM observed WHERE t.id = observed.tunnel_id AND observed.converted_at IS NULL AND t.generation = $6
+  RETURNING t.id
 )
-UPDATE tunnels t SET generation = t.generation + CASE WHEN observed.converted_at IS NULL THEN 1 ELSE 0 END
-FROM observed WHERE t.id = observed.tunnel_id AND t.generation = $1
+SELECT (EXISTS(SELECT 1 FROM moved) OR EXISTS(SELECT 1 FROM observed WHERE converted_at IS NOT NULL))::boolean AS observed
 `
 
 type ObserveTunnelLeaseV1Params struct {
-	ExpectedGeneration int64
 	AllocationState    string
 	EdgeState          string
 	OriginState        string
 	Now                time.Time
 	ID                 string
+	ExpectedGeneration int64
 }
 
-// What the owner machine reports about the running tunnel. It moves the generation, except next to a lasting route:
-// there the generation is the tunnel's configuration, and a change of it ends the temporary route.
-func (q *Queries) ObserveTunnelLeaseV1(ctx context.Context, arg ObserveTunnelLeaseV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, observeTunnelLeaseV1,
-		arg.ExpectedGeneration,
+// What the owner machine reports about the running tunnel; false when the tunnel changed meanwhile. It moves the
+// generation, except next to a lasting route: there the generation is the tunnel's configuration, and a change of it
+// deletes this lease, so the tunnel's row is not even locked (a change locks the tunnel before the lease).
+func (q *Queries) ObserveTunnelLeaseV1(ctx context.Context, arg ObserveTunnelLeaseV1Params) (bool, error) {
+	row := q.db.QueryRow(ctx, observeTunnelLeaseV1,
 		arg.AllocationState,
 		arg.EdgeState,
 		arg.OriginState,
 		arg.Now,
 		arg.ID,
+		arg.ExpectedGeneration,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var observed bool
+	err := row.Scan(&observed)
+	return observed, err
 }
 
 const renewPreviewLeaseV1 = `-- name: RenewPreviewLeaseV1 :execrows

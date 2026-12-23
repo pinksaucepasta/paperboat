@@ -9,12 +9,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
@@ -53,7 +55,7 @@ func newMachinePreviewReadinessFixture(t *testing.T) machinePreviewReadinessFixt
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	account, machine, preview := "read_account_"+suffix, "read_machine_"+suffix, "read_preview_"+suffix
 	t.Cleanup(func() {
-		_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, preview)
+		_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE account_id=$1`, account)
 		_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
 		_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, account)
 	})
@@ -63,12 +65,12 @@ func newMachinePreviewReadinessFixture(t *testing.T) machinePreviewReadinessFixt
 	}{
 		{`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, []any{account}},
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root) VALUES($1,$2,$1,'linux','amd64','/workspace')`, []any{machine, account}},
-		{`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline) VALUES($1,$4,$2,$2,$3,'session_read','foreground','http','127.0.0.1:3000','public',now()+interval '1 hour')`, []any{preview, account, machine, "https://readiness-" + suffix + ".preview.example.test"}},
 	} {
 		if _, err := database.SQL().ExecContext(ctx, entry.q, entry.args...); err != nil {
 			t.Fatal(err)
 		}
 	}
+	testutil.LeasedTunnel{ID: preview, Host: "readiness-" + suffix + ".tunnel.example.test", Account: account, Machine: machine}.Insert(t, database.SQL())
 	repository, err := previewtunnelstore.New(database)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +114,7 @@ func TestMachinePreviewReadinessGetPostgres(t *testing.T) {
 	database, router, private := f.database, f.router, f.private
 	account, machine, preview, suffix, token := f.account, f.machine, f.preview, f.suffix, f.token
 	ctx := context.Background()
-	path := "/v1/previews/" + preview + "/readiness"
+	path := "/v1/tunnels/" + preview + "/readiness"
 	read := func(signed bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -133,9 +135,11 @@ func TestMachinePreviewReadinessGetPostgres(t *testing.T) {
 		return response
 	}
 	read(false, 401)
-	for _, terminal := range []string{"active", "stopped", "expired", "owner_lost"} {
-		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET terminal_state=$2,stopped_at=CASE WHEN $2='active' THEN NULL ELSE now() END WHERE id=$1`, preview, terminal); err != nil {
-			t.Fatal(err)
+	for _, reason := range []string{"", "stopped", "expired", "owner_lost"} {
+		if reason != "" {
+			preview = f.preview + "_" + reason
+			testutil.LeasedTunnel{ID: preview, Host: strings.ReplaceAll(reason, "_", "-") + "-" + suffix + ".tunnel.example.test", Account: account, Machine: machine, EndReason: reason}.Insert(t, database.SQL())
+			path = "/v1/tunnels/" + preview + "/readiness"
 		}
 		response := read(true, 200)
 		var body struct {
@@ -144,19 +148,16 @@ func TestMachinePreviewReadinessGetPostgres(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		expected := map[string]string{"active": "allocating", "stopped": "stopped", "expired": "expired", "owner_lost": "owner_disconnected"}[terminal]
-		if body.Data.ID != preview || body.Data.State != expected || response.Header().Get("ETag") != previewtunnelapi.ETag(previewv1.Kind, preview, 1) || response.Header().Get("Cache-Control") != "no-store, no-transform" {
+		expected := map[string]string{"": "allocating", "stopped": "stopped", "expired": "expired", "owner_lost": "owner_disconnected"}[reason]
+		if body.Data.ID != preview || body.Data.State != expected || response.Header().Get("ETag") != previewtunnelapi.ETag("tunnel", preview, 1) || response.Header().Get("Cache-Control") != "no-store, no-transform" {
 			t.Fatal("readiness did not return canonical state/ETag")
 		}
 	}
-	foreign := preview + "_other"
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline) VALUES($1,$3,$2,$2,$4,'session_foreign','foreground','http','127.0.0.1:3000','public',now()+interval '1 hour')`, foreign, account, "https://foreign-"+suffix+".preview.example.test", testutil.PublicationMachine(t, database.SQL(), account)); err != nil {
-		t.Fatal(err)
-	}
-	defer database.SQL().ExecContext(ctx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, foreign)
-	path = "/v1/previews/" + foreign + "/readiness"
+	foreign := f.preview + "_other"
+	testutil.LeasedTunnel{ID: foreign, Host: "foreign-" + suffix + ".tunnel.example.test", Account: account, Machine: testutil.PublicationMachine(t, database.SQL(), account)}.Insert(t, database.SQL())
+	path = "/v1/tunnels/" + foreign + "/readiness"
 	read(true, 403)
-	path = "/v1/previews/" + preview + "/readiness"
+	path = "/v1/tunnels/" + preview + "/readiness"
 	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET revoked_at=now() WHERE id=$1`, machine); err != nil {
 		t.Fatal(err)
 	}

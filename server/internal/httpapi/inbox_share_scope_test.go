@@ -20,14 +20,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 // testAppScopes is what the Paperboat app's token holds (auth appScopes, cli api.AppScopes).
-var testAppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "previews:read", "tunnels:read", "inbox:share"}
+var testAppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
 
 const inboxShareRoute = "POST /v1/machines/{machine_id}/inbox/{file_id}/share"
 
@@ -82,7 +81,7 @@ func TestInboxShareScopeIsAcceptedOnlyOnTheShareRoute(t *testing.T) {
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
 		PreviewLeases: struct{ PreviewLeaseAPI }{}, PreviewTunnelAPI: struct{ PreviewTunnelAPI }{}, LazyPolicies: struct{ LazyPolicyAPI }{},
-		IPRules: &accessrules.Store{}, PreviewDomains: struct{ previewdomain.API }{}, Machines: &usermachines.Service{}, Inbox: &fakeInboxAPI{},
+		IPRules: &accessrules.Store{}, Machines: &usermachines.Service{}, Inbox: &fakeInboxAPI{},
 	})
 	param := regexp.MustCompile(`\{[^}]+\}`)
 	// answer is what the router says to an app token holding scopes: status and error code, or that a handler ran
@@ -131,13 +130,13 @@ func TestInboxShareScopeIsAcceptedOnlyOnTheShareRoute(t *testing.T) {
 			t.Errorf("%s: inbox:share changed the answer from %q to %q", route, base, with)
 		}
 	}
-	// The preview routes are really registered here, so the comparison above covers them.
-	if got := answer("POST /v1/previews", testAppScopes); got != scopeRefusal {
-		t.Errorf("POST /v1/previews with the app token = %q, want %q", got, scopeRefusal)
+	// The tunnel routes are really registered here, so the comparison above covers them.
+	if got := answer("POST /v1/tunnels", testAppScopes); got != scopeRefusal {
+		t.Errorf("POST /v1/tunnels with the app token = %q, want %q", got, scopeRefusal)
 	}
 }
 
-// actorRecorder is the preview service's own check (previewv1 Service.authorize) in front of the fake.
+// actorRecorder is the tunnel service's own check (previewv1 Service.authorize) in front of the fake.
 type actorRecorder struct {
 	*fakePreviewLeaseAPI
 	actor   previewtunnelapi.Actor
@@ -146,7 +145,7 @@ type actorRecorder struct {
 
 func (r *actorRecorder) Create(ctx context.Context, request previewtunnelapi.RequestContext, create previewv1.CreateRequest) (previewv1.CreateResult, error) {
 	r.actor, r.creates = request.Actor, r.creates+1
-	if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "previews", Action: "write"}); err != nil {
+	if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: "write"}); err != nil {
 		return previewv1.CreateResult{}, err
 	}
 	return r.fakePreviewLeaseAPI.Create(ctx, request, create)
@@ -156,7 +155,7 @@ func shareAs(t *testing.T, client *auth.ClientPrincipal, machines inboxAuthority
 	t.Helper()
 	inbox := &fakeInboxAPI{size: 10}
 	previews := &actorRecorder{fakePreviewLeaseAPI: &fakePreviewLeaseAPI{create: previewv1.CreateResult{
-		Preview: previewv1.Preview{ID: "preview_1", Kind: "preview_lease"}, ETag: `"e"`, Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
+		Preview: previewv1.Preview{ID: "tunnel_1"}, ETag: `"e"`, Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
 	}}}
 	request := shareHTTP(t, validInboxFile, shareBody(8), "key-1")
 	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "user_1", Role: auth.Role("user")}, Client: client}))
@@ -165,18 +164,18 @@ func shareAs(t *testing.T, client *auth.ClientPrincipal, machines inboxAuthority
 	return recorder, previews
 }
 
-// An app token shares an Inbox file it may share with exactly the console's checks; the preview service sees
-// previews:write only for this create. Console and CLI principals keep the scopes they had.
-func TestInboxShareLetsAnAppCreateOnlyThatFilesPreview(t *testing.T) {
+// An app token shares an Inbox file it may share with exactly the console's checks; the tunnel service sees
+// tunnels:write only for this create. Console and CLI principals keep the scopes they had.
+func TestInboxShareLetsAnAppCreateOnlyThatFilesTunnel(t *testing.T) {
 	recorder, previews := shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}, fakeInboxAuthority{})
-	if recorder.Code != http.StatusOK || previews.createRequest.Target != (previewv1.Target{Scheme: "file", Address: validInboxFile}) || !slices.Contains(previews.actor.Scopes, "previews:write") {
+	if recorder.Code != http.StatusOK || previews.createRequest.Target != (previewv1.Target{Scheme: "file", Address: validInboxFile}) || !slices.Contains(previews.actor.Scopes, "tunnels:write") {
 		t.Fatalf("app share = %d %s, actor %+v", recorder.Code, recorder.Body, previews.actor)
 	}
 	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}, fakeInboxAuthority{err: usermachines.ErrNotFound})
 	if recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), "user_machine_not_found") || previews.creates != 0 {
 		t.Fatalf("app share on a machine the user may not share from = %d %s, %d creates", recorder.Code, recorder.Body, previews.creates)
 	}
-	cli := []string{"account:read", "machines:read", "previews:read", "previews:write"}
+	cli := []string{"account:read", "machines:read", "tunnels:read", "tunnels:write"}
 	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "cli_1", Scopes: slices.Clone(cli)}, fakeInboxAuthority{})
 	if recorder.Code != http.StatusOK || !slices.Equal(previews.actor.Scopes, cli) {
 		t.Fatalf("CLI share = %d, actor scopes %v, want %v", recorder.Code, previews.actor.Scopes, cli)
@@ -185,20 +184,20 @@ func TestInboxShareLetsAnAppCreateOnlyThatFilesPreview(t *testing.T) {
 	if recorder.Code != http.StatusOK || len(previews.actor.Scopes) != 0 {
 		t.Fatalf("console share = %d, actor scopes %v, want none", recorder.Code, previews.actor.Scopes)
 	}
-	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: []string{"previews:read"}}, fakeInboxAuthority{})
+	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: []string{"tunnels:read"}}, fakeInboxAuthority{})
 	if recorder.Code != http.StatusForbidden || previews.creates != 1 {
 		t.Fatalf("a client with neither scope reached the create = %d %s", recorder.Code, recorder.Body)
 	}
 }
 
-// The share route's gate admits previews:write or inbox:share and nothing else.
+// The share route's gate admits tunnels:write or inbox:share and nothing else.
 func TestRequireAnyScopeAdmitsOnlyTheListedScopes(t *testing.T) {
-	gate := requireAnyScope([]string{"previews:write", "inbox:share"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	gate := requireAnyScope([]string{"tunnels:write", "inbox:share"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	for scopes, want := range map[string]int{
-		"inbox:share":                 http.StatusNoContent,
-		"previews:write":              http.StatusNoContent,
-		"previews:read tunnels:write": http.StatusForbidden,
-		"":                            http.StatusForbidden,
+		"inbox:share":                http.StatusNoContent,
+		"tunnels:write":              http.StatusNoContent,
+		"tunnels:read machines:read": http.StatusForbidden,
+		"":                           http.StatusForbidden,
 	} {
 		request := httptest.NewRequest(http.MethodPost, "/", nil)
 		request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "user_1"}, Client: &auth.ClientPrincipal{Scopes: strings.Fields(scopes)}}))

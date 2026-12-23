@@ -45,9 +45,8 @@ const (
 )
 
 // PlatformCertificateBases configure one shared public base and a separate
-// runtime base. Preview and tunnel names use the same certificate authority.
+// runtime base.
 type PlatformCertificateBases struct {
-	PreviewBaseDomain string
 	TunnelBaseDomain  string
 	RuntimeBaseDomain string
 }
@@ -129,10 +128,6 @@ func (t PlatformCertificateTarget) Validate() error {
 // it. The returned order is fixed so every worker replica reconciles targets
 // deterministically.
 func PlatformCertificateTargetDefinitions(bases PlatformCertificateBases) ([]PlatformCertificateTargetDefinition, error) {
-	previewBase, previewWildcard, err := normalizeHostname(bases.PreviewBaseDomain)
-	if err != nil || previewWildcard {
-		return nil, fmt.Errorf("%w: preview base domain is invalid", ErrInvalid)
-	}
 	tunnelBase, tunnelWildcard, err := normalizeHostname(bases.TunnelBaseDomain)
 	if err != nil || tunnelWildcard {
 		return nil, fmt.Errorf("%w: tunnel base domain is invalid", ErrInvalid)
@@ -141,11 +136,11 @@ func PlatformCertificateTargetDefinitions(bases PlatformCertificateBases) ([]Pla
 	if err != nil || runtimeWildcard {
 		return nil, fmt.Errorf("%w: runtime base domain is invalid", ErrInvalid)
 	}
-	if previewBase != tunnelBase || previewBase == runtimeBase {
-		return nil, fmt.Errorf("%w: preview and tunnel must share a public base distinct from runtime", ErrInvalid)
+	if tunnelBase == runtimeBase {
+		return nil, fmt.Errorf("%w: the tunnel base domain must differ from the runtime one", ErrInvalid)
 	}
 	definitions := []PlatformCertificateTargetDefinition{
-		{ID: PlatformPublicTargetID, Kind: PlatformPublicWildcardTarget, Hostname: "*." + previewBase, AccountID: PlatformAccountID, ChallengeReference: PlatformPublicChallengeReference, Generation: 1},
+		{ID: PlatformPublicTargetID, Kind: PlatformPublicWildcardTarget, Hostname: "*." + tunnelBase, AccountID: PlatformAccountID, ChallengeReference: PlatformPublicChallengeReference, Generation: 1},
 		{ID: PlatformRuntimeTargetID, Kind: PlatformRuntimeWildcardTarget, Hostname: "*." + runtimeBase, AccountID: PlatformAccountID, ChallengeReference: PlatformRuntimeChallengeReference, Generation: 1},
 	}
 	for _, definition := range definitions {

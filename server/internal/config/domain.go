@@ -30,8 +30,7 @@ func (c *Config) applyDomain() {
 			*target = derived
 		}
 	}
-	set(&c.Preview.BaseDomain, def.Preview.BaseDomain, "preview."+d)
-	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, c.Preview.BaseDomain)
+	set(&c.Tunnel.BaseDomain, def.Tunnel.BaseDomain, "tunnel."+d)
 	set(&c.HTTP.PublicBaseURL, def.HTTP.PublicBaseURL, "https://api."+d)
 	infra := d
 	if u, err := url.Parse(c.HTTP.PublicBaseURL); err == nil {

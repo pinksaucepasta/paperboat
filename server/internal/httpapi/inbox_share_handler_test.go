@@ -33,10 +33,10 @@ func shareBody(hours int) string {
 	return `{"access_mode":"public","expires_at":"` + time.Now().Add(time.Duration(hours)*time.Hour).UTC().Format(time.RFC3339) + `"}`
 }
 
-func TestInboxShareCreatesAFilePreviewOnThatMachine(t *testing.T) {
+func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 	inbox := &fakeInboxAPI{size: 10}
 	previews := &fakePreviewLeaseAPI{create: previewv1.CreateResult{
-		Preview: previewv1.Preview{ID: "preview_1", Kind: "preview_lease"}, ETag: `"e"`,
+		Preview: previewv1.Preview{ID: "tunnel_1"}, ETag: `"e"`,
 		Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
 	}}
 	handler := userMachineInboxShare(fakeInboxAuthority{}, inbox, previews, 1<<20)
@@ -48,7 +48,7 @@ func TestInboxShareCreatesAFilePreviewOnThatMachine(t *testing.T) {
 	var answer struct {
 		Data previewv1.Preview `json:"data"`
 	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil || answer.Data.ID != "preview_1" || recorder.Header().Get("ETag") != `"e"` {
+	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil || answer.Data.ID != "tunnel_1" || recorder.Header().Get("ETag") != `"e"` {
 		t.Fatalf("answer %s (%v)", recorder.Body, err)
 	}
 	got := previews.createRequest
@@ -84,7 +84,7 @@ func TestInboxShareRefusals(t *testing.T) {
 		{"too large", fakeInboxAuthority{}, &fakeInboxAPI{size: 2 << 20}, nil, validInboxFile, shareBody(1), "k", http.StatusRequestEntityTooLarge, "file_too_large"},
 		{"offline", fakeInboxAuthority{}, &fakeInboxAPI{sizeErr: inboxdispatch.ErrMachineOffline}, nil, validInboxFile, shareBody(1), "k", http.StatusConflict, "machine_offline"},
 		{"no key", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, shareBody(1), "", http.StatusBadRequest, "idempotency_key_required"},
-		{"no expiry", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, `{"access_mode":"public"}`, "k", http.StatusBadRequest, "validation_failed"},
+		{"no expiry", fakeInboxAuthority{}, &fakeInboxAPI{size: 1}, nil, validInboxFile, `{"access_mode":"public"}`, "k", http.StatusBadRequest, "invalid_request"},
 		{"plan limit", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
 			&planlimits.LimitError{Kind: planlimits.Publications, Plan: planlimits.Free, Limit: 1, Used: 1}, validInboxFile, shareBody(1), "k", http.StatusConflict, ""},
 		{"owner denied", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
@@ -98,7 +98,7 @@ func TestInboxShareRefusals(t *testing.T) {
 			t.Fatalf("%s: status %d body %s", tc.name, recorder.Code, recorder.Body)
 		}
 		if tc.createErr == nil && previews.createRequest.Target.Scheme != "" {
-			t.Fatalf("%s: a refused share must not create a preview", tc.name)
+			t.Fatalf("%s: a refused share must not create a tunnel", tc.name)
 		}
 	}
 }

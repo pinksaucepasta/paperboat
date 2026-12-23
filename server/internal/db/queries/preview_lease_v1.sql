@@ -111,9 +111,10 @@ RETURNING t.id;
 -- name: LockTunnelLeaseV1 :one
 SELECT tunnel_id FROM tunnel_leases WHERE tunnel_id = sqlc.arg(id) FOR UPDATE;
 
--- name: ObserveTunnelLeaseV1 :execrows
--- What the owner machine reports about the running tunnel. It moves the generation, except next to a lasting route:
--- there the generation is the tunnel's configuration, and a change of it ends the temporary route.
+-- name: ObserveTunnelLeaseV1 :one
+-- What the owner machine reports about the running tunnel; false when the tunnel changed meanwhile. It moves the
+-- generation, except next to a lasting route: there the generation is the tunnel's configuration, and a change of it
+-- deletes this lease, so the tunnel's row is not even locked (a change locks the tunnel before the lease).
 WITH observed AS (
   UPDATE tunnel_leases
   SET allocation_state = sqlc.arg(allocation_state)::text, edge_state = sqlc.arg(edge_state)::text, origin_state = sqlc.arg(origin_state)::text,
@@ -121,9 +122,12 @@ WITH observed AS (
         THEN COALESCE(ready_at, sqlc.arg(now)::timestamptz) ELSE ready_at END
   WHERE tunnel_id = sqlc.arg(id) AND end_reason IS NULL
   RETURNING tunnel_id, converted_at
+), moved AS (
+  UPDATE tunnels t SET generation = t.generation + 1
+  FROM observed WHERE t.id = observed.tunnel_id AND observed.converted_at IS NULL AND t.generation = sqlc.arg(expected_generation)
+  RETURNING t.id
 )
-UPDATE tunnels t SET generation = t.generation + CASE WHEN observed.converted_at IS NULL THEN 1 ELSE 0 END
-FROM observed WHERE t.id = observed.tunnel_id AND t.generation = sqlc.arg(expected_generation);
+SELECT (EXISTS(SELECT 1 FROM moved) OR EXISTS(SELECT 1 FROM observed WHERE converted_at IS NOT NULL))::boolean AS observed;
 
 -- name: ListLapsedTunnelLeasesV1 :many
 -- lease_deadline is never later than the tunnel's own end time, so this finds both.

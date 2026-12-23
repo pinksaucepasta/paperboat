@@ -60,7 +60,7 @@ func privateAccessDiagnosticContext(t *testing.T) (context.Context, *supportrepo
 func testPrivateTunnelTCP(now time.Time) (Request, Binding) {
 	request := testRequest(now)
 	request.ResourceKind = ResourceTunnel
-	request.ResourceID = "tunnel_1"
+	request.ResourceID, request.RouteID = "tunnel_1", "route_1"
 	request.OperationID = ""
 	request.ConnectorID = "connector_1"
 	request.Audience = "paperboat-tunnel-tcp"
@@ -68,7 +68,7 @@ func testPrivateTunnelTCP(now time.Time) (Request, Binding) {
 	request.Method, request.Host, request.Path = "", "", ""
 	binding := testBinding(now)
 	binding.ResourceKind = ResourceTunnel
-	binding.ResourceID = request.ResourceID
+	binding.ResourceID, binding.RouteID = request.ResourceID, request.RouteID
 	binding.OperationID = ""
 	binding.ConnectorID = request.ConnectorID
 	binding.Protocol = ProtocolTCP

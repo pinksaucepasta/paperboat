@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,19 +21,19 @@ import (
 // renewalAPI renews every lease except those listed in stale, which fail like a lease that changed.
 type renewalAPI struct {
 	*fakePreviewLeaseAPI
-	stale     map[string]bool
-	renewed   []string
-	mutations []previewv1.MutationRequest
-	mu        sync.Mutex
-	delay     time.Duration
-	running   int
-	peak      int
+	stale   map[string]bool
+	renewed []string
+	owners  []string
+	mu      sync.Mutex
+	delay   time.Duration
+	running int
+	peak    int
 }
 
-func (f *renewalAPI) Renew(_ context.Context, _ previewtunnelapi.RequestContext, id string, mutation previewv1.MutationRequest) (previewv1.RenewResult, error) {
+func (f *renewalAPI) Renew(_ context.Context, _ previewtunnelapi.RequestContext, id, ownerSessionID string) (previewv1.PreviewResult, error) {
 	f.mu.Lock()
 	f.renewed = append(f.renewed, id)
-	f.mutations = append(f.mutations, mutation)
+	f.owners = append(f.owners, ownerSessionID)
 	f.running++
 	f.peak = max(f.peak, f.running)
 	f.mu.Unlock()
@@ -41,25 +42,25 @@ func (f *renewalAPI) Renew(_ context.Context, _ previewtunnelapi.RequestContext,
 	f.running--
 	f.mu.Unlock()
 	if f.stale[id] {
-		return previewv1.RenewResult{}, previewtunnelstore.ErrGenerationConflict
+		return previewv1.PreviewResult{}, previewtunnelstore.ErrGenerationConflict
 	}
-	return previewv1.RenewResult{Preview: previewv1.Preview{ID: id}, ETag: renewalETag(id, mutation.ExpectedGeneration+1)}, nil
+	return previewv1.PreviewResult{Preview: previewv1.Preview{ID: id}, ETag: renewalETag(id, 2)}, nil
 }
 
 func renewalETag(id string, generation int64) string {
-	return fmt.Sprintf(`"ptv1:preview_lease:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
+	return fmt.Sprintf(`"ptv1:tunnel:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
 }
 
 func renewalBody(ids ...string) string {
 	items := make([]string, len(ids))
 	for i, id := range ids {
-		items[i] = fmt.Sprintf(`{"preview_id":%q,"etag":%q,"idempotency_key":"key_%s","owner_session_id":"session_1"}`, id, renewalETag(id, 1), id)
+		items[i] = fmt.Sprintf(`{"tunnel_id":%q,"owner_session_id":"session_1"}`, id)
 	}
 	return `{"renewals":[` + strings.Join(items, ",") + `]}`
 }
 
 func renewalRequest(body string) *http.Request {
-	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/preview-lease-renewals", body)
+	request := previewLeaseHandlerRequest(http.MethodPost, "/v1/tunnel-lease-renewals", body)
 	request.Header.Set("Idempotency-Key", "batch_1")
 	return request
 }
@@ -67,7 +68,7 @@ func renewalRequest(body string) *http.Request {
 type renewalResponse struct {
 	Data struct {
 		Results []struct {
-			PreviewID string          `json:"preview_id"`
+			PreviewID string          `json:"tunnel_id"`
 			Status    int             `json:"status"`
 			ETag      string          `json:"etag"`
 			Error     json.RawMessage `json:"error"`
@@ -103,17 +104,8 @@ func TestPreviewLeaseRenewBatchRenewsEachLeaseAndKeepsOrder(t *testing.T) {
 	if got[1].Status != http.StatusPreconditionFailed || string(got[1].Error) != string(wantEnvelope.Error) || !strings.Contains(string(got[1].Error), "generation_conflict") {
 		t.Fatalf("stale item = %+v, want status 412 with %s", got[1], wantEnvelope.Error)
 	}
-	byKey := map[string]previewv1.MutationRequest{}
-	for _, mutation := range service.mutations {
-		byKey[mutation.IdempotencyKey] = mutation
-	}
-	first, ok := byKey["key_prv_1"]
-	if len(service.mutations) != 3 || !ok || first.OwnerSessionID != "session_1" || first.ExpectedGeneration != 1 {
-		t.Fatalf("item mutations = %+v", service.mutations)
-	}
-	want, _ := previewtunnelapi.RequestHash([]byte(`{"owner_session_id":"session_1"}`))
-	if first.RequestHash != want {
-		t.Fatal("item request hash differs from the single renew endpoint's, so idempotency records would not interchange")
+	if !slices.Equal(service.owners, []string{"session_1", "session_1", "session_1"}) {
+		t.Fatalf("item owners = %v", service.owners)
 	}
 }
 
@@ -148,19 +140,19 @@ func TestPreviewLeaseRenewBatchBindsTheMachineProofToTheBatch(t *testing.T) {
 	body := renewalBody("prv_1", "prv_2")
 	service := &renewalAPI{fakePreviewLeaseAPI: &fakePreviewLeaseAPI{}}
 	verifier := validPreviewMachineVerifier()
-	request := machinePreviewMutationRequest(http.MethodPost, "/v1/preview-lease-renewals", body)
+	request := machinePreviewMutationRequest(http.MethodPost, "/v1/tunnel-lease-renewals", body)
 	request.Header.Del("If-Match")
 	recorder := httptest.NewRecorder()
 	previewLeaseRenewBatch(service, verifier).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || len(service.renewed) != 2 {
 		t.Fatalf("status = %d renewed %v body = %s", recorder.Code, service.renewed, recorder.Body.String())
 	}
-	if verifier.method != http.MethodPost || verifier.path != "/v1/preview-lease-renewals" || string(verifier.body) != body {
+	if verifier.method != http.MethodPost || verifier.path != "/v1/tunnel-lease-renewals" || string(verifier.body) != body {
 		t.Fatalf("proof binding = %q %q %q", verifier.method, verifier.path, verifier.body)
 	}
 
 	service = &renewalAPI{fakePreviewLeaseAPI: &fakePreviewLeaseAPI{}}
-	request = machinePreviewMutationRequest(http.MethodPost, "/v1/preview-lease-renewals", body)
+	request = machinePreviewMutationRequest(http.MethodPost, "/v1/tunnel-lease-renewals", body)
 	request.Header.Set("Idempotency-Key", "other_batch") // proof says op_1
 	recorder = httptest.NewRecorder()
 	previewLeaseRenewBatch(service, validPreviewMachineVerifier()).ServeHTTP(recorder, request)

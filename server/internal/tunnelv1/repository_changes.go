@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	sharedtunnel "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -254,7 +256,7 @@ func translate(err error) error {
 				return regionChoiceError{pgErr.Message} // names the port and the tunnel
 			case "custom_hostname_region":
 				return regionHostnameError{pgErr.Message}
-			case "tunnels_stable_endpoint_key", "managed_hostname_reserved":
+			case "tunnels_live_stable_endpoint", "managed_hostname_reserved":
 				return ErrEndpointConflict
 			case "tunnel_address_holds_incoming":
 				return ErrAddressChangePending
@@ -315,7 +317,7 @@ func newRouteID(tunnelID string) string {
 	// Route IDs are opaque to callers, but retaining the complete durable tunnel
 	// identity makes the deterministic child key collision-free for generated
 	// tunnel IDs and searchable in incident logs.
-	return "rte_" + tunnelID + "_default"
+	return sharedtunnel.DefaultRouteID(tunnelID)
 }
 
 // decoratePublicEndpoints changes only API return values. The durable managed

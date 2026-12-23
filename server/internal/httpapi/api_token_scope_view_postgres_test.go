@@ -69,8 +69,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled,configured_capabilities,observed_capabilities)
  VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,1,true,'{terminal_host,file_receive}','{terminal_host,file_receive}')`, h.id, user, name)
 		exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,desired_state,runtime_state) VALUES($1,$2,$3,$4,'open','running')`, h.terminal, h.id, user, name+"-shell")
-		exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
- VALUES($1,$2,$3,$3,$4,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, h.preview, "https://"+strings.ReplaceAll(h.preview[4:], "-", "")+".example.test", user, h.id)
+		testutil.LeasedTunnel{ID: h.preview, Host: strings.ReplaceAll(h.preview[4:], "-", "") + ".example.test", Account: user, Machine: h.id, AccessMode: "private"}.Insert(t, store.SQL())
 		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,$4,$5,$6,$2)`, h.tunnel, user, name+"-web", testutil.EndpointID(h.tunnel), "https://"+testutil.EndpointLabel(testutil.EndpointID(h.tunnel))+".example.test", h.id)
 		exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,$4,$5,'rule',1,now())`, "rec_"+uuid.NewString(), "personal:"+user, h.id, name, h.terminal)
 		snapshot := wire.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-012345678901", StartedAt: time.Now().UTC().Add(-time.Minute), Generation: 1,
@@ -137,7 +136,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		}
 		return body.Data.AccessToken
 	}
-	scope := `[{"dst":["machine:inside"],"allow":["terminal","exec","files","preview_manage","tunnel_manage"]},{"dst":["machine:inside"],"allow":["private_access"],"ports":["8080"]},{"dst":["service:inside/inside-nas"],"allow":["private_access"]}]`
+	scope := `[{"dst":["machine:inside"],"allow":["terminal","exec","files","tunnel_manage"]},{"dst":["machine:inside"],"allow":["private_access"],"ports":["8080"]},{"dst":["service:inside/inside-nas"],"allow":["private_access"]}]`
 	scopedID, scoped := create("scoped", scope)
 	_, free := create("free", "")
 	execID, execOnly := create("exec-only", `[{"dst":["machine:inside"],"allow":["exec"]}]`)
@@ -172,7 +171,7 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 		// On a machine it sees, the token learns what the scope gives, not what its creator may do there.
 		var machine struct{ Data usermachines.UserMachine }
 		if _, body := do(http.MethodGet, "/v1/machines/"+in.id, bearer, ""); json.Unmarshal([]byte(body), &machine) != nil || machine.Data.CanManage ||
-			strings.Join(machine.Data.Permissions, " ") != "terminal exec files preview_manage tunnel_manage private_access" {
+			strings.Join(machine.Data.Permissions, " ") != "terminal exec files tunnel_manage private_access" {
 			t.Errorf("%s: the machine = %s", name, body)
 		}
 		if _, body := do(http.MethodGet, "/v1/machines/summary", bearer, ""); !strings.Contains(body, `"total":1`) {
@@ -346,14 +345,14 @@ func TestScopedAPITokenSeesOnlyItsScope(t *testing.T) {
 			t.Errorf("scope sees %s %s = %v %v, want %v", kind, id, got, err, want)
 		}
 	}
-	sees("preview", in.preview, true)
-	sees("preview", out.preview, false)
+	sees("tunnel", in.preview, true)
+	sees("tunnel", out.preview, false)
 	sees("tunnel", in.tunnel, true)
 	sees("tunnel", out.tunnel, false)
 	// Revoked, the token sees nothing.
 	exec(`UPDATE paperboat.api_tokens SET revoked_at=now(),revoked_by=account_id WHERE id=$1`, scopedID)
 	sees("machine", in.id, false)
-	sees("preview", in.preview, false)
+	sees("tunnel", in.preview, false)
 }
 
 // The id a hidden item is replaced by keeps its form and is never the item's own.

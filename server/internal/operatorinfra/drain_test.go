@@ -56,7 +56,7 @@ func drainFixture(t *testing.T) (s *Service, store *db.DB, admin string, node No
 func topicGenerations(t *testing.T, store *db.DB, machine string) int {
 	t.Helper()
 	var n int
-	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+	if err := store.SQL().QueryRowContext(context.Background(), `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -112,11 +112,11 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 	if err != nil || moved.Node.State != "draining" || moved.Node.Ready {
 		t.Fatalf("drain-move: %+v err=%v", moved.Node, err)
 	}
-	if got := topicGenerations(t, store, machine); got != 2 {
-		t.Fatalf("drain and move woke the machine on %d topics, want tunnels and previews", got)
+	if got := topicGenerations(t, store, machine); got != 1 {
+		t.Fatalf("drain and move woke the machine on %d topics, want tunnels", got)
 	}
 	var woke, rewoke int
-	sumGenerations := `SELECT sum(generation) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`
+	sumGenerations := `SELECT sum(generation) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`
 	if err = store.SQL().QueryRowContext(ctx, sumGenerations, machine).Scan(&woke); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	})
 	sum := func() int {
 		var n int
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic IN ('tunnels','previews')`, machine).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -317,10 +317,10 @@ func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	if len(regions) != 2 || slices.Contains(regions, node.RegionID) || !slices.Contains(regions, others[0]) || !slices.Contains(regions, others[1]) {
 		t.Fatalf("pair after disable = %v, want %v", regions, others)
 	}
-	if got := sum(); got != before+2 {
-		t.Fatalf("disable woke the machine %d -> %d, want one notice (tunnels+previews)", before, got)
+	if got := sum(); got != before+1 {
+		t.Fatalf("disable woke the machine %d -> %d, want one notice", before, got)
 	}
-	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+2 {
+	if _, err := s.MutateRegion(ctx, admin, "region-disable-"+x, disable); err != nil || sum() != before+1 {
 		t.Fatalf("replayed disable: err=%v wakes %d, want no second notice", err, sum())
 	}
 }

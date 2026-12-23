@@ -240,7 +240,7 @@ func writePreviewTunnelErrorFull(w http.ResponseWriter, r *http.Request, status 
 	captureSupportFailure(r, status, diagnosticCode, sentry.NewStacktrace(), causes...)
 	writeJSON(w, status, ErrorResponse{Error: APIError{
 		SupportReference: supportReference(r.Context()),
-		Schema:           "paperboat.preview-tunnel/v1", Kind: "error", Code: code, Component: "control",
+		Schema:           "paperboat.tunnel/v1", Kind: "error", Code: code, Component: "control",
 		Message: message, Outcome: outcome, Retryable: &retryable, RepairAction: repairAction, Details: details,
 		RequestID: requestIDFromContext(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 	}})

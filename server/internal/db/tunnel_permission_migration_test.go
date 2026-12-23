@@ -94,7 +94,7 @@ SELECT p.id,$2,$3,$4,$5,$6,$7,a,int4range(1,65536) FROM paperboat.workspace_poli
 	rule(5, true, "account", member, "preview", "pv"+s, "inspect")
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,expires_at) VALUES
  ('only'||$1,$2,$3,'only',sha256('a'),'[{"dst":["machine:*"],"allow":["preview_manage"]}]',now()+interval '1 day'),
- ('some'||$1,$2,$3,'some',sha256('b'),'[{"dst":["machine:*"],"allow":["preview_manage","exec"]}]',now()+interval '1 day')`, s, owner, team)
+ ('some'||$1,$2,$3,'some',sha256('b'),('[{"dst":["preview:gone","preview:pv'||$1||'"],"allow":["inspect"]},{"dst":["machine:*"],"allow":["preview_manage","exec"]}]')::jsonb,now()+interval '1 day')`, s, owner, team)
 	exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) SELECT t||$1,0,'all_machines','',a,int4range(1,65536)
 FROM (VALUES('only','preview_manage'),('some','preview_manage'),('some','exec')) v(t,a)`, s)
 	exec(`CREATE TABLE before_access AS SELECT a.id AS actor, m.id AS machine, cap, paperboat.machine_capability_allowed(a.id,m.id,cap) AS allowed
@@ -143,7 +143,7 @@ FROM (SELECT *, paperboat.machine_capability_allowed(actor,machine,cap) AS now_a
 	}
 	var onlyRevoked, someLive bool
 	if err = store.SQL().QueryRowContext(ctx, `SELECT (SELECT revoked_at IS NOT NULL FROM paperboat.api_tokens WHERE id='only'||$1),
- (SELECT revoked_at IS NULL AND scope='[{"dst":["machine:*"],"allow":["exec"]}]' FROM paperboat.api_tokens WHERE id='some'||$1)`, s).Scan(&onlyRevoked, &someLive); err != nil || !onlyRevoked || !someLive {
+ (SELECT revoked_at IS NULL AND scope='[{"dst":["tunnel:kept"],"allow":["inspect"]},{"dst":["machine:*"],"allow":["exec"]}]' FROM paperboat.api_tokens WHERE id='some'||$1)`, s).Scan(&onlyRevoked, &someLive); err != nil || !onlyRevoked || !someLive {
 		t.Fatalf("token for previews only revoked=%v, the other kept with its other action=%v, %v", onlyRevoked, someLive, err)
 	}
 }

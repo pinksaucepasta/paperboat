@@ -62,7 +62,7 @@ func newEdgeWildcards(database *db.DB, cfg config.Config, public, runtime wildca
 	}
 	return &edgeWildcards{db: database, log: slog.Default(), now: time.Now,
 		outPercent: cfg.NodeCapacity.LoadOutPercent, inPercent: cfg.NodeCapacity.LoadInPercent, maxNodes: cfg.NodeCapacity.EdgeWildcardMaxNodes,
-		names: []wildcardName{{"*." + cfg.Preview.BaseDomain, public}, {"*." + cfg.RuntimeBaseDomain, runtime}}}
+		names: []wildcardName{{"*." + cfg.Tunnel.BaseDomain, public}, {"*." + cfg.RuntimeBaseDomain, runtime}}}
 }
 
 // wildcardNode is one ready managed edge: its verified public ingress addresses, region and load (nil: unknown).

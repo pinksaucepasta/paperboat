@@ -94,7 +94,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	clear(key)
 	cfg := config.Default()
 	cfg.HTTP.PublicBaseURL = base
-	cfg.Preview.BaseDomain = "preview.example.test"
+	cfg.Tunnel.BaseDomain = "preview.example.test"
 	writer := audit.NewWriter(database)
 	signer, err := mint.NewEphemeral(time.Minute)
 	if err != nil {
@@ -146,7 +146,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previews, err := previewv1.NewService(previewStore, previewv1.Config{EndpointDomain: cfg.Preview.BaseDomain, CursorKey: []byte(secret)[:32], AttachmentReadiness: endpoints.PreviewReadiness{DB: database}})
+	previews, err := previewv1.NewService(previewStore, previewv1.Config{EndpointDomain: cfg.Tunnel.BaseDomain, CursorKey: []byte(secret)[:32], AttachmentReadiness: endpoints.PreviewReadiness{DB: database}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	}
 	previews.ConfigureDispatcher(task368ObservedDispatch{t: t, next: dispatcher})
 	lazy := &lazyaccess.Activator{DB: database, Leases: previews}
-	policies, err := lazyaccess.NewService(database, cfg.Preview.BaseDomain)
+	policies, err := lazyaccess.NewService(database, cfg.Tunnel.BaseDomain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browser.MachineServiceDomain = cfg.Preview.BaseDomain
+	browser.MachineServiceDomain = cfg.Tunnel.BaseDomain
 	machineVerifier, err := NewPreviewAttachmentMachineProofVerifier(enrollment)
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 		EdgeControlCredential string          `json:"edge_control_credential"`
 		Actors                []actor         `json:"actors"`
 		ExpiresAt             time.Time       `json:"expires_at"`
-	}{base, base, json.RawMessage(keys.Body.Bytes()), cfg.Preview.BaseDomain, secret, actors, time.Now().UTC().Add(15 * time.Minute)})
+	}{base, base, json.RawMessage(keys.Body.Bytes()), cfg.Tunnel.BaseDomain, secret, actors, time.Now().UTC().Add(15 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

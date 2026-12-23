@@ -16,9 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// GET /v1/publications: a workspace's tunnels and previews as one list, for the console. Every row comes from the two
-// collections' own list paths, so it is authorized exactly as GET /v1/tunnels and GET /v1/previews do; this only merges
-// their pages. Both page newest first by (created_at, id), so one position continues both.
+// GET /v1/tunnels without a lifetime: a workspace's lasting and temporary tunnels as one list. Every row comes from the
+// two services' own list paths, so it is authorized exactly as each alone; this only merges their pages. Both page newest first by (created_at, id), so one position continues both.
 
 // publicationGroup is one stretch of the list: the state each collection is asked for, "" leaving that collection out.
 type publicationGroup struct{ tunnels, previews string }
@@ -99,7 +98,7 @@ func (p publicationReader) read(ctx context.Context, group publicationGroup, fro
 		}
 		more, total = page.NextCursor != "", page.Total
 	}
-	if group.previews != "" {
+	if group.previews != "" && p.previews != nil {
 		page, err := p.previews.List(p.in(ctx, group.previews), p.request, from.Previews, limit)
 		if err != nil {
 			return nil, false, 0, previewListError{err}
@@ -126,7 +125,7 @@ func (p publicationReader) after(ctx context.Context, at int, group publicationG
 			return next, err
 		}
 	}
-	if group.previews != "" {
+	if group.previews != "" && p.previews != nil {
 		if next.Previews, err = p.previews.CursorAfter(p.in(ctx, group.previews), p.request, last.createdAt, last.id); err != nil {
 			return next, previewListError{err}
 		}

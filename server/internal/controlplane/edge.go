@@ -13,10 +13,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
-	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,6 +20,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
+	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
@@ -977,8 +978,8 @@ func legacyEdgeRouteJSON(row dbsqlc.ListControlRoutesForNodeRow) map[string]any 
 		"edge_node_id":         row.EdgeNodeID.String,
 		"kind":                 row.Kind,
 		"public_host":          row.PublicHost,
-		"preview_state":        row.PreviewState,
-		"preview_reason":       row.PreviewReason,
+		"route_state":          row.RouteState,
+		"route_reason":         row.RouteReason,
 		"target": map[string]any{
 			"host": row.TargetHost,
 			"port": row.TargetPort,

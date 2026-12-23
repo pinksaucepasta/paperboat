@@ -75,8 +75,8 @@ func TestEdgePairErrorsAreTheDocumentedStatuses(t *testing.T) {
 		code   string
 		count  string
 	}{
-		{"running", fmt.Errorf("switch: %w", &selfhost.LivePublicationsError{Count: 3}), http.StatusConflict, "previews_running", `"count":3`},
-		{"running names", &selfhost.LivePublicationsError{Count: 1, Items: []selfhost.LiveItem{{Kind: "tunnel", ID: "t1", Name: "api tunnel"}}}, http.StatusConflict, "previews_running", `"items":[{"kind":"tunnel","id":"t1","name":"api tunnel"}]`},
+		{"running", fmt.Errorf("switch: %w", &selfhost.LivePublicationsError{Count: 3}), http.StatusConflict, "tunnels_running", `"count":3`},
+		{"running names", &selfhost.LivePublicationsError{Count: 1, Items: []selfhost.LiveItem{{Kind: "tunnel", ID: "t1", Name: "api tunnel"}}}, http.StatusConflict, "tunnels_running", `"items":[{"kind":"tunnel","id":"t1","name":"api tunnel"}]`},
 		{"forbidden", selfhost.ErrUnauthorized, http.StatusForbidden, "forbidden", ""},
 		{"invalid", fmt.Errorf("%w: same edge", selfhost.ErrInvalid), http.StatusBadRequest, "invalid_request", ""},
 		{"region named", fmt.Errorf("switch: %w", &selfhost.InvalidPairError{Message: "Mumbai is not available to this workspace right now; choose a region that is ready."}), http.StatusBadRequest, "invalid_request", `"message":"Mumbai is not available to this workspace right now; choose a region that is ready."`},

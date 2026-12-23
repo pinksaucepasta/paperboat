@@ -64,7 +64,7 @@ func TestRawTunnelsOnFreeNeedPro(t *testing.T) {
 // P4 on Free: a fully public viewer policy is refused, naming Pro and the self-hosted edge that is not gated.
 func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	browserViewerPolicyError(recorder, httptest.NewRequest(http.MethodPut, "/v1/previews/p/viewer-policy", nil), browseraccess.ErrPlanBrowserPublic)
+	browserViewerPolicyError(recorder, httptest.NewRequest(http.MethodPut, "/v1/tunnels/p/viewer-policy", nil), browseraccess.ErrPlanBrowserPublic)
 	var body struct {
 		Error struct{ Code, Message string }
 	}

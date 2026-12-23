@@ -14,9 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// GET /v1/machines/running-counts: what each machine runs (open terminal sessions, active tunnels, active
-// previews). The console paged all three collections (up to 2,000 previews and 2,000 tunnels) every 30 s per tab
-// and silently truncated above that. The counts come from the collections' own list paths, so they are
+// GET /v1/machines/running-counts: what each machine runs (open terminal sessions, active tunnels of
+// both lifetimes). The console paged these collections (up to 2,000 rows each) every 30 s per tab and silently truncated above that. The counts come from the collections' own list paths, so they are
 // authorized exactly as the lists are; one traversal per account and workspace serves every tab for
 // runningCountsTTL (display only, never an access decision).
 const (
@@ -29,7 +28,6 @@ type machineRunning struct {
 	MachineID string `json:"machine_id"`
 	Terminals int    `json:"terminals"`
 	Tunnels   int    `json:"tunnels"`
-	Previews  int    `json:"previews"`
 }
 
 type runningCounts struct {
@@ -203,7 +201,7 @@ func countRunning(ctx context.Context, machines runningTerminals, previews Previ
 				return runningCounts{}, err
 			}
 			for _, preview := range page.Items {
-				add(preview.OwnerMachineID, func(m *machineRunning) *int { return &m.Previews })
+				add(preview.OwnerMachineID, func(m *machineRunning) *int { return &m.Tunnels })
 			}
 			rows += len(page.Items)
 			if page.NextCursor == "" {

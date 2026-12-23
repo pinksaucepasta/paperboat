@@ -68,6 +68,7 @@ const handoverLeasedRoutesSQL = `SELECT e.tunnel_id,COALESCE(c.admission->'bindi
 FROM endpoint_edge_assignments x
 JOIN endpoint_routes r ON r.id=x.route_id
 JOIN endpoints e ON e.id=x.endpoint_id AND e.kind='lease' AND e.desired_state='active'
+JOIN tunnel_leases l ON l.tunnel_id=e.tunnel_id AND l.end_reason IS NULL AND (l.serves_until IS NULL OR l.serves_until>now())
 JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.edge_node_id=x.edge_node_id
  AND ra.edge_process_epoch=x.edge_process_epoch AND ra.previous_until>now() AND ra.previous_admission->'binding'->>'session_id'=x.previous_carrier_session_id
 JOIN control_tunnel_nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch AND n.last_heartbeat_at>now()-interval '30 seconds'
@@ -86,7 +87,7 @@ func (s SQLIngressSource) publicLeases(ctx context.Context, node, epoch string) 
 // NativeLease is called only after independently verifying the native grant.
 func (s SQLIngressSource) NativeLease(ctx context.Context, node, epoch string, evidence wire.PrivateAccessOpen) (wire.IngressDecision, error) {
 	q := evidence.Request
-	if evidence.Validate(time.Time{}) != nil || q.ResourceKind != "preview" || q.Protocol != "http" || q.RouteID != q.ResourceID || q.OperationID != q.RouteID || q.SessionGeneration != 1 || q.AssignmentGeneration != 1 {
+	if evidence.Validate(time.Time{}) != nil || q.ResourceKind != "tunnel" || q.Protocol != "http" || !wire.LeasedRoute(q.ResourceID, q.RouteID) || q.OperationID != q.RouteID || q.SessionGeneration != 1 || q.AssignmentGeneration != 1 {
 		return wire.IngressDecision{}, wire.ErrIngressDenied
 	}
 	out, err := s.projectLeases(ctx, node, epoch, "private", q.ResourceID, q.Host, &evidence)

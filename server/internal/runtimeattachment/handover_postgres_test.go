@@ -215,7 +215,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 		route := d.Binding.RouteID
 		now := time.Now().UTC()
 		evidence := wire.PrivateAccessOpen{Schema: wire.PrivateAccessSchema, Kind: wire.PrivateAccessKind, Grant: "grant", Request: wire.PrivateAccessRequest{
-			AccountID: f.account, ResourceKind: "preview", ResourceID: lease, RouteID: route, Audience: "paperboat-preview-http", MachineID: f.machine,
+			AccountID: f.account, ResourceKind: "tunnel", ResourceID: lease, RouteID: route, Audience: "paperboat-tunnel-http", MachineID: f.machine,
 			SessionID: "installation_1", InstallationGeneration: d.Binding.InstallationGeneration, ExpiresAt: now.Add(time.Minute), Nonce: "nonce_handover", OperationID: route,
 			CarrierSessionID: session, RouteGeneration: d.Binding.RouteGeneration, ProcessGeneration: d.ProcessGeneration, ConfigGeneration: d.ConfigGeneration, SessionGeneration: 1, AssignmentGeneration: 1,
 			EdgeNodeID: f.node, EdgeProcessEpoch: f.edge.ProcessEpoch, Protocol: "http", Method: http.MethodConnect, Host: d.Binding.Hostname, Path: "/",

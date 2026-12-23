@@ -10,13 +10,14 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
 	"net/http"
 	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/abusereports"
 	"github.com/pinksaucepasta/paperboat/server/internal/accessrules"
@@ -157,7 +158,7 @@ func New(opts Options) (*App, error) {
 	}
 	previewTunnelStore.ConfigureLeaseDomains(tunnelRepository)
 	previewLeaseService, err := previewv1.NewService(previewTunnelStore, previewv1.Config{
-		EndpointDomain:      opts.Config.Preview.BaseDomain,
+		EndpointDomain:      opts.Config.Tunnel.BaseDomain,
 		CursorKey:           cursorKey[:],
 		AttachmentReadiness: endpoints.PreviewReadiness{DB: store},
 		Domains:             tunnelRepository,
@@ -166,7 +167,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview lease service: %w", err)
 	}
-	lazyPolicyService, err := lazyaccess.NewService(store, opts.Config.Preview.BaseDomain)
+	lazyPolicyService, err := lazyaccess.NewService(store, opts.Config.Tunnel.BaseDomain)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure lazy policy service: %w", err)
@@ -576,7 +577,7 @@ func New(opts Options) (*App, error) {
 				_ = store.Close()
 				return nil, err
 			}
-			browserService.MachineServiceDomain = opts.Config.Preview.BaseDomain
+			browserService.MachineServiceDomain = opts.Config.Tunnel.BaseDomain
 			browserService.ConfigureBegin(opts.Config.RateLimits)
 			browserAccessHandlers = &httpapi.BrowserAccessHandlers{Lazy: lazyActivator, Access: browserService, Ingress: &browseringress.Service{DB: store, Access: browserService, Quota: workspaceBilling, Visitor: mintKeys, Issuer: config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL)}, Edge: previewEdgeVerifier, Machine: previewAttachmentMachineVerifier}
 		}

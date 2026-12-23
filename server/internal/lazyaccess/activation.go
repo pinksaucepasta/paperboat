@@ -7,6 +7,7 @@ package lazyaccess
 
 import (
 	"context"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -477,7 +478,7 @@ func (s *Activator) run(c activationClaim) {
 		}
 	}()
 	p := c.policy
-	request := previewtunnelapi.RequestContext{Actor: previewtunnelapi.Actor{AccountID: p.AccountID, ActorID: p.AccountID, Role: "user", Scopes: []string{"previews:write", "previews:read"}}, RequestID: c.id, CorrelationID: c.id}
+	request := previewtunnelapi.RequestContext{Actor: previewtunnelapi.Actor{AccountID: p.AccountID, ActorID: p.AccountID, Role: "user", Scopes: []string{"tunnels:write", "tunnels:read"}}, RequestID: c.id, CorrelationID: c.id}
 	// The account-locked claim captured the previous exact-host lease. Retire
 	// that ID before creating its replacement; a delayed worker must never look
 	// up the hostname again and accidentally select a newer worker's lease.

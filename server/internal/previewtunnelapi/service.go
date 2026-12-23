@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-const schemaID = "paperboat.preview-tunnel/v1"
+const schemaID = "paperboat.tunnel/v1"
 
 var ErrOperationNotCancellable = errors.New("operation cannot be cancelled safely")
 
@@ -220,8 +220,6 @@ func eventActorType(value string) string {
 
 func resourceScope(resourceKind string) string {
 	switch resourceKind {
-	case "preview_lease":
-		return "previews"
 	case "tunnel", "route", "domain_binding", "connector", "config_generation":
 		return "tunnels"
 	case "operation":

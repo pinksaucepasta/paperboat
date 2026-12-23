@@ -96,7 +96,7 @@ func TestAccountWaitSeesItsAccountAndMachinesOnlyOnPostgres(t *testing.T) {
 	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
 	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'tunnels')`, other+"_m")
 	exec(`SELECT paperboat.publish_account_topic(ARRAY[$1],'inventory')`, other)
-	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'previews')`, mine+"_m")
+	exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],'recipe')`, mine+"_m")
 	if changed := <-idle; len(changed) != 0 {
 		t.Fatalf("woken by another account or an unlisted topic: %v", changed)
 	}
@@ -155,7 +155,7 @@ func TestAccountWaitIgnoresTeamRevokedAndForeignMachinesOnPostgres(t *testing.T)
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, mine)
 	exec(`UPDATE paperboat.user_machines SET state='revoked',revoked_at=now(),seat_state='released' WHERE id=$1`, revoked)
 
-	known := map[string]int64{TopicInventory: 0, TopicTunnels: 0, TopicPreviews: 0, TopicMachineAccess: 0, TopicStoredFiles: 0}
+	known := map[string]int64{TopicInventory: 0, TopicTunnels: 0, TopicMachineAccess: 0, TopicStoredFiles: 0}
 	baseline, err := hub.WaitAccount(ctx, mine, known, time.Second)
 	if err != nil {
 		t.Fatal(err)

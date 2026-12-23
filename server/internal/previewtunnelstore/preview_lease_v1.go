@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -507,7 +509,7 @@ func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreatePreviewLea
 		return translatePreviewLeaseCreateError(err)
 	}
 	route := dbsqlc.CreatePreviewTunnelRouteParams{
-		ID: "rte_" + input.LeaseID + "_default", TunnelID: input.LeaseID, Name: "default", Protocol: "http", MatchType: "managed", MatchHostname: nullableText(hostname),
+		ID: tunnelv1.DefaultRouteID(input.LeaseID), TunnelID: input.LeaseID, Name: "default", Protocol: "http", MatchType: "managed", MatchHostname: nullableText(hostname),
 		Priority: 100, OriginScheme: input.TargetScheme, OriginAddress: input.TargetAddress, PreserveHost: !input.HostHeader.Valid, HostOverride: input.HostHeader,
 		TlsVerification: "not_applicable", ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000, DesiredState: "active",
 		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
@@ -743,7 +745,7 @@ func (s *Store) MarkPreviewLeaseReadyV1(ctx context.Context, input MarkPreviewLe
 			if err != nil {
 				return translate(err)
 			}
-			if observed != 1 {
+			if !observed {
 				return ErrGenerationConflict
 			}
 			if updated, err = q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID}); err != nil {
@@ -1199,6 +1201,12 @@ func ValidPreviewOwnerSessionKind(kind string) bool {
 	return kind == "local_lease" || kind == "foreground" || kind == "lazy_runtime"
 }
 
+// TunnelTemporary reports whether only a lease keeps this tunnel; false for one that does not exist.
+func (s *Store) TunnelTemporary(ctx context.Context, id string) (temporary bool, err error) {
+	err = s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_leases WHERE tunnel_id=$1 AND converted_at IS NULL)`, id).Scan(&temporary)
+	return temporary, translate(err)
+}
+
 // PreviewAccessFacts reports, of the previews, the public ones whose browser page loads must sign in on the Free plan (the
 // same test the edge snapshot uses), and how many people and email domains the list of each limited one lets in.
 func (s *Store) PreviewAccessFacts(ctx context.Context, ids []string) (gated map[string]bool, viewers map[string]int, err error) {
@@ -1238,35 +1246,6 @@ func (s *Store) AttachedTeams(ctx context.Context, owner, previewID string) ([]s
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
-}
-
-// CurrentPreviewRoutes exposes only the active carrier route owned by each preview (preview id -> its account),
-// in one query for a page; previews without one are absent.
-func (s *Store) CurrentPreviewRoutes(ctx context.Context, previews map[string]string) (map[string]string, error) {
-	ids, accounts := make([]string, 0, len(previews)), make([]string, 0, len(previews))
-	for previewID, accountID := range previews {
-		ids, accounts = append(ids, previewID), append(accounts, accountID)
-	}
-	out := make(map[string]string, len(previews))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,r.route_id
- FROM unnest($1::text[],$2::text[]) AS w(tunnel_id,account_id)
- JOIN paperboat.leased_tunnel_routes r ON r.tunnel_id=w.tunnel_id AND r.account_id=w.account_id AND r.expires_at>now()
- ORDER BY r.tunnel_id,r.route_generation DESC,r.route_id`, ids, accounts)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var previewID, route string
-		if err := rows.Scan(&previewID, &route); err != nil {
-			return nil, err
-		}
-		out[previewID] = route
-	}
-	return out, rows.Err()
 }
 
 // decoratePreviewEndpoints marks a managed preview's route pending until every live managed edge serves it. A

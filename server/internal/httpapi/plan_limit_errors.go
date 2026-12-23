@@ -10,7 +10,7 @@ import (
 )
 
 // writePlanLimitReached answers a new resource refused past its plan's count limit with the
-// typed code (machine_limit_reached, preview_limit_reached, browser_terminal_limit_reached, raw_tunnels_limit_reached),
+// typed code (machine_limit_reached, tunnel_limit_reached, browser_terminal_limit_reached, raw_tunnels_limit_reached),
 // the limit, the plan and the console Billing page to upgrade from.
 func writePlanLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
 	var limit *planlimits.LimitError

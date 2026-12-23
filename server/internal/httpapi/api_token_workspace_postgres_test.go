@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -224,9 +226,10 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 	personal := map[string]string{} // the ids of the things in Personal
 	for in, scope := range scopes {
 		ids := map[string]string{}
-		for kind, prefix := range map[string]string{"machine": "mch_", "terminal": "umts_", "preview": "prv_", "tunnel": "tun_", "recording": "rec_"} {
+		for kind, prefix := range map[string]string{"machine": "mch_", "terminal": "umts_", "tunnel": "tun_", "recording": "rec_"} {
 			ids[kind] = prefix + uuid.NewString()
 		}
+		temporary := "tun_" + uuid.NewString()
 		if in == "personal" {
 			personal = ids
 		}
@@ -238,13 +241,16 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 		f.exec(t, `INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,personal_auto_enabled,configured_capabilities)
  VALUES($1,$2,nullif($3,''),$1,$4,'linux','amd64','/w','online','occupied',true,1,true,'{terminal_host}')`, ids["machine"], f.user, scope.TeamID, "computer")
 		f.exec(t, `INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state) VALUES($1,$2,$3,nullif($4,''),'shell','open','running')`, ids["terminal"], ids["machine"], f.user, scope.TeamID)
-		f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_team_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
- VALUES($1,$2,$3,$3,nullif($4,''),$5,'s','foreground','http','127.0.0.1:3000','private',now()+interval '1 hour')`, ids["preview"], "https://"+strings.ReplaceAll(uuid.NewString(), "-", "")+".example.test", f.user, scope.TeamID, ids["machine"])
+		testutil.LeasedTunnel{ID: temporary, Host: strings.ReplaceAll(uuid.NewString(), "-", "") + ".example.test", Account: f.user, Team: scope.TeamID, Machine: ids["machine"], AccessMode: "private"}.Insert(t, f.store.SQL())
 		endpoint := testutil.EndpointID(ids["tunnel"])
 		f.exec(t, `INSERT INTO tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,nullif($3,''),$1,$4,$5,$6,$2)`, ids["tunnel"], f.user, scope.TeamID, endpoint, "https://"+testutil.EndpointLabel(endpoint)+".example.test", ids["machine"])
 		f.exec(t, `INSERT INTO session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,'m',$4,'rule',1,now())`, ids["recording"], recordings, ids["machine"], ids["terminal"])
 		for pin, pinned := range scopes {
-			for kind, id := range ids {
+			for _, item := range append(slices.Collect(maps.Keys(ids)), "") {
+				kind, id := item, ids[item]
+				if item == "" {
+					kind, id = "tunnel", temporary
+				}
 				if sees, err := devices.CredentialSees(workspace.WithPin(t.Context(), pinned), f.user, kind, id); err != nil || sees != (pin == in) {
 					t.Errorf("a request pinned to %s sees the %s of %s = %v %v", pin, kind, in, sees, err)
 				}

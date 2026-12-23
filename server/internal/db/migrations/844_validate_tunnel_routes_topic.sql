@@ -4,4 +4,5 @@ ALTER TABLE paperboat.account_topic_base VALIDATE CONSTRAINT account_topic_gener
 ALTER TABLE paperboat.account_topic_bumps VALIDATE CONSTRAINT account_topic_bumps_topic_check;
 
 -- +goose Down
+-- Forward only.
 SELECT 1;

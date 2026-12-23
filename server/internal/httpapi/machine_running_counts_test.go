@@ -72,7 +72,7 @@ func (f fakeRunningPreviews) List(ctx context.Context, _ previewtunnelapi.Reques
 	return page, err
 }
 
-// The console paged up to 2,000 previews and 2,000 tunnels every 30 s per tab and truncated above that. The counts
+// The console paged up to 2,000 tunnels of each lifetime every 30 s per tab and truncated above that. The counts
 // group the collections' own list pages by machine, over every page.
 func TestRunningCountsGroupEveryPageByMachine(t *testing.T) {
 	terminals := fakeRunningTerminals{}
@@ -84,13 +84,13 @@ func TestRunningCountsGroupEveryPageByMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []machineRunning{{"machine_0", 450, 1000, 1251}, {"machine_1", 0, 1000, 1250}, {"machine_2", 0, 999, 0}}
+	want := []machineRunning{{"machine_0", 450, 1000 + 1251}, {"machine_1", 0, 1000 + 1250}, {"machine_2", 0, 999}}
 	if counts.Truncated || fmt.Sprint(counts.Items) != fmt.Sprint(want) {
 		t.Fatalf("counts %+v, want %+v (not truncated)", counts, want)
 	}
 	counts, err = countRunning(ctx, terminals, fakeRunningPreviews{n: runningCountsMaxRows + 500}, nil, "user_1", previewtunnelapi.RequestContext{})
 	if err != nil || !counts.Truncated {
-		t.Fatalf("past %d previews: truncated=%v err=%v, want truncated", runningCountsMaxRows, counts.Truncated, err)
+		t.Fatalf("past %d temporary tunnels: truncated=%v err=%v, want truncated", runningCountsMaxRows, counts.Truncated, err)
 	}
 }
 

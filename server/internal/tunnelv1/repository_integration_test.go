@@ -281,7 +281,7 @@ func TestSQLTranslationKeepsMixedDatabaseFailuresOperational(t *testing.T) {
 		t.Fatalf("sole wrapped no-row error = %v, want ErrNotFound", translatedNoRows)
 	}
 
-	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_stable_endpoint_key"}
+	constraint := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_live_stable_endpoint"}
 	translatedConstraint := translate(fmt.Errorf("insert: %w", constraint))
 	if !errors.Is(translatedConstraint, ErrEndpointConflict) {
 		t.Fatalf("sole wrapped constraint error = %v, want ErrEndpointConflict", translatedConstraint)

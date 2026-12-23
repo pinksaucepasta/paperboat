@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 // SQLResolver is the production account-scoped resolver. The routes of temporary
@@ -51,11 +52,11 @@ func (r *SQLResolver) ResolvePrivate(ctx context.Context, lookup Lookup) (Bindin
 	if lookup.AccountID == "" || lookup.AccountID != lookup.Request.AccountID {
 		return Binding{}, newDenied(ReasonAccountMismatch)
 	}
-	if lookup.Request.ResourceKind == ResourcePreview {
-		return r.preview.ResolvePrivate(ctx, lookup)
-	}
 	if lookup.Request.ResourceKind != ResourceTunnel {
 		return Binding{}, ErrResourceNotFound
+	}
+	if connectorprotocol.LeasedRoute(lookup.Request.ResourceID, lookup.Request.RouteID) {
+		return r.preview.ResolvePrivate(ctx, lookup)
 	}
 	now := lookup.Now
 	if now.IsZero() {
