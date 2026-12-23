@@ -220,7 +220,7 @@ function Plans({
 }: {
   workspace: Workspace
   billing: BillingWorkspace
-  products: { data?: BillingProduct[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown }
+  products: { data?: BillingProduct[]; isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown }
 }) {
   const subscribe = billing.granted
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
