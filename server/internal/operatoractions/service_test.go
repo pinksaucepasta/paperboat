@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"sync"
 	"syscall"
 	"testing"
@@ -92,7 +93,7 @@ func TestAccountBanRevokesAuthorityAndReplaysExactResult(t *testing.T) {
 		t.Fatalf("result=%#v err=%v", got, err)
 	}
 	replay, err := s.Execute(ctx, actor, "ban-key-"+x, "account_ban", target, "case:test", Input{Revision: 1})
-	if err != nil || replay != got {
+	if err != nil || !reflect.DeepEqual(replay, got) {
 		t.Fatalf("replay=%#v err=%v", replay, err)
 	}
 	if _, err := s.Execute(ctx, actor, "ban-key-"+x, "account_unban", target, "case:test", Input{Revision: 1}); !errors.Is(err, ErrConflict) {

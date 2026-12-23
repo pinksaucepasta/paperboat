@@ -167,7 +167,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 	}
 	isInventory := r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installations")
 	for key, values := range q {
-		inventoryKey := key == "limit" || key == "offset" || key == "cursor" || key == "q" || key == "capability" || key == "enrollment_state" || key == "ready" || key == "sort"
+		inventoryKey := key == "limit" || key == "offset" || key == "cursor" || key == "q" || key == "region" || key == "capability" || key == "enrollment_state" || key == "ready" || key == "sort"
 		if (key != "scope_kind" && key != "scope_id" && !(isInventory && inventoryKey)) || len(values) != 1 {
 			selfhostError(w, r, selfhost.ErrInvalid)
 			return

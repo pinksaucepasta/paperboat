@@ -334,7 +334,6 @@ func TestPostgresFlowsExport(t *testing.T) {
 	}
 	rows := make([]Flow, strings.Count(out.String(), "\n"))
 	lines := json.NewDecoder(strings.NewReader(out.String()))
-	var err error
 	for i := range rows {
 		err = errors.Join(err, lines.Decode(&rows[i]))
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -83,7 +84,7 @@ func TestAccountSessionsRevokeEndsEveryCredentialAndKeepsTheAccountActive(t *tes
 	if err != nil || got.State != "active" || got.Version != 2 {
 		t.Fatalf("revoke: %+v %v", got, err)
 	}
-	if replay, err := run("revoke-"+x, 1); err != nil || replay != got {
+	if replay, err := run("revoke-"+x, 1); err != nil || !reflect.DeepEqual(replay, got) {
 		t.Fatalf("replay: %+v %v", replay, err)
 	}
 	var sessionRevoked, accessRevoked, apiRevoked, recipeRevoked bool

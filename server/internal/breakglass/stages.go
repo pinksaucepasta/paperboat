@@ -36,7 +36,7 @@ type PickupState struct {
 func (s *Service) execute(ctx context.Context, run Run, stage *StageState) (bool, error) {
 	switch stage.Name {
 	case StagePublish:
-		return s.publish(ctx, stage)
+		return s.publish(ctx, run.OperatorID, stage)
 	case StagePickup:
 		since, _ := s.pickupSince(run, *stage)
 		return s.pickupDone(ctx, stage, since, true)
@@ -109,8 +109,8 @@ func (s *Service) wake(ctx context.Context, accountIDs []string) error {
 
 // publish adds the pending CA to every account that has only an active one. Accounts already mid-rotation (a
 // retiring CA) are counted, not touched: that rotation finishes through retire.
-func (s *Service) publish(ctx context.Context, stage *StageState) (bool, error) {
-	moved, _, err := s.advanceAccounts(ctx, stage, `HAVING count(*) = 1 AND bool_and(state = 'active')`, "published")
+func (s *Service) publish(ctx context.Context, operatorID string, stage *StageState) (bool, error) {
+	moved, _, err := s.advanceAccounts(ctx, operatorID, stage, `HAVING count(*) = 1 AND bool_and(state = 'active')`, "published")
 	if err != nil || moved > 0 {
 		return false, err
 	}

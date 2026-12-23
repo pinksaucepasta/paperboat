@@ -609,7 +609,7 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 		return EnrollmentStart{}, err
 	}
 	expires := s.now().UTC().Add(s.policy.PairingLifetime)
-	var row dbsqlc.BootstrapPairing
+	var row dbsqlc.UserMachinePairing
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		row, err = tx.Queries().CreateBootstrapPairing(ctx, dbsqlc.CreateBootstrapPairingParams{
 			ID: newID("pairing"), UserID: sql.NullString{String: userID, Valid: true}, OperationID: sql.NullString{String: newID("operation"), Valid: true}, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true},
