@@ -173,7 +173,7 @@ function TokenTable({
           <col className="hidden w-[34%] md:table-column" />
           {team && <col className="hidden w-[18%] lg:table-column" />}
           <col className="hidden w-36 sm:table-column" />
-          <col className={active ? "w-32" : "w-44"} />
+          <col className={active ? "w-24 sm:w-32" : "w-44"} />
           {active && <col className="w-24" />}
         </colgroup>
         <thead className="border-b border-divider text-left text-xs text-muted-foreground">
