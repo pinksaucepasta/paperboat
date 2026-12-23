@@ -111,10 +111,10 @@ func (r *SQLRepository) Get(ctx context.Context, userID, intentID string) (Inten
 	return result, err
 }
 
-func (r *SQLRepository) UploadedForCorrelation(ctx context.Context, userID, correlationID string) (bool, error) {
-	var found bool
-	err := r.store.SQL().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM paperboat.diagnostic_upload_intents WHERE user_id=$1 AND (correlation_id=$2 OR $2 = ANY(failure_references)) AND state='uploaded')`, userID, correlationID).Scan(&found)
-	return found, err
+func (r *SQLRepository) UploadedForCorrelation(ctx context.Context, userID, correlationID string) (string, error) {
+	var uploader string
+	err := r.store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT user_id FROM paperboat.diagnostic_upload_intents WHERE ($1::text='' OR user_id=$1) AND (correlation_id=$2 OR $2 = ANY(failure_references)) AND state='uploaded' ORDER BY created_at DESC LIMIT 1),'')`, userID, correlationID).Scan(&uploader)
+	return uploader, err
 }
 
 func (r *SQLRepository) Complete(ctx context.Context, userID, intentID string, metadata ObjectMetadata, now time.Time) (Intent, error) {

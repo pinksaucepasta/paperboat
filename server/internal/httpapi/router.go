@@ -50,6 +50,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
@@ -96,6 +97,7 @@ type Options struct {
 	Database          *db.DB
 	TestFixtures      *testfixtures.Service
 	OperatorAnalytics *posthogquery.Service
+	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
 	AbuseReports      *abusereports.Service

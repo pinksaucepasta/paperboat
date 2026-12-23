@@ -74,6 +74,7 @@ func TestRoleMatrixAndIdentifiers(t *testing.T) {
 		{auth.Role("admin"), "nothing", false},
 		{auth.Role("user"), "account", false},
 		{auth.Role("user"), "search", false},
+		{auth.Role("user"), "overview", false},
 		{auth.Role("system_worker"), "machines", false},
 	}
 	for _, test := range tests {

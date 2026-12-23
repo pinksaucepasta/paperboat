@@ -309,12 +309,12 @@ func (s *noFaultSupportStore) Lookup(context.Context, string, string, string, bo
 }
 
 type uploadLookupFake struct {
-	uploaded bool
+	uploaded string
 	err      error
 	asked    string
 }
 
-func (f *uploadLookupFake) Uploaded(_ context.Context, userID, _ string) (bool, error) {
+func (f *uploadLookupFake) Uploaded(_ context.Context, userID, _ string) (string, error) {
 	f.asked = userID
 	return f.uploaded, f.err
 }
@@ -332,7 +332,7 @@ func TestSupportLookupResolvesAnUploadedBugreportReference(t *testing.T) {
 		supportLookup(service, uploads, false, "").ServeHTTP(rr, req)
 		return rr
 	}
-	uploaded := &uploadLookupFake{uploaded: true}
+	uploaded := &uploadLookupFake{uploaded: "usr_owner"}
 	rr := lookup(uploaded)
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"recorded"`) || !strings.Contains(rr.Body.String(), `"reporting":"diagnostic_bundle"`) || uploaded.asked != "usr_owner" {
 		t.Fatalf("uploaded reference: %d %s (asked %q)", rr.Code, rr.Body.String(), uploaded.asked)
@@ -357,7 +357,7 @@ func TestOperatorSupportLookupShowsTheUploadedBundle(t *testing.T) {
 	ref := supportreport.NewReference()
 	lookup := func(uploads supportUploadLookup) *httptest.ResponseRecorder {
 		service, _ := supportreport.New(&noFaultSupportStore{}, supportreport.Config{})
-		req := httptest.NewRequest("GET", "/v1/admin/support/"+ref+"?owner_id=usr_target", nil)
+		req := httptest.NewRequest("GET", "/v1/admin/support/"+ref, nil)
 		req.SetPathValue("reference", ref)
 		req.Pattern = "GET /v1/admin/support/{reference}"
 		req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "usr_operator", Role: auth.RoleSupport}, Session: auth.Session{OperatorAuthenticatedAt: time.Now()}}))
@@ -365,9 +365,9 @@ func TestOperatorSupportLookupShowsTheUploadedBundle(t *testing.T) {
 		operatorGuard(&operatorAuditFake{}, supportLookup(service, uploads, true, "")).ServeHTTP(rr, req)
 		return rr
 	}
-	uploaded := &uploadLookupFake{uploaded: true}
+	uploaded := &uploadLookupFake{uploaded: "usr_target"}
 	rr := lookup(uploaded)
-	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"available"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle_uploaded":true`) || uploaded.asked != "usr_target" {
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"available"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle_uploaded":true`) || !strings.Contains(rr.Body.String(), `"owner_id":"usr_target"`) || uploaded.asked != "" {
 		t.Fatalf("uploaded bundle: %d %s (asked %q)", rr.Code, rr.Body.String(), uploaded.asked)
 	}
 	if rr := lookup(&uploadLookupFake{}); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"unavailable"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle_uploaded":false`) {

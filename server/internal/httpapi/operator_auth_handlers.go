@@ -153,7 +153,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "billing": opts.OperatorBilling.Sells()}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": operatorFeatures(opts)}})
 	})
 	registerOperatorMFA(mux, opts)
 	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {

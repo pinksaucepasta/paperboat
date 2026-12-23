@@ -144,7 +144,15 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/status`: backend readiness, observed subsystem state, provider
   configuration booleans and a small allowlist of deployment settings. Configured
   providers are not claimed live; readiness is not an external provider probe.
-- `/v1/admin/support?account=`: the errors one account was shown in the last 30 days.
+- `/v1/admin/overview`: how many users, teams and machines there are, the traffic of this month, the current release and the
+  failed payments; each role gets only the parts it may read elsewhere.
+- `/v1/admin/support`: the errors customers were shown in the last seven days, newest first; `?account=` one account's,
+  `?q=` by a whole support reference or request id, `?related=` those around one reference (same request or operation, or
+  the same person within ten minutes).
+- `/v1/admin/sentry/issues`: the issues of the error tracker (GlitchTip), only when it is configured: ids, counts, times and
+  a link, never what the error said. Set `PAPERBOAT_SENTRY_API_BASE_URL` (its HTTPS origin), `PAPERBOAT_SENTRY_ORGANIZATION`,
+  `PAPERBOAT_SENTRY_PROJECTS` (one to eight slugs, separated by commas) and `PAPERBOAT_SENTRY_API_TOKEN_FILE` together; the
+  token needs to read those projects only.
 - `/v1/admin/support/{reference}?owner_id=...`: one PB reference, optional exact
   account filter, bounded timelines grouped by owner and Sentry deep links.
 

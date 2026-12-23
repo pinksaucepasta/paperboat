@@ -74,7 +74,9 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", "", "", false},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", "", "emergency.cancelled", true},
 
+	"GET /v1/admin/overview":                                                        {"machines", "", "overview", "", false},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
+	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
 	"GET /v1/admin/status":                                                          {"operations", "", "status", "", false},
 	"GET /v1/admin/search":                                                          {"machines", "", "search", "", false},
 	"GET /v1/admin/tunnels":                                                         {"operations", "", "tunnels", "", false},
@@ -347,6 +349,9 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	}
 	registerOperatorMutations(mux, opts)
 	registerOperatorAnalytics(mux, opts)
+	if opts.OperatorReporting != nil {
+		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
+	}
 	registerOperatorInfrastructure(mux, opts)
 	registerServerNodes(mux, opts)
 	if opts.Announcements != nil {
@@ -359,6 +364,7 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		return
 	}
 	for _, route := range []struct{ pattern, kind, param string }{
+		{"GET /v1/admin/overview", "overview", ""},
 		{"GET /v1/admin/search", "search", ""},
 		{"GET /v1/admin/accounts", "accounts", ""},
 		{"GET /v1/admin/accounts/{account_id}/sessions", "account_sessions", "account_id"},
@@ -388,17 +394,67 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("GET /v1/admin/audit/export", requireOperator(opts, operatorAuditExport(opts)))
 	mux.Handle("GET /v1/admin/status", operatorRoute(opts, operatorStatus(opts)))
 }
+
+// operatorFeatures are the parts of the panel this server has something for; the panel leaves out the others. A server
+// someone runs themselves sells no plans, publishes no releases and has no status service or error tracker.
+func operatorFeatures(opts Options) []string {
+	features := []string{}
+	for _, f := range []struct {
+		name string
+		has  bool
+	}{
+		{"billing", opts.OperatorBilling.Sells()},
+		{"status_page", opts.StatusNodesToken != ""},
+		{"releases", opts.Config.ReleaseDirectory != ""},
+		{"error_tracker", opts.OperatorReporting != nil},
+	} {
+		if f.has {
+			features = append(features, f.name)
+		}
+	}
+	return features
+}
+
+// operatorPageLimit is the asked size of a page, 50 without one.
+func operatorPageLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	raw := r.URL.Query().Get("limit")
+	if raw == "" {
+		return 50, true
+	}
+	limit, err := strconv.Atoi(raw)
+	if err != nil || limit < 1 || limit > 100 {
+		writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 100.")
+		return 0, false
+	}
+	return limit, true
+}
+
+// trackerIssues lists what the error tracker has collected, also what no customer was shown.
+func trackerIssues(service *operatorreporting.Service) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit, ok := operatorPageLimit(w, r)
+		if !ok {
+			return
+		}
+		page, err := service.ListIssues(r.Context(), r.URL.Query().Get("cursor"), limit)
+		if errors.Is(err, operatorreporting.ErrInvalid) {
+			writeError(w, r, 400, "invalid_request", "Use a valid page.")
+			return
+		}
+		if err != nil {
+			writeError(w, r, 503, "operator_unavailable", "The error tracker did not answer. Try again in a minute.", err)
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: page})
+	})
+}
+
 func operatorRead(service *operator.Service, kind, param string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		limit := 50
-		if raw := r.URL.Query().Get("limit"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 1 || n > 100 {
-				writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 100.")
-				return
-			}
-			limit = n
+		limit, ok := operatorPageLimit(w, r)
+		if !ok {
+			return
 		}
 		target := r.PathValue(param)
 		if keys, ok := operatorListFilters[kind]; ok {
@@ -421,7 +477,7 @@ var operatorListFilters = map[string][]string{
 	"machines":           {"q", "account", "team", "state", "platform", "version", "update"},
 	"tunnels":            {"account", "team", "machine"},
 	"blocks":             {"q", "state"},
-	"support_references": {"account"},
+	"support_references": {"account", "q", "related"},
 	"billing_operations": {"state", "workspace"},
 	"control_operations": {"state"},
 	"audit":              {"by", "actor", "action", "about", "result", "since", "until"},
@@ -521,14 +577,9 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 	if opts.OperatorBilling != nil {
 		mux.Handle("GET /v1/admin/billing/products", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, _ := principalFromContext(r.Context())
-			limit := 50
-			if raw := r.URL.Query().Get("limit"); raw != "" {
-				var err error
-				limit, err = strconv.Atoi(raw)
-				if err != nil || limit < 1 || limit > 100 {
-					writeError(w, r, 400, "invalid_request", "Limit must be between 1 and 100.")
-					return
-				}
+			limit, ok := operatorPageLimit(w, r)
+			if !ok {
+				return
 			}
 			result, err := opts.OperatorBilling.ListProducts(r.Context(), p.User.ID, r.URL.Query().Get("after"), limit)
 			if operatorMutationError(w, r, err) {

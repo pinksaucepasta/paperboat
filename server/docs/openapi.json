@@ -12134,7 +12134,8 @@
               "sentry_links",
               "sentry_search_url",
               "dropped_records",
-              "message"
+              "message",
+              "diagnostic_bundle_uploaded"
             ],
             "properties": {
               "support_reference": {
@@ -12180,6 +12181,10 @@
               },
               "message": {
                 "type": "string"
+              },
+              "diagnostic_bundle_uploaded": {
+                "type": "boolean",
+                "description": "Someone (owner_id) sent a diagnostic bundle that holds this reference."
               }
             }
           }
@@ -20023,7 +20028,7 @@
           "name",
           "role",
           "mfa",
-          "billing"
+          "features"
         ],
         "properties": {
           "email": {
@@ -20045,9 +20050,18 @@
           "mfa": {
             "$ref": "#/components/schemas/OperatorMfaState"
           },
-          "billing": {
-            "type": "boolean",
-            "description": "Whether this server sells plans. Without it the panel shows no plans, no billing role and nothing to give."
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "billing",
+                "status_page",
+                "releases",
+                "error_tracker"
+              ]
+            },
+            "description": "The parts of the panel this server has something for: plans to sell, a status page, releases it publishes, an error tracker. The panel leaves out the others."
           }
         }
       },
@@ -23453,6 +23467,7 @@
         "additionalProperties": false,
         "required": [
           "support_reference",
+          "owner",
           "last_seen",
           "reports",
           "component",
@@ -23463,6 +23478,9 @@
         "properties": {
           "support_reference": {
             "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/OperatorPerson"
           },
           "last_seen": {
             "type": "string",
@@ -23869,6 +23887,167 @@
           "active",
           "paid"
         ]
+      },
+      "OperatorOverviewCustomers": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "new_week",
+          "unpaid"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new_week": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unpaid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their last payment failed."
+          }
+        }
+      },
+      "OperatorOverview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "observed_at",
+          "machines"
+        ],
+        "description": "A part the role may not read is absent.",
+        "properties": {
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "machines": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "total",
+              "online",
+              "new_week"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "online": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "new_week": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          },
+          "users": {
+            "$ref": "#/components/schemas/OperatorOverviewCustomers"
+          },
+          "teams": {
+            "$ref": "#/components/schemas/OperatorOverviewCustomers"
+          },
+          "traffic_month_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What our own servers carried since the first UTC day of this month."
+          },
+          "release": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The current release, and how many of its machines run it or a newer one.",
+            "required": [
+              "version",
+              "machines",
+              "updated"
+            ],
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "machines": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "updated": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      },
+      "SentryIssue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "id",
+          "url",
+          "status",
+          "count",
+          "first_seen",
+          "last_seen"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "short_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The issue in the error tracker."
+          },
+          "level": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SentryIssuePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issues"
+        ],
+        "properties": {
+          "issues": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/SentryIssue"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        }
       }
     },
     "responses": {
@@ -52392,10 +52571,179 @@
         "description": "Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF."
       }
     },
+    "/v1/admin/overview": {
+      "get": {
+        "operationId": "get_v1_admin_overview",
+        "summary": "How many there are of everything now",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "machines",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OperatorOverview"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/issues": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_issues",
+        "summary": "The issues of the error tracker, newest first",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SentryIssuePage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/support": {
       "get": {
         "operationId": "get_v1_admin_support",
-        "summary": "The errors one account was shown, newest first",
+        "summary": "The errors customers were shown, newest first",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -52480,11 +52828,32 @@
           {
             "name": "account",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "maxLength": 128
-            }
+            },
+            "description": "Only what one account was shown"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "A whole support reference or request id"
+          },
+          {
+            "name": "related",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes"
           }
         ],
         "security": [

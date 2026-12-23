@@ -333,6 +333,7 @@ anywhere
 apex_routing
 api
 api-token
+api_base_url
 api_error
 api_key
 api_max
@@ -2334,6 +2335,7 @@ error_log
 error_message
 error_page
 error_page_served
+error_tracker
 error_type
 errorpage
 errorreport
@@ -2585,6 +2587,7 @@ first_name
 first_port
 first_read
 first_record
+first_seen
 first_sequence
 first_write
 fish
@@ -2783,6 +2786,7 @@ give
 given
 gives
 giving
+glitchtip
 global
 global_manifest
 gnome
@@ -3539,6 +3543,7 @@ kill
 kill-on-close
 killed
 kind
+know
 known
 known-host
 known_hosts
@@ -4406,6 +4411,7 @@ new_output
 new_owner
 new_password
 new_set_id
+new_week
 newer
 newest
 newly
@@ -4737,6 +4743,7 @@ operator_unavailable
 operatoractions
 operatorauth
 operatorinfra
+operatorreporting
 option
 optional
 optionally
@@ -6940,6 +6947,7 @@ sendto
 sent
 sent_at
 sentry
+sentry_api_token
 sentry_delivery_failed
 sentry_dsn
 sentry_links
@@ -7187,6 +7195,7 @@ slow
 slow_consumer
 slow_down
 slug
+slugs
 small
 smaller
 smallest
@@ -7386,6 +7395,7 @@ status_invalid
 status_nodes_token
 status_nodes_unauthorized
 status_nodes_unavailable
+status_page
 status_path
 status_revision_stale
 status_transitions
