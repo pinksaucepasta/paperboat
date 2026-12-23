@@ -425,6 +425,7 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		return nil, err
 	}
 	out := make([]View, 0, len(rows))
+	waiting := []string{} // for a region's record: its owner may be adding it right now
 	for _, r := range rows {
 		records, err := s.Records(ctx, r, apex[r.ID])
 		if err != nil {
@@ -436,8 +437,14 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		}
 		v.UsedByOthers = hidden[r.ID]
 		out = append(out, v)
+		if slices.ContainsFunc(v.Records, func(r Record) bool { return r.Purpose == regionRouting && r.Status != RecordVerified }) {
+			waiting = append(waiting, r.ID)
+		}
 	}
-	return out, nil
+	if len(waiting) == 0 {
+		return out, nil
+	}
+	return out, s.db.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: waiting, Now: s.now(), RetrySeconds: dnsRetryMin.Seconds()})
 }
 
 // Records are the DNS records to add: the verification CNAME (required) and the routing records to the

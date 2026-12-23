@@ -120,8 +120,8 @@ region gets these claims when it is made; the last name's removal releases the o
 409 `public_port_taken` when another tunnel has the number in one of them; `own_domain` on create picks one that is free everywhere.
 The same goes for own edges, in all of the workspace's regions. There a tunnel without such a name has the address
 `<region>.<domain>:<port>` and its number in that region alone. The wildcard cannot lead to one region, so the domain lists a CNAME per
-region (`region_routing`) to the region's name under Paperboat's domain below. Until DNS has it, that name is the address; a missing
-one never makes the domain unhealthy. The first verified domain by name with the record is used, unless a web tunnel or preview already
+region (`region_routing`) to the region's name under Paperboat's domain below. Until DNS has it, new tunnels get that name
+and keep it; a missing one never makes the domain unhealthy. It is looked up hourly, and every 30 s while someone reads the domain. The first verified domain by name with the record is used, unless a web tunnel or preview already
 has the name; a new web name cannot take it.
 
 Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's

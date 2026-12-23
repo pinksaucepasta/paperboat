@@ -110,8 +110,8 @@ func TestANameOnYourDomainTakesThePortInEveryRegionOnPostgres(t *testing.T) {
 	}
 }
 
-// On own edges a tunnel's address is <region>.<domain> while DNS has the region's record there, else the region's name under Paperboat's
-// domain; either way the number is its region's alone. The region's name is for ports: a web tunnel cannot take it, and where one has
+// On own edges a tunnel's address is <region>.<domain> when DNS had the region's record there as it was made, else the region's name under
+// Paperboat's domain, which it keeps; either way the number is its region's alone. The region's name is for ports: a web tunnel cannot take it, and where one has
 // it already the address is Paperboat's. Any other name under the domain takes the number in every own region.
 func TestOwnEdgesUseYourDomainOnPostgres(t *testing.T) {
 	p := newPortPools(t)
@@ -129,7 +129,17 @@ func TestOwnEdgesUseYourDomainOnPostgres(t *testing.T) {
 	if err := errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer, server), p.add(p.tteam, 28801), p.add(other, 28801)); err != nil {
 		t.Fatalf("one number in two own regions: %v", err)
 	}
-	host := func() string { return p.text(`SELECT host FROM paperboat.tunnel_entry_v1($1)`, p.tteam) }
+	// host is a new tunnel's: the first one is made again.
+	host := func() string {
+		p.must(`UPDATE paperboat.tunnels SET entry_region=NULL WHERE id=$1`, p.tteam)
+		p.must(`UPDATE paperboat.tunnels SET entry_region=$2 WHERE id=$1`, p.tteam, p.own)
+		got := p.text(`SELECT host FROM paperboat.tunnel_entry_v1($1)`, p.tteam)
+		if announced := p.text(`SELECT paperboat.tunnel_region_host_v1('team',$1,$2,true,'example.test')`, p.team, p.own); got != announced {
+			t.Fatalf("a new tunnel's host is %q, announced was %q", got, announced)
+		}
+		return got
+	}
+	kept := func() string { return p.text(`SELECT host FROM paperboat.tunnel_entry_v1($1)`, p.tteam) }
 	ours := host()
 	if !strings.HasPrefix(ours, "own-") || !strings.HasSuffix(ours, ".example.test") {
 		t.Fatalf("without a domain: %q", ours)
@@ -144,10 +154,16 @@ func TestOwnEdgesUseYourDomainOnPostgres(t *testing.T) {
 		t.Fatalf("without the region's record in DNS: %q", got)
 	}
 	inDNS(later, ours)
+	if got := kept(); got != ours {
+		t.Fatalf("the record in DNS changed the address of a tunnel made before it: %q", got)
+	}
 	if got := host(); got != label+"."+later {
 		t.Fatalf("with the record under one domain: %q", got)
 	}
 	inDNS(first, ours)
+	if got := kept(); got != label+"."+later {
+		t.Fatalf("a second domain changed an address: %q", got)
+	}
 	if got := host(); got != label+"."+first || p.text(`SELECT paperboat.tunnel_listen_region_v1($1)`, p.tteam) != p.own {
 		t.Fatalf("with the record under both: %q", got)
 	}
@@ -170,6 +186,11 @@ func TestOwnEdgesUseYourDomainOnPostgres(t *testing.T) {
 	if got, want := p.pools(p.tteam, 28801), "team:"+p.team+":"+p.own; got != want {
 		t.Fatalf("after that name: claimed in %q, want %q", got, want)
 	}
+	inDNS(first, "elsewhere.example.net")
+	if got := kept(); got != ours {
+		t.Fatalf("the address after its record left DNS: %q", got)
+	}
+	inDNS(first, ours)
 	// A web tunnel that had the region's name before there was such a region keeps it.
 	p.must(`UPDATE paperboat.tunnel_domains SET hostname=$2 WHERE hostname=$1`, "www."+first, label+"."+first)
 	if got := host(); got != label+"."+later {

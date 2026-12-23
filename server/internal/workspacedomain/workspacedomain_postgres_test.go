@@ -404,3 +404,63 @@ func TestDomainUsesHideWhatTheMemberCannotSee(t *testing.T) {
 		}
 	}
 }
+
+// The record of a region of the workspace's own edges is listed after the wildcard. While DNS lacks it, reading the domain has it checked
+// 30 s after the last check, however often it is read; with the record, and while nobody reads it, the check stays hourly.
+func TestReadingADomainThatLacksARegionRecordChecksItSoonOnPostgres(t *testing.T) {
+	ctx, database := context.Background(), openTestDB(t)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner, region, server, host := "urr_"+suffix, "rr-"+suffix[len(suffix)-8:], "shi_rr_"+suffix, "rr-"+suffix+".example.com"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at)
+ VALUES($1,'default','1.0','epoch','ready',true,now(),$2,$1,ARRAY['edge'],ARRAY['http2'],0,now(),now()+interval '1 hour','192.0.2.1',now())`, server, region)
+	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'r'),2),'hex'),'\x00',$1,'tunnel','account',$2,$1,true)`, server, owner)
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only',ARRAY[$2])`, owner, server)
+	t.Cleanup(func() {
+		exec(`DELETE FROM paperboat.workspace_domains WHERE account_id=$1`, owner)
+		exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, owner)
+		exec(`DELETE FROM paperboat.selfhost_installations WHERE id=$1`, server)
+		exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, server)
+	})
+	testutil.VerifiedWorkspaceDomain(t, database.SQL(), owner, "", host)
+	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
+	personal := workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
+	// read lists the domain twice, and says how long after its last check, 10 s ago, the next one is.
+	read := func(observed string) (Record, time.Duration) {
+		t.Helper()
+		exec(`UPDATE paperboat.workspace_domains SET dns_last_checked_at=now()-interval '10 seconds',dns_next_check_at=now()+interval '1 hour',observed_records=$2::jsonb WHERE hostname=$1`, host, observed)
+		var views []View
+		var err error
+		for range 2 {
+			if views, err = service.List(personal, owner); err != nil || len(views) != 1 {
+				t.Fatalf("list = %+v, %v", views, err)
+			}
+		}
+		var seconds float64
+		if err := database.SQL().QueryRowContext(ctx, `SELECT extract(epoch FROM dns_next_check_at-dns_last_checked_at)::float8 FROM paperboat.workspace_domains WHERE hostname=$1`, host).Scan(&seconds); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range views[0].Records {
+			if r.Purpose == regionRouting {
+				return r, time.Duration(seconds * float64(time.Second)).Round(time.Second)
+			}
+		}
+		t.Fatalf("no region record in %+v", views[0].Records)
+		return Record{}, 0
+	}
+	wildcard := `"*.` + host + ` A 192.0.2.1"`
+	record, next := read(`[` + wildcard + `,"` + region + `.` + host + ` CNAME (none)"]`)
+	if record.Name != region+"."+host || record.Type != "CNAME" || !strings.HasPrefix(record.Value, "own-"+region+"-") || !strings.HasSuffix(record.Value, ".tunnels.example.test") || record.Required || record.Status != RecordMissing || next != dnsRetryMin {
+		t.Fatalf("a missing region record = %+v, next check after %s", record, next)
+	}
+	if record, next = read(`[` + wildcard + `,"` + region + `.` + host + ` CNAME ` + record.Value + `"]`); record.Status != RecordVerified || next < time.Hour {
+		t.Fatalf("with the record = %+v, next check after %s", record, next)
+	}
+}

@@ -110,7 +110,7 @@ func (q *Queries) HasActivePrivateTCPRouteV1(ctx context.Context, tunnelID strin
 }
 
 const listExpiredPreviewTunnelsV1 = `-- name: ListExpiredPreviewTunnelsV1 :many
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, entry_domain_id
 FROM tunnels
 WHERE expires_at IS NOT NULL
   AND expires_at <= $1
@@ -155,6 +155,7 @@ func (q *Queries) ListExpiredPreviewTunnelsV1(ctx context.Context, arg ListExpir
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
 			&i.EntryRegion,
+			&i.EntryDomainID,
 		); err != nil {
 			return nil, err
 		}
@@ -170,7 +171,7 @@ const listPreviewTunnelsV1 = `-- name: ListPreviewTunnelsV1 :many
 
 SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
        c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
-       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region
+       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region, c.entry_domain_id
 FROM tunnels AS c
 WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean, $3::text,
   $4::text, $5::text, $6::text, $7::text,
@@ -239,6 +240,7 @@ func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunne
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
 			&i.EntryRegion,
+			&i.EntryDomainID,
 		); err != nil {
 			return nil, err
 		}
@@ -259,7 +261,7 @@ WHERE id = $2
   AND expires_at <= $1
   AND desired_state <> 'deleted'
   AND summary_code <> 'expired'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, entry_domain_id
 `
 
 type MarkExpiredPreviewTunnelV1Params struct {
@@ -291,6 +293,7 @@ func (q *Queries) MarkExpiredPreviewTunnelV1(ctx context.Context, arg MarkExpire
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.EntryDomainID,
 	)
 	return i, err
 }
@@ -329,7 +332,7 @@ WHERE id = $8
   AND account_id = $9
   AND generation = $10
   AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, entry_domain_id
 `
 
 type UpdatePreviewTunnelFieldsV1Params struct {
@@ -379,6 +382,7 @@ func (q *Queries) UpdatePreviewTunnelFieldsV1(ctx context.Context, arg UpdatePre
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.EntryDomainID,
 	)
 	return i, err
 }

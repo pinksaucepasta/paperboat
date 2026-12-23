@@ -3498,6 +3498,7 @@ type Tunnel struct {
 	AccessGeneration      int64
 	OwnerTeamID           sql.NullString
 	EntryRegion           sql.NullString
+	EntryDomainID         sql.NullString
 }
 
 type TunnelAddressHold struct {

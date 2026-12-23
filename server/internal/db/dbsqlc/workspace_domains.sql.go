@@ -732,3 +732,22 @@ func (q *Queries) StoreWorkspaceDomainCertificate(ctx context.Context, arg Store
 	}
 	return result.RowsAffected(), nil
 }
+
+const watchWorkspaceDomains = `-- name: WatchWorkspaceDomains :exec
+UPDATE workspace_domains
+SET dns_next_check_at = greatest($1::timestamptz, dns_last_checked_at + make_interval(secs => $2::float8))
+WHERE id = ANY($3::text[]) AND ownership_state = 'verified'
+  AND dns_next_check_at > greatest($1::timestamptz, dns_last_checked_at + make_interval(secs => $2::float8))
+`
+
+type WatchWorkspaceDomainsParams struct {
+	Now          time.Time
+	RetrySeconds float64
+	Ids          []string
+}
+
+// Someone looks at domains that lack a record: checked at most every retry_seconds while they do, else at the hourly pace.
+func (q *Queries) WatchWorkspaceDomains(ctx context.Context, arg WatchWorkspaceDomainsParams) error {
+	_, err := q.db.Exec(ctx, watchWorkspaceDomains, arg.Now, arg.RetrySeconds, arg.Ids)
+	return err
+}
