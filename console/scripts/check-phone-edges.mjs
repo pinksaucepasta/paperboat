@@ -7,7 +7,7 @@
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
 //    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
 // 3b. a phone, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
-// 4. a page below a single item (a preview's Requests) keeps its whole path clear of the bell.
+// 4. a page below a single item (a tunnel's Requests) keeps its whole path clear of the bell.
 // usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
 import { createServer } from "node:http"
@@ -83,7 +83,7 @@ const answers = (path, method, body) => {
     machines: { ...list, items: machines, total: machines.length, pagination: { ...list.pagination, total: machines.length } },
     edges: { items: [{ id: "europe", name: "Europe", status: "ready" }, { id: "india", name: "India", status: "ready" }, { id: "us", name: "US", status: "ready" }], observed_at: new Date().toISOString() },
     "machines/mach_0/network-latency": { items: latency },
-    "previews/preview_1": make("PreviewLease", { id: "preview_1", owner_machine_id: "mach_0", endpoint: "https://a-long-preview-name-41.preview.example.test" }),
+    "tunnels/tunnel_1": make("Tunnel", { id: "tunnel_1", name: "a-long-tunnel-name-41", created_by_host_id: "mach_0", stable_endpoint: "https://a-long-tunnel-name-41.tunnel.example.test", lease: make("TunnelLease", { state: "ready", endpoint_state: "ready", deadline: new Date(Date.now() + 3_600_000).toISOString() }) }),
     "machines/mach_0/browser-ticket": machineTicket("mach_0"),
     "machines/mach_0/front-desk": { port: 8080, scheme: "http" },
   })[path] ?? fromSpec(path)
@@ -242,16 +242,16 @@ try {
         check(`${tag}: Files shows its whole search hint`, needs <= has, `${needs} in ${has}`)
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/files-${tag}.png` })
 
-        await page.goto(origin + "/previews/preview_1/inspect", { timeout: 120_000 })
+        await page.goto(origin + "/tunnels/tunnel_1/inspect", { timeout: 120_000 })
         const bar = page.locator("header:visible").first()
-        await bar.getByRole("link", { name: /a-long-preview/ }).waitFor()
+        await bar.getByRole("link", { name: /a-long-tunnel/ }).waitFor()
         // Measured in one go on the header that shows: the server's page may replace it between two reads.
         const [width, end, bell] = await page.waitForFunction(() => {
           const path = [...document.querySelectorAll("header nav[aria-label=breadcrumb]")].find((each) => each.checkVisibility({ visibilityProperty: true }))
           const last = [...(path?.querySelectorAll("[data-slot=breadcrumb-page]") ?? [])].at(-1)?.getBoundingClientRect()
-          return last?.width && path.querySelector("a[href*='/previews/preview_1']") && [last.width, last.right, path.nextElementSibling.getBoundingClientRect().x]
+          return last?.width && path.querySelector("a[href*='/tunnels/tunnel_1']") && [last.width, last.right, path.nextElementSibling.getBoundingClientRect().x]
         }).then((measured) => measured.jsonValue())
-        check(`${tag}: the path of a page below a preview fits beside the bell, its own name whole`, width > 55 && end <= bell, `${end} ${bell}`)
+        check(`${tag}: the path of a page below a tunnel fits beside the bell, its own name whole`, width > 55 && end <= bell, `${end} ${bell}`)
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/requests-${tag}.png` })
       } catch (error) {
         check(`${tag}: steps ran`, false, String(error.message ?? error).split("\n")[0])

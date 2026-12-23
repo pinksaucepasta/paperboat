@@ -200,13 +200,13 @@ subscription cannot overwrite the grant.
 Revoke only ends a grant; a paid plan is cancelled in Stripe. The audit event records product, days and seats.
 
 Entitlements (extra bandwidth and limit overrides): `GET /v1/admin/billing/workspaces/{workspace_id}/entitlements` reads the
-workspace's bandwidth (plan allowance, granted bytes, usage), every counted limit (machines, previews and tunnels, browser
+workspace's bandwidth (plan allowance, granted bytes, usage), every counted limit (machines, tunnels, browser
 terminals, TCP and UDP tunnels, viewers per shared terminal) with the plan's value and any override, a team's seats, and the
 grants. `POST .../entitlements` with target `personal:<account>` or `team:<team>` and `{"entitlement","amount"[,"ends_at"]}`
 grants `bandwidth` (bytes, running grants add up and add to the period's allowance; an unlimited allowance stays unlimited) or
 overrides one limit kind (a value of at least 1, higher or lower than the plan's; a newer override of the same kind replaces
 the older one; `seats` only for teams). `ends_at` is optional and must be in the future; the grant stops counting at that
-instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, preview,
+instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, temporary tunnel,
 tunnel, terminal and seat admission, the bandwidth gate, and the usage the customer sees as "granted") reads plan plus grant
 from one place, `internal/planlimits`; an override that lowers a limit below current use deletes nothing, it only refuses new
 use. A seats override sets what invitations may fill; it does not grow the team's pool of TCP and UDP tunnels (override `raw_tunnels` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs the operator's reference and an
@@ -222,7 +222,7 @@ sign-in or sign-up with that subject, that e-mail or that account answers 403 `a
 outbox (`account_deletion_jobs`, kinds `stripe_cancel_at_period_end` / `stripe_subscription`) for the account's personal and its owned
 teams' subscriptions, run after commit with retries. Optional `block_ips` (up to 20 addresses or ranges): blocked with the same
 reference. The data stays. The edge answers the takedown page (403 `publication_blocked`) for the hostnames (and custom domains) of the banned account's and
-banned teams' previews and tunnels (`blocked[]` in the ingress snapshot, within one 5 s poll; a name beyond the edge's 4096-entry bound is withheld and answers "does not exist").
+banned teams' tunnels (`blocked[]` in the ingress snapshot, within one 5 s poll; a name beyond the edge's 4096-entry bound is withheld and answers "does not exist").
 A ban waits for a sign-in in flight (same canonical e-mail lock) and then revokes the session it created; banning an account that is already banned is a conflict (unban first). Unban lifts the ban rows (the account's
 and the team bans it caused), restores sign-in, and does not undo cancelled subscriptions or network blocks; the owner's machines join
 again with a new `pb login`. A team ban (`team_ban`) suspends the team, records the reference and takes `subscriptions` the same way.
@@ -245,7 +245,7 @@ the node so it re-attaches now, and for a relay lists the accounts it serves for
 after 90 seconds (longer than the wildcard record's TTL, so a visitor holding the old address still reaches a carrier
 until it expires). Both are audited (`operator.infrastructure.node.drain`, `...drain-move`), take `{"revision": n}`
 and the usual `Operator-Target`, `Operator-Reason` and `Idempotency-Key` headers. Node responses carry `carriers`,
-the number of machines holding a live carrier on the node: retire a node only when it is 0. They also carry `load_percent` (absent when the node reported nothing in 2 minutes), `in_rotation` (false while the load rule holds a ready node out: an edge out of the wildcard DNS names, a relay out of the relay candidate list; see preview-tunnel-control-plane.md) and `ingress_verified`. `resume` cancels a drain
+the number of machines holding a live carrier on the node: retire a node only when it is 0. They also carry `load_percent` (absent when the node reported nothing in 2 minutes), `in_rotation` (false while the load rule holds a ready node out: an edge out of the wildcard DNS names, a relay out of the relay candidate list; see tunnel-control-plane.md) and `ingress_verified`. `resume` cancels a drain
 and its handovers; the node is ready again after its next heartbeat.
 Tunnel disable/enable uses the normal configuration-generation and operation
 pipeline, so acceptance is distinct from runtime convergence. Team suspension
@@ -281,7 +281,7 @@ personal/team bandwidth allowances. `null` means unlimited; zero means no
 allowance. Deployment defaults seed it only once. Changes apply to new accounting
 periods; recorded usage periods retain their committed allowance. Per-plan count
 limits are not part of this policy: they are deployment configuration
-(`billing.limits`): machines and concurrent previews plus tunnels 100 Free, 1000 Pro,
+(`billing.limits`): machines and concurrent tunnels 100 Free, 1000 Pro,
 Teams advertised as unlimited with hidden ceilings of 10000; console browser
 terminals 10, 100 and a hidden Teams ceiling of 1000. Secrets, provider accounts,
 signing trust roots and network listener configuration remain deployment-owned, not

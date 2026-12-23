@@ -33,6 +33,9 @@ ALLOWED = [
     (r"^cli/(cmd/pb|internal/preferences)/", r"[\"'`]preview(?=[\"'`]| (\d|--|%s|http|stop\b|status\b|<|\[))|\"preview tunnel (access|link)", "the command's name as an argument, a `port_action` value or a search word"),
     (ANY, r"port_action[\"']?( ?[:=] ?| must be )[\"']?preview( or tunnel)?", "the `port_action` preference names the commands"),
     (r"^cli/README\.md$", r"\"preview\": \{", "the `pb preview` command's defaults in the configuration file"),
+    (r"^console/scripts/check-new-links\.mjs$", r"\\bpreviews\?\\b", "the check that the console never says the word"),
+    (r"^console/components/github/github-connect\.tsx$", r"link preview", "a chat app's preview of a link"),
+    (r"^console/lib/enrollment\.ts$|^server/internal/\w*machinealias/", r"(?<![\w-])preview(?![\w-])", "a machine cannot be named like the command"),
     # A look before it happens.
     (r"^cli/(README\.md|docs/|cmd/pb/preferences_command\.go)", r"`apply` previews|previews a bounded|the previewed file|\bpreview the (bounded )?support-bundle", "dry runs and the support bundle: a look before it happens"),
     (r"^cli/(cmd/pb/(tunnel_(doctor\w*|command|host_diagnostics)(_test)?|help_text_tunnel)\.go|internal/hostruntime/supportbundle/)", r"\w*preview\w*", "the support bundle shown before it is written"),

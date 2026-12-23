@@ -7,7 +7,7 @@ ships.
 ## Roles
 
 Every team member has exactly one role. Roles are **administrative permissions only**: using
-machines, ENV, previews and tunnels is decided by the workspace policy (`pb policy`, console
+machines, ENV, tunnels is decided by the workspace policy (`pb policy`, console
 Access), never by a role. Every role takes a seat.
 
 | Role | Who it is for |
@@ -173,7 +173,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 <!-- event-catalog:start -->
 | Namespace | Events about |
 |---|---|
-| `abuse_report` | Paperboat operations: triage of reports about public preview and tunnel hostnames. |
+| `abuse_report` | Paperboat operations: triage of reports about public tunnel hostnames. |
 | `api_token` | API tokens created and revoked. |
 | `auth` | Sign-in, sign-out, CLI device approval and revocation. |
 | `billing` | Plan, seats, top-ups, Customer Portal sessions, bandwidth exhaustion. |
@@ -191,7 +191,7 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `managed_ssh` | Managed SSH targets and host keys. |
 | `mcp` | AI agents (`agents` area): a hosted agent connected, expired or disconnected; the toolsets it may change; the approvals it asked for; every tool call, hosted and from `pb mcp` (`mcp.tool.called`, details `tool`, `client_name`, `outcome`, `duration_ms`, `source`, never arguments or output). |
 | `mint` | Paperboat operations: credential signing keys. |
-| `operation` | Preview and tunnel operations completed or cancelled. |
+| `operation` | Tunnel operations completed or cancelled. |
 | `operator` | Paperboat operations: staff actions on an account. |
 | `operator_reporting` | Paperboat operations: staff reports read. |
 | `peer_endpoint` | Peer certificates and enrollments of machines and the CLI. |

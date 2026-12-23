@@ -36,7 +36,7 @@ secret. Generate a fresh unclaimed code with `pbh selfhost code`.
 Tunnel edge ownership is exclusive per workspace: choose managed-only or
 self-hosted-only. There is no mixed tunnel pool or managed fallback. A workspace
 may select up to 32 enrolled tunnel installations; Paperboat chooses at most two
-ready selected edges for a tunnel publication and one for a preview. Relay pools
+ready selected edges for a tunnel publication and one for a temporary tunnel. Relay pools
 remain Personal-scoped and retain mixed or self-hosted-only modes.
 
 Set each self-hosted hostname's A/AAAA records to exactly the verified public

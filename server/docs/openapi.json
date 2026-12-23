@@ -66065,7 +66065,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{revision, sections: {env|config|preview|tunnel: {...}}}"
+                "description": "{revision, sections: {env|config|tunnel: {...}}}"
               }
             }
           }

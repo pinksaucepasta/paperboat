@@ -2,7 +2,7 @@
 
 Status: implemented end to end across the server, stable host runtime, and edge.
 
-`paperboat-server` is the authority for private preview and tunnel access. It
+`paperboat-server` is the authority for private tunnel access. It
 does not persist a reusable bearer or proxy application traffic. Every decision
 is bound to the current account, resource, route, carrier session, process and
 configuration generations, and the authenticated edge node/process epoch.
@@ -23,7 +23,7 @@ inside that short-lived response. Native peers reauthorize the access session an
 before origin dial; a new grant and native stream are required for every raw TCP connection.
 
 Native HTTP uses the same grant and exact binding in one HTTP/3 extended
-CONNECT request on a dedicated preview-class Paperboat QUIC session. That
+CONNECT request on a dedicated tunnel-class Paperboat QUIC session. That
 session has no `paperboat-edge`, edge-assignment, connector, browser-cookie,
 or `ActiveDataCarrier` authority. The host rejects stale or foreign bindings
 before origin dial, and request failure requires an explicitly fresh request;
@@ -51,7 +51,7 @@ Only online, non-revoked machines see current private routes in their account.
 Each row carries the accessor public key and thumbprint, authoritative
 assignment ID and configuration content hash, exact route match metadata,
 carrier identity, edge node/process epoch, and every installation, route,
-session, process, config, and assignment generation. Preview ownership and
+session, process, config, and assignment generation. Temporary tunnel ownership and
 connector ownership do not grant accessor authority.
 
 Durable tunnel rows also carry validated `tunnel_name` and `route_name` as
@@ -126,5 +126,5 @@ after TLS termination the normal host/path match must equal that connection
 binding, so a grant for one route cannot select a sibling route or hostname.
 
 Durable tunnel authorization remains fail-closed until the server has a stable
-current edge-assignment row containing the node and process epoch. Preview
+current edge-assignment row containing the node and process epoch. Temporary tunnel
 attachments already carry that binding. A durable tunnel row alone is not a substitute for this check.

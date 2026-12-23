@@ -1,6 +1,6 @@
-# Preview And Tunnel Control-Plane Recovery
+# Tunnel Control-Plane Recovery
 
-Use this runbook for preview leases, durable tunnels, routes, custom domains,
+Use this runbook for temporary tunnel leases, lasting tunnels, routes, custom domains,
 connectors, edge assignments, and certificate distribution. Preserve the last
 known-good generation while investigating. Never delete state, manufacture an
 acknowledgement, or retry a mutation with a new idempotency key.
@@ -29,7 +29,7 @@ hostnames.
 
 ## Managed names and a dead edge
 
-Managed tunnel, preview and runtime hostnames are covered by DNS-only wildcards (`*.pprbt.app`, `*.runtime.pprbt.dev`)
+Managed tunnel and runtime hostnames are covered by DNS-only wildcards (`*.pprbt.app`, `*.runtime.pprbt.dev`)
 that list every managed edge; the server publishes no per-hostname records for them, and a custom domain's CNAME
 points at the resource's own managed name. Edges do not forward, and a machine holds a carrier to every ready node of
 its workspace's two regions, so a visitor may land on any edge. A route is reported ready once any live edge serves it;
@@ -74,11 +74,11 @@ worker publishes within its 10 s loop) and not a redeploy.
    `edge_wildcard_dns_conflict` every 10 s for the two names: expected until step 3.
 2. Admin panel, Infrastructure, Nodes: every managed edge shows State `ready` and Ingress verified (run Verify ingress
    on any that does not); the Load column fills in within a minute.
-3. In the DNS provider zone of each name (the public zone for the preview wildcard under the preview base domain, the
+3. In the DNS provider zone of each name (the public zone for the tunnel wildcard under the tunnel base domain, the
    runtime zone for the runtime wildcard under the runtime base domain; the zone ids are the server's
    `PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID` and `PAPERBOAT_CERTIFICATES_DNS_ZONE_ID`) delete every A and AAAA
    record whose name is exactly the wildcard (`*.<base domain>`). Keep everything else.
-4. Within 30 s: `dig +short A x.<preview base domain>` and `dig +short A x.<runtime base domain>` return one address
+4. Within 30 s: `dig +short A x.<tunnel base domain>` and `dig +short A x.<runtime base domain>` return one address
    per ready managed edge, the server log shows `edge_wildcard_dns_published`, and there are no further conflicts.
 5. Rollback: set the flag to false and redeploy, then re-create the hand-made records. The sync leaves the records it
    created in place until it is removed: delete those by hand first.
@@ -115,7 +115,7 @@ create (`region`, `pb --region`; `GET /v1/regions/own` lists them).
 
 A TCP or UDP port has no name of its own (a tunnel's website can). In a region of a workspace's own edges its address is
 `<region>.<domain>:<port>` while DNS has the region's record, a CNAME (`region_routing`, listed on the Domains page) to the region's
-name under Paperboat's domain below; the first verified domain by name counts, unless a web tunnel or preview has the name, and a
+name under Paperboat's domain below; the first verified domain by name counts, unless a web tunnel has the name, and a
 new web name cannot take it. Without the record the address is the IP of the region's first edge, by age, that serves (IPv4 where
 there is one); every edge there listens on every number, so `<ip>:<port>` works with the record too. Until an edge's address is
 checked the status is `address_pending`. The record is looked up hourly, and every 30 s while someone reads the domain; a missing
@@ -243,7 +243,7 @@ distribution handler, and edge broker must all be composed together.
    Never set it to `false` while waiting for a reference, issuance, or
    distribution to recover. A missing reference or a startup error is a
    rollout blocker, not a reason to add a plaintext fallback.
-5. Configure `PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID` for the shared preview/tunnel
+5. Configure `PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID` for the shared tunnel
    base and `PAPERBOAT_CERTIFICATES_DNS_ZONE_ID` for the runtime base and delegated
    challenge zone. The server routes TXT issuance/cleanup and owned address
    publication to their matching authoritative zone; unknown suffixes fail closed.
@@ -264,7 +264,7 @@ distribution handler, and edge broker must all be composed together.
    (`platform_cert_public_v1` and `platform_cert_runtime_v1`), and active edge
    distributions for every current ready edge process. A distribution counts
    only when `edge.state = 'active'` and its observed certificate generation
-   matches the active server certificate. Do not admit public preview/tunnel
+   matches the active server certificate. Do not admit public tunnel
    traffic until both platform targets and active edge distributions pass.
 3. From a read-only database connection, substitute only the two configured
    public base domains for the psql variables below. This query deliberately
@@ -273,21 +273,21 @@ distribution handler, and edge broker must all be composed together.
    ```sh
    psql "$PAPERBOAT_DATABASE_DSN" \
      --set=ON_ERROR_STOP=1 \
-     --set=preview_base_domain="$PAPERBOAT_DOMAIN" \
+     --set=tunnel_base_domain="$PAPERBOAT_DOMAIN" \
      --set=runtime_base_domain="<runtime domain: runtime. under the API host's parent>" <<'SQL'
    BEGIN READ ONLY;
    SELECT 'platform_target' AS source, id, kind, hostname, desired_state,
           certificate_state, certificate_reference, certificate_expires_at,
           certificate_failure_code, retry_count, next_retry_at
      FROM paperboat.tunnel_platform_certificate_targets
-    WHERE hostname IN ('*.' || :'preview_base_domain', '*.' || :'runtime_base_domain')
+    WHERE hostname IN ('*.' || :'tunnel_base_domain', '*.' || :'runtime_base_domain')
    ORDER BY id;
 
    SELECT 'certificate' AS source, target_kind, hostname, leaf_hostname, state,
           strategy, certificate_generation, expires_at, renewal_at,
           failure_code
      FROM paperboat.tunnel_certificate_records
-    WHERE hostname IN ('*.' || :'preview_base_domain', '*.' || :'runtime_base_domain')
+    WHERE hostname IN ('*.' || :'tunnel_base_domain', '*.' || :'runtime_base_domain')
    ORDER BY 2, 3, 7 DESC;
 
    SELECT 'distribution' AS source, cert.target_kind, cert.hostname,
@@ -297,7 +297,7 @@ distribution handler, and edge broker must all be composed together.
      FROM paperboat.tunnel_certificate_edge_distributions AS edge
      JOIN paperboat.tunnel_certificate_records AS cert
        ON cert.id = edge.certificate_id
-    WHERE cert.hostname IN ('*.' || :'preview_base_domain', '*.' || :'runtime_base_domain')
+    WHERE cert.hostname IN ('*.' || :'tunnel_base_domain', '*.' || :'runtime_base_domain')
    ORDER BY 2, 3, 4, 5;
 
    SELECT domain_id, owner_id, domain_generation, lease_until
@@ -307,7 +307,7 @@ distribution handler, and edge broker must all be composed together.
             SELECT 1
               FROM paperboat.tunnel_platform_certificate_targets AS target
              WHERE target.id = tunnel_certificate_issuance_locks.domain_id
-               AND target.hostname IN ('*.' || :'preview_base_domain', '*.' || :'runtime_base_domain')
+               AND target.hostname IN ('*.' || :'tunnel_base_domain', '*.' || :'runtime_base_domain')
           )
    ORDER BY domain_id;
    ROLLBACK;
@@ -384,7 +384,7 @@ denial responses non-enumerating.
    must converge to the same durable result.
 4. Wait for a complete snapshot and exact acknowledgements. Reject stale reads,
    deltas, or observations that cannot prove the current generation.
-5. Verify preview expiry, durable route continuity, certificate distribution,
+5. Verify temporary tunnel expiry, durable route continuity, certificate distribution,
    connector recovery, and private-access fail-closed behavior before reopening
    mutations.
 
@@ -429,7 +429,7 @@ Authenticated first requests coalesce at the server before any application body
 is read. Only the current daemon registration may receive the exact-target lease.
 Readiness uses a bounded `HEAD /` against the exact origin; protocol failures and
 5xx responses are unavailable, and redirects are not followed. The existing
-ephemeral preview engine owns forwarding and cleanup: five minutes
+ephemeral temporary tunnel engine owns forwarding and cleanup: five minutes
 with zero streams retires forwarding, eight hours caps an instance (earlier policy
 or credential deadlines win), and streams are capped at one hour and current
 authorization. A later authorized request can reactivate the reserved name.
@@ -444,7 +444,7 @@ thirty-two waiters per activation. Admission exhaustion returns 429 with
 
 Browser access does not depend on the public suffix list. Edge cookies are
 host-only `__Host-` cookies (Secure, Path=/, no Domain), and the edge refuses
-cookie-carrying requests that a sibling preview/tunnel host or another site
+cookie-carrying requests that a sibling tunnel host or another site
 started other than as a top-level document navigation (Sec-Fetch-Site). Listing
 the base domain on the PSL later adds browser-level isolation and needs no code
 change. These APIs do not provision DNS/TLS. A new `pbh install` turns browser
@@ -461,5 +461,5 @@ address of its own to get wrong.
 HTTP termination and TLS pass-through use one public TCP443 listener. TLS route
 bindings contain `public_tcp_listener_id: listener_tls_443` and `public_tcp_port: 443`;
 raw TCP keeps its allocated port range. Origins own pass-through certificates and
-application authentication. Publish a hostname in only one mode, including preview
+application authentication. Publish a hostname in only one mode, including temporary tunnel
 and custom-domain aliases and overlapping one-label wildcard HTTP names.

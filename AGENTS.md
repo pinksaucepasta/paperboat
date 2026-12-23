@@ -1,9 +1,8 @@
 # Working on Paperboat
 
 Paperboat gives developers and agents access to their remote machines: a terminal with
-replay and reconnect, remote exec, managed SSH/SCP/SFTP/rsync, file transfers, previews
-and tunnels, ENV (end-to-end encrypted environment variables), teams, config sync and a
-web console. Privacy matters: native access is end-to-end encrypted and peer-to-peer
+replay and reconnect, remote exec, managed SSH/SCP/SFTP/rsync, file transfers, tunnels,
+ENV (end-to-end encrypted environment variables), teams, config sync and a web console. Privacy matters: native access is end-to-end encrypted and peer-to-peer
 where possible. UX comes first: setup, daily use, failure and recovery must be obvious.
 
 Launch target: **2026-10-20**. [PLAN.md](PLAN.md) says what to build and in which order;
@@ -37,7 +36,7 @@ after each push batch. Each worktree keeps one paired pair of test machines and 
 | `server/` | control plane: identity, authorization, product state, Go + PostgreSQL |
 | `relay/` | peer relay service (fallback when P2P fails), Go |
 | `helper/` | `pbh` command: self-host installer/manager for relay and edge (moving here from `relay/` in S4-00), Go |
-| `edge/` | public/browser edge for previews and tunnels, Go |
+| `edge/` | public/browser edge for tunnels, Go |
 | `shared/` | code used by more than one module (wire protocols, common packages, helpers), Go |
 | `console/` | web console (Next.js; read `console/AGENTS.md`, `DESIGN.md`, `NOTES.md`) |
 | `admin/` | operator admin panel (Next.js, copied from `console/`'s patterns; operator sign-in, own origin; `tools/admin-prod.sh`) |

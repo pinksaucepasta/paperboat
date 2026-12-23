@@ -16,8 +16,8 @@ const pass = (step, ok, detail = "") => {
 const everything = {
   machine: [{ id: "m-alpha", name: "flow-alpha", address: "100.127.0.1", online: true }],
   terminal: [{ id: "t1", name: "flow-shell", detail: "flow-alpha", machine_id: "m-alpha" }],
-  preview: [{ id: "p1", name: "flow.preview.example.test", detail: "127.0.0.1:3000", address: "https://flow.preview.example.test" }],
-  tunnel: Array.from({ length: 8 }, (_, i) => ({ id: `tun${i}`, name: `flow-tunnel-${i}`, address: `https://flow-${i}.tunnel.example.test` })),
+  tunnel: [{ id: "p1", name: "flow.temporary.example.test", detail: "127.0.0.1:3000", address: "https://flow.temporary.example.test" },
+    ...Array.from({ length: 8 }, (_, i) => ({ id: `tun${i}`, name: `flow-tunnel-${i}`, address: `https://flow-${i}.tunnel.example.test` }))],
   port_name: [{ id: "n1", name: "flow-port", detail: "Port 3000", address: "flow-port.local.example.test" }],
   domain: [{ id: "d1", name: "flow.example.test" }],
   recording: [{ id: "rec1", name: "flow-beta", detail: "terminal", at: new Date().toISOString() }],
@@ -114,13 +114,13 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
   pass("Backspace goes back to everything", (await input(page).getAttribute("placeholder")) === "Search or run a command")
   await page.keyboard.type("copy")
   await page.keyboard.press("Enter")
-  await shows(option(page, /^flow\.preview/))
-  await page.keyboard.type("flow.prev")
+  await shows(option(page, /^flow\.temporary/))
+  await page.keyboard.type("flow.temp")
   await settled(page)
   await page.keyboard.press("Enter")
-  pass("Copy an address copies it", (await page.evaluate(() => navigator.clipboard.readText())) === "https://flow.preview.example.test")
+  pass("Copy an address copies it", (await page.evaluate(() => navigator.clipboard.readText())) === "https://flow.temporary.example.test")
 
-  for (const [text, title] of [["new preview", /tunnel/i], ["new tunnel", /tunnel/i], ["add machine", /Add a machine/], ["send files", /send/i]]) {
+  for (const [text, title] of [["new tunnel", /tunnel/i], ["add machine", /Add a machine/], ["send files", /send/i]]) {
     await openSearch(page)
     await page.keyboard.type(text)
     await page.keyboard.press("Enter")
@@ -129,10 +129,10 @@ const shows = (locator) => locator.first().waitFor({ timeout: 5000 }).then(() =>
     await page.getByRole("dialog").first().waitFor({ state: "hidden" }).catch(() => {})
   }
 
-  failing = ["preview"]
+  failing = ["domain"]
   await openSearch(page)
   await page.keyboard.type("flow-t")
-  pass("a type that could not be searched is said, the rest still show", (await shows(option(page, /^Couldn’t search temporary tunnels/))) && (await shows(option(page, /^flow-token/))))
+  pass("a type that could not be searched is said, the rest still show", (await shows(option(page, /^Couldn’t search domains/))) && (await shows(option(page, /^flow-token/))))
   failing = []
   await page.route("**/api/v1/search?*", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "stub" } } }), { times: 5 })
   await input(page).fill("network")

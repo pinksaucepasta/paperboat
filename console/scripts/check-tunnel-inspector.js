@@ -1,5 +1,5 @@
 // Browser check for F17-03..06. Paste into the console of a signed-in tab on
-// /previews/<id>/inspect or /tunnels/<id>/inspect for a live one you own (machine with the inspector capability).
+// /tunnels/<id>/inspect for a live one you own (machine with the inspector capability).
 // Set window.__tunnelHost to its host to let the check send traffic to it.
 // Checks: the page connects, capture can be turned on, requests arrive live without
 // duplicates, filters narrow the list, the detail pane shows headers in full and bodies, replay
@@ -35,17 +35,17 @@
   // Accept-Language is one of the few headers a no-cors fetch may set; it carries the tag so the
   // check can see a header value shown in full.
   // A no-cors fetch only rejects on a network error (DNS, TLS, edge); those are counted so a
-  // request that never reached the preview is not mistaken for one the inspector missed.
+  // request that never reached the tunnel is not mistaken for one the inspector missed.
   const unsent = []
   const hit = (path, headers = {}) =>
     fetch(`https://${host}${path}`, { mode: "no-cors", cache: "no-store", headers }).catch((error) => {
       unsent.push(`${path}: ${error.message}`)
     })
 
-  const ready = await until(() => section() || ["Not allowed", "Machine offline", "Machine needs an update", "Preview stopped"].includes(state()), 30000)
+  const ready = await until(() => section() || ["Not allowed", "Machine offline", "Machine needs an update", "Tunnel ended"].includes(state()), 30000)
   pass("page connects or shows a clear state", Boolean(ready), state() ?? section()?.dataset.inspectorPhase ?? "")
   if (!section()) {
-    // The check is run on a live preview the account owns: a state instead of the list is a failure.
+    // The check is run on a live tunnel the account owns: a state instead of the list is a failure.
     pass("inspector reaches the live list", false, state() ?? "no state")
     return console.table(steps), steps
   }
@@ -70,7 +70,7 @@
   await hit(`/${tag}/a`, { "Accept-Language": `${tag}-lang` })
   await hit(`/${tag}/b?x=1`)
   const live = await until(() => rows().filter((row) => row.innerText.includes(tag)).length >= 2, 20000)
-  pass("requests reach the preview", unsent.length === 0, unsent.join("; "))
+  pass("requests reach the tunnel", unsent.length === 0, unsent.join("; "))
   pass("requests arrive live", Boolean(live), live ? "" : `listed: ${listed() || "nothing"}`)
   // The rest needs those rows; stop here and leave capture on so the machine's own list can be read.
   if (!live) return console.table(steps), steps

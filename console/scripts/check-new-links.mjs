@@ -313,7 +313,7 @@ for (const { name: view, ...device } of views)
 
       await page.goto(`${origin}/tunnels`)
       await named("quiet-lake-07").waitFor()
-      pass(`${at}: temporary and lasting tunnels are in one list`, (await named("webhooks").count()) === 1 && !/\bpreviews?\b/i.test(await page.locator("body").innerText())) // pb-preview-word: the console never says it
+      pass(`${at}: temporary and lasting tunnels are in one list`, (await named("webhooks").count()) === 1 && !/\bpreviews?\b/i.test(await page.locator("body").innerText())) // the console never says it
       pass(`${at}: one with no time limit ends when stopped, not at its renewed lease`, /until stopped/.test(await named("quiet-lake-07").innerText()))
 
       // A web app on a machine somebody shares with you gets a temporary tunnel.

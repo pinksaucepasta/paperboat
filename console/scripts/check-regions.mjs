@@ -195,7 +195,7 @@ try {
   const edges = card.locator("section").filter({ has: page.getByRole("heading", { name: "Edges", exact: true }) })
   const relays = card.locator("section").filter({ has: page.getByRole("heading", { name: "Relays", exact: true }) })
   await edges.getByText("No edges yet.").waitFor(slow)
-  check("region page: no edges yet, with what to do", (await text(edges)).includes("No edges yet. Add one to serve tunnels and previews from this region."), await text(edges))
+  check("region page: no edges yet, with what to do", (await text(edges)).includes("No edges yet. Add one to serve tunnels from this region."), await text(edges))
   check("region page: no relays yet, with what to do", (await text(relays)).includes("No relays yet. Add one to carry traffic that can’t connect directly."), await text(relays))
 
   // 4. Add edge: the command carries role and region, one copy button.
@@ -300,7 +300,7 @@ try {
   await removeButton.click()
   await alert.waitFor({ state: "detached" })
   check("remove machine: DELETE sent for the installation", state.posts.remove.join() === "inst-edge-1", state.posts.remove.join())
-  await edges.getByText("No edges yet. Add one to serve tunnels and previews from this region.").waitFor(slow)
+  await edges.getByText("No edges yet. Add one to serve tunnels from this region.").waitFor(slow)
   check("region is empty again after the last machine goes", true)
 
   state.inUse = true

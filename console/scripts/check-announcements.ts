@@ -172,7 +172,7 @@ await step("a banner that cannot be dismissed has no dismiss button", async () =
 })
 
 await step("dismissing hides the banner at once and the server remembers it across a reload and a new browser", async () => {
-  state.banner = { id: "ann_beta2", title: "New: previews are faster.", body: "", link_url: "/billing", severity: "info", dismissible: true }
+  state.banner = { id: "ann_beta2", title: "New: tunnels are faster.", body: "", link_url: "/billing", severity: "info", dismissible: true }
   const { context, page } = await open({ width: 1440, height: 900 })
   await banner(page).waitFor({ timeout: 20000 })
   await page.getByRole("button", { name: "Dismiss announcement" }).click()

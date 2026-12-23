@@ -14,8 +14,8 @@ remains the self-hosted override layer; its defaults come from here.
 ## Client-enforced caps (phase B, done)
 
 `Client()` holds the caps clients enforce locally and the server sends them at `GET /v1/client-caps`
-(`shared/clientcaps`): per-machine terminals / attachments / preview targets (256 / 128 / 20), recipe
-caps (32 tags, 64 reach, 16 vaults / previews / tunnels), tunnel route rules (8 header rules, 4
+(`shared/clientcaps`): per-machine terminals / attachments / temporary tunnel targets (256 / 128 / 20), recipe
+caps (32 tags, 64 reach, 16 vaults / tunnels), tunnel route rules (8 header rules, 4
 redirects) and list paging (50 / 200 / 10000). The cli caches the answer for an hour and refreshes it in
 the background; `clientcaps.Merge` keeps the built-in value for any cap an older server leaves out or
 sends above it (a server can lower a cap, never raise it). Edge free-tier pacing is `EdgeIngress()`,
@@ -34,7 +34,7 @@ from the server in a follow-up:
 | session and retention windows | 30 d login, 12 h / 30 min resource | server/internal/config/browser_sessions.go:17, retention.go:83-86 |
 | user-facing rate limits | sign-in 30/min etc. | server/internal/config/config.go:669 |
 | name lengths, public TCP port range | 63 / 64; 10000-59999 | shared/machinename/machinename.go:15, shared/edgeports/ports.go:16 |
-| preview lease | 24 h | server/internal/previewv1/service.go:42 |
+| `pb preview --ttl` | 24 h | cli/cmd/pb/preview_support.go:111 |
 | announcements | 20 shown, title 80 / body 280 | server/internal/announcements/user.go:13, announcements.go:40-41 |
 | API tokens per member | 100 | server/internal/config/config.go:670 (config) |
 
@@ -53,7 +53,7 @@ from the server in a follow-up:
 | env vault scope / grant bytes | 256 KiB+2048 / 4096 | server/internal/environment/vault_scopes_protocol.go:27-28 |
 | vault record size / batch | 34943 B / 128 | server/internal/environment/vault_records_protocol.go:10-11 |
 | operator ban IP blocks / grant amount | 20 / 1<<50 | server/internal/operatoractions/ipblock.go:15, planlimits/entitlements.go:47 |
-| preview lease renewals per batch | 100 | server/internal/httpapi/preview_lease_renewals.go:17 |
+| temporary tunnel lease renewals per batch | 100 | server/internal/httpapi/tunnel_lease_renewals.go |
 | machine service candidates | 4 x MachinesPerService | server/internal/machineservices/service.go |
 | edge addrlimit | 256 streams/address, 16384 keys | shared/addrlimit/addrlimit.go:26 |
 | edge usage counters | 16384 | edge (MaxCounters) |
