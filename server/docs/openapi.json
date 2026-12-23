@@ -66683,6 +66683,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Five wrong codes or passwords locked the operator out for 15 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }

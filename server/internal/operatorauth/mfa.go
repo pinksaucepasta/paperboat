@@ -193,7 +193,22 @@ func (s *Service) EnrollStart(ctx context.Context, token, csrf string) (Enrollme
 	return out, err
 }
 
-// lockedSecret reads the operator's TOTP secret (with its row locked) so a code is checked and spent atomically.
+// refuseLocked answers ErrLocked while wrong codes or passwords have the operator locked. Every code is checked behind it,
+// so a session that is signed in already cannot go on guessing. Call it with the operator_totp row locked: guesses made at
+// the same time then count one after the other.
+func refuseLocked(ctx context.Context, tx *db.Tx, operatorID string) error {
+	var until *time.Time
+	if err := tx.QueryRow(ctx, `SELECT locked_until FROM paperboat.operator_accounts WHERE id=$1 FOR UPDATE`, operatorID).Scan(&until); err != nil {
+		return err
+	}
+	if until != nil && time.Now().Before(*until) {
+		return ErrLocked
+	}
+	return nil
+}
+
+// lockedSecret reads the operator's TOTP secret (with its row locked) so a code is checked and spent atomically. It
+// answers ErrLocked while the operator is locked out.
 func (s *Service) lockedSecret(ctx context.Context, tx *db.Tx, operatorID string, confirmed bool) (secret []byte, lastUsed int64, err error) {
 	key, err := s.key()
 	if err != nil {
@@ -205,6 +220,9 @@ func (s *Service) lockedSecret(ctx context.Context, tx *db.Tx, operatorID string
 		if operatorAuthNoRowsOnly(err) {
 			return nil, 0, ErrMFAState
 		}
+		return nil, 0, err
+	}
+	if err = refuseLocked(ctx, tx, operatorID); err != nil {
 		return nil, 0, err
 	}
 	secret, err = openSecret(key, cipher)
@@ -375,7 +393,8 @@ func (s *Service) audit() *audit.Writer { return audit.NewWriter(s.Store) }
 
 // CheckTOTP spends one authenticator code of the operator, at this moment: the same ±1 step tolerance and replay
 // refusal as sign-in, and a wrong code counts against the same lockout. Recovery codes are not accepted: a guarded
-// action needs the authenticator itself. It returns ErrMFAInvalid for a wrong, expired or already used code.
+// action needs the authenticator itself. It returns ErrMFAInvalid for a wrong, expired or already used code
+// and ErrLocked while the operator is locked out.
 func (s *Service) CheckTOTP(ctx context.Context, operatorID, code string) error {
 	code = normalizeCode(code)
 	if !isTOTPCode(code) {

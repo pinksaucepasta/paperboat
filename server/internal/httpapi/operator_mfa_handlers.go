@@ -98,12 +98,16 @@ func operatorSecretBody(w http.ResponseWriter, r *http.Request, limit int64, int
 	return decoder.Decode(into) == nil
 }
 
+const operatorLockedMessage = "Too many wrong codes or passwords. Wait 15 minutes, then try again."
+
 func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case expectedHTTPErrorOnly(err, operatorauth.ErrInvalid):
 		writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
 	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAInvalid):
 		writeError(w, r, 401, "invalid_code", "That was not accepted. Use the current code from your authenticator.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrLocked):
+		writeError(w, r, 429, "operator_locked", operatorLockedMessage)
 	case expectedHTTPErrorOnly(err, operatorauth.ErrPassword):
 		writeError(w, r, 400, "password_rules", "Use a new password of 12 or more characters.")
 	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAState):

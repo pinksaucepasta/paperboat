@@ -14,7 +14,7 @@ import (
 
 // confirmed runs apply for a complete session that proves itself with a fresh authenticator code. A wrong code, or
 // proven=false (a wrong password beside it), counts towards the sign-in lockout, is recorded as `failed` and answers
-// ErrMFAInvalid without saying which of the two was wrong.
+// ErrMFAInvalid without saying which of the two was wrong. While the operator is locked out it answers ErrLocked.
 func (s *Service) confirmed(ctx context.Context, token, csrf, code string, proven bool, failed string, apply func(ctx context.Context, tx *db.Tx, p pendingSession) error) error {
 	code = normalizeCode(code)
 	var invalid bool
@@ -146,6 +146,9 @@ func (s *Service) ReplaceConfirm(ctx context.Context, token, csrf, code string) 
 			return ErrMFAState
 		}
 		if err != nil {
+			return err
+		}
+		if err = refuseLocked(ctx, tx, p.operatorID); err != nil {
 			return err
 		}
 		secret, err := openSecret(key, cipher)

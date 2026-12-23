@@ -239,10 +239,9 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	}
 }
 
-// A guarded action checks an authenticator code at that moment: the code works once, within one step either side of
-// now, never twice and never from an earlier step, a recovery code is not accepted, and wrong codes count against
-// the operator's lockout.
-func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
+// codeTestOperator is an operator with a confirmed authenticator whose clock the test moves.
+func codeTestOperator(t *testing.T) (s *Service, id string, clock *time.Time, code func(time.Time) string) {
+	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("requires isolated remote PostgreSQL")
@@ -275,15 +274,63 @@ func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_totp(operator_id,secret_cipher,confirmed_at) VALUES($1,$2,now())`, id, sealed); err != nil {
 		t.Fatal(err)
 	}
-	clock := time.Now()
-	s := &Service{Store: store, SecretKey: key, Now: func() time.Time { return clock }}
-	code := func(at time.Time) string {
+	now := time.Now()
+	return &Service{Store: store, SecretKey: key, Now: func() time.Time { return now }}, id, &now, func(at time.Time) string {
 		c, err := TOTPCode(secret, at)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return c
 	}
+}
+
+// A signed-in session cannot go on guessing codes: after five wrong ones a right one is refused too, wherever a code is
+// asked for, until the lock ends.
+func TestWrongCodesLockEveryPlaceThatAsksForOne(t *testing.T) {
+	s, id, clock, code := codeTestOperator(t)
+	ctx := context.Background()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.Store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token, csrf := "token-"+id, "csrf-"+id
+	exec(`INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, hash(token), hash(csrf), id)
+	if _, err := s.ReplaceStart(ctx, token, csrf, code(*clock)); err != nil {
+		t.Fatal(err)
+	}
+	*clock = clock.Add(totpPeriod * time.Second)
+	for i := range maxFailures {
+		if _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, "wrong!"); !errors.Is(err, ErrMFAInvalid) {
+			t.Fatalf("wrong code %d: %v", i+1, err)
+		}
+	}
+	asks := map[string]func(code string) error{
+		"recovery codes": func(code string) error { _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, code); return err },
+		"password":       func(code string) error { return s.ChangePassword(ctx, token, csrf, "x", "a new long password", code) },
+		"replace start":  func(code string) error { _, err := s.ReplaceStart(ctx, token, csrf, code); return err },
+		"replace end":    func(code string) error { _, err := s.ReplaceConfirm(ctx, token, csrf, code); return err },
+		"guarded action": func(code string) error { return s.CheckTOTP(ctx, id, code) },
+	}
+	for name, ask := range asks {
+		if err := ask(code(*clock)); !errors.Is(err, ErrLocked) {
+			t.Errorf("%s while locked: %v", name, err)
+		}
+	}
+	exec(`UPDATE paperboat.operator_accounts SET locked_until=now()-interval '1 second' WHERE id=$1`, id)
+	if _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, code(*clock)); err != nil {
+		t.Fatalf("a right code after the lock: %v", err)
+	}
+}
+
+// A guarded action checks an authenticator code at that moment: the code works once, within one step either side of
+// now, never twice and never from an earlier step, a recovery code is not accepted, and wrong codes count against
+// the operator's lockout.
+func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
+	s, id, now, code := codeTestOperator(t)
+	ctx, clock := context.Background(), *now
+	var err error
 	if err = s.CheckTOTP(ctx, id, code(clock)); err != nil {
 		t.Fatalf("a current code: %v", err)
 	}
@@ -303,7 +350,7 @@ func TestCheckTOTPSpendsACurrentCodeOnce(t *testing.T) {
 		t.Fatalf("a recovery-code shaped value: %v", err)
 	}
 	var failures int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT failed_attempts FROM paperboat.operator_accounts WHERE id=$1`, id).Scan(&failures); err != nil || failures != 3 {
+	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT failed_attempts FROM paperboat.operator_accounts WHERE id=$1`, id).Scan(&failures); err != nil || failures != 3 {
 		t.Fatalf("wrong codes must count against the lockout: %d %v", failures, err)
 	}
 }
