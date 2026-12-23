@@ -201,7 +201,11 @@ func routeAddCommand() *cobra.Command {
 				if tunnel.StableEndpoint == "" {
 					return fmt.Errorf("public HTTP routes require a verified customer domain; list routes with `pb tunnel route list %s`, add a domain with `pb tunnel domain add %s HOSTNAME --route ROUTE_ID`, then retry", tunnelID, tunnelID)
 				}
-				hostname, _, _ := strings.Cut(strings.TrimPrefix(tunnel.StableEndpoint, "https://"), ":")
+				// Empty for a tunnel of TCP and UDP ports only, shown at its region: the server names its own hostname.
+				hostname, web := strings.CutPrefix(tunnel.StableEndpoint, "https://")
+				if !web {
+					hostname = ""
+				}
 				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact", Hostname: hostname}
 			}
 		}

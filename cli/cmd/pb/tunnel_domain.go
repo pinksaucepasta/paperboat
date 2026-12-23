@@ -89,12 +89,21 @@ func domainAddCommand() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Serving https://%s; certificate: %s; status: %s", out.Domain.Hostname, out.Domain.Certificate.State, tunnelOperationHuman(out.Operation)))
+		return tunnelOutput(command, out, fmt.Sprintf("Serving %s; status: %s", domainServed(resolvedRoute, out.Domain), tunnelOperationHuman(out.Operation)))
 	})
 	command.Flags().String("route", "", "route to serve at the hostname (default: the tunnel's only route)")
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
 	return command
+}
+
+// domainServed says where a domain serves its route. A public TCP or UDP port is in one region, so its hostname needs a record of its
+// own: the workspace domain's wildcard record names every edge.
+func domainServed(route api.TunnelRoute, domain api.TunnelDomain) string {
+	if route.Protocol != "tcp" && route.Protocol != "udp" {
+		return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
+	}
+	return fmt.Sprintf("%s:%d once its DNS has the record: CNAME %s to %s", domain.Hostname, max(route.PublicTCPPort, route.PublicUDPPort), domain.Hostname, domain.DNS.Target)
 }
 
 func domainRemoveCommand() *cobra.Command {

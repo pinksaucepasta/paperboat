@@ -32,7 +32,7 @@ func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope
 // EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.
 type EntryRegion struct {
 	tunnelshared.Region
-	// label is the region in the tunnel's address: <name>.<label>.<base>.
+	// label is the region in the tunnel's addresses: <label>.<base>:<port>.
 	label string
 }
 
@@ -63,13 +63,14 @@ func (r *SQLRepository) EntryRegion(ctx context.Context, tunnelID string) (Entry
 	return regions[tunnelID], err
 }
 
-// hostname is the name visitors of the tunnel's public ports use, from its managed hostname.
+// hostname is the host of the tunnel's public ports, <region>.<base> (paperboat.tunnel_region_host_v1). managed is the tunnel's
+// stored hostname, which gives the base.
 func (e EntryRegion) hostname(managed string) string {
-	name, base, ok := strings.Cut(managed, ".")
+	_, base, ok := strings.Cut(managed, ".")
 	if e.label == "" || !ok {
 		return managed
 	}
-	return name + "." + e.label + "." + base
+	return e.label + "." + base
 }
 
 // ErrRegionChoice refuses the entry region a create request names; the error text says why, for the user.

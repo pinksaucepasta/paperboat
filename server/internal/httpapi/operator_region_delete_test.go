@@ -59,7 +59,7 @@ func testOperatorRegionDelete(t *testing.T, store *db.DB,
 		machine, tunnel := "mch_region_"+accountID, "tun_region_"+accountID
 		exec(t, `INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES($1,$2,'env_region_'||$2,'linux','amd64','/workspace','online','occupied',$3)`, machine, accountID, strings.Repeat("R", 43))
 		exec(t, `INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,entry_region)
- SELECT $1,$2,'game server','endpoint_'||u,'https://'||u||'.example.test',$3,$2,'paused',$4 FROM gen_random_uuid()::text u`, tunnel, accountID, machine, regionID)
+ SELECT $1,$2,'game server','endpoint_'||u,'https://'||u||'.example.test',$3,$2,'paused',$4 FROM (SELECT gen_random_uuid()::text AS u) id`, tunnel, accountID, machine, regionID)
 		t.Cleanup(func() {
 			exec(t, `DELETE FROM tunnel_routes WHERE tunnel_id=$1`, tunnel)
 			exec(t, `DELETE FROM tunnels WHERE id=$1`, tunnel)

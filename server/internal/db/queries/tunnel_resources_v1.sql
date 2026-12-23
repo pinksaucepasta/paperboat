@@ -109,7 +109,7 @@ WITH public_port AS MATERIALIZED (
       SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = sqlc.arg(protocol)::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
-  ), paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer))::integer AS port
+  ), paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text))::integer AS port
   WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes

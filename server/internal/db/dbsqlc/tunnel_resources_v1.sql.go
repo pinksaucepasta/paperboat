@@ -224,7 +224,7 @@ WITH public_port AS MATERIALIZED (
       SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = $4::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
-  ), paperboat.free_public_port_v1($2::text, $30::integer, $31::integer))::integer AS port
+  ), paperboat.free_public_port_v1($2::text, $30::integer, $31::integer, $11::text))::integer AS port
   WHERE $4::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes

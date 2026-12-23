@@ -538,11 +538,11 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		}
 		var newHost string
 		if input.Subdomain != nil {
-			var selfHosted bool
-			if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' FROM paperboat.tunnels t WHERE t.id=$1`, current.ID).Scan(&selfHosted); err != nil {
+			var fixed bool
+			if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' OR `+portsOnlySQL+` FROM paperboat.tunnels t WHERE t.id=$1`, current.ID).Scan(&fixed); err != nil {
 				return translate(err)
 			}
-			if selfHosted {
+			if fixed {
 				return ErrAddressUnavailable
 			}
 			newHost = addressHost(current.StableEndpoint, *input.Subdomain)

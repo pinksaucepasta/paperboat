@@ -176,7 +176,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	// The allocator avoids numbers held in any pool, and shares one between pools only when nothing else is left.
 	free := func(tunnel string, high int) (n *int) {
 		t.Helper()
-		if err := p.database.SQL().QueryRowContext(context.Background(), `SELECT paperboat.free_public_port_v1($1,$2,$3)`, tunnel, port, high).Scan(&n); err != nil {
+		if err := p.database.SQL().QueryRowContext(context.Background(), `SELECT paperboat.free_public_port_v1($1,$2,$3,'')`, tunnel, port, high).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -276,7 +276,7 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 	if err := p.add(p.ta, 28301); err != nil {
 		t.Fatal(err)
 	}
-	if got := entry(p.ta); got.Region != (tunnelshared.Region{ID: p.r1, Name: p.r1, Online: true}) || got.hostname("api.tunnels.example.test") != "api."+p.r1+".tunnels.example.test" {
+	if got := entry(p.ta); got.Region != (tunnelshared.Region{ID: p.r1, Name: p.r1, Online: true}) || got.hostname("api.tunnels.example.test") != strings.ReplaceAll(p.r1, "_", "-")+".tunnels.example.test" {
 		t.Fatalf("the primary region: %+v", got)
 	}
 
@@ -296,7 +296,7 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 		t.Fatalf("one number in two regions: %v", err)
 	}
 	lab, garage := entry(p.tteam), entry(other)
-	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.label == garage.label || !strings.HasPrefix(lab.label, "ports-lab-") {
+	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.label == garage.label || !strings.HasPrefix(lab.label, "own-ports-lab-") {
 		t.Fatalf("own regions: %+v and %+v", lab, garage)
 	}
 	if err := choose(p.tteam, "Lab"); err != nil {
@@ -318,5 +318,79 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 	}
 	if got := entry(p.tteam); !got.Online || got.label != lab.label {
 		t.Fatalf("the second edge of the region serves: %+v", got)
+	}
+}
+
+// A tunnel gets the number its service listens on when its region has that free, and the same number in another region once DNS
+// has the region's name; before that only a number nobody has.
+func TestPublicPortPrefersTheServicesOwnOnPostgres(t *testing.T) {
+	p := newPortPools(t)
+	pick := func(tunnel, origin string) (port int) {
+		t.Helper()
+		if err := p.database.SQL().QueryRowContext(t.Context(), `SELECT paperboat.free_public_port_v1($1,10000,59999,$2)`, tunnel, origin).Scan(&port); err != nil {
+			t.Fatal(err)
+		}
+		return port
+	}
+	for origin, want := range map[string]int{"127.0.0.1:28565": 28565, "[::1]:28565": 28565} {
+		if got := pick(p.ta, origin); got != want {
+			t.Fatalf("%s got port %d", origin, got)
+		}
+	}
+	for _, origin := range []string{"127.0.0.1:22", "127.0.0.1:60001", "127.0.0.1:99999", "unix:/run/app.sock", ""} {
+		if got := pick(p.ta, origin); got < 10000 || got > 59999 {
+			t.Fatalf("%q got port %d outside the range", origin, got)
+		}
+	}
+	if err := p.add(p.ta, 28565); err != nil {
+		t.Fatal(err)
+	}
+	if got := pick(p.tb, "127.0.0.1:28565"); got == 28565 {
+		t.Fatal("a number taken in the region was given out")
+	}
+	p.primary("account", p.b, "managed-only", p.r2)
+	p.must(`UPDATE paperboat.tunnels SET entry_region=NULL WHERE id=$1`, p.tb)
+	if got := pick(p.tb, "127.0.0.1:28565"); got == 28565 {
+		t.Fatal("another tunnel's number was given out in a region DNS does not have yet")
+	}
+	label := strings.ReplaceAll(p.r2, "_", "-")
+	t.Cleanup(func() {
+		p.must(`DELETE FROM paperboat.edge_dns_publications WHERE owner_id=$1`, "tunnel_region:"+label)
+	})
+	p.must(`INSERT INTO paperboat.edge_dns_publications(hostname,owner_id,resource_generation,readiness_version,observed_at,publication_generation,desired_addresses,provider_records,state,created_at,updated_at)
+VALUES($1||'.example.test','tunnel_region:'||$1,1,'test',now(),1,'["192.0.2.1"]','[{"id":"r1"}]','verified',now(),now())`, label)
+	if got := pick(p.tb, "127.0.0.1:28565"); got != 28565 {
+		t.Fatalf("the service's number, free in its region: got %d", got)
+	}
+}
+
+// A region's name and a tunnel's are never the same, whichever comes first.
+func TestRegionNamesAndTunnelNamesNeverMeetOnPostgres(t *testing.T) {
+	p := newPortPools(t)
+	name := func(label string) error {
+		return p.exec(`UPDATE paperboat.managed_hostnames SET hostname=$2||'.example.test' WHERE resource_kind='tunnel' AND resource_id=$1`, p.ta, label)
+	}
+	refused := func(err error, constraint string) {
+		t.Helper()
+		var pg *pgconn.PgError
+		if !errors.As(err, &pg) || pg.ConstraintName != constraint {
+			t.Fatalf("want a refusal by %s, got %v", constraint, err)
+		}
+	}
+	refused(name(strings.ReplaceAll(p.r1, "_", "-")), "managed_hostname_reserved")
+	refused(name("own-garage-1a2b3c4d"), "managed_hostname_reserved")
+	refused(p.exec(`INSERT INTO paperboat.tunnel_address_holds(hostname,tunnel_id,operation_id,kind,until) VALUES($1||'.example.test',$2,'op','incoming',now()+interval '1 minute')`, strings.ReplaceAll(p.r1, "_", "-"), p.ta), "managed_hostname_reserved")
+	taken := "ports-name-" + strings.ReplaceAll(p.suffix, "_", "-")
+	if err := name(taken); err != nil {
+		t.Fatal(err)
+	}
+	region := func(id string) error {
+		return p.exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1) ON CONFLICT (id) DO NOTHING`, id)
+	}
+	refused(region(taken), "operator_regions_label")
+	refused(region("own-garage-1a2b3c4d"), "operator_regions_label")
+	refused(region(strings.ReplaceAll(p.r1, "ports-one-", "ports_one-")), "operator_regions_label")
+	if err := region(p.r1); err != nil {
+		t.Fatalf("a region that exists: %v", err)
 	}
 }

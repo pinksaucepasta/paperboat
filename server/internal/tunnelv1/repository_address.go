@@ -20,24 +20,27 @@ type AddressCheck struct {
 	Host    string
 	Current bool
 	Free    bool
-	// SelfHosted: the tunnel's workspace serves its tunnels on its own edges and domains, so it has no managed
-	// address to change.
-	SelfHosted bool
+	// Fixed: the tunnel has no managed name to change. Its workspace serves its tunnels on its own edges and domains, or it
+	// has public TCP and UDP ports only, whose address is <region>.<base>:<port>.
+	Fixed bool
 }
+
+// portsOnlySQL reports whether tunnel t has public TCP or UDP ports and nothing at its managed name.
+const portsOnlySQL = `(SELECT bool_and(r.protocol IN ('tcp','udp')) IS TRUE FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.deleted_at IS NULL)`
 
 // CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostname is reserved in managed_hostnames for its
 // whole life (and after deletion), so this covers tunnels, previews and machine hostnames alike; a name another
-// tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's id: DNS has names under it.
+// tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's name: DNS has names under it.
 func (r *SQLRepository) CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error) {
 	var check AddressCheck
 	err := r.db.Pool().QueryRow(ctx, `SELECT h.host, h.host=substring(t.stable_endpoint from 9),
  NOT EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=h.host AND NOT (resource_kind='tunnel' AND resource_id=t.id))
  AND NOT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=h.host AND blocked)
- AND NOT EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE replace(id,'_','-')=$3)
+ AND NOT paperboat.tunnel_region_label_reserved_v1($3)
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=h.host AND (kind='incoming' OR (until>now() AND tunnel_id<>t.id))),
- paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only'
+ paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' OR `+portsOnlySQL+`
 FROM paperboat.tunnels t, LATERAL (SELECT $3::text||substring(t.stable_endpoint from position('.' in t.stable_endpoint)) AS host) h
-WHERE t.id=$2 AND t.account_id=$1`, accountID, tunnelID, label).Scan(&check.Host, &check.Current, &check.Free, &check.SelfHosted)
+WHERE t.id=$2 AND t.account_id=$1`, accountID, tunnelID, label).Scan(&check.Host, &check.Current, &check.Free, &check.Fixed)
 	return check, translate(err)
 }
 
@@ -72,7 +75,7 @@ func startAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, ne
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$1 AND blocked),
  EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$2 AND blocked),
  EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE tunnel_id=$3 AND kind='incoming'),
- EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2) OR EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE replace(id,'_','-')=split_part($2,'.',1))`, oldHost, newHost, tunnel.ID).Scan(&blocked, &newBlocked, &pending, &inManagedNames); err != nil {
+ EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2) OR paperboat.tunnel_region_label_reserved_v1(split_part($2,'.',1))`, oldHost, newHost, tunnel.ID).Scan(&blocked, &newBlocked, &pending, &inManagedNames); err != nil {
 		return tunnel, false, translate(err)
 	}
 	switch {
