@@ -72,8 +72,9 @@ using the policy's names: the token then sees and uses only what they cover.
 --permission opens an area of the workspace, and may be repeated: machines,
 tunnels, recipes, config_sync, env, access_policy, members or regions_domains
 with =read or =change, and logs=read. A token with neither may do what you may,
-except buying, sign-in settings, making tokens, and deleting or giving away a
-team.
+except buying, sign-in settings, making tokens, making or changing recipes, and
+deleting or giving away a team. recipes=change revokes recipes only; making,
+changing or rotating one needs you to sign in.
 The secret is printed once; store it right away.`, Example: "  pb api-token create deploy\n  pb api-token create ci --expires 30d --scope '[{\"dst\":[\"tag:ci\"],\"allow\":[\"exec\"]}]'\n  pb api-token create audit --permission logs=read --permission machines=read\n  pb api-token create ci --json", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(command *cobra.Command, args []string) error {
 		expires, _ := command.Flags().GetString("expires")
 		days, err := parseExpiryDays(expires)
